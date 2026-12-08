@@ -1,33 +1,94 @@
 {
- "comment": "Cases of the rules of step names and process calls, run by the node's flow loader and by the flow editor's view, so that the two judge alike. Each case: the steps and processes of a flow, and the problems the editor finds, each at its path in the file. The node refuses a flow with problems at the place of one of them, and loads one without.",
+ "comment": "Cases of the rules of step ids, step names and process calls, run by the node's flow loader and by the flow editor's view, so that the two judge alike. Each case: the steps and processes of a flow, and the problems the editor finds, each at its path in the file. The node refuses a flow with problems at the place of one of them, and loads one without.",
  "cases": [
   {
-   "name": "unique names",
+   "name": "names need not be unique",
    "steps": [
     {
      "type": "xsd",
-     "name": "validate",
+     "id": "a00001",
+     "name": "Validate",
      "schema": "flows/a.xsd"
     },
     {
      "type": "xsd",
-     "name": "check",
+     "id": "a00002",
+     "name": "Validate",
+     "schema": "flows/a.xsd"
+    },
+    {
+     "type": "xsd",
+     "id": "a00003",
+     "schema": "flows/a.xsd"
+    },
+    {
+     "type": "xsd",
+     "id": "a00004",
      "schema": "flows/a.xsd"
     }
    ],
    "problems": []
   },
   {
-   "name": "a name written twice",
+   "name": "a name is free text",
    "steps": [
     {
      "type": "xsd",
-     "name": "validate",
+     "id": "a00001",
+     "name": "ingress",
      "schema": "flows/a.xsd"
     },
     {
      "type": "xsd",
-     "name": "validate",
+     "id": "a00002",
+     "name": "Faktura / Účet – přijatá",
+     "schema": "flows/a.xsd"
+    },
+    {
+     "type": "xsd",
+     "id": "a00003",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "schema": "flows/a.xsd"
+    }
+   ],
+   "problems": []
+  },
+  {
+   "name": "the same name in the flow and in a process",
+   "steps": [
+    {
+     "type": "xsd",
+     "id": "a00001",
+     "name": "check",
+     "schema": "flows/a.xsd"
+    },
+    {
+     "type": "process",
+     "id": "a00002",
+     "process": "enrich"
+    }
+   ],
+   "processes": {
+    "enrich": {
+     "steps": [
+      {
+       "type": "xsd",
+       "id": "a00003",
+       "name": "check",
+       "schema": "flows/a.xsd"
+      }
+     ]
+    }
+   },
+   "problems": []
+  },
+  {
+   "name": "a name over 100 characters",
+   "steps": [
+    {
+     "type": "xsd",
+     "id": "a00001",
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
      "schema": "flows/a.xsd"
     }
    ],
@@ -35,18 +96,40 @@
     {
      "path": [
       "steps",
-      1,
+      0,
       "name"
      ],
-     "message": "'validate' is the name of another step in its list too: step names are unique in a list"
+     "message": "The name is longer than 100 characters"
     }
    ]
   },
   {
-   "name": "two steps of one type without names",
+   "name": "a name with a space at its end",
    "steps": [
     {
      "type": "xsd",
+     "id": "a00001",
+     "name": "Validate ",
+     "schema": "flows/a.xsd"
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "name"
+     ],
+     "message": "The name starts or ends with a space"
+    }
+   ]
+  },
+  {
+   "name": "a step without an id",
+   "steps": [
+    {
+     "type": "xsd",
+     "id": "a00001",
      "schema": "flows/a.xsd"
     },
     {
@@ -60,42 +143,13 @@
       "steps",
       1
      ],
-     "message": "has no name, and its default 'xsd' is the name of another step in its list too: step names are unique in a list"
+     "message": "The step has no id; Edit gives it one"
     }
    ]
   },
   {
-   "name": "a written name that is another step's default",
+   "name": "a call without an id",
    "steps": [
-    {
-     "type": "xsd",
-     "schema": "flows/a.xsd"
-    },
-    {
-     "type": "xsd",
-     "name": "xsd",
-     "schema": "flows/a.xsd"
-    }
-   ],
-   "problems": [
-    {
-     "path": [
-      "steps",
-      1,
-      "name"
-     ],
-     "message": "'xsd' is the name of another step in its list too: step names are unique in a list"
-    }
-   ]
-  },
-  {
-   "name": "the same name in the flow and in a process",
-   "steps": [
-    {
-     "type": "xsd",
-     "name": "check",
-     "schema": "flows/a.xsd"
-    },
     {
      "type": "process",
      "process": "enrich"
@@ -106,32 +160,7 @@
      "steps": [
       {
        "type": "xsd",
-       "name": "check",
-       "schema": "flows/a.xsd"
-      }
-     ]
-    }
-   },
-   "problems": []
-  },
-  {
-   "name": "a call is named after its process",
-   "steps": [
-    {
-     "type": "process",
-     "process": "enrich"
-    },
-    {
-     "type": "xsd",
-     "name": "enrich",
-     "schema": "flows/a.xsd"
-    }
-   ],
-   "processes": {
-    "enrich": {
-     "steps": [
-      {
-       "type": "xsd",
+       "id": "a00001",
        "schema": "flows/a.xsd"
       }
      ]
@@ -141,18 +170,38 @@
     {
      "path": [
       "steps",
-      1,
-      "name"
+      0
      ],
-     "message": "'enrich' is the name of another step in its list too: step names are unique in a list"
+     "message": "The step has no id; Edit gives it one"
     }
    ]
   },
   {
-   "name": "a name in a process written twice",
+   "name": "an id of another form",
+   "steps": [
+    {
+     "type": "xsd",
+     "id": "A00001",
+     "schema": "flows/a.xsd"
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "id"
+     ],
+     "message": "The step has an id the editor does not give; Edit gives it a new one"
+    }
+   ]
+  },
+  {
+   "name": "an id twice, in the flow and in a process",
    "steps": [
     {
      "type": "process",
+     "id": "a00001",
      "process": "enrich"
     }
    ],
@@ -161,12 +210,7 @@
      "steps": [
       {
        "type": "xsd",
-       "name": "a",
-       "schema": "flows/a.xsd"
-      },
-      {
-       "type": "xsd",
-       "name": "a",
+       "id": "a00001",
        "schema": "flows/a.xsd"
       }
      ]
@@ -178,117 +222,10 @@
       "processes",
       "enrich",
       "steps",
-      1,
-      "name"
-     ],
-     "message": "'a' is the name of another step in its list too: step names are unique in a list"
-    }
-   ]
-  },
-  {
-   "name": "a name of 64 characters",
-   "steps": [
-    {
-     "type": "xsd",
-     "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "schema": "flows/a.xsd"
-    }
-   ],
-   "problems": []
-  },
-  {
-   "name": "a name over 64 characters",
-   "steps": [
-    {
-     "type": "xsd",
-     "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-     "schema": "flows/a.xsd"
-    }
-   ],
-   "problems": [
-    {
-     "path": [
-      "steps",
       0,
-      "name"
+      "id"
      ],
-     "message": "'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' is longer than the 64 characters of a step name"
-    }
-   ]
-  },
-  {
-   "name": "a default name over 64 characters",
-   "steps": [
-    {
-     "type": "process",
-     "process": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    }
-   ],
-   "processes": {
-    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
-     "steps": [
-      {
-       "type": "xsd",
-       "schema": "flows/a.xsd"
-      }
-     ]
-    }
-   },
-   "problems": [
-    {
-     "path": [
-      "steps",
-      0
-     ],
-     "message": "has no name, and its default 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' is longer than the 64 characters of a step name"
-    }
-   ]
-  },
-  {
-   "name": "a step named ingress",
-   "steps": [
-    {
-     "type": "xsd",
-     "name": "ingress",
-     "schema": "flows/a.xsd"
-    }
-   ],
-   "problems": [
-    {
-     "path": [
-      "steps",
-      0,
-      "name"
-     ],
-     "message": "'ingress' is the name of the arrival in a message's history"
-    }
-   ]
-  },
-  {
-   "name": "a call of a process named ingress",
-   "steps": [
-    {
-     "type": "process",
-     "process": "ingress"
-    }
-   ],
-   "processes": {
-    "ingress": {
-     "steps": [
-      {
-       "type": "xsd",
-       "schema": "flows/a.xsd"
-      }
-     ]
-    }
-   },
-   "problems": [
-    {
-     "path": [
-      "steps",
-      0
-     ],
-     "message": "has no name, and its default 'ingress' is the name of the arrival in a message's history"
+     "message": "Another step of the flow has the same id; Edit gives this one a new id"
     }
    ]
   },
@@ -297,6 +234,7 @@
    "steps": [
     {
      "type": "process",
+     "id": "a00001",
      "process": "enrich"
     }
    ],
@@ -316,6 +254,7 @@
    "steps": [
     {
      "type": "process",
+     "id": "a00001",
      "process": "enrich",
      "retryable": true
     }
@@ -325,6 +264,7 @@
      "steps": [
       {
        "type": "xsd",
+       "id": "a00002",
        "schema": "flows/a.xsd"
       }
      ]
@@ -336,7 +276,7 @@
       "steps",
       0
      ],
-     "message": "a process call takes only type, name and process, not retryable"
+     "message": "a process call takes only type, id, name and process, not retryable"
     }
    ]
   },
@@ -345,6 +285,7 @@
    "steps": [
     {
      "type": "xsd",
+     "id": "a00001",
      "schema": "flows/a.xsd"
     }
    ],
@@ -353,6 +294,7 @@
      "steps": [
       {
        "type": "xsd",
+       "id": "a00002",
        "schema": "flows/a.xsd"
       }
      ]
@@ -365,6 +307,7 @@
    "steps": [
     {
      "type": "process",
+     "id": "a00001",
      "process": "a"
     }
    ],
@@ -373,6 +316,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00002",
        "process": "a"
       }
      ]
@@ -396,6 +340,7 @@
    "steps": [
     {
      "type": "process",
+     "id": "a00001",
      "process": "a"
     }
    ],
@@ -404,6 +349,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00002",
        "process": "b"
       }
      ]
@@ -412,6 +358,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00003",
        "process": "a"
       }
      ]
@@ -435,6 +382,7 @@
    "steps": [
     {
      "type": "xsd",
+     "id": "a00001",
      "schema": "flows/a.xsd"
     }
    ],
@@ -443,6 +391,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00002",
        "process": "a"
       }
      ]
@@ -466,6 +415,7 @@
    "steps": [
     {
      "type": "process",
+     "id": "a00001",
      "process": "p1"
     }
    ],
@@ -474,6 +424,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00002",
        "process": "p2"
       }
      ]
@@ -482,6 +433,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00003",
        "process": "p3"
       }
      ]
@@ -490,6 +442,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00004",
        "process": "p4"
       }
      ]
@@ -498,6 +451,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00005",
        "process": "p5"
       }
      ]
@@ -506,6 +460,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00006",
        "process": "p6"
       }
      ]
@@ -514,6 +469,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00007",
        "process": "p7"
       }
      ]
@@ -522,6 +478,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00008",
        "process": "p8"
       }
      ]
@@ -530,6 +487,7 @@
      "steps": [
       {
        "type": "xsd",
+       "id": "a00009",
        "schema": "flows/a.xsd"
       }
      ]
@@ -542,6 +500,7 @@
    "steps": [
     {
      "type": "process",
+     "id": "a00001",
      "process": "p1"
     }
    ],
@@ -550,6 +509,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00002",
        "process": "p2"
       }
      ]
@@ -558,6 +518,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00003",
        "process": "p3"
       }
      ]
@@ -566,6 +527,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00004",
        "process": "p4"
       }
      ]
@@ -574,6 +536,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00005",
        "process": "p5"
       }
      ]
@@ -582,6 +545,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00006",
        "process": "p6"
       }
      ]
@@ -590,6 +554,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00007",
        "process": "p7"
       }
      ]
@@ -598,6 +563,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00008",
        "process": "p8"
       }
      ]
@@ -606,6 +572,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00009",
        "process": "p9"
       }
      ]
@@ -614,6 +581,7 @@
      "steps": [
       {
        "type": "xsd",
+       "id": "a00010",
        "schema": "flows/a.xsd"
       }
      ]
@@ -637,6 +605,7 @@
    "steps": [
     {
      "type": "xsd",
+     "id": "a00001",
      "schema": "flows/a.xsd"
     }
    ],
@@ -645,6 +614,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00002",
        "process": "p2"
       }
      ]
@@ -653,6 +623,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00003",
        "process": "p3"
       }
      ]
@@ -661,6 +632,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00004",
        "process": "p4"
       }
      ]
@@ -669,6 +641,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00005",
        "process": "p5"
       }
      ]
@@ -677,6 +650,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00006",
        "process": "p6"
       }
      ]
@@ -685,6 +659,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00007",
        "process": "p7"
       }
      ]
@@ -693,6 +668,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00008",
        "process": "p8"
       }
      ]
@@ -701,6 +677,7 @@
      "steps": [
       {
        "type": "process",
+       "id": "a00009",
        "process": "p9"
       }
      ]
@@ -709,6 +686,7 @@
      "steps": [
       {
        "type": "xsd",
+       "id": "a00010",
        "schema": "flows/a.xsd"
       }
      ]

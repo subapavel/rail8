@@ -10,5 +10,5 @@ limits: { maxBodyBytes: 10 }
 partitionBy: orderId
 onFailure: stop
 steps:
-  - { type: extractKey, name: key, language: header, key: orderId, xpath: x-order }
-  - { type: to, name: out, endpoint: e }
+  - { type: extractKey, id: a00001, name: key, language: header, key: orderId, xpath: x-order }
+  - { type: to, id: a00002, name: out, endpoint: e }

@@ -91,7 +91,7 @@ class SendFencePropertiesTest {
                 .recording(new InMemoryMessageStore(), Meter.system()).queue(queue).dlq(new InMemoryDlq())
                 .targets(new Targets(Targets.DEFAULTS, Map.of(), rt.timer())).fence(fence);
         FlowDefinition def = FlowBuilderSendDeadlineTest.flow("at-least-once", "10m",
-                List.of(Map.of("type", "probe", "name", "probe"), FlowBuilderSendDeadlineTest.TO));
+                List.of(Map.of("type", "probe", "id", "a00001"), FlowBuilderSendDeadlineTest.TO));
         Envelope in = rt.ingress("orders", Headers.empty(), Buffer.buffer("<order/>"));
         assertEquals(new Ack.Accepted(in.id()), b.delivery(def, FlowWorkerTest.NO_FILES).apply(in).await(5, SECONDS));
         FlowWorker worker = FlowWorkerTest.policy(Duration.ofMinutes(5), 5).worker(b, def, "n1");

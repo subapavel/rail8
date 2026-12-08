@@ -10,6 +10,7 @@ import dev.rail8.api.settings.Direction;
 import dev.rail8.api.settings.Forms;
 import dev.rail8.api.settings.Settings;
 import dev.rail8.core.flow.EndpointUse;
+import dev.rail8.core.flow.StepIds;
 import dev.rail8.core.key.Keys;
 import dev.rail8.runtime.adapter.AdapterComponent;
 import dev.rail8.runtime.plugin.Plugins;
@@ -32,6 +33,7 @@ import java.io.StringReader;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -45,6 +47,7 @@ import java.util.SortedMap;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.IntUnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -89,17 +92,20 @@ final class Migrate {
     private final Path dir;
     private final Map<String, Component> components;
     private final Map<String, Mapped> map;
+    /** Where the ids of steps that have none are drawn from: a number below the bound it is given. */
+    private final IntUnaryOperator source;
     private final List<String> problems = new ArrayList<>();
     /** The endpoints the flows name, by id, each split once. */
     private final Map<String, Use> uses = new TreeMap<>();
     /** The endpoint files' paths from the package root, by id. */
     private final Map<String, String> endpointFiles = new TreeMap<>();
 
-    private Migrate(Package pkg, Path dir, Map<String, Component> components, Map<String, Mapped> map) {
+    private Migrate(Package pkg, Path dir, Map<String, Component> components, Map<String, Mapped> map, IntUnaryOperator source) {
         this.pkg = pkg;
         this.dir = dir;
         this.components = components;
         this.map = map;
+        this.source = source;
         pkg.artifacts().stream().filter(a -> a.kind().equals("endpoint")).forEach(a -> endpointFiles.put(a.id().orElseThrow(), a.path()));
     }
 
@@ -144,7 +150,7 @@ final class Migrate {
             FakeRuntime rt = FakeRuntime.create();
             Map<String, Component> components = plugins.components(new ComponentContext(vertx, rt.blobs(), rt.ids(), rt.timer(), rt.clock(), HttpIngress.NONE), false)
                     .stream().collect(Collectors.toMap(Component::scheme, c -> c));
-            Migrate migrate = new Migrate(pkg, options.dir(), components, map);
+            Migrate migrate = new Migrate(pkg, options.dir(), components, map, new SecureRandom()::nextInt);
             migrate.problems.addAll(mapProblems);
             return migrate.run(config, out);
         } finally {
@@ -186,20 +192,26 @@ final class Migrate {
         map.keySet().stream().filter(id -> !pkg.endpointIds().contains(id))
                 .forEach(id -> problems.add("the map of systems names the endpoint '" + id + "', which the package has not"));
         Map<String, String> flowTexts = new TreeMap<>();
+        Map<String, String> idTexts = new TreeMap<>();
         Map<String, String> kept = new TreeMap<>();
         Set<String> moved = new TreeSet<>();
         for (String id : pkg.flowIds()) {
             JsonObject flow = pkg.flows().get(id);
-            if (Package.schemaVersion(flow) != 1) continue;
             Path file = pkg.flowFile(id);
             String path = dir.relativize(file).toString().replace('\\', '/');
-            Optional<String> why = computed(flow);
-            uses(flow);   // a kept flow's endpoints get their systems too, ready for its move
-            if (why.isPresent()) kept.put(path, why.get());
-            else {
-                flowTexts.put(path, flowText(path, Files.readString(file), flow));
-                moved.add(id);
+            String text = Files.readString(file);
+            if (Package.schemaVersion(flow) == 1) {
+                Optional<String> why = computed(flow);
+                uses(flow);   // a kept flow's endpoints get their systems too, ready for its move
+                if (why.isPresent()) kept.put(path, why.get());
+                else {
+                    text = flowText(path, text, flow);
+                    moved.add(id);
+                }
             }
+            String given = withIds(text, source);
+            if (moved.contains(id)) flowTexts.put(path, given);
+            else if (!given.equals(text)) idTexts.put(path, given);
         }
         Map<String, String> testTexts = new TreeMap<>();
         for (Package.Artifact a : pkg.artifacts()) {
@@ -215,6 +227,7 @@ final class Migrate {
         }
         for (Map.Entry<String, String> e : flowTexts.entrySet()) write(dir.resolve(e.getKey()), e.getValue(), out, e.getKey() + ": schemaVersion 2");
         for (Map.Entry<String, String> e : testTexts.entrySet()) write(dir.resolve(e.getKey()), e.getValue(), out, e.getKey() + ": schemaVersion 2");
+        for (Map.Entry<String, String> e : idTexts.entrySet()) write(dir.resolve(e.getKey()), e.getValue(), out, e.getKey() + ": an id for each step");
         kept.forEach((path, why) -> out.println("kept " + path + " at schemaVersion 1: " + why));
         for (Map.Entry<String, SortedMap<String, String>> folder : folders.entrySet()) {
             for (Map.Entry<String, String> file : folder.getValue().entrySet()) {
@@ -406,6 +419,30 @@ final class Migrate {
         return edits.apply();
     }
 
+    /**
+     * {@code text}, a flow file's, with an id from {@link StepIds#fresh} drawn from {@code source} after the {@code type} of each step
+     * of its lists that has none, unique in the file; every other line kept. The same text when every step has an id.
+     */
+    static String withIds(String text, IntUnaryOperator source) {
+        MappingNode root = (MappingNode) new Yaml().compose(new StringReader(text));
+        Set<String> taken = new TreeSet<>();
+        for (Node steps : stepLists(root)) {
+            for (Node step : ((SequenceNode) steps).getValue()) {
+                if (step instanceof MappingNode m && value(m, "id") instanceof ScalarNode id) taken.add(id.getValue());
+            }
+        }
+        Edits edits = new Edits(text);
+        for (Node steps : stepLists(root)) {
+            for (Node step : ((SequenceNode) steps).getValue()) {
+                if (!(step instanceof MappingNode m) || value(m, "id") != null) continue;
+                String id = StepIds.fresh(taken, source);
+                taken.add(id);
+                edits.id(m, id);
+            }
+        }
+        return edits.apply();
+    }
+
     /** The sequences of steps of {@code root}: its {@code steps} and each process's. */
     private static List<Node> stepLists(MappingNode root) {
         List<Node> lists = new ArrayList<>();
@@ -581,6 +618,23 @@ final class Migrate {
             Node key = tuple.getKeyNode();
             String separator = parent.getFlowStyle() == DumperOptions.FlowStyle.FLOW ? ", " : "\n" + " ".repeat(key.getStartMark().getColumn());
             add(key.getStartMark().getIndex(), tuple.getValueNode().getEndMark().getIndex(), entries(entries, separator));
+        }
+
+        /** The entry {@code id: <id>} added to the step {@code step}, after its type, else first, in the step's style. */
+        void id(MappingNode step, String id) {
+            List<NodeTuple> tuples = step.getValue();
+            NodeTuple type = tuples.stream().filter(t -> t.getKeyNode() instanceof ScalarNode k && k.getValue().equals("type")).findFirst().orElse(null);
+            boolean flow = step.getFlowStyle() == DumperOptions.FlowStyle.FLOW;
+            if (tuples.isEmpty()) {
+                add(step.getStartMark().getIndex(), step.getEndMark().getIndex(), "{ id: " + id + " }");
+            } else if (type != null) {
+                int at = type.getValueNode().getEndMark().getIndex();
+                add(at, at, (flow ? ", " : "\n" + " ".repeat(type.getKeyNode().getStartMark().getColumn())) + "id: " + id);
+            } else {
+                Node first = tuples.getFirst().getKeyNode();
+                int at = first.getStartMark().getIndex();
+                add(at, at, "id: " + id + (flow ? ", " : "\n" + " ".repeat(first.getStartMark().getColumn())));
+            }
         }
 
         private static String entries(Map<String, Object> entries, String separator) {

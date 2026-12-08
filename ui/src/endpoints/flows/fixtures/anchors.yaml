@@ -9,11 +9,15 @@ limits: &limits { maxBodyBytes: 1048576 }
 steps:
   - &check
     type: xsd
+    id: a00003
     name: validate
     schema: flows/invoice.xsd
   - <<: *check
+    id: a00004
     name: again
   - type: xslt
+    id: a00001
     stylesheet: !!str flows/invoice-to-partner.xsl
   - type: to
+    id: a00002
     endpoint: partner-domestic

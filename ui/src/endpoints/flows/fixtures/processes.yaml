@@ -8,9 +8,11 @@ delivery: { mode: at-least-once }
 limits: { maxBodyBytes: 1048576 }
 steps:
   - type: process
+    id: a00001
     name: first
     process: enrich
   - type: route
+    id: a00002
     prop: PARTNER
     routes:
       - when: "/Invoice/Currency = 'CZK'"
@@ -19,32 +21,40 @@ steps:
         set: euro
     otherwise: foreign
   - type: to
+    id: a00003
     byProp: PARTNER
     endpoints:
       domestic: partner-domestic
       foreign: partner-foreign
       spare: partner-foreign
   - type: process
+    id: a00004
     name: second
     process: enrich
   - type: to
+    id: a00005
     name: hand-over
     endpoint: order-partner-call
 processes:
   enrich:
     steps:
       - type: extractKey
+        id: a00006
         key: invoiceId
         xpath: /Invoice/Id
       - type: process
+        id: a00007
         process: lines
   lines:
     steps:
       - type: split
+        id: a00008
         xpath: /Invoice/Line
       - type: validate
+        id: a00009
         required: "Amount > 0"
   spare:
     steps:
       - type: xslt
+        id: a00010
         stylesheet: flows/invoice-to-partner.xsl

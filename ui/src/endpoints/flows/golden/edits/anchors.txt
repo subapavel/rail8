@@ -1,15 +1,15 @@
 === add a validate step first
-{"op":"add","path":["steps",0],"value":{"type":"validate","name":"validate-2","required":"Amount > 0"}}
+{"op":"add","path":["steps",0],"value":{"type":"validate","id":"naaaaa","required":"Amount > 0"}}
 @@ line 10
 +  - type: validate
-+    name: validate-2
++    id: naaaaa
 +    required: Amount > 0
 
 === add a to step last
-{"op":"add","path":["steps",4],"value":{"type":"to","name":"to-2","endpoint":"partner-domestic"}}
-@@ line 20
+{"op":"add","path":["steps",4],"value":{"type":"to","id":"naaaaa","endpoint":"partner-domestic"}}
+@@ line 24
 +  - type: to
-+    name: to-2
++    id: naaaaa
 +    endpoint: partner-domestic
 
 === delete the first step
@@ -20,9 +20,11 @@ refused: steps[0] holds an anchor (&check), which the editor does not change
 {"op":"move","from":["steps",3],"path":["steps",0]}
 @@ line 10
 +  - type: to
++    id: a00002
 +    endpoint: partner-domestic
-@@ line 18
+@@ line 21
 -  - type: to
+-    id: a00002
 -    endpoint: partner-domestic
 
 === move the first step last

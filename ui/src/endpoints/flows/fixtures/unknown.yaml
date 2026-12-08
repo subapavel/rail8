@@ -9,16 +9,21 @@ delivery: { mode: sync }
 limits: { maxBodyBytes: 1048576 }
 steps:
   - type: xsd
+    id: a00001
     schema: flows/invoice.xsd
     strict: true
   - type: mapping
+    id: a00002
     mapping: flows/invoice.mapping.json
     extra: 1
   - type: sign
+    id: a00003
     key: partner
   - type: filter
+    id: a00004
     when: "/Invoice/Total > 0"
     mood: hopeful
   - type: to
+    id: a00005
     endpoint: nowhere
     note: kept

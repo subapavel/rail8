@@ -24,7 +24,7 @@ class FlowScheduleSchemaTest {
                 delivery: { mode: at-least-once }
                 limits: { maxBodyBytes: 1024 }
                 steps:
-                  - { type: to, name: out, adapter: partner, connection: acme/erp/rest }
+                  - { type: to, id: a00001, name: out, adapter: partner, connection: acme/erp/rest }
                 """.formatted(schedule)));
     }
 
@@ -74,7 +74,7 @@ class FlowScheduleSchemaTest {
                 delivery: { mode: sync }
                 limits: { maxBodyBytes: 1024 }
                 steps:
-                  - { type: to, name: out, adapter: partner, connection: acme/erp/rest }
+                  - { type: to, id: a00002, name: out, adapter: partner, connection: acme/erp/rest }
                 """));
         assertTrue(r.valid(), r.toString());
     }

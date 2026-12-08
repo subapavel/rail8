@@ -369,7 +369,7 @@ class ValidateCommandTest {
                 delivery: { mode: sync }
                 limits: { maxBodyBytes: 65536 }
                 steps:
-                  - { type: to, name: send, adapter: http, connection: acme/erp/rest, settings: { path: /orders } }
+                  - { type: to, id: a00002, name: send, adapter: http, connection: acme/erp/rest, settings: { path: /orders } }
                 """);
         DepsFixture.lock(invoice, common);
 
@@ -518,7 +518,7 @@ class ValidateCommandTest {
     static void calling(Path dir, String id, String from, String to) throws java.io.IOException {
         Files.createDirectories(dir.resolve("flows"));
         Files.writeString(dir.resolve("flows/" + id + ".yaml"), "schemaVersion: 1\nkind: flow\ntitle: Flow " + id + "\nid: " + id + "\nversion: 1.0.0\nfrom:\n  endpoint: " + from
-                + "\ndelivery:\n  mode: sync\nlimits:\n  maxBodyBytes: 4096\nsteps:\n  - type: to\n    name: call\n    endpoint: " + to + "\n");
+                + "\ndelivery:\n  mode: sync\nlimits:\n  maxBodyBytes: 4096\nsteps:\n  - type: to\n    id: a00001\n    name: call\n    endpoint: " + to + "\n");
     }
 
     /** order -> ubl -> common: ubl's own lock, as its pinned commit holds it, is followed and the closure held leaves first (common, then ubl), exit 0. */

@@ -8,4 +8,4 @@ from: { endpoint: e }
 delivery: { mode: sync }
 limits: { maxBodyBytes: 10 }
 forwardHeaders: [X-A, X-A]
-steps: [ { type: to, name: out, endpoint: e } ]
+steps: [ { type: to, id: a00001, name: out, endpoint: e } ]

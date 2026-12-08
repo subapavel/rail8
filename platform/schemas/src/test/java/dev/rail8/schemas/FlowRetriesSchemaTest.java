@@ -25,7 +25,7 @@ class FlowRetriesSchemaTest {
                 delivery: { mode: at-least-once, retries: %s }
                 limits: { maxBodyBytes: 1024 }
                 steps:
-                  - { type: to, name: out, endpoint: partner }
+                  - { type: to, id: a00001, name: out, endpoint: partner }
                 """.formatted(retries)));
     }
 

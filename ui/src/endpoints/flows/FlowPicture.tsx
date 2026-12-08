@@ -16,7 +16,7 @@ import { FlowsError, type FlowsApi, type StoredFlow } from './api';
 import { canvasGraph } from './canvasGraph';
 import { edit, EditRefused, follow, type Op } from './edit';
 import { readFlow } from './flowYaml';
-import { addProcess, addStep, callable, insertPlace, callOf, callsOf, deleteProcess, deleteStep, moveStep, moveToList, namedCall, renameProcess, stepListsOf } from './ops';
+import { addProcess, addStep, callable, insertPlace, callOf, callsOf, deleteProcess, deleteStep, moveStep, moveToList, namedCall, renameProcess, repairIds, stepListsOf } from './ops';
 import type { SimulationRange } from './simulationRange';
 import { BUILT_IN, NAMED_TO } from './steps';
 import type { FlowIngress, FlowNode, FlowProblem, Path, ServedSteps, ServedSystems } from './types';
@@ -314,6 +314,21 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
     return true;
   };
 
+  /**
+   * Starts editing the file: a step that has no id of its own, or has the id of a step before it in the file, gets a new
+   * one first, as a change the person saves or undoes.
+   */
+  const startEditing = () => {
+    let text = file.text;
+    try {
+      const ops = repairIds(value);
+      if (ops.length > 0) text = edit(file.text, ...ops);
+    } catch (failed) {
+      if (!(failed instanceof EditRefused)) throw failed;
+    }
+    setWork({ text, undo: text === file.text ? [] : [{ text: file.text, movedStep: false }], key: null });
+  };
+
   const undo = () => {
     const last = work?.undo.at(-1);
     if (work === null || last === undefined) return;
@@ -482,7 +497,7 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
                 {t('endpoints.refresh')}
               </Button>
               {canEdit && (
-                <Button size="small" type="primary" icon={<EditOutlined aria-hidden />} disabled={steps === undefined || readFor !== asked} onClick={() => setWork({ text: file.text, undo: [], key: null })}>
+                <Button size="small" type="primary" icon={<EditOutlined aria-hidden />} disabled={steps === undefined || readFor !== asked} onClick={startEditing}>
                   {t('endpoints.form.edit')}
                 </Button>
               )}

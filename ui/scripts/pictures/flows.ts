@@ -41,21 +41,25 @@ delivery: { mode: sync }
 limits: { maxBodyBytes: 1048576 }
 steps:
   - type: xsd
+    id: a00001
     name: validate
     schema: schemas/order.xsd
   - type: route
+    id: a00002
     prop: PARTNER
     routes:
       - when: "/Order/Currency = 'CZK'"
         set: domestic
     otherwise: foreign
   - type: to
+    id: a00003
     name: partner
     byProp: PARTNER
     endpoints:
       domestic: partner-domestic
       foreign: partner-foreign
   - type: to
+    id: a00004
     name: erp
     endpoint: erp-out
 `;
@@ -68,6 +72,7 @@ from: { endpoint: orders-in }
 delivery: { mode: at-least-once }
 steps:
   - type: to
+    id: a00005
     endpoint: partner-foreign
 `;
 /** A flow of schemaVersion 2: it polls the billing system's SFTP server and sends to the partner's ERP by connection. */
@@ -85,10 +90,11 @@ delivery: { mode: at-least-once }
 limits: { maxBodyBytes: 1048576 }
 steps:
   - type: extractKey
-    name: extractKey
+    id: a00006
     key: invoiceId
     xpath: /Invoice/Id
   - type: to
+    id: a00007
     name: partner
     retryable: true
     adapter: http

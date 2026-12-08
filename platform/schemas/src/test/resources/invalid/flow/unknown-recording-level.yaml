@@ -8,4 +8,4 @@ from: { endpoint: e }
 delivery: { mode: sync }
 recording: { level: verbose }
 limits: { maxBodyBytes: 10 }
-steps: [ { type: to, name: out, endpoint: e } ]
+steps: [ { type: to, id: a00001, name: out, endpoint: e } ]

@@ -365,7 +365,7 @@ class NodeTakeoverLedgerIT {
                 .put("delivery", new JsonObject().put("mode", "at-least-once").put("timeout", "5m"))
                 .put("recording", new JsonObject().put("level", "all").put("payload", "metadata-only"))
                 .put("limits", new JsonObject().put("maxBodyBytes", 65536).put("maxInFlight", maxInFlight))
-                .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("name", "partner").put("endpoint", "partner"))));
+                .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("id", "a00001").put("name", "partner").put("endpoint", "partner"))));
         Map<String, byte[]> bytes = new TreeMap<>();
         files.forEach((path, doc) -> bytes.put(path, doc.encodePrettily().getBytes(StandardCharsets.UTF_8)));   // JSON is YAML
         return bytes;

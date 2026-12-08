@@ -7,4 +7,4 @@ version: 1.0.0
 from: { endpoint: e }
 delivery: { mode: sync }
 limits: { maxBodyBytes: 10 }
-steps: [ { type: xsd, name: v } ]
+steps: [ { type: xsd, id: a00001, name: v } ]

@@ -199,13 +199,13 @@ describe('view of a file it cannot draw', () => {
   });
 
   it(`draws no flow of more than ${MAX_NODES} nodes`, () => {
-    const steps = Array.from({ length: MAX_NODES }, (_, i) => ({ type: 'xsd', name: `s${i}`, schema: 'flows/invoice.xsd' }));
+    const steps = Array.from({ length: MAX_NODES }, (_, i) => ({ type: 'xsd', id: `s${String(i).padStart(5, '0')}`, name: `s${i}`, schema: 'flows/invoice.xsd' }));
     const drawn = view(stringify({ schemaVersion: 1, kind: 'flow', title: 'Big', id: 'big', version: '0.1.0', from: { endpoint: 'http-in' }, delivery: { mode: 'sync' }, limits: { maxBodyBytes: 1024 }, steps }), demo, en);
     expect(drawn).toMatchObject({ readable: false, nodes: [], problems: [{ path: [], message: `the flow would be drawn with ${MAX_NODES + 2} nodes, more than the ${MAX_NODES} the editor draws` }] });
   });
 
   it('draws a file of another schemaVersion, with the problem', () => {
-    const drawn = view('schemaVersion: 3\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - type: to\n    endpoint: partner-domestic\n', demo, en);
+    const drawn = view('schemaVersion: 3\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - type: to\n    id: a00003\n    endpoint: partner-domestic\n', demo, en);
     expect(drawn.readable).toBe(true);
     expect(drawn.problems).toEqual([{ path: ['schemaVersion'], message: 'schemaVersion is 3, not 1 or 2: the editor shows this flow read-only' }]);
     expect(drawn.readOnly).toBe('schemaVersion is 3, not 1 or 2');
@@ -230,16 +230,16 @@ describe('view of a file it cannot draw', () => {
   it('draws a sender of schemaVersion 2 without a connection by its adapter and address, and finds what is wrong in it', () => {
     const flow = (from: string, to: string) =>
       `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - ${to}\n`;
-    const direct = view(flow('{ adapter: direct, settings: { address: /orders } }', '{ type: to, adapter: http, connection: acme/erp/rest }'), demo, en);
+    const direct = view(flow('{ adapter: direct, settings: { address: /orders } }', '{ type: to, id: a00013, adapter: http, connection: acme/erp/rest }'), demo, en);
     expect(direct.problems).toEqual([]);
     expect(direct.nodes.find((n) => n.id === '/from')).toMatchObject({ label: 'Direct call', detail: 'Direct call · /orders' });
-    const wrong = view(flow('{ connection: Billing }', '{ type: to, connection: acme/erp/rest }'), demo, en);
+    const wrong = view(flow('{ connection: Billing }', '{ type: to, id: a00014, connection: acme/erp/rest }'), demo, en);
     expect(wrong.problems.map((p) => pointer(p.path))).toEqual(['/from/adapter', '/from/connection', '/steps/0/adapter']);
   });
 
   it("requires a sender's schedule exactly when the node says its adapter receives in rounds", () => {
     const flow = (from: string) =>
-      `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: at-most-once }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, adapter: http, connection: acme/erp/rest }\n`;
+      `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: at-most-once }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, id: a00015, adapter: http, connection: acme/erp/rest }\n`;
     const names = new Map([...NAMES, ['tick', { title: 'Tick', titleKey: 'tick.title' }], ['feed', { title: null, titleKey: null }]]);
     const ingress = { names, environment: 'dev', httpOrigin: null, prefixes: {}, modes: { tick: 'rounds', feed: 'connection', http: 'listens', legacy: null } as const };
     const problems = (from: string, context: FlowContext = { ...demo, ingress }) => view(flow(from), context, en).problems;
@@ -260,7 +260,7 @@ describe('view of a file it cannot draw', () => {
 
   it("shows the sender's schedule unless the node says its adapter does not receive in rounds and the flow sets none", () => {
     const flow = (from: string) =>
-      `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: at-most-once }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, adapter: http, connection: acme/erp/rest }\n`;
+      `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: ${from}\ndelivery: { mode: at-most-once }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, id: a00016, adapter: http, connection: acme/erp/rest }\n`;
     const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: { tick: 'rounds', http: 'listens' } as const };
     const every = (from: string, context: FlowContext = { ...demo, ingress }) => view(flow(from), context, en).settings!.settings.fields.find((f) => f.name === 'from.schedule.every');
     expect(every('{ adapter: tick }')).toMatchObject({ type: 'text', label: { id: 'flows.field.flow.fromScheduleEvery' } });
@@ -276,7 +276,7 @@ describe('view of a file it cannot draw', () => {
 
   it("offers the environment's connections by name, each with its state in the environment, and names one it lacks in words, never by its key", () => {
     const flow = (to: string) =>
-      `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { adapter: sftp, connection: billing/sftp }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, name: a, adapter: http, connection: ${to} }\n`;
+      `schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { adapter: sftp, connection: billing/sftp }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, id: a00040, name: a, adapter: http, connection: ${to} }\n`;
     const systems = [
       { key: 'acme/erp', name: 'ERP', party: { key: 'acme', name: 'ACME' }, connections: [{ key: 'acme/erp/rest', name: 'Invoices', adapter: 'http', state: 'set' }] },
       { key: 'shop', name: 'Shop', party: null, connections: [{ key: 'shop/rest', name: 'Orders', adapter: 'http', state: 'stopped' }, { key: 'shop/old', name: 'Old API', adapter: 'http', state: 'gone' }] },
@@ -320,32 +320,32 @@ describe('view of a file it cannot draw', () => {
       { key: 'acme/erp', name: 'erp', party: { key: 'acme', name: 'acme' }, instanceName: null, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http', state: 'set', flows: [] }] },
     ];
     const problems = (from: string, to: string, context: FlowContext = { ...demo, ingress, systems }) => view(flow(from, to), context, en).problems;
-    expect(problems('{ adapter: sftp, connection: billing/sftp }', '{ type: to, adapter: http, connection: acme/erp/rest }')).toEqual([]);
-    expect(problems('{ adapter: http, connection: billing/sftp }', '{ type: to, adapter: sftp, connection: acme/erp/rest }')).toEqual([
+    expect(problems('{ adapter: sftp, connection: billing/sftp }', '{ type: to, id: a00017, adapter: http, connection: acme/erp/rest }')).toEqual([]);
+    expect(problems('{ adapter: http, connection: billing/sftp }', '{ type: to, id: a00018, adapter: sftp, connection: acme/erp/rest }')).toEqual([
       { path: ['from', 'connection'], message: "the connection Billing › Invoice drop is one of the adapter 'SFTP', not of 'HTTP'" },
       { path: ['steps', 0, 'connection'], message: "the connection erp (acme) › rest is one of the adapter 'HTTP', not of 'SFTP'" },
     ]);
-    expect(problems('{ adapter: direct, settings: { address: /x } }', '{ type: to, adapter: ftp }')).toEqual([
+    expect(problems('{ adapter: direct, settings: { address: /x } }', '{ type: to, id: a00019, adapter: ftp }')).toEqual([
       { path: ['from', 'adapter'], message: "the adapter 'Direct call' does not receive messages: it cannot be the sender" },
       { path: ['steps', 0, 'adapter'], message: 'the node does not have this adapter' },
     ]);
-    expect(problems('{ adapter: direct, settings: { address: /x } }', '{ type: to, adapter: ftp }', { ...demo, systems }), 'without the node').toEqual([]);
-    expect(problems('{ adapter: Sftp }', '{ type: to, adapter: FTP }').map((p) => pointer(p.path)), 'an adapter that is no adapter name has that one problem').toEqual(['/from/adapter', '/steps/0/adapter']);
-    expect(problems('{ adapter: http, connection: billing/sftp }', '{ type: to, adapter: sftp, connection: acme/erp/rest }', { ...demo, ingress }), 'while the connections are unread').toEqual([]);
-    expect(problems('{ adapter: http, connection: elsewhere/x }', '{ type: to, adapter: http }'), 'a connection the environment does not hold').toEqual([]);
+    expect(problems('{ adapter: direct, settings: { address: /x } }', '{ type: to, id: a00020, adapter: ftp }', { ...demo, systems }), 'without the node').toEqual([]);
+    expect(problems('{ adapter: Sftp }', '{ type: to, id: a00021, adapter: FTP }').map((p) => pointer(p.path)), 'an adapter that is no adapter name has that one problem').toEqual(['/from/adapter', '/steps/0/adapter']);
+    expect(problems('{ adapter: http, connection: billing/sftp }', '{ type: to, id: a00022, adapter: sftp, connection: acme/erp/rest }', { ...demo, ingress }), 'while the connections are unread').toEqual([]);
+    expect(problems('{ adapter: http, connection: elsewhere/x }', '{ type: to, id: a00023, adapter: http }'), 'a connection the environment does not hold').toEqual([]);
     const names = new Map([...NAMES, ['mail', { title: 'Mail', titleKey: 'mail.title' }]]);
     const outOnly = { ...demo, ingress: { ...ingress, adapters: { in: ['http'], out: ['http', 'mail'] }, names }, systems };
-    expect(problems('{ adapter: mail }', '{ type: to, adapter: http, connection: acme/erp/rest }', outOnly)).toEqual([
+    expect(problems('{ adapter: mail }', '{ type: to, id: a00024, adapter: http, connection: acme/erp/rest }', outOnly)).toEqual([
       { path: ['from', 'adapter'], message: "the adapter 'Mail' does not receive messages: it cannot be the sender" },
     ]);
     const inOnly = { ...demo, ingress: { ...ingress, adapters: { in: ['http', 'mail'], out: ['http'] }, names }, systems };
-    expect(problems('{ adapter: http }', '{ type: to, adapter: mail }', inOnly)).toEqual([
+    expect(problems('{ adapter: http }', '{ type: to, id: a00025, adapter: mail }', inOnly)).toEqual([
       { path: ['steps', 0, 'adapter'], message: "the adapter 'Mail' does not send messages: a step cannot send with it" },
     ]);
   });
 
   it('draws a call of schemaVersion 2 to an address no flow serves, with the problem', () => {
-    const text = 'schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { adapter: http }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, adapter: direct, settings: { address: /nowhere } }\n';
+    const text = 'schemaVersion: 2\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { adapter: http }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - { type: to, id: a00041, adapter: direct, settings: { address: /nowhere } }\n';
     expect(view(text, demo, en).problems).toEqual([{ path: ['steps', 0], message: 'no flow serves the direct address /nowhere' }]);
   });
 
@@ -361,7 +361,7 @@ describe('view of a file it cannot draw', () => {
     ['title: "Orders\\u200Bin"\n', 'The title holds a control or format character'],
     [`title: ${'x'.repeat(101)}\n`, 'The title is longer than 100 characters'],
   ])('draws a flow whose title is %j, with the problem at its title', (title, message) => {
-    const drawn = view(`schemaVersion: 1\nkind: flow\n${title}id: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - type: to\n    endpoint: partner-domestic\n`, demo, en);
+    const drawn = view(`schemaVersion: 1\nkind: flow\n${title}id: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - type: to\n    id: a00004\n    endpoint: partner-domestic\n`, demo, en);
     expect(drawn.readable).toBe(true);
     expect(drawn.problems).toEqual([{ path: ['title'], message }]);
   });
@@ -381,8 +381,45 @@ describe('the rules of names and processes, shared with the node', () => {
   it.each(cases)('$name', ({ steps, processes, problems }) => {
     const text = stringify({ schemaVersion: 1, kind: 'flow', title: 'Cases', id: 'cases', version: '0.1.0', from: { endpoint: 'in' }, delivery: { mode: 'sync' }, limits: { maxBodyBytes: 1024 }, steps, ...(processes === undefined ? {} : { processes }) });
     const order = (p: { path: readonly (string | number)[] }) => pointer(p.path);
-    const found = view(text, context, en).problems;
+    const found = view(text, context, en).problems.filter((p) => p.warning !== true);
     expect([...found].sort((a, b) => order(a).localeCompare(order(b)))).toEqual([...problems].sort((a, b) => order(a).localeCompare(order(b))));
+  });
+});
+
+describe('the names of steps', () => {
+  const flow = (steps: string, processes = '') =>
+    `schemaVersion: 1\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n${steps}${processes}`;
+
+  it('warns of a name two steps of the flow have, in its list or in a process, and never refuses it', () => {
+    const drawn = view(
+      flow('  - { type: to, id: a00001, name: Send to ERP, endpoint: partner-domestic }\n  - { type: process, id: a00002, process: p }\n', 'processes:\n  p:\n    steps:\n      - { type: to, id: a00003, name: Send to ERP, endpoint: partner-domestic }\n'),
+      demo,
+      en,
+    );
+    expect(drawn.problems).toEqual([
+      { path: ['processes', 'p', 'steps', 0, 'name'], message: 'Another step of the flow has this name too', warning: true },
+      { path: ['steps', 0, 'name'], message: 'Another step of the flow has this name too', warning: true },
+    ]);
+  });
+
+  it('labels a step by its name, an unnamed call by its process, and another unnamed step by its kind, never by its type or id', () => {
+    const drawn = view(flow('  - { type: xsd, id: a00001, schema: flows/invoice.xsd }\n  - { type: xsd, id: a00002, name: Check the invoice, schema: flows/invoice.xsd }\n  - { type: process, id: a00003, process: p }\n', 'processes:\n  p:\n    steps:\n      - { type: to, id: a00004, endpoint: partner-domestic }\n'), demo, en);
+    const label = (id: string) => drawn.nodes.find((n) => n.id === id)?.label;
+    expect([label('/steps/0'), label('/steps/1'), label('/steps/2'), label('/processes/p/steps/0')]).toEqual(['XSD validation', 'Check the invoice', 'p', 'Send to an endpoint']);
+  });
+
+  it('labels an unnamed step that sends by an adapter by the title of the adapter', () => {
+    const text = flow('  - { type: to, id: a00001, adapter: http, connection: acme/erp/rest }\n').replace('schemaVersion: 1', 'schemaVersion: 2').replace('{ endpoint: http-in }', '{ adapter: http, settings: { address: /in } }');
+    const drawn = view(text, { ...demo, ingress: { ...NAMING, adapters: { in: ['http'], out: ['http'] } } }, en);
+    expect(drawn.nodes.find((n) => n.id === '/steps/0')?.label).toBe('Send with HTTP');
+  });
+
+  it.each([
+    ["''", 'must not be empty'],
+    ['"Send\\u200Bnow"', 'The name holds a control or format character'],
+  ])('refuses the name %s', (name, message) => {
+    const drawn = view(flow(`  - { type: xsd, id: a00001, name: ${name}, schema: flows/invoice.xsd }\n`), demo, en);
+    expect(drawn.problems).toEqual([{ path: ['steps', 0, 'name'], message }]);
   });
 });
 
@@ -406,6 +443,7 @@ delivery: { mode: sync }
 limits: { maxBodyBytes: 1048576 }
 steps:
   - type: choose
+    id: a00001
     when:
       - test: "/Invoice/Currency = 'CZK'"
         steps:
@@ -418,12 +456,13 @@ steps:
           - type: to
             endpoint: partner-foreign
   - type: to
+    id: a00002
     endpoint: partner-domestic
 `;
 
   it('places a problem in the innermost step it is in', () => {
     const drawn = view(text, demo, en, types);
-    expect(problemPlace(drawn, ['steps', 0, 'when', 1, 'steps', 0, 'endpoint'], en)).toBe('Step to, Endpoint');
+    expect(problemPlace(drawn, ['steps', 0, 'when', 1, 'steps', 0, 'endpoint'], en)).toBe('Step Send to an endpoint, Endpoint');
     expect(problemPlace(drawn, ['steps', 0, 'prop'], en)).toBe('Step choose, prop');
   });
 
@@ -437,15 +476,13 @@ steps:
     expect(drawn.edges.filter((e) => e.target === '/steps/1').map((e) => e.source)).toEqual(['/steps/0/when/0/steps#end', '/steps/0/when/1/steps#end']);
   });
 
-  it('applies the rules of names to each list on its own', () => {
-    expect(view(text, demo, en, types).problems).toEqual([
-      { path: ['steps', 0, 'when', 0, 'steps', 1], message: "has no name, and its default 'xsd' is the name of another step in its list too: step names are unique in a list" },
-    ]);
+  it('asks no id of a step inside a step', () => {
+    expect(view(text, demo, en, types).problems).toEqual([]);
   });
 });
 
 describe('where messages arrive', () => {
-  const flow = 'schemaVersion: 1\nkind: flow\ntitle: X\nid: invoice\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nsteps:\n  - type: log\n';
+  const flow = 'schemaVersion: 1\nkind: flow\ntitle: X\nid: invoice\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nsteps:\n  - type: log\n    id: a00005\n';
   const httpIn = { id: 'http-in', path: 'demo/endpoints/http-in.yaml', scheme: 'http', direction: 'in' as const, address: '/in' };
   const ingress = { names: NAMES, environment: 'dev', httpOrigin: 'http://localhost:8080', prefixes: { http: '/http' }, modes: {} };
   const from = (context: Partial<FlowContext>) => view(flow, { ...demo, ...context }, en).nodes.find((n) => n.kind === 'from')?.detail;
@@ -478,13 +515,13 @@ describe('names, never paths', () => {
   const named = readFileSync(join(fixtures, 'named.yaml'), 'utf8');
 
   it('names a list of steps written on one line by what holds it: the flow, a process or a step', () => {
-    expect(view(flow(' [ { type: to, endpoint: partner-domestic } ]\n'), demo, en).readOnly).toBe('the steps of the flow are written on one line ([ … ])');
-    const process = flow('\n  - { type: process, process: enrich }\n', 'processes:\n  enrich:\n    steps: [ { type: to, endpoint: partner-domestic } ]\n');
+    expect(view(flow(' [ { type: to, id: a00026, endpoint: partner-domestic } ]\n'), demo, en).readOnly).toBe('the steps of the flow are written on one line ([ … ])');
+    const process = flow('\n  - { type: process, id: a00027, process: enrich }\n', 'processes:\n  enrich:\n    steps: [ { type: to, id: a00028, endpoint: partner-domestic } ]\n');
     expect(view(process, demo, en).readOnly).toBe('the steps of the process enrich are written on one line ([ … ])');
     const types: Record<string, StepType> = { ...BUILT_IN, choose: { fields: [], stepLists: [['when', '*', 'steps']] } };
-    const inside = flow('\n  - type: choose\n    name: pick\n    when:\n      - steps: [ { type: to, endpoint: partner-domestic } ]\n');
+    const inside = flow('\n  - type: choose\n    id: a00006\n    name: pick\n    when:\n      - steps: [ { type: to, id: a00029, endpoint: partner-domestic } ]\n');
     expect(view(inside, demo, en, types).readOnly).toBe('the steps inside the step pick are written on one line ([ … ])');
-    const deeper = flow('\n  - type: choose\n    name: outer\n    when:\n      - steps:\n          - type: choose\n            name: inner\n            when:\n              - steps: [ { type: to, endpoint: partner-domestic } ]\n');
+    const deeper = flow('\n  - type: choose\n    id: a00007\n    name: outer\n    when:\n      - steps:\n          - type: choose\n            id: a00008\n            name: inner\n            when:\n              - steps: [ { type: to, id: a00030, endpoint: partner-domestic } ]\n');
     expect(view(deeper, demo, en, types).readOnly).toBe('the steps inside the step inner are written on one line ([ … ])');
   });
 
@@ -499,8 +536,8 @@ describe('names, never paths', () => {
 
   it('places a problem in the step, the process or the flow it is in, by name, with the field it is in', () => {
     const text = flow(
-      '\n  - type: process\n    process: enrich\n  - type: route\n    prop: P\n    routes:\n      - when: a\n        set: b\n',
-      'processes:\n  enrich:\n    steps:\n      - type: to\n        name: partner\n        byProp: P\n        endpoints: { a: partner-domestic }\n',
+      '\n  - type: process\n    id: a00009\n    process: enrich\n  - type: route\n    id: a00010\n    prop: P\n    routes:\n      - when: a\n        set: b\n',
+      'processes:\n  enrich:\n    steps:\n      - type: to\n        id: a00011\n        name: partner\n        byProp: P\n        endpoints: { a: partner-domestic }\n',
     );
     const drawn = view(text, demo, en);
     const place = (path: Path) => problemPlace(drawn, path, en);
@@ -511,12 +548,12 @@ describe('names, never paths', () => {
     expect(place(['from'])).toBe('Flow, Sender');
     expect(place(['steps'])).toBe('Flow, Steps');
     expect(place(['steps', 0])).toBe('Step enrich');
-    expect(place(['steps', 1, 'name'])).toBe('Step route, Name');
-    expect(place(['steps', 1, 'routes', 0, 'when'])).toBe('Step route, Rules');
+    expect(place(['steps', 1, 'name'])).toBe('Step Route, Name');
+    expect(place(['steps', 1, 'routes', 0, 'when'])).toBe('Step Route, Rules');
     expect(place(['processes', 'enrich', 'steps', 0, 'endpoints', 'a'])).toBe('Step partner, Endpoints by value');
     expect(place(['processes', 'enrich', 'steps'])).toBe('Process enrich');
     expect(place(['processes', 'gone'])).toBe('Process gone');
-    expect(place(['steps', 1, 'recording'])).toBe('Step route, Recording');
+    expect(place(['steps', 1, 'recording'])).toBe('Step Route, Recording');
     expect(place(['delivery', 'colour'])).toBe('Flow, Delivery');
     expect(place(['colour', 'red'])).toBe('Flow, colour.red');
     // a field is named by its label when it has one, as the form names it
@@ -525,7 +562,7 @@ describe('names, never paths', () => {
   });
 
   it("keeps the flow's id out of its settings form, and checks it all the same", () => {
-    const drawn = view(flow('\n  - type: to\n    endpoint: partner-domestic\n').replace('id: x', 'id: X'), demo, en);
+    const drawn = view(flow('\n  - type: to\n    id: a00012\n    endpoint: partner-domestic\n').replace('id: x', 'id: X'), demo, en);
     expect(drawn.settings!.settings.fields.find((f) => f.name === 'id')).toMatchObject({ hidden: true });
     expect(drawn.problems).toEqual([{ path: ['id'], message: 'Start with a small letter, then use only small letters, digits and -.' }]);
   });
@@ -616,7 +653,7 @@ describe("the settings of a sender's and a receiver's adapter", () => {
   it("shows the adapter's texts in the UI's language, in English where they have none", () => {
     const cs = textsIn('cs');
     const adapterTexts = { language: 'cs', bundles: new Map([['sftp', { 'sftp.field.dir.label': 'Adresář', 'sftp.field.afterSuccess.choice.delete': 'Smazat' }]]) };
-    const text = flow('{ adapter: sftp, connection: billing/sftp }', '{ type: to, adapter: http, connection: acme/erp/rest }');
+    const text = flow('{ adapter: sftp, connection: billing/sftp }', '{ type: to, id: a00031, adapter: http, connection: acme/erp/rest }');
     const field = (drawn: FlowView, name: string) => fieldsOf(drawn, null).find((f) => f.name === name);
     const translated = view(text, { ...context, adapterTexts }, cs);
     expect(field(translated, 'from.settings.dir')).toMatchObject({ label: 'Adresář', help: 'The directory polled; none: the login directory.' });
@@ -625,18 +662,18 @@ describe("the settings of a sender's and a receiver's adapter", () => {
   });
 
   it('keeps the raw settings while the forms are unread, for an adapter the node does not describe, or one whose flow form describes nothing', () => {
-    const text = flow('{ adapter: sftp, connection: billing/sftp, settings: { dir: /inbox } }', '{ type: to, adapter: http, connection: acme/erp/rest, settings: { path: /x } }');
+    const text = flow('{ adapter: sftp, connection: billing/sftp, settings: { dir: /inbox } }', '{ type: to, id: a00042, adapter: http, connection: acme/erp/rest, settings: { path: /x } }');
     const raw = (drawn: FlowView) => [shownOf(drawn, null).filter((n) => n.startsWith('from.settings')), shownOf(drawn, '/steps/0').filter((n) => n.startsWith('settings'))];
     expect(raw(view(text, demo, en)), 'without the node').toEqual([['from.settings'], ['settings']]);
     expect(raw(view(text, { ...demo, ingress: { ...ingress, forms: { sftp: SFTP_FORMS } } }, en)), 'an adapter the node does not describe').toEqual([['from.settings.dir', 'from.settings.glob', 'from.settings.maxFilesPerPoll', 'from.settings.minAgeMs', 'from.settings.afterSuccess', 'from.settings.errorDir'], ['settings']]);
     const undescribed = { ...HTTP_FORMS, described: { connection: true, flow: false }, flow: [] };
     expect(raw(view(text, { ...demo, ingress: { ...ingress, forms: { ...forms, http: undescribed } } }, en))[1], 'a flow form that describes nothing').toEqual(['settings']);
-    expect(raw(view(flow('{ adapter: sftp, settings: inbox }', '{ type: to, adapter: http }'), context, en))[0], 'settings that are no mapping').toEqual(['from.settings']);
+    expect(raw(view(flow('{ adapter: sftp, settings: inbox }', '{ type: to, id: a00032, adapter: http }'), context, en))[0], 'settings that are no mapping').toEqual(['from.settings']);
     expect(view(text, demo, en).problems).toEqual([]);
   });
 
   it('keeps the keys no field describes apart, each with its problem, and judges the fields and the rules of the form', () => {
-    const drawn = view(flow('{ adapter: http, settings: { adress: /orders } }', '{ type: to, adapter: http, connection: acme/erp/rest, settings: { path: orders, address: /x } }'), context, en);
+    const drawn = view(flow('{ adapter: http, settings: { adress: /orders } }', '{ type: to, id: a00043, adapter: http, connection: acme/erp/rest, settings: { path: orders, address: /x } }'), context, en);
     expect(drawn.problems).toEqual([
       { path: ['from', 'settings', 'address'], message: 'is required' },
       { path: ['from', 'settings', 'adress'], message: "a sender with the adapter 'HTTP' takes no such setting" },
@@ -647,7 +684,7 @@ describe("the settings of a sender's and a receiver's adapter", () => {
     expect(drawn.nodes.find((n) => n.id === '/steps/0')!.form!.strays).toEqual({ path: ['steps', 0, 'settings'], values: { address: '/x' } });
     expect(problemPlace(drawn, ['from', 'settings', 'adress'], en)).toBe('Flow, Sender settings');
 
-    const sftp = (settings: string) => view(flow(`{ adapter: sftp, connection: billing/sftp, settings: ${settings} }`, '{ type: to, adapter: http, connection: acme/erp/rest }'), context, en);
+    const sftp = (settings: string) => view(flow(`{ adapter: sftp, connection: billing/sftp, settings: ${settings} }`, '{ type: to, id: a00033, adapter: http, connection: acme/erp/rest }'), context, en);
     expect(sftp('{ maxFilesPerPoll: many, afterSuccess: keep }').problems.map((p) => pointer(p.path))).toEqual(['/from/settings/maxFilesPerPoll', '/from/settings/afterSuccess']);
     const moving = sftp('{ afterSuccess: move }');
     expect(moving.problems).toEqual([{ path: ['from', 'settings', 'moveTo'], message: 'is required' }]);
@@ -661,9 +698,9 @@ describe("the settings of a sender's and a receiver's adapter", () => {
       rules: [{ kind: 'exactlyOne', fields: ['address', 'flow'] }],
     };
     const rules = (to: string) => view(flow('{ adapter: http, settings: { address: /in } }', to), { ...demo, ingress: { ...ingress, forms: { ...forms, direct: ruled } } }, en).problems;
-    expect(rules('{ type: to, adapter: direct, settings: { address: /orders/partner, flow: order-partner } }')).toEqual([{ path: ['steps', 0, 'settings'], message: 'set exactly one of Address or Flow' }]);
-    expect(rules('{ type: to, adapter: direct, settings: { flow: order-partner } }').map((p) => pointer(p.path))).toEqual(['/steps/0/settings/address']);
-    expect(rules('{ type: to, adapter: direct }')).toContainEqual({ path: ['steps', 0, 'settings'], message: 'set exactly one of Address or Flow' });
+    expect(rules('{ type: to, id: a00044, adapter: direct, settings: { address: /orders/partner, flow: order-partner } }')).toEqual([{ path: ['steps', 0, 'settings'], message: 'set exactly one of Address or Flow' }]);
+    expect(rules('{ type: to, id: a00045, adapter: direct, settings: { flow: order-partner } }').map((p) => pointer(p.path))).toEqual(['/steps/0/settings/address']);
+    expect(rules('{ type: to, id: a00034, adapter: direct }')).toContainEqual({ path: ['steps', 0, 'settings'], message: 'set exactly one of Address or Flow' });
   });
 
   it('calls each adapter by its title, sorted, one without a title and one the node does not have by fixed words, never by its scheme', () => {
@@ -686,22 +723,22 @@ describe("the settings of a sender's and a receiver's adapter", () => {
     expect(drawn.nodes.find((n) => n.id === '/from')).toMatchObject({ detail: 'SFTP' });
     expect(drawn.nodes.find((n) => n.id === '/steps/1')).toMatchObject({ detail: 'erp (acme) › rest · HTTP' });
     expect(drawn.nodes.find((n) => n.id === '/steps/2')).toMatchObject({ detail: 'Direct call · /orders/partner' });
-    const sender = view(flow('{ adapter: direct, settings: { address: /x } }', '{ type: to, adapter: http, connection: acme/erp/mail }'), { ...titled, ingress: { ...titled.ingress, adapters: { in: ['http'], out: ['direct', 'http'] } } }, en);
+    const sender = view(flow('{ adapter: direct, settings: { address: /x } }', '{ type: to, id: a00035, adapter: http, connection: acme/erp/mail }'), { ...titled, ingress: { ...titled.ingress, adapters: { in: ['http'], out: ['direct', 'http'] } } }, en);
     expect(sender.problems.map((p) => p.message)).toEqual([
       "the adapter 'Direct call' does not receive messages: it cannot be the sender",
       "the connection erp (acme) › mail is one of the adapter 'An adapter without a name', not of 'HTTP'",
     ]);
     expect(sender.nodes.find((n) => n.id === '/from')).toMatchObject({ label: 'Direct call', detail: 'Direct call · /x' });
-    const none = view(flow('{ adapter: sftp }', '{ type: to, adapter: http }'), { ...titled, systems: [] }, en);
+    const none = view(flow('{ adapter: sftp }', '{ type: to, id: a00036, adapter: http }'), { ...titled, systems: [] }, en);
     expect(fieldsOf(none, '/steps/0').find((f) => f.name === 'connection')).toMatchObject({ pick: { none: 'The environment has no connection of the adapter HTTP: add one to a system first.' } });
-    const rounds = view(flow('{ adapter: sftp, connection: billing/sftp }', '{ type: to, adapter: http }'), { ...titled, ingress: { ...titled.ingress, modes: { sftp: 'rounds' } } }, en);
+    const rounds = view(flow('{ adapter: sftp, connection: billing/sftp }', '{ type: to, id: a00037, adapter: http }'), { ...titled, ingress: { ...titled.ingress, modes: { sftp: 'rounds' } } }, en);
     expect(rounds.problems.map((p) => p.message)).toContain("the adapter 'SFTP' receives in rounds: give the sender a schedule");
-    const lacking = view(flow('{ adapter: mail }', '{ type: to, adapter: ftp }'), titled, en);
+    const lacking = view(flow('{ adapter: mail }', '{ type: to, id: a00038, adapter: ftp }'), titled, en);
     expect(lacking.nodes.find((n) => n.id === '/from')).toMatchObject({ label: 'An adapter without a name' });
     expect(lacking.nodes.find((n) => n.id === '/steps/0')).toMatchObject({ detail: 'An adapter this node does not have' });
     expect(JSON.stringify(lacking.nodes.map(({ label, detail }) => ({ label, detail })))).not.toMatch(/mail|ftp/);
     const czech = { language: 'cs', bundles: new Map([['direct', { 'direct.title': 'Přímé volání' }]]) };
-    const translated = view(flow('{ adapter: direct, settings: { address: /x } }', '{ type: to, adapter: sftp }'), { ...titled, adapterTexts: czech }, textsIn('cs'));
+    const translated = view(flow('{ adapter: direct, settings: { address: /x } }', '{ type: to, id: a00039, adapter: sftp }'), { ...titled, adapterTexts: czech }, textsIn('cs'));
     expect(translated.nodes.map((n) => n.detail)).toEqual(['Přímé volání · /x', 'SFTP', undefined]);
   });
 });

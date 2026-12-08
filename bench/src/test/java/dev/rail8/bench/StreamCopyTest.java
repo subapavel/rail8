@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -55,7 +56,7 @@ class StreamCopyTest {
     }
 
     static StepConfig copy() {
-        return new StepConfig(1, "stream-copy", "copy", false, Map.of());
+        return new StepConfig(1, "stream-copy", "a00001", List.of(new StepConfig.Label(Optional.of("copy"), "stream-copy", Optional.empty())), false, Map.of());
     }
 
     /** {@code SIZE} bytes that differ from position to position, written through the counting store as message m-1's ingress body. */

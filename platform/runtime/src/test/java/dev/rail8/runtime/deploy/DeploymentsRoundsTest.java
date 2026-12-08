@@ -194,7 +194,7 @@ class DeploymentsRoundsTest {
         JsonObject flow = new JsonObject().put("schemaVersion", 2).put("kind", "flow").put("title", "Orders").put("id", "orders").put("version", "1.0.0")
                 .put("from", new JsonObject().put("adapter", "tick").put("connection", "acme/erp/inbox").put("schedule", new JsonObject().put("every", "30s")))
                 .put("delivery", new JsonObject().put("mode", "at-most-once")).put("limits", new JsonObject().put("maxBodyBytes", 4096))
-                .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("name", "send").put("adapter", Doors.SCHEME)
+                .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("id", "a00001").put("name", "send").put("adapter", Doors.SCHEME)
                         .put("connection", "acme/erp/rest").put("settings", new JsonObject().put("level", "high"))));
         return PackageDraft.of("shop", version).file("flows/orders.yaml", flow.encodePrettily());
     }

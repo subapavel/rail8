@@ -149,7 +149,7 @@ public final class SendAllocMain {
         FlowDefinition def = FlowDefinition.from(Map.of("schemaVersion", 2, "kind", "flow", "id", flow, "version", "1.0.0",
                 "from", Map.of("adapter", "http", "settings", Map.of("address", "/in")), "delivery", Map.of("mode", "sync"),
                 "limits", Map.of("maxBodyBytes", 4096), "retry", Map.of("attempts", 1, "initial", "1s", "max", "1s"),
-                "steps", List.of(Map.of("type", "to", "name", "send", "adapter", "bench", "connection", "bench/partner"))));
+                "steps", List.of(Map.of("type", "to", "id", "a00001", "name", "send", "adapter", "bench", "connection", "bench/partner"))));
         return new FlowBuilder(rt.runtime(), List.of(), List.of(), Map.of()).connections((key, adapter, within) -> attempt)
                 .build(def, Path.of("."));
     }

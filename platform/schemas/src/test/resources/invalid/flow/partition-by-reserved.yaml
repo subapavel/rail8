@@ -8,4 +8,4 @@ from: { endpoint: e }
 delivery: { mode: at-least-once }
 limits: { maxBodyBytes: 10 }
 partitionBy: rail8.ref
-steps: [ { type: extractKey, name: k, key: orderId, xpath: /Order/Id } ]
+steps: [ { type: extractKey, id: a00001, name: k, key: orderId, xpath: /Order/Id } ]

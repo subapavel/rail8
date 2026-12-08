@@ -124,7 +124,7 @@ class FlowCloseEdgeTest {
         Map<String, Object> endpoints = new java.util.LinkedHashMap<>();
         endpoints.put("a", "a");
         endpoints.put("b", "nowhere");
-        List<Map<String, Object>> steps = List.of(Map.of("type", "to", "name", "toChosen", "byProp", "PARTNER", "endpoints", endpoints));
+        List<Map<String, Object>> steps = List.of(Map.of("type", "to", "id", "a00001", "name", "toChosen", "byProp", "PARTNER", "endpoints", endpoints));
         FlowBuilder b = builder();
 
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> {
@@ -142,8 +142,8 @@ class FlowCloseEdgeTest {
     void aFailedBuildWhoseProducerCloseThrowsStillThrowsTheBuildFailure() {
         partner.failClose(1, CloseFailure.THROWN, "lid welded");
         List<Map<String, Object>> steps = List.of(
-                Map.of("type", "to", "name", "toPartner", "endpoint", "partner"),
-                Map.of("type", "frobnicate", "name", "f"));
+                Map.of("type", "to", "id", "a00002", "name", "toPartner", "endpoint", "partner"),
+                Map.of("type", "frobnicate", "id", "a00003", "name", "f"));
 
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> builder().delivery(flow("sync", steps), NO_FILES));
 

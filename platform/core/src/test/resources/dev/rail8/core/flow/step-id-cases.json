@@ -1,0 +1,9 @@
+{
+ "comment": "Cases of a step's fresh id, run by the node's StepIds and by the flow editor's, so that the two make alike. Each case: the ids the file has, the draws the source gives in order (a draw is a number below the bound it is asked for: 26 for the first character, a to z; 36 for each other, a to z then 0 to 9), and the id made.",
+ "cases": [
+  { "name": "the first draws", "taken": [], "draws": [10, 29, 5, 35, 23, 28], "id": "k3f9x2" },
+  { "name": "the smallest and the largest of each draw", "taken": [], "draws": [0, 0, 26, 35, 25, 0], "id": "aa09za" },
+  { "name": "an id the file has is drawn again", "taken": ["k3f9x2"], "draws": [10, 29, 5, 35, 23, 28, 12, 34, 16, 27, 1, 12], "id": "m8q1bm" },
+  { "name": "drawn again while taken", "taken": ["aaaaaa", "bbbbbb"], "draws": [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2], "id": "cccccc" }
+ ]
+}

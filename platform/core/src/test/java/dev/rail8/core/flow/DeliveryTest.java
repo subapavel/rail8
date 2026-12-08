@@ -89,9 +89,9 @@ class DeliveryTest {
 
     static final Path NO_FILES = Path.of("");
     static final Buffer ORDER = Buffer.buffer("<order id=\"1\"/>");
-    static final Map<String, Object> TO_PARTNER = Map.of("type", "to", "name", "partner", "endpoint", "partner");
+    static final Map<String, Object> TO_PARTNER = Map.of("type", "to", "id", TestIds.next(), "name", "partner", "endpoint", "partner");
     /** The built-in {@code validate} over the test header language: the message needs an {@code id: 4711} header. */
-    static final Map<String, Object> VALIDATE = Map.of("type", "validate", "name", "validate", "language", "header", "required", "id=4711");
+    static final Map<String, Object> VALIDATE = Map.of("type", "validate", "id", TestIds.next(), "language", "header", "required", "id=4711");
 
     final FakeRuntime rt = FakeRuntime.create();
     final RecordingComponent partner = new RecordingComponent("mock");
@@ -207,7 +207,7 @@ class DeliveryTest {
                 });
             }
         };
-        Map<String, Object> doc = flow("sync", List.of(Map.of("type", "spy", "name", "spy"), TO_PARTNER));
+        Map<String, Object> doc = flow("sync", List.of(Map.of("type", "spy", "id", "a00003"), TO_PARTNER));
         doc.put("forwardHeaders", List.of("X-Request-Id"));
         Delivery delivery = new FlowBuilder(rt.runtime(), List.of(spy), List.of(BuiltInStepsTest.HEADERS), endpoints)
                 .delivery(FlowDefinition.from(doc), NO_FILES);
@@ -630,9 +630,9 @@ class DeliveryTest {
 
     @Test
     void theByPropProducerGetsOnlyTheAllowListedHeaders() {
-        Map<String, Object> route = Map.of("type", "route", "name", "route", "language", "header", "prop", "PARTNER",
+        Map<String, Object> route = Map.of("type", "route", "id", "a00004", "language", "header", "prop", "PARTNER",
                 "routes", List.of(Map.of("when", "x-route=a", "set", "a")), "otherwise", "b");
-        Map<String, Object> to = Map.of("type", "to", "name", "send", "byProp", "PARTNER", "endpoints", Map.of("a", "partner", "b", "other"));
+        Map<String, Object> to = Map.of("type", "to", "id", "a00005", "name", "send", "byProp", "PARTNER", "endpoints", Map.of("a", "partner", "b", "other"));
         Map<String, Object> doc = flow("sync", List.of(route, to));
         doc.put("forwardHeaders", List.of("X-Request-Id"));
         Map<String, EndpointConfig> two = Map.of(
@@ -676,7 +676,7 @@ class DeliveryTest {
     //     Delivery.sync(Admission, Pipeline, Timer) and Delivery.atMostOnce(Admission, Pipeline, Timer): the deadline's timer.
 
     static final Duration DEADLINE = Duration.ofSeconds(5);
-    static final Map<String, Object> PARK = Map.of("type", "park", "name", "park");
+    static final Map<String, Object> PARK = Map.of("type", "park", "id", TestIds.next());
 
     /** Room for every case here: admission never refuses unless a case says so. */
     static Admission roomy() { return new Admission(8, 1 << 20); }
@@ -1635,7 +1635,7 @@ class DeliveryTest {
     }
 
     /** {@code extractKey} {@code key}: the partition key {@code orderId} from the header {@code x-order}. */
-    static final Map<String, Object> ORDER_KEY = Map.of("type", "extractKey", "name", "key", "language", "header", "key", "orderId", "xpath", "x-order");
+    static final Map<String, Object> ORDER_KEY = Map.of("type", "extractKey", "id", TestIds.next(), "name", "key", "language", "header", "key", "orderId", "xpath", "x-order");
 
     @Test
     void anAtLeastOnceDeliverySavesOnceThroughItsIntake() {

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.Optional;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -24,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FakeServicesTest {
 
     static StepConfig step(Map<String, Object> config) {
-        return new StepConfig(1, "hmac-sign", "sign", false, config);
+        return new StepConfig(1, "hmac-sign", "a00001", List.of(new StepConfig.Label(Optional.of("sign"), "hmac-sign", Optional.empty())), false, config);
     }
 
     @Nested

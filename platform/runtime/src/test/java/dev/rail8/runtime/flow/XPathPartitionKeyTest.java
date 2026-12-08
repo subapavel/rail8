@@ -86,7 +86,7 @@ class XPathPartitionKeyTest {
         doc.put("delivery", Map.of("mode", "at-least-once"));
         doc.put("limits", Map.of("maxBodyBytes", 65_536, "maxInFlight", 4));
         doc.put("partitionBy", "invoice");
-        doc.put("steps", List.of(Map.of("type", "extractKey", "name", "key", "language", "xpath", "key", "invoice", "xpath", expression)));
+        doc.put("steps", List.of(Map.of("type", "extractKey", "id", "a00001", "name", "key", "language", "xpath", "key", "invoice", "xpath", expression)));
         return FlowDefinition.from(doc);
     }
 

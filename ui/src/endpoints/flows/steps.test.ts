@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, FLOW_PARTS, KEY_NAME, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, STEP_NAME, stepTabFields } from './steps';
+import { STEP_ID } from './stepIds';
+import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, FLOW_PARTS, KEY_NAME, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, PROCESS_NAME, stepTabFields } from './steps';
 import type { StepField } from './types';
 import { LANGUAGES, textsIn, textsOf, type Message } from '../../language';
 
@@ -83,12 +84,13 @@ describe('the built-in steps the UI describes', () => {
 
   it('let a process call take the keys the flow schema lets it take, and no other', () => {
     const keys = typed.get('process')!.propertyNames!;
-    expect(['type', 'name', ...BUILT_IN.process!.fields.map((f) => f.name)].sort()).toEqual([...keys].sort());
+    expect(['type', 'id', 'name', ...BUILT_IN.process!.fields.map((f) => f.name)].sort()).toEqual([...keys].sort());
   });
 
-  it('write key and step names as the flow schema does', () => {
+  it('write key names, process names and step ids as the flow schema does', () => {
     expect(`^${KEY_NAME}$`).toBe(schema.$defs.keyName!.pattern);
-    expect(`^${STEP_NAME}$`).toBe(schema.$defs.stepName!.pattern);
+    expect(`^${PROCESS_NAME}$`).toBe(schema.$defs.stepName!.pattern);
+    expect(STEP_ID.source).toBe(schema.$defs.stepId!.pattern);
   });
 
   it('take empty text where the node does', () => {
@@ -168,13 +170,13 @@ describe('checkStep', () => {
 
 describe('checkStepTab', () => {
   it('judges the name, retryable and recording', () => {
-    expect(checkStepTab(en, { type: 'xsd', name: 'Bad name', retryable: 'yes', recording: { level: 'loud', extra: 1 } }, ['steps', 0])).toEqual([
+    expect(checkStepTab(en, { type: 'xsd', name: 7, retryable: 'yes', recording: { level: 'loud', extra: 1 } }, ['steps', 0])).toEqual([
       { path: ['steps', 0, 'name'], message: expect.any(String) },
       { path: ['steps', 0, 'retryable'], message: expect.any(String) },
       { path: ['steps', 0, 'recording', 'level'], message: expect.any(String) },
       { path: ['steps', 0, 'recording', 'extra'], message: 'no such setting' },
     ]);
-    expect(checkStepTab(en, { type: 'xsd', name: 'ok', retryable: true, recording: { level: 'ends', payload: 'keep' } }, ['steps', 0])).toEqual([]);
+    expect(checkStepTab(en, { type: 'xsd', name: 'Check the invoice / Přijato', retryable: true, recording: { level: 'ends', payload: 'keep' } }, ['steps', 0])).toEqual([]);
   });
 
   it('names the choices of a field by their words, as the form calls them', () => {
@@ -183,11 +185,6 @@ describe('checkStepTab', () => {
     ]);
   });
 
-  it('says what a name must look like in words, never by its pattern', () => {
-    expect(checkStepTab(en, { type: 'xsd', name: 'Bad Name' }, ['steps', 0])).toEqual([
-      { path: ['steps', 0, 'name'], message: 'Start with a small letter, then use only letters, digits, - and _.' },
-    ]);
-  });
 });
 
 describe('describeSchema', () => {
@@ -262,8 +259,8 @@ describe('the labels of the fields', () => {
     ['to of schemaVersion 2', NAMED_TO.fields],
     ["the flow's own settings", FLOW_FIELDS],
     ["the flow's own settings of schemaVersion 2", NAMED_FLOW_FIELDS],
-    ['the General and Processing tabs', stepTabFields(en, 'to', 'to')],
-    ['the General tab of a process call', stepTabFields(en, 'process', 'enrich')],
+    ['the General and Processing tabs', stepTabFields(en, 'to')],
+    ['the General tab of a process call', stepTabFields(en, 'process')],
     ...moduleSchemas.map(([type, configSchema]) => [`the module step ${type}`, describeSchema(configSchema, type)!.settings.fields] as const),
   ];
 

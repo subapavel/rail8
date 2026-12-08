@@ -211,8 +211,11 @@ class CpuSamplerIT {
         };
     }
 
+    /** The ids of the steps {@link #busy} makes: a new one each call. */
+    static final AtomicInteger BUSY_IDS = new AtomicInteger();
+
     static Map<String, Object> busy(String name, long iterations) {
-        return Map.of("type", "busy", "name", name, "iterations", iterations);
+        return Map.of("type", "busy", "id", String.format("c%05d", BUSY_IDS.incrementAndGet()), "name", name, "iterations", iterations);
     }
 
     static FlowDefinition flow(String id, List<Map<String, Object>> steps) {
@@ -472,7 +475,7 @@ class CpuSamplerIT {
     @Test
     void cpuSplitsBetweenStepsInTheRatioOfTheirWork() throws Exception {
         long w = iterationsFor(Duration.ofMillis(10));
-        List<Map<String, Object>> steps = List.of(busy("light", w), Map.of("type", "pass", "name", "between"), busy("heavy", 3 * w));
+        List<Map<String, Object>> steps = List.of(busy("light", w), Map.of("type", "pass", "id", "a00002", "name", "between"), busy("heavy", 3 * w));
         StepCpu cpu = new StepCpu(StepCpu.Limits.DEFAULT);
         try (CpuSampler sampler = sampler(cpu)) {
             run(pipeline("cpu-split-warm", steps), "cpu-split-warm", 50);
@@ -506,7 +509,7 @@ class CpuSamplerIT {
         StepCpu.Totals before;
         try (CpuSampler sampler = sampler(cpu)) {
             before = cpu.totals();
-            sent = load(pipeline("cpu-load", List.of(Map.of("type", "pass", "name", "in"), Map.of("type", "hop", "name", "cheap", "iterations", cheap))), "cpu-load", 2_000,
+            sent = load(pipeline("cpu-load", List.of(Map.of("type", "pass", "id", "a00003", "name", "in"), Map.of("type", "hop", "id", "a00004", "name", "cheap", "iterations", cheap))), "cpu-load", 2_000,
                     10, 64);
             drain(sampler);
         }
@@ -549,7 +552,7 @@ class CpuSamplerIT {
             return e;
         }));
         Pipeline p = new FlowBuilder(rt.runtime(), List.of(spanning), List.of(), Map.of()).stepEvents(true)
-                .build(flow("cpu-spanning", List.of(Map.of("type", "spanning", "name", "long"))), NO_FILES);
+                .build(flow("cpu-spanning", List.of(Map.of("type", "spanning", "id", "a00005", "name", "long"))), NO_FILES);
         StepCpu cpu = new StepCpu(StepCpu.Limits.DEFAULT);
         int readsWhileOpen;
         Map<Long, Long> firstHalf;

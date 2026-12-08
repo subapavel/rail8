@@ -13,6 +13,8 @@ import io.vertx.core.buffer.Buffer;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.Optional;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -42,7 +44,7 @@ class JqStepFactoryTest {
         Map<String, Object> config = new HashMap<>();
         config.put("filter", filter);
         if (maxRecursionDepth != null) config.put("maxRecursionDepth", maxRecursionDepth);
-        return new StepConfig(2, "jq", "toPartner", false, config);
+        return new StepConfig(2, "jq", "a00001", List.of(new StepConfig.Label(Optional.of("toPartner"), "jq", Optional.empty())), false, config);
     }
 
     Envelope message(String body) {
@@ -82,7 +84,7 @@ class JqStepFactoryTest {
         assertTrue(bad.getMessage().startsWith("step 'toPartner' (step 2, jq): 'filter' does not compile"), bad.getMessage());
         IllegalArgumentException variable = assertThrows(IllegalArgumentException.class, () -> factory.create(step("$x"), resources(64)));
         assertTrue(variable.getMessage().contains("'filter' does not compile"), "no host variables: " + variable.getMessage());
-        assertThrows(IllegalArgumentException.class, () -> factory.create(new StepConfig(2, "jq", "toPartner", false, Map.of()), resources(64)),
+        assertThrows(IllegalArgumentException.class, () -> factory.create(new StepConfig(2, "jq", "a00002", List.of(new StepConfig.Label(Optional.of("toPartner"), "jq", Optional.empty())), false, Map.of()), resources(64)),
                 "filter is required");
     }
 

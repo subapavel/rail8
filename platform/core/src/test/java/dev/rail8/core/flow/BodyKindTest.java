@@ -94,18 +94,18 @@ class BodyKindTest {
     @Test
     void aWholeStepOnAFlowAboveTheTreeLimitIsABuildErrorNamingTheStepAndBothLimits() {
         IllegalStateException e = assertThrows(IllegalStateException.class, () -> builder().build(FlowDefinition.from(flow(2 * 1024 * 1024,
-                List.of(Map.of("type", "stream", "name", "gz"), Map.of("type", "whole", "name", "map")))), Path.of("")));
+                List.of(Map.of("type", "stream", "id", "a00001", "name", "gz"), Map.of("type", "whole", "id", "a00002", "name", "map")))), Path.of("")));
         assertTrue(e.getMessage().contains("map") && e.getMessage().contains("2097152") && e.getMessage().contains("1048576") && e.getMessage().contains("whole"), e.getMessage());
         assertTrue(assertThrows(IllegalStateException.class, () -> builder().build(FlowDefinition.from(flow(2 * 1024 * 1024,
-                List.of(Map.of("type", "filter", "name", "f", "language", "lines-whole", "when", "x")))), Path.of(""))).getMessage().contains("'f'"),
+                List.of(Map.of("type", "filter", "id", "a00003", "name", "f", "language", "lines-whole", "when", "x")))), Path.of(""))).getMessage().contains("'f'"),
                 "a built-in over a whole-body language is a whole step too");
     }
 
     @Test
     void streamStepsAndFlowsUnderTheTreeLimitBuildAndUndeclaredMeansWhole() {
-        assertEquals("yes", builder().build(FlowDefinition.from(flow(2 * 1024 * 1024, List.of(Map.of("type", "stream", "name", "gz")))), Path.of(""))
+        assertEquals("yes", builder().build(FlowDefinition.from(flow(2 * 1024 * 1024, List.of(Map.of("type", "stream", "id", "a00004", "name", "gz")))), Path.of(""))
                 .apply(rt.ingress("f", Headers.empty(), Buffer.buffer("<x/>"))).header("seen-gz").orElseThrow(), "a stream step never needs the whole body");
-        assertEquals("yes", builder().build(FlowDefinition.from(flow(1024 * 1024, List.of(Map.of("type", "whole", "name", "map")))), Path.of(""))
+        assertEquals("yes", builder().build(FlowDefinition.from(flow(1024 * 1024, List.of(Map.of("type", "whole", "id", "a00005", "name", "map")))), Path.of(""))
                 .apply(rt.ingress("f", Headers.empty(), Buffer.buffer("<x/>"))).header("seen-map").orElseThrow(), "at the tree limit a whole step is fine");
         StepFactory silent = new StepFactory() {
             @Override public String type() { return "silent"; }
@@ -125,12 +125,12 @@ class BodyKindTest {
     @Test
     void aSplitOverAWholeBodyLanguageIsItselfAWholeStepAndDoesNotLiftTheRule() {
         IllegalStateException e = assertThrows(IllegalStateException.class, () -> builder().build(FlowDefinition.from(flow(2 * 1024 * 1024, List.of(
-                Map.of("type", "split", "name", "tree-split", "language", "lines-whole", "xpath", "\\n"),
-                Map.of("type", "whole", "name", "map")))), Path.of("")), "the splitter reads the tree: it is refused before anything behind it");
+                Map.of("type", "split", "id", "a00006", "name", "tree-split", "language", "lines-whole", "xpath", "\\n"),
+                Map.of("type", "whole", "id", "a00007", "name", "map")))), Path.of("")), "the splitter reads the tree: it is refused before anything behind it");
         assertTrue(e.getMessage().contains("tree-split") && e.getMessage().contains("WHOLE"), e.getMessage());
         Pipeline under = builder().build(FlowDefinition.from(flow(1024, List.of(
-                Map.of("type", "split", "name", "tree-split", "language", "lines-whole", "xpath", "\\n"),
-                Map.of("type", "whole", "name", "map")))), Path.of(""));
+                Map.of("type", "split", "id", "a00008", "name", "tree-split", "language", "lines-whole", "xpath", "\\n"),
+                Map.of("type", "whole", "id", "a00009", "name", "map")))), Path.of(""));
         Envelope parent = rt.ingress("f", Headers.empty(), Buffer.buffer("x\ny"));
         assertEquals(parent.id(), under.apply(parent).id(), "under the tree limit a whole-body split builds and runs");
         assertTrue(rt.blobs().contains(dev.rail8.api.BlobKey.attachment(parent.id(), 1, "split-1")));
@@ -139,8 +139,8 @@ class BodyKindTest {
     @Test
     void aSplitBeforeTheWholeStepMakesTheFlowBuildAndTheChildrenRunTheRest() {
         Pipeline p = builder().build(FlowDefinition.from(flow(2 * 1024 * 1024, List.of(
-                Map.of("type", "split", "name", "lines", "language", "lines", "xpath", "\\n"),
-                Map.of("type", "whole", "name", "map")))), Path.of(""));
+                Map.of("type", "split", "id", "a00010", "name", "lines", "language", "lines", "xpath", "\\n"),
+                Map.of("type", "whole", "id", "a00011", "name", "map")))), Path.of(""));
         Envelope parent = rt.ingress("f", Headers.empty().with("h", "v"), Buffer.buffer("one\ntwo\nthree"));
         Envelope back = p.apply(parent);
         assertEquals(parent.id(), back.id(), "the parent comes back");
@@ -152,12 +152,12 @@ class BodyKindTest {
             @Override public String configSchema() { return "{}"; }
             @Override public Stage create(StepConfig step, StepResources res) { return Stage.of(e -> { seenIds.add(e.id() + ":" + e.get(Split.SPLIT_INDEX).orElseThrow() + "/" + e.get(Split.SPLIT_TOTAL).orElseThrow() + ":" + e.body().whole()); return e; }); }
         }), List.of(LINES), Map.<String, EndpointConfig>of()).build(FlowDefinition.from(flow(4096, List.of(
-                Map.of("type", "split", "name", "lines", "language", "lines", "xpath", "\\n"), Map.of("type", "collect", "name", "c")))), Path.of(""));
+                Map.of("type", "split", "id", "a00012", "name", "lines", "language", "lines", "xpath", "\\n"), Map.of("type", "collect", "id", "a00013", "name", "c")))), Path.of(""));
         Envelope parent2 = rt.ingress("f", Headers.empty(), Buffer.buffer("a\nb"));
         counting.apply(parent2);
         assertEquals(2, seenIds.size());
         assertTrue(seenIds.get(0).endsWith(":0/2:a") && seenIds.get(1).endsWith(":1/2:b"), seenIds.toString());
         assertTrue(seenIds.stream().noneMatch(s -> s.startsWith(parent2.id() + ":")), "children have their own ids");
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> builder().build(FlowDefinition.from(flow(4096, List.of(Map.of("type", "split", "name", "s", "language", "lines")))), Path.of(""))).getMessage().contains("'xpath'"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> builder().build(FlowDefinition.from(flow(4096, List.of(Map.of("type", "split", "id", "a00014", "name", "s", "language", "lines")))), Path.of(""))).getMessage().contains("'xpath'"));
     }
 }

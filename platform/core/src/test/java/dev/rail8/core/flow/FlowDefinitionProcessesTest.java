@@ -16,13 +16,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Local processes: a flow file names blocks of steps under {@code processes}, and a step of type {@code process} stands for the
  * steps of one. The definition's steps are the run's steps with every call replaced by its process's steps, numbered in run
- * order and named {@code <call>/<step>}; the call itself is no step.
+ * order, each with the ids and labels from the outermost call to it; the call itself is no step.
  */
 class FlowDefinitionProcessesTest {
 
     static Map<String, Object> step(String type, String name, Object... options) {
         Map<String, Object> s = new LinkedHashMap<>();
         s.put("type", type);
+        s.put("id", TestIds.next());
         s.put("name", name);
         for (int i = 0; i < options.length; i += 2) s.put((String) options[i], options[i + 1]);
         return s;
@@ -109,7 +110,7 @@ class FlowDefinitionProcessesTest {
     }
 
     @Test
-    void aCallTakesOnlyTypeNameAndProcess() {
+    void aCallTakesOnlyTypeIdNameAndProcess() {
         for (String key : List.of("retryable", "recording", "endpoint")) {
             Map<String, Object> c = call("enrich", "a");
             c.put(key, "retryable".equals(key) ? Boolean.TRUE : "x");
@@ -121,16 +122,11 @@ class FlowDefinitionProcessesTest {
     }
 
     @Test
-    void stepNamesAreUniqueInTheFlowAndInEachProcess() {
-        String top = refusal(flow(List.of(call("same", "a"), step("to", "same", "endpoint", "partner")), Map.of("a", block(step("to", "out", "endpoint", "partner")))));
-        assertTrue(top.contains("steps[1].name") && top.contains("same"), top);
-
-        String inner = refusal(flow(List.of(call("enrich", "a")), Map.of("a", block(step("to", "twice", "endpoint", "p"), step("to", "twice", "endpoint", "q")))));
-        assertTrue(inner.contains("processes.a.steps[1].name") && inner.contains("twice"), inner);
-
-        FlowDefinition f = FlowDefinition.from(flow(List.of(call("send", "a"), step("to", "out", "endpoint", "partner")),
-                Map.of("a", block(step("to", "out", "endpoint", "other")))));
-        assertEquals(List.of("1 send/out", "2 out"), indexed(f.steps()), "a process's step may share a name with a flow step: the call names it apart");
+    void stepNamesMayRepeatInAListAndAcrossTheFlowAndItsProcesses() {
+        FlowDefinition f = FlowDefinition.from(flow(List.of(call("same", "a"), step("to", "same", "endpoint", "partner"), step("to", "same", "endpoint", "q")),
+                Map.of("a", block(step("to", "same", "endpoint", "other")))));
+        assertEquals(List.of("1 same/same", "2 same", "3 same"), indexed(f.steps()));
+        assertEquals(3, f.steps().stream().map(StepConfig::path).distinct().count(), "the paths tell them apart");
     }
 
     @Test

@@ -5,7 +5,7 @@ import dev.rail8.api.StepConfig;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.core.key.Keys;
 import dev.rail8.core.node.Schedule;
-import dev.rail8.core.record.Recorder;
+import dev.rail8.core.key.Names;
 import dev.rail8.core.record.RecordingPolicy;
 
 import java.time.Duration;
@@ -33,12 +33,13 @@ import java.util.Set;
  * is refused with {@link #ON_FAILURE_GONE}. {@code retries} is an at-least-once flow's own schedule
  * of retries ({@code delivery.retries}, refused for any other mode); empty, its worker runs under the node's default
  * ({@link FlowBuilder#retries}). {@code retry} is the in-thread retry of the steps marked {@code retryable}, a key of its own.
- * A step's {@code name} is optional: a step without one is named after its type, and a call of a process after the process it
- * calls. Names are unique in the flow's {@code steps} and in each process's, at most {@link #MAX_NAME} characters long, and none is
- * {@code ingress}, the name of the arrival; two entries of one list with the same name are refused, naming both.
- * {@code processes} names blocks of steps that a {@value #PROCESS} step runs where it stands: {@code steps} is the run's steps,
- * each call replaced by the steps of its process, numbered in run order and named {@code <call>/<step>}; a problem inside a
- * process names its step as {@code processes.<process>.steps[i]}. Processes run inside each other at most {@link #MAX_NESTING}
+ * Every step entry, a call of a process too, carries its {@code id} ({@link StepIds}): one missing, of another form, or that
+ * another entry of the file has, in any list, is refused, naming its place and its label (both places for an id twice). A
+ * step's {@code name} is optional free text for people, under the flow title's rule ({@link Names#name}, no space at either
+ * end); names need not be unique. {@code processes} names blocks of steps that a {@value #PROCESS} step runs where it stands:
+ * {@code steps} is the run's steps, each call replaced by the steps of its process, numbered in run order; a step's
+ * {@link StepConfig#path() path} is the ids from the outermost call to it and its {@link StepConfig#labels() labels} the chain
+ * the path names. A problem inside a process names its step as {@code processes.<process>.steps[i]}. Processes run inside each other at most {@link #MAX_NESTING}
  * deep, and a flow runs at most {@link #MAX_STEPS} steps. The key of an {@code extractKey}, the prop of a {@code route}, the
  * {@code byProp} of a {@code to} and {@code partitionBy} may not start with {@link Envelope#RESERVED_PREFIX}, the platform's own.
  *
@@ -58,7 +59,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
                              List<StepConfig> steps, Optional<AdapterUse> sender) {
 
     /** Keys of a step entry that are the step's shape, not its configuration. */
-    private static final Set<String> STRUCTURAL = Set.of("type", "name", "retryable");
+    private static final Set<String> STRUCTURAL = Set.of("type", "id", "name", "retryable");
 
     /** The option of a step that names a key or a prop, by the step's type: none of them may start with {@link Envelope#RESERVED_PREFIX}. */
     private static final Map<String, String> NAMES_A_KEY_OR_PROP = Map.of("extractKey", "key", "route", "prop", "to", "byProp");
@@ -67,10 +68,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
     public static final String PROCESS = "process";
 
     /** The keys of a {@value #PROCESS} step: it stands for the steps of its process and has no options of its own. */
-    private static final Set<String> CALL = Set.of("type", "name", PROCESS);
-
-    /** The most characters of a step's name, written or taken from its type or process. */
-    public static final int MAX_NAME = 64;
+    private static final Set<String> CALL = Set.of("type", "id", "name", PROCESS);
 
     /** The most steps a flow runs once its processes are expanded. */
     public static final int MAX_STEPS = 1024;
@@ -271,12 +269,16 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         if (sender.isEmpty()) return List.of();
         List<AdapterUse> sends = new ArrayList<>();
         for (StepConfig step : steps) {
-            if (!"to".equals(step.type())) continue;
-            String at = "step '" + step.name() + "'";
-            sends.add(new AdapterUse(step.name(), string(step.config(), at + " adapter", "adapter"), connection(step.config(), at + " connection"),
-                    Direction.OUT, settings(step.config(), at), maxReply(step.config(), at), Optional.empty()));
+            if ("to".equals(step.type())) sends.add(send(step));
         }
         return List.copyOf(sends);
+    }
+
+    /** The send of the step {@code step}, a {@code to} of this flow of {@code schemaVersion: 2}, as {@link #sends()} lists it. */
+    AdapterUse send(StepConfig step) {
+        String at = "step '" + step.name() + "'";
+        return new AdapterUse(step.name(), string(step.config(), at + " adapter", "adapter"), connection(step.config(), at + " connection"),
+                Direction.OUT, settings(step.config(), at), maxReply(step.config(), at), Optional.empty());
     }
 
     /** The sender and the send steps of a flow of {@code schemaVersion: 2}; empty for one of {@code schemaVersion: 1}. */
@@ -360,28 +362,30 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
 
     /**
      * The run's steps: those of {@code stepsNode} (the flow's {@code steps}) with each {@code process} step replaced by the steps
-     * of the process it names in {@code processesNode} (the flow's {@code processes}, may be null), numbered 1.. in run order and
-     * named {@code <call>/<step>}. Every process is checked, called or not; a process that calls itself, directly or through
+     * of the process it names in {@code processesNode} (the flow's {@code processes}, may be null), numbered 1.. in run order, each
+     * with its path and labels from the outermost call. The ids of all the lists are unique together: of two entries with one id,
+     * the later is refused, the flow's own steps read first and then each process's in turn. Every process is checked, called or not; a process that calls itself, directly or through
      * others, is refused, and so are processes nested more than {@link #MAX_NESTING} deep and a run of more than
      * {@link #MAX_STEPS} steps, at the call or step that would pass the cap.
      */
     private static List<StepConfig> steps(Object stepsNode, Object processesNode) {
         Map<String, Object> declared = processesNode == null ? Map.of() : declared(processesNode);
         Map<String, List<Written>> processes = new LinkedHashMap<>();
-        declared.forEach((name, steps) -> processes.put(name, written(steps, "processes." + name + ".steps", declared.keySet())));
-        List<Written> flow = written(stepsNode, "steps", declared.keySet());
+        Map<String, String> ids = new HashMap<>();   // each id to the entry that has it, by place and label
+        List<Written> flow = written(stepsNode, "steps", declared.keySet(), ids);
+        declared.forEach((name, steps) -> processes.put(name, written(steps, "processes." + name + ".steps", declared.keySet(), ids)));
         Map<String, Integer> heights = new HashMap<>();
         nesting(flow, processes, new ArrayList<>(), heights);
         processes.forEach((name, steps) -> {
             if (!heights.containsKey(name)) heights.put(name, 1 + nesting(steps, processes, new ArrayList<>(List.of(name)), heights));
         });
         List<StepConfig> run = new ArrayList<>();
-        expand(flow, "", processes, run);
+        expand(flow, "", List.of(), processes, run);
         return run;
     }
 
-    /** A step entry as written at {@code path}, under its name: a step, or a call of the process {@code process} (null for a step). */
-    private record Written(String path, String type, String name, boolean retryable, Map<String, Object> config, String process) { }
+    /** A step entry as written at {@code path}, with its id and label: a step, or a call of the process {@code process} (null for a step). */
+    private record Written(String path, String type, String id, StepConfig.Label label, boolean retryable, Map<String, Object> config, String process) { }
 
     /** {@code processes}: each process's name to its {@code steps} as written (null when it has none). */
     private static Map<String, Object> declared(Object node) {
@@ -396,16 +400,15 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
     }
 
     /**
-     * The entries of the step list {@code node} at {@code path}, each with its name: its {@code name}, else, for a call, the
-     * process it calls, else its type. The names are unique among them, at most {@link #MAX_NAME} characters long and never
-     * {@link Recorder#INGRESS}; a clash is refused naming both entries. A {@code process} step takes only {@code type},
+     * The entries of the step list {@code node} at {@code path}, each with its id and its label: its {@code name}, if any, its type,
+     * and for a call the process it calls. Each id is checked and recorded in {@code ids}, the file's, against its entry; an id
+     * that is there already is refused naming both entries. A {@code process} step takes only {@code type}, {@code id},
      * {@code name} and {@code process}, which must be one of {@code processes}. The key or prop a step names may not start with
      * {@link Envelope#RESERVED_PREFIX}.
      */
-    private static List<Written> written(Object node, String path, Set<String> processes) {
+    private static List<Written> written(Object node, String path, Set<String> processes, Map<String, String> ids) {
         if (!(node instanceof List<?> list) || list.isEmpty()) throw new IllegalArgumentException(path + " must be a non-empty list");
         List<Written> entries = new ArrayList<>(list.size());
-        Map<String, String> named = new HashMap<>();   // each name to the entry that has it
         for (int i = 0; i < list.size(); i++) {
             String at = path + "[" + i + "]";
             if (!(list.get(i) instanceof Map<?, ?> m)) throw new IllegalArgumentException(at + " must be an object");
@@ -414,15 +417,16 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
             if (PROCESS.equals(type)) {
                 for (Object key : m.keySet()) {
                     if (!CALL.contains(String.valueOf(key))) {
-                        throw new IllegalArgumentException(at + " runs a process and takes only type, name and process, not " + key);
+                        throw new IllegalArgumentException(at + " runs a process and takes only type, id, name and process, not " + key);
                     }
                 }
                 process = string(m, at + ".process", "process");
                 if (!processes.contains(process)) throw new IllegalArgumentException(at + ".process '" + process + "' names no process of this flow");
             }
-            String name = name(m, at, process == null ? type : process, process != null, named);
+            StepConfig.Label label = new StepConfig.Label(name(m, at), type, Optional.ofNullable(process));
+            String id = id(m, at, label, ids);
             if (process != null) {
-                entries.add(new Written(at, type, name, false, Map.of(), process));
+                entries.add(new Written(at, type, id, label, false, Map.of(), process));
                 continue;
             }
             Map<String, Object> config = new LinkedHashMap<>();
@@ -432,33 +436,56 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
             }
             String option = NAMES_A_KEY_OR_PROP.get(type);
             if (option != null && config.get(option) instanceof String keyOrProp) notReserved(at + "." + option, keyOrProp);
-            entries.add(new Written(at, type, name, Boolean.TRUE.equals(m.get("retryable")), config, null));
+            entries.add(new Written(at, type, id, label, Boolean.TRUE.equals(m.get("retryable")), config, null));
         }
         return entries;
     }
 
     /**
-     * The name of the entry {@code m} at {@code at}: its {@code name}, else {@code fallback} (the process a call calls when
-     * {@code call}, else the type), recorded in {@code named} against {@code at}. A name that another entry of the list already
-     * has, that is {@link Recorder#INGRESS} or that is longer than {@link #MAX_NAME} characters is refused.
+     * The {@code name} of the entry {@code m} at {@code at}, empty when it has none. A name is text under the flow title's rule:
+     * 1 to {@value Names#MAX_NAME} characters, no space at either end, no control or format character; any other is refused.
      */
-    private static String name(Map<?, ?> m, String at, String fallback, boolean call, Map<String, String> named) {
-        boolean written = m.get("name") != null;
-        String name = written ? string(m, at + ".name", "name") : fallback;
-        String what = written ? at + ".name '" + name + "'"
-                : at + " has no name, and its default '" + name + "' (" + (call ? "the process it calls" : "its type") + ")";
-        if (name.length() > MAX_NAME) {
-            throw new IllegalArgumentException(what + " is longer than the " + MAX_NAME + " characters of a step name: give the step a shorter name");
+    private static Optional<String> name(Map<?, ?> m, String at) {
+        Object name = m.get("name");
+        if (name == null) return Optional.empty();
+        String problem = null;
+        if (!(name instanceof String text)) {
+            problem = "must be text";
+        } else if (!text.isEmpty() && (edgeSpace(text.codePointAt(0)) || edgeSpace(text.codePointBefore(text.length())))) {
+            problem = "starts or ends with a space";
+        } else {
+            try {
+                Names.name(text);
+            } catch (IllegalArgumentException e) {
+                problem = "breaks the rule of a name: " + e.getMessage();
+            }
         }
-        if (Recorder.INGRESS.equals(name)) {
-            throw new IllegalArgumentException(what + " is the name of the arrival, step 0, in a message's history: give the step another name");
+        if (problem != null) throw new IllegalArgumentException(at + ".name " + problem + "; a step's name is text for people, as a flow's title is");
+        return Optional.of((String) name);
+    }
+
+    private static boolean edgeSpace(int c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
+    }
+
+    /**
+     * The {@code id} of the entry {@code m} at {@code at}, whose label is {@code label}, recorded in {@code ids} against it. One
+     * missing, of another form than {@link StepIds#FORM}, or that {@code ids} already holds is refused.
+     */
+    private static String id(Map<?, ?> m, String at, StepConfig.Label label, Map<String, String> ids) {
+        String here = at + " ('" + label.text() + "')";
+        Object id = m.get("id");
+        if (id == null) throw new IllegalArgumentException(here + " has no id; flows get their ids from the editor");
+        if (!StepIds.isId(id)) {
+            throw new IllegalArgumentException(at + ".id '" + id + "' ('" + label.text() + "') is no step id: 6 characters, a to z and 0 to 9,"
+                    + " the first a letter; flows get their ids from the editor");
         }
-        String first = named.putIfAbsent(name, at);
+        String first = ids.putIfAbsent((String) id, here);
         if (first != null) {
-            throw new IllegalArgumentException(what + " is the name of " + first + " too; step names are unique in a flow and in each process:"
-                    + " name one of them");
+            throw new IllegalArgumentException(at + ".id '" + id + "' ('" + label.text() + "') is the id of " + first + " too; a step's id is"
+                    + " unique in its flow file: open the flow in the editor, which gives one of them a new id");
         }
-        return name;
+        return (String) id;
     }
 
     /**
@@ -498,18 +525,25 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
                 + " deep, and this call goes deeper: " + String.join(" -> ", chain));
     }
 
-    /** Adds {@code entries} to {@code run}, each call as its process's steps under the call's name, each step named after {@code prefix}. */
-    private static void expand(List<Written> entries, String prefix, Map<String, List<Written>> processes, List<StepConfig> run) {
+    /**
+     * Adds {@code entries} to {@code run}, each call as its process's steps, each step with the path {@code prefix} (the ids of
+     * the calls that lead to it, each followed by {@code /}) and its own id, and the labels {@code chain} and its own label.
+     */
+    private static void expand(List<Written> entries, String prefix, List<StepConfig.Label> chain, Map<String, List<Written>> processes,
+                               List<StepConfig> run) {
         for (Written w : entries) {
+            List<StepConfig.Label> labels = new ArrayList<>(chain);
+            labels.add(w.label());
             if (w.process() != null) {
-                expand(processes.get(w.process()), prefix + w.name() + "/", processes, run);
+                expand(processes.get(w.process()), prefix + w.id() + "/", labels, processes, run);
                 continue;
             }
+            StepConfig step = new StepConfig(run.size() + 1, w.type(), prefix + w.id(), labels, w.retryable(), w.config());
             if (run.size() == MAX_STEPS) {
                 throw new IllegalArgumentException("a flow runs at most " + MAX_STEPS + " steps once its processes are expanded; " + w.path()
-                        + " ('" + prefix + w.name() + "') would be one more");
+                        + " ('" + step.name() + "') would be one more");
             }
-            run.add(new StepConfig(run.size() + 1, w.type(), prefix + w.name(), w.retryable(), w.config()));
+            run.add(step);
         }
     }
 

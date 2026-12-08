@@ -172,7 +172,7 @@ class DlqBodiesIT {
         doc.put("from", Map.of("endpoint", "in"));
         doc.put("delivery", Map.of("mode", "at-least-once"));
         doc.put("limits", Map.of("maxBodyBytes", 65_536, "maxInFlight", 4));
-        doc.put("steps", List.of(Map.of("type", "rewrite", "name", "rewrite"), Map.of("type", "to", "name", "partner", "endpoint", "partner")));
+        doc.put("steps", List.of(Map.of("type", "rewrite", "id", "a00001"), Map.of("type", "to", "id", "a00002", "name", "partner", "endpoint", "partner")));
         return FlowDefinition.from(doc);
     }
 

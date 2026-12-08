@@ -1,19 +1,22 @@
 === add a validate step first
-{"op":"add","path":["steps",0],"value":{"type":"validate","required":"Amount > 0"}}
+{"op":"add","path":["steps",0],"value":{"type":"validate","id":"naaaaa","required":"Amount > 0"}}
 @@ line 19
 +  - type: validate
++    id: naaaaa
 +    required: Amount > 0
 
 === add a to step last
-{"op":"add","path":["steps",2],"value":{"type":"to","endpoint":"partner-domestic"}}
-@@ line 25
+{"op":"add","path":["steps",2],"value":{"type":"to","id":"naaaaa","endpoint":"partner-domestic"}}
+@@ line 27
 +  - type: to
++    id: naaaaa
 +    endpoint: partner-domestic
 
 === delete the first step
 {"op":"remove","path":["steps",0]}
 @@ line 19
 -  - type: jq
+-    id: a00001
 -    name: pick
 -    filter: '{orderId: .order.id, customer: .order.customer, total: (.items | map(.price * .qty) | add)}'
 
@@ -21,10 +24,12 @@
 {"op":"move","from":["steps",1],"path":["steps",0]}
 @@ line 19
 -  - type: jq
+-    id: a00001
 -    name: pick
 -    filter: '{orderId: .order.id, customer: .order.customer, total: (.items | map(.price * .qty) | add)}'
-@@ line 25
+@@ line 27
 +  - type: jq
++    id: a00001
 +    name: pick
 +    filter: '{orderId: .order.id, customer: .order.customer, total: (.items | map(.price * .qty) | add)}'
 
@@ -32,38 +37,40 @@
 {"op":"move","from":["steps",0],"path":["steps",1]}
 @@ line 19
 -  - type: jq
+-    id: a00001
 -    name: pick
 -    filter: '{orderId: .order.id, customer: .order.customer, total: (.items | map(.price * .qty) | add)}'
-@@ line 25
+@@ line 27
 +  - type: jq
++    id: a00001
 +    name: pick
 +    filter: '{orderId: .order.id, customer: .order.customer, total: (.items | map(.price * .qty) | add)}'
 
 === name the first step
 {"op":"replace","path":["steps",0,"name"],"value":"renamed"}
-@@ line 20
+@@ line 21
 -    name: pick
 +    name: renamed
 
 === take the name of the first step
 {"op":"remove","path":["steps",0,"name"]}
-@@ line 20
+@@ line 21
 -    name: pick
 
 === record all of the first step
 {"op":"add","path":["steps",0,"recording"],"value":{"level":"all"}}
-@@ line 22
+@@ line 23
 +    recording:
 +      level: all
 
 === write a note of several lines on the first step
 {"op":"add","path":["steps",0,"note"],"value":"first line\nsecond line\n"}
-@@ line 22
+@@ line 23
 +    note: |
 +      first line
 +      second line
 
 === write a note the node reads as true
 {"op":"add","path":["steps",0,"note"],"value":"yes"}
-@@ line 22
+@@ line 23
 +    note: "yes"

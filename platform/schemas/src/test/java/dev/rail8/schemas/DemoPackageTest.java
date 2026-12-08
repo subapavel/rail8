@@ -68,7 +68,7 @@ class DemoPackageTest {
                 from: { endpoint: nowhere }
                 delivery: { mode: sync }
                 limits: { maxBodyBytes: 10 }
-                steps: [ { type: xsd, name: v, schema: lost.xsd }, { type: xslt, name: map, stylesheet: lost.xsl }, { type: to, name: out, endpoint: also-nowhere } ]
+                steps: [ { type: xsd, id: a00001, name: v, schema: lost.xsd }, { type: xslt, id: a00002, name: map, stylesheet: lost.xsl }, { type: to, id: a00003, name: out, endpoint: also-nowhere } ]
                 """);
         Files.writeString(dir.resolve("flows/f.test.yaml"), """
                 schemaVersion: 1

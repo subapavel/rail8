@@ -16,9 +16,11 @@ limits:
   maxBodyBytes: 1048576
 steps:
   - type: jq
+    id: a00001
     name: count
     filter: 'def f: if . == 0 then 0 else (. - 1 | f) + 1 end; f'
     maxRecursionDepth: 20000
   - type: to
+    id: a00002
     name: partner
     endpoint: partner

@@ -43,7 +43,7 @@ class PackageTest {
                 from: { endpoint: in }
                 delivery: { mode: sync }
                 limits: { maxBodyBytes: %d }
-                steps: [ { type: to, name: send, endpoint: %s } ]
+                steps: [ { type: to, id: a00001, name: send, endpoint: %s } ]
                 """.formatted(title, id, maxBodyBytes, toEndpoint);
     }
 
@@ -195,11 +195,11 @@ class PackageTest {
     /** Every field crossCheck() reads from a step that the flow schema leaves untyped, with a value of the wrong type. */
     static Stream<Arguments> mistypedStepFields() {
         return Stream.of(
-                Arguments.of("endpoints", "{ type: to, name: send, endpoint: partner, endpoints: x }"),
-                Arguments.of("endpoints", "{ type: to, name: send, endpoint: partner, endpoints: { domestic: 42 } }"),
-                Arguments.of("endpoint", "{ type: to, name: send, byProp: PARTNER, endpoints: { domestic: partner }, endpoint: 42 }"),
-                Arguments.of("stylesheet", "{ type: to, name: send, endpoint: partner, stylesheet: 42 }"),
-                Arguments.of("schema", "{ type: to, name: send, endpoint: partner, schema: 42 }"));
+                Arguments.of("endpoints", "{ type: to, id: a00002, name: send, endpoint: partner, endpoints: x }"),
+                Arguments.of("endpoints", "{ type: to, id: a00007, name: send, endpoint: partner, endpoints: { domestic: 42 } }"),
+                Arguments.of("endpoint", "{ type: to, id: a00008, name: send, byProp: PARTNER, endpoints: { domestic: partner }, endpoint: 42 }"),
+                Arguments.of("stylesheet", "{ type: to, id: a00003, name: send, endpoint: partner, stylesheet: 42 }"),
+                Arguments.of("schema", "{ type: to, id: a00004, name: send, endpoint: partner, schema: 42 }"));
     }
 
     /**
@@ -236,7 +236,7 @@ class PackageTest {
         write(dir, "endpoints/in.yaml", IN);
         write(dir, "endpoints/partner.yaml", PARTNER);
         write(dir, "flows/bad.yaml", flow("bad", 0, "partner"));
-        write(dir, "flows/orders.yaml", flowWithStep("{ type: xslt, name: map, stylesheet: missing.xsl }"));
+        write(dir, "flows/orders.yaml", flowWithStep("{ type: xslt, id: a00005, name: map, stylesheet: missing.xsl }"));
         write(dir, "flows/orders.test.yaml", """
                 schemaVersion: 1
                 kind: test
@@ -331,7 +331,7 @@ class PackageTest {
         write(dir, "package.yaml", PACKAGE);
         write(dir, "endpoints/in.yaml", IN);
         write(dir, "endpoints/partner.yaml", PARTNER);
-        write(dir, "flows/orders.yaml", flowWithStep("{ type: to, name: send, endpoint: partner, " + field + ": 42 }"));
+        write(dir, "flows/orders.yaml", flowWithStep("{ type: to, id: a00006, name: send, endpoint: partner, " + field + ": 42 }"));
 
         List<String> problems = Package.load(dir).problems();
 

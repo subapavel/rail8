@@ -29,23 +29,26 @@ retry:
   max: 2s
 steps:
   - type: xsd
+    id: a00001
     name: validate
     schema: flows/invoice.xsd
   - type: extractKey
-    name: extractKey
+    id: a00002
     key: invoiceId
     xpath: /Invoice/Id
   - type: route
-    name: route
+    id: a00003
     prop: PARTNER
     routes:
       - when: "/Invoice/Currency = 'CZK'"
         set: domestic
     otherwise: foreign
   - type: xslt
+    id: a00004
     name: toPartner
     stylesheet: flows/invoice-to-partner.xsl
   - type: to
+    id: a00005
     name: partner
     retryable: true
     byProp: PARTNER

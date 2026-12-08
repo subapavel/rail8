@@ -95,7 +95,7 @@ class FlowBuilderSecretsTest {
     }
 
     static Map<String, Object> step(String type, String name, Object key) {
-        return Map.of("type", type, "name", name, "key", key);
+        return Map.of("type", type, "id", TestIds.next(), "name", name, "key", key);
     }
 
     FlowBuilder builder(StepFactory... factories) {
@@ -146,7 +146,7 @@ class FlowBuilderSecretsTest {
             assertTrue(e.getMessage().contains("step 'sign'") && e.getMessage().contains("'key'"), e.getMessage());
             assertFalse(e.getMessage().contains("a-literal-password"), "a literal is never shown: " + e.getMessage());
         }
-        IllegalArgumentException absent = assertThrows(IllegalArgumentException.class, () -> build(builder, "sync", List.of(Map.of("type", "sign", "name", "sign"))));
+        IllegalArgumentException absent = assertThrows(IllegalArgumentException.class, () -> build(builder, "sync", List.of(Map.of("type", "sign", "id", "a00002"))));
         assertTrue(absent.getMessage().contains("step 'sign'") && absent.getMessage().contains("'key'"), absent.getMessage());
         IllegalArgumentException unset = assertThrows(IllegalArgumentException.class, () -> build(builder, "sync", List.of(step("sign", "sign", "secret://not-set"))));
         assertTrue(unset.getMessage().contains("RAIL8_SECRET_NOT-SET"), "the source's refusal names where it looked: " + unset.getMessage());
@@ -168,18 +168,18 @@ class FlowBuilderSecretsTest {
         })), "sync", List.of(step("late", "late", REFERENCE)));
         IllegalStateException e = assertThrows(IllegalStateException.class, () -> p.apply(in()));
         assertTrue(e.getMessage().contains("step 'late'") && e.getMessage().contains("while the flow builds"), e.getMessage());
-        assertThrows(IllegalStateException.class, () -> kept.get().secret(new StepConfig(1, "late", "late", false, Map.of("key", REFERENCE)), "key"));
+        assertThrows(IllegalStateException.class, () -> kept.get().secret(new StepConfig(1, "late", "a00001", List.of(new StepConfig.Label(Optional.of("late"), "late", Optional.empty())), false, Map.of("key", REFERENCE)), "key"));
     }
 
     @Test
     void everySecretReferenceInAnyStepsConfigIsResolvedWhileTheFlowBuilds() {
         FlowBuilder builder = builder(factory("mark", (step, r) -> Stage.of(e -> e)));
-        Map<String, Object> nested = Map.of("type", "mark", "name", "m", "options", Map.of("list", List.of("plain", "secret://not-set")));
+        Map<String, Object> nested = Map.of("type", "mark", "id", "a00003", "name", "m", "options", Map.of("list", List.of("plain", "secret://not-set")));
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> build(builder, "sync", List.of(nested)));
         assertTrue(e.getMessage().contains("step 'm'") && e.getMessage().contains("'options.list[1]'") && e.getMessage().contains("secret://not-set"), e.getMessage());
-        assertEquals(1, build(builder, "sync", List.of(Map.of("type", "mark", "name", "m", "options", Map.of("list", List.of(REFERENCE)))))
+        assertEquals(1, build(builder, "sync", List.of(Map.of("type", "mark", "id", "a00004", "name", "m", "options", Map.of("list", List.of(REFERENCE)))))
                 .apply(in()).step(), "a reference that is set builds");
-        assertEquals(1, build(builder, "sync", List.of(Map.of("type", "mark", "name", "m", "note", "see secret://not-set for details"))).apply(in()).step(),
+        assertEquals(1, build(builder, "sync", List.of(Map.of("type", "mark", "id", "a00005", "name", "m", "note", "see secret://not-set for details"))).apply(in()).step(),
                 "a string that merely contains a reference is not one");
     }
 
@@ -336,15 +336,15 @@ class FlowBuilderSecretsTest {
     @Test
     void aFlowThatTookNoSecretLeavesFailuresAsThrown() {
         IllegalStateException holds = new IllegalStateException("holds " + VALUE);
-        Pipeline p = build(builder(factory("boom", (step, r) -> Stage.of(e -> { throw holds; }))), "sync", List.of(Map.of("type", "boom", "name", "b")));
+        Pipeline p = build(builder(factory("boom", (step, r) -> Stage.of(e -> { throw holds; }))), "sync", List.of(Map.of("type", "boom", "id", "a00006", "name", "b")));
         assertSame(holds, assertThrows(IllegalStateException.class, () -> p.apply(in())), "no value was handed out, so none is known");
     }
 
     @Test
     void aFailureFromTheRestOfThePipelineLeavesAsItCame() {
         FlowSecrets secrets = new FlowSecrets((reference, kinds) -> Secret.of(reference, () -> source.apply(reference)), Map.of());
-        secrets.services(new StepConfig(1, "sign", "sign", false, Map.of("key", REFERENCE)), Services.NONE.cache())
-                .secret(new StepConfig(1, "sign", "sign", false, Map.of("key", REFERENCE)), "key");
+        secrets.services(new StepConfig(1, "sign", "a00002", List.of(new StepConfig.Label(Optional.of("sign"), "sign", Optional.empty())), false, Map.of("key", REFERENCE)), Services.NONE.cache())
+                .secret(new StepConfig(1, "sign", "a00003", List.of(new StepConfig.Label(Optional.of("sign"), "sign", Optional.empty())), false, Map.of("key", REFERENCE)), "key");
         IllegalStateException downstream = new IllegalStateException("downstream holds " + VALUE);
         Stage handsOn = secrets.scrubbing((e, rest) -> rest.apply(e));
         assertSame(downstream, assertThrows(IllegalStateException.class, () -> handsOn.apply(in(), e -> { throw downstream; })),
@@ -370,12 +370,12 @@ class FlowBuilderSecretsTest {
         StepFactory b = factory("b", (step, r) -> { seen.put(step.name(), r.services().cache()); return Stage.of(e -> e); });
         InMemoryCache node = new InMemoryCache(rt.clock(), 10, 10_000);
         FlowBuilder builder = builder(a, b).caches(type -> byType.computeIfAbsent(type, t -> node.scope("default", "invoice", t)));
-        build(builder, "sync", List.of(Map.of("type", "a", "name", "a1"), Map.of("type", "a", "name", "a2"), Map.of("type", "b", "name", "b1")));
+        build(builder, "sync", List.of(Map.of("type", "a", "id", "a00007", "name", "a1"), Map.of("type", "a", "id", "a00008", "name", "a2"), Map.of("type", "b", "id", "a00009", "name", "b1")));
         assertEquals(Map.of("a1", byType.get("a"), "a2", byType.get("a"), "b1", byType.get("b")), seen);
         assertNotSame(byType.get("a"), byType.get("b"));
         Map<String, Cache> unset = new HashMap<>();
         build(new FlowBuilder(rt.runtime(), List.of(factory("a", (step, r) -> { unset.put(step.name(), r.services().cache()); return Stage.of(e -> e); })),
-                List.of(), Map.of()), "sync", List.of(Map.of("type", "a", "name", "a1")));
+                List.of(), Map.of()), "sync", List.of(Map.of("type", "a", "id", "a00010", "name", "a1")));
         assertSame(Services.NONE.cache(), unset.get("a1"), "without caches a step's cache keeps nothing");
     }
 }

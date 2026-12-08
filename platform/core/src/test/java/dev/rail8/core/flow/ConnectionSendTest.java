@@ -120,7 +120,7 @@ class ConnectionSendTest {
     static final Map<String, Object> HTTP_SENDER = Map.of("adapter", "http", "settings", Map.of("address", "/in"));
 
     static Map<String, Object> send(Map<String, Object> extra) {
-        Map<String, Object> step = new HashMap<>(Map.of("type", "to", "name", "partner", "adapter", "partner", "connection", "acme/erp/rest"));
+        Map<String, Object> step = new HashMap<>(Map.of("type", "to", "id", "a00001", "name", "partner", "adapter", "partner", "connection", "acme/erp/rest"));
         step.putAll(extra);
         return step;
     }
@@ -138,7 +138,7 @@ class ConnectionSendTest {
 
     @Test
     void aFlowOfSchemaVersionOneHasNoSenderOfThisShape() {
-        Map<String, Object> v1 = doc(Map.of("endpoint", "in"), List.of(Map.of("type", "to", "endpoint", "partner")));
+        Map<String, Object> v1 = doc(Map.of("endpoint", "in"), List.of(Map.of("type", "to", "id", "a00002", "endpoint", "partner")));
         v1.put("schemaVersion", 1);
         FlowDefinition def = FlowDefinition.from(v1);
         assertEquals(Optional.empty(), def.sender());
@@ -212,6 +212,27 @@ class ConnectionSendTest {
     }
 
     @Test
+    void twoSendStepsOfOneNameEachSendThroughTheirOwnConnectionAndSettings() throws Exception {
+        Partner partner = new Partner(true);
+        Sends sends = new Sends();
+        List<String> paths = new CopyOnWriteArrayList<>();
+        sends.producer = new Producer() {
+            @Override public Future<Envelope> send(Envelope e, Call call) { paths.add(call.settings().get("path").toString()); return Future.succeededFuture(e); }
+            @Override public Future<Void> close() { return Future.succeededFuture(); }
+        };
+        InMemoryMessageStore store = new InMemoryMessageStore();
+        Map<String, Object> first = send(Map.of("name", "Send", "settings", Map.of("path", "/first")));
+        Map<String, Object> second = send(Map.of("id", "a00009", "name", "Send", "connection", "acme/erp/other", "settings", Map.of("path", "/second")));
+        Pipeline p = builder(partner, sends, store).build(FlowDefinition.from(doc(HTTP_SENDER, List.of(first, second))), NO_FILES);
+        Envelope in = message();
+        run(p, in).get();
+        assertEquals(List.of("acme/erp/rest partner", "acme/erp/other partner"), sends.asked, "each step its own connection");
+        assertEquals(List.of("/first", "/second"), paths, "each step its own settings");
+        assertEquals(List.of("acme/erp/rest", "acme/erp/other"), store.timeline(in.id()).await().stream().filter(s -> s.step() > 0)
+                .map(s -> s.versions().get(FlowBuilder.CONNECTION)).toList(), "each row names its own step's connection");
+    }
+
+    @Test
     void aConnectionThatCannotServeFailsTheAttemptRetryablyAndTheNextAttemptAsksAgain() throws Exception {
         Partner partner = new Partner(true);
         Sends sends = new Sends();
@@ -245,7 +266,7 @@ class ConnectionSendTest {
     void anAdapterThatConnectsNoWhereSendsThroughOneProducerOfItsOwn() throws Exception {
         Partner local = new Partner(false);
         Sends sends = new Sends();
-        Map<String, Object> step = new HashMap<>(Map.of("type", "to", "name", "call", "adapter", "local", "settings", Map.of("path", "/orders")));
+        Map<String, Object> step = new HashMap<>(Map.of("type", "to", "id", "a00003", "name", "call", "adapter", "local", "settings", Map.of("path", "/orders")));
         Pipeline p = builder(local, sends, new InMemoryMessageStore()).build(FlowDefinition.from(doc(HTTP_SENDER, List.of(step))), NO_FILES);
         assertEquals(List.of(new Outbound(Optional.empty())), local.built, "built once, without a connection");
         assertEquals("/orders", run(p, message()).get().headers().get("sent"));
@@ -291,7 +312,7 @@ class ConnectionSendTest {
         Partner local = new Partner(false) {
             @Override public Producer producer(Outbound out) { return part; }
         };
-        Map<String, Object> step = new HashMap<>(Map.of("type", "to", "name", "call", "adapter", "local", "settings", Map.of("path", "/orders")));
+        Map<String, Object> step = new HashMap<>(Map.of("type", "to", "id", "a00004", "name", "call", "adapter", "local", "settings", Map.of("path", "/orders")));
         Pipeline own = builder(local, sends, new InMemoryMessageStore()).build(FlowDefinition.from(doc(HTTP_SENDER, List.of(step))), NO_FILES);
         assertEquals("/orders", run(own, message()).get().headers().get("sent"), "a part of its own, without a connection, too");
     }
@@ -318,7 +339,7 @@ class ConnectionSendTest {
     void theConnectionIsNamedExactlyWhenTheAdapterConnects() {
         Sends sends = new Sends();
         IllegalArgumentException missing = assertThrows(IllegalArgumentException.class, () -> builder(new Partner(true), sends, new InMemoryMessageStore())
-                .build(FlowDefinition.from(doc(HTTP_SENDER, List.of(new HashMap<>(Map.of("type", "to", "name", "partner", "adapter", "partner"))))), NO_FILES));
+                .build(FlowDefinition.from(doc(HTTP_SENDER, List.of(new HashMap<>(Map.of("type", "to", "id", "a00005", "name", "partner", "adapter", "partner"))))), NO_FILES));
         assertTrue(missing.getMessage().endsWith("the adapter 'partner' sends through a connection: name it"), missing.getMessage());
         IllegalArgumentException extra = assertThrows(IllegalArgumentException.class, () -> builder(new Partner(false), sends, new InMemoryMessageStore())
                 .build(FlowDefinition.from(doc(HTTP_SENDER, List.of(send(Map.of("adapter", "local"))))), NO_FILES));

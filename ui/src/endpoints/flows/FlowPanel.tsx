@@ -436,19 +436,15 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
   );
 }
 
-/** The name a step has when it is given none: the process a call calls, else its type. */
-const defaultNameOf = (values: Record<string, unknown>) => String(values.type === 'process' && typeof values.process === 'string' ? values.process : values.type);
-
 /**
  * A step's form in tabs: General, its name, the same for every kind of step; then the tabs of its kind, named `kind`,
  * its settings on the first and each tab of its form that holds a field on one of its own; then Processing, what every
- * step but a process call shares. It opens on the first tab of its kind. A rename, while it is edited, warns.
+ * step but a process call shares. It opens on the first tab of its kind.
  */
 function StepTabs({ node, form, kind, problems, edit }: { node: FlowNode; form: StepForm; kind: string; problems: FlowProblem[]; edit?: PanelEdit }) {
   const texts = useText();
   const { t } = texts;
   const [tab, setTab] = useState('own');
-  const [named] = useState(node.label);
   const own = Object.fromEntries(Object.entries(form.values).filter(([k]) => !STEP_KEYS.has(k)));
   const described = new Set(form.settings.fields.map((f) => f.name));
   const undescribed = Object.fromEntries(Object.entries(own).filter(([k]) => !described.has(k)));
@@ -457,7 +453,7 @@ function StepTabs({ node, form, kind, problems, edit }: { node: FlowNode; form: 
   const hidden = form.settings.fields.filter((f) => f.type !== 'list' && f.type !== 'map' && f.hidden === true).map(pathOf);
   const held = new Set(form.settings.fields.filter((f) => f.type === 'list' || f.type === 'map' || f.hidden !== true).map((f) => pointer(pathOf(f))));
   const unheld = problems.filter((p) => hidden.some((h) => h.every((s, i) => p.path[i] === s)) && !held.has(pointer(p.path)));
-  const [name, ...processing] = stepTabFields(texts, String(form.values.type), defaultNameOf(form.values));
+  const [name, ...processing] = stepTabFields(texts, String(form.values.type));
   // the tabs of the form beyond its first, each with the fields on it; a field on the first or on no tab of the form is on the kind's
   const others = form.settings.tabs.slice(1).filter((one) => form.settings.fields.some((f) => f.tab === one.id && (f.type === 'list' || f.type === 'map' || f.hidden !== true)));
   const onOther = new Set(others.map((one) => one.id));
@@ -473,10 +469,7 @@ function StepTabs({ node, form, kind, problems, edit }: { node: FlowNode; form: 
           key: 'general',
           label: t('flows.panel.general'),
           children: (
-            <Flex vertical gap="middle">
-              {edit !== undefined && node.label !== named && <Alert type="warning" showIcon title={t('flows.panel.renamed', { name: named })} />}
-              <Fields fields={[name!]} values={form.values} at={form.path} problems={problems} {...editing} />
-            </Flex>
+            <Fields fields={[name!]} values={form.values} at={form.path} problems={problems} {...editing} />
           ),
         },
         {
@@ -660,11 +653,7 @@ function Panel({ title, settings, node, calls, laneCalls, problems, endpointForm
     <Flex vertical gap="middle">
       <div>
         <Typography.Title level={2}>{node.kind === 'lane' ? t('flows.change.process', { name: node.label }) : node.label}</Typography.Title>
-        <Typography.Text type="secondary">
-          {node.runs === 0
-            ? kind
-            : t(node.runs > node.runsAs.length ? 'flows.panel.runsAsMore' : 'flows.panel.runsAs', { type: kind, names: node.runsAs.join(', '), more: node.runs - node.runsAs.length })}
-        </Typography.Text>
+        {kind !== node.label && <Typography.Text type="secondary">{kind}</Typography.Text>}
       </div>
       {editable !== undefined && (
         <Flex gap="small" wrap>

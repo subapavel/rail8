@@ -14,15 +14,18 @@ limits:
   maxBodyBytes: 1048576
 steps:
   - type: xsd
+    id: a00001
     name: validate
     schema: flows/invoice.xsd
   - type: to
+    id: a00002
     name: partner
     retryable: true
     adapter: http
     connection: acme/erp/rest
     settings: { path: /invoices }
   - type: to
+    id: a00003
     name: order
     adapter: direct
     settings: { address: /orders/partner }

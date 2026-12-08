@@ -553,13 +553,13 @@ class TestCommandTest {
                 recording: { level: all, payload: keep }
                 limits: { maxBodyBytes: 1048576 }
                 steps:
-                  - { type: process, name: prepare, process: keyAndArchive }
-                  - { type: to, name: partner, endpoint: partner }
+                  - { type: process, id: a00002, name: prepare, process: keyAndArchive }
+                  - { type: to, id: a00003, name: partner, endpoint: partner }
                 processes:
                   keyAndArchive:
                     steps:
-                      - { type: extractKey, name: orderId, key: orderId, xpath: /Order/Id }
-                      - { type: to, name: archive, endpoint: archive }
+                      - { type: extractKey, id: a00004, name: orderId, key: orderId, xpath: /Order/Id }
+                      - { type: to, id: a00005, name: archive, endpoint: archive }
                 """);
         docs.put("sync-order.test.yaml", """
                 schemaVersion: 1
@@ -720,6 +720,7 @@ class TestCommandTest {
                   maxInFlightBytes: 4194304
                 steps:
                   - type: to
+                    id: a00001
                     name: partner
                     adapter: http
                     connection: shop/rest
@@ -891,8 +892,8 @@ class TestCommandTest {
                 delivery: { mode: sync }
                 limits: { maxBodyBytes: 1048576 }
                 steps:
-                  - { type: xslt, name: map, stylesheet: "common:xslt/to-partner.xsl" }
-                  - { type: to, name: partner, adapter: http, connection: acme/erp/rest, settings: { path: /invoices } }
+                  - { type: xslt, id: a00006, name: map, stylesheet: "common:xslt/to-partner.xsl" }
+                  - { type: to, id: a00007, name: partner, adapter: http, connection: acme/erp/rest, settings: { path: /invoices } }
                 """);
         Files.writeString(invoice.resolve("flows/to-partner.test.yaml"), """
                 schemaVersion: 2

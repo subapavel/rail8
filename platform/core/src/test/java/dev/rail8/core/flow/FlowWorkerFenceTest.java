@@ -216,7 +216,7 @@ class FlowWorkerFenceTest {
         World w = new World();
         AtomicBoolean open = new AtomicBoolean(true);
         FlowBuilder b = w.builder(w.rt.runtime(), open::get);
-        Map<String, Object> doc = atLeastOnce(List.of(Map.of("type", "to", "name", "partner", "endpoint", "partner", "retryable", true)));
+        Map<String, Object> doc = atLeastOnce(List.of(Map.of("type", "to", "id", "a00001", "name", "partner", "endpoint", "partner", "retryable", true)));
         doc.put("retry", Map.of("attempts", 2, "initial", "1s", "max", "1s"));
         FlowDefinition def = FlowDefinition.from(doc);
         Envelope sent = w.accept(b.delivery(def, NO_FILES));
@@ -352,8 +352,8 @@ class FlowWorkerFenceTest {
         StepFactory boom = ParkingTest.factory("boom", s -> Stage.of(e -> { throw new IllegalStateException("boom at " + s.name()); }));
         FlowBuilder b = new FlowBuilder(w.rt.runtime(), List.of(w.gate, probe, boom), List.of(BuiltInStepsTest.HEADERS), w.endpoints)
                 .recording(w.store, Meter.system()).queue(w.queue).dlq(w.dlq).fence(open::get);
-        FlowDefinition def = FlowDefinition.from(atLeastOnce(List.of(RunGate.STEP, Map.of("type", "probe", "name", "probe"),
-                Map.of("type", "boom", "name", "x"))));
+        FlowDefinition def = FlowDefinition.from(atLeastOnce(List.of(RunGate.STEP, Map.of("type", "probe", "id", "a00002"),
+                Map.of("type", "boom", "id", "a00003", "name", "x"))));
         Envelope in = w.accept(b.delivery(def, NO_FILES));
         FlowWorker worker = w.worker(b, def, "n1", 2);   // CORE-14a: count 1, so the second hand-out's failure is its last and parks
 

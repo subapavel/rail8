@@ -11,12 +11,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
@@ -130,9 +133,38 @@ public final class PackageDraft {
     /** Every file of the package by its path in the archive, in path order. */
     public Map<String, byte[]> files() {
         Map<String, byte[]> all = new TreeMap<>();
-        docs.forEach((path, doc) -> all.put(path, doc.encodePrettily().getBytes(StandardCharsets.UTF_8)));
+        docs.forEach((path, doc) -> all.put(path, withIds(doc).encodePrettily().getBytes(StandardCharsets.UTF_8)));
         all.putAll(raw);
         return all;
+    }
+
+    /**
+     * {@code doc} as it is written: when it is a flow, a copy in which each step of {@code steps} and of each process's
+     * {@code steps} that has no id gets the first of a00001, a00002, ... no step of the flow has, in file order; any other
+     * document as it is.
+     */
+    static JsonObject withIds(JsonObject doc) {
+        if (!"flow".equals(doc.getString("kind"))) return doc;
+        JsonObject copy = doc.copy();
+        List<JsonArray> lists = new ArrayList<>();
+        if (copy.getValue("steps") instanceof JsonArray steps) lists.add(steps);
+        if (copy.getValue("processes") instanceof JsonObject processes) {
+            for (String name : processes.fieldNames()) {
+                if (processes.getValue(name) instanceof JsonObject process && process.getValue("steps") instanceof JsonArray steps) lists.add(steps);
+            }
+        }
+        Set<Object> taken = new HashSet<>();
+        lists.forEach(list -> list.forEach(step -> { if (step instanceof JsonObject o && o.containsKey("id")) taken.add(o.getValue("id")); }));
+        int n = 0;
+        for (JsonArray list : lists) {
+            for (Object step : list) {
+                if (!(step instanceof JsonObject o) || o.containsKey("id")) continue;
+                String id;
+                do id = "a%05d".formatted(++n); while (taken.contains(id));
+                o.put("id", id);
+            }
+        }
+        return copy;
     }
 
     /** The package as a zip: every file at its path, no directory entries. */

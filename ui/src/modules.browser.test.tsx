@@ -38,7 +38,7 @@ describe('the artifact kinds the modules register', () => {
   test('the flow draws its own change', async () => {
     const { Change } = kinds.get('flow')!;
     const side = (rev: string, text: string) => ({ rev, text, artifacts: async () => [], read: async () => null });
-    const text = 'schemaVersion: 1\nkind: flow\nid: orders\nsteps:\n  - type: jq\n';
+    const text = 'schemaVersion: 1\nkind: flow\nid: orders\nsteps:\n  - type: jq\n    id: a00001\n';
     const host = document.createElement('div');
     document.body.append(host);
     const root = createRoot(host);

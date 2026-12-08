@@ -464,14 +464,15 @@ recording: { level: all, payload: keep }
 limits: { maxBodyBytes: 1048576 }
 partitionBy: invoiceId
 steps:
-  - { type: xsd, schema: flows/invoice.xsd }
-  - { type: extractKey, key: invoiceId, xpath: /Invoice/Id }
+  - { type: xsd, id: a00001, schema: flows/invoice.xsd }
+  - { type: extractKey, id: a00002, key: invoiceId, xpath: /Invoice/Id }
   - type: route
+    id: a00010
     prop: PARTNER
     routes: [{ when: "/Invoice/Currency = 'CZK'", set: domestic }]
     otherwise: foreign
-  - { type: xslt, stylesheet: flows/invoice-to-partner.xsl }
-  - { type: to, byProp: PARTNER, endpoints: { domestic: partner-domestic, foreign: partner-foreign } }
+  - { type: xslt, id: a00003, stylesheet: flows/invoice-to-partner.xsl }
+  - { type: to, id: a00004, byProp: PARTNER, endpoints: { domestic: partner-domestic, foreign: partner-foreign } }
 ```
 
 Built-in step types: `to`, `route`, `filter`, `extractKey`, `validate`, `split`, `process`. Shipped
@@ -490,23 +491,28 @@ of endpoint files takes a changed value at its next deploy, restore or the node'
 deploy or restore keeps a running flow only when its files and the values its endpoints resolved are
 unchanged.
 
-### Step names
+### Step ids and names
 
-A step may have a `name`. A step without one is named after its type, and a call of a process after
-the process it calls: the steps of the flow above are `xsd`, `extractKey`, `route`, `xslt` and `to`.
-A name starts with a lower-case letter, then letters, digits, `_` and `-`, at most 64 characters, and
-no step is named `ingress`, which is the arrival's name in a message's history. Names, written or by
-default, are unique in the flow's `steps` and in each process's; when two steps of one list have the
-same name, the flow is refused with both named, and one of them needs a name of its own.
+Every step of the flow's `steps` and of each process's has an `id`: 6 characters, `a` to `z` and `0`
+to `9`, the first a letter, unique in the flow file. The editor gives it when it adds the step and
+never changes it, so nobody types one. A flow with a step that has no id, one of another form or one
+that another step has too is refused. The editor gives such a step a new id when the flow is opened
+for editing (of two steps with one id, the later in the file), as an edit the person saves;
+`rail8 migrate` gives ids to the steps of a package written before. A step's path is the ids from the
+outermost call of a process to the step, joined by `/`.
 
-The name labels the step in a message's history and in its timings, and the search by step finds the
-messages that passed it (`GET /admin/messages?flow=…&step=…`, part 10). Each row of the history keeps
-the name it was written under:
+A step may have a `name`: text for people, at most 100 characters, with no space at either end and no
+control or format character. Two steps may have the same name; the editor warns of it. A step without
+one is shown by its kind, and a call of a process by the process it calls.
 
-- Renaming a step, or changing the type of a step that has no name, starts a new name; the older rows
+Until the history records paths, each row of a message's history names its step by its labels: from
+the outermost call to the step, each one's name, else the process a call calls, else its type, joined
+by `/`; the steps of the flow above are `xsd`, `extractKey`, `route`, `xslt` and `to`. The search by
+step finds the messages that passed a step by that text (`GET /admin/messages?flow=…&step=…`,
+part 10). Each row keeps the text it was written under:
+
+- Renaming a step, or changing the type of a step that has no name, starts a new text; the older rows
   keep the old one.
-- When a new step's default clashes with an older step's, name the new step, so the older one keeps
-  its name and its rows stay findable.
 - A step that is not recorded (by the recording level `ends`, `errors` or `off`) leaves no row, and
   the search by step does not find it.
 
@@ -517,13 +523,13 @@ stands, inside the same message and under the same id (like a Local Process Call
 
 ```yaml
 steps:
-  - { type: process, name: enrich, process: enrichOrder }
-  - { type: to, name: dispatch, endpoint: partner }
+  - { type: process, id: a00005, name: enrich, process: enrichOrder }
+  - { type: to, id: a00006, name: dispatch, endpoint: partner }
 processes:
   enrichOrder:
     steps:
-      - { type: extractKey, name: orderId, key: orderId, xpath: /Order/Id }
-      - { type: xslt, name: map, stylesheet: flows/enrich.xsl }
+      - { type: extractKey, id: a00007, name: orderId, key: orderId, xpath: /Order/Id }
+      - { type: xslt, id: a00008, name: map, stylesheet: flows/enrich.xsl }
 ```
 
 When the flow is loaded, each call is replaced by the steps of its process. The message's history
@@ -533,12 +539,12 @@ were written at the call: a `filter` ends the message, a `route` sets its prop f
 flow, a `split` runs the rest of the flow once per part, and an `extractKey` may set the key that
 `partitionBy` reads. `retryable` and `recording` belong to each inner step.
 
-- A `process` step takes only `type`, `name` and `process`.
+- A `process` step takes only `type`, `id`, `name` and `process`.
 - A process may call another process. A process that calls itself, directly or through others, is
   refused. At most 8 processes run inside each other; a deeper chain of calls is refused.
 - A flow with more than 1024 steps once its processes are expanded is refused.
 - A process that no step calls is allowed, and checked as if it were called.
-- A process's name follows the pattern of step names. A problem found while the flow file is read
+- A process's name starts with a lower-case letter, then letters, digits, `_` and `-`, at most 64 characters. A problem found while the flow file is read
   names its step as `processes.<process>.steps[<i>]`. A step that fails to build is named by its
   number in the run and its name, as in `step 'enrich/map' (step 2, xslt)`.
 
@@ -1342,7 +1348,7 @@ modules under it from the same commit, in the same build.
 
 ```yaml
 steps:
-  - { type: mapping, mapping: mappings/order-to-invoice.mapping.json }   # or <dependency>:<path>
+  - { type: mapping, id: a00009, mapping: mappings/order-to-invoice.mapping.json }   # or <dependency>:<path>
 ```
 
 - Options: `{"type":"object","required":["mapping"],"additionalProperties":false,"properties":

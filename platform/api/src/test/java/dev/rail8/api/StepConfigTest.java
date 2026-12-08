@@ -1,11 +1,13 @@
 package dev.rail8.api;
 
+import dev.rail8.api.StepConfig.Label;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -17,7 +19,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** The step SPI's value types: a step's config as a factory reads it, and what a factory may hold on to. */
 class StepConfigTest {
 
-    final StepConfig step = new StepConfig(2, "xslt", "toPartner", true, Map.of("stylesheet", "a.xsl", "n", 3, "empty", ""));
+    final StepConfig step = new StepConfig(2, "xslt", "a00002", List.of(new Label(Optional.of("toPartner"), "xslt", Optional.empty())), true,
+            Map.of("stylesheet", "a.xsl", "n", 3, "empty", ""));
+
+    static List<Label> named(String name, String type) { return List.of(new Label(Optional.of(name), type, Optional.empty())); }
 
     @Test
     void readsStringsAndNamesTheStepAndTheKeyWhenOneIsMissingOrNotAString() {
@@ -31,16 +36,28 @@ class StepConfigTest {
         assertTrue(assertThrows(IllegalArgumentException.class, () -> step.requireString("missing")).getMessage().contains("'missing'"));
         assertEquals("step 'toPartner' (step 2, xslt)", step.toString(), "the step's number in the run, which a step of a local process has too");
         assertTrue(step.retryable());
-        assertFalse(new StepConfig(1, "t", "n", false, Map.of()).retryable());
+        assertFalse(new StepConfig(1, "t", "a00001", named("n", "t"), false, Map.of()).retryable());
+    }
+
+    @Test
+    void theNameJoinsTheChainsLabelsEachItsNameElseTheProcessItCallsElseItsType() {
+        StepConfig inner = new StepConfig(4, "xslt", "m8q1ab/c2d3e4/q81mzc", List.of(
+                new Label(Optional.of("Enrich customer"), "process", Optional.of("enrich")),
+                new Label(Optional.empty(), "process", Optional.of("lookup")),
+                new Label(Optional.empty(), "xslt", Optional.empty())), false, Map.of());
+        assertEquals("Enrich customer/lookup/xslt", inner.name());
+        assertEquals("m8q1ab/c2d3e4/q81mzc", inner.path());
+        assertEquals("step 'Enrich customer/lookup/xslt' (step 4, xslt)", inner.toString());
     }
 
     @Test
     void theIndexStartsAtOneAndTheConfigIsACopy() {
-        assertThrows(IllegalArgumentException.class, () -> new StepConfig(0, "t", "n", false, Map.of()), "ingress is 0; the first configured step is 1");
-        assertThrows(NullPointerException.class, () -> new StepConfig(1, null, "n", false, Map.of()));
-        assertThrows(NullPointerException.class, () -> new StepConfig(1, "t", null, false, Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> new StepConfig(0, "t", "a00001", named("n", "t"), false, Map.of()), "ingress is 0; the first configured step is 1");
+        assertThrows(NullPointerException.class, () -> new StepConfig(1, null, "a00001", named("n", "t"), false, Map.of()));
+        assertThrows(NullPointerException.class, () -> new StepConfig(1, "t", null, named("n", "t"), false, Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> new StepConfig(1, "t", "a00001", List.of(), false, Map.of()), "a step has its own label");
         var m = new java.util.HashMap<String, Object>(Map.of("k", "v"));
-        StepConfig s = new StepConfig(1, "t", "n", false, m);
+        StepConfig s = new StepConfig(1, "t", "a00001", named("n", "t"), false, m);
         m.put("k", "changed");
         assertEquals("v", s.config().get("k"));
         assertThrows(UnsupportedOperationException.class, () -> s.config().put("x", "y"));

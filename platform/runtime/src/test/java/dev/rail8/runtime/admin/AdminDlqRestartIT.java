@@ -218,7 +218,7 @@ class AdminDlqRestartIT {
         doc.put("from", Map.of("endpoint", "in"));
         doc.put("delivery", Map.of("mode", "at-least-once", "timeout", "1h"));
         doc.put("limits", Map.of("maxBodyBytes", 65_536, "maxInFlight", 2));
-        doc.put("steps", List.of(Map.of("type", "probe", "name", "probe")));
+        doc.put("steps", List.of(Map.of("type", "probe", "id", "a00001")));
         return FlowDefinition.from(doc);
     }
 
@@ -430,7 +430,7 @@ class AdminDlqRestartIT {
         doc.put("from", Map.of("endpoint", "in"));
         doc.put("delivery", Map.of("mode", "at-least-once", "timeout", "1h", "retries", Map.of("count", 0, "interval", "1m")));
         doc.put("limits", Map.of("maxBodyBytes", 65_536, "maxInFlight", 2));
-        doc.put("steps", List.of(Map.of("type", "to", "name", "partner", "endpoint", "partner")));
+        doc.put("steps", List.of(Map.of("type", "to", "id", "a00002", "name", "partner", "endpoint", "partner")));
         return FlowDefinition.from(doc);
     }
 

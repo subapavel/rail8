@@ -46,7 +46,7 @@ class PackageSystemsTest {
     }
 
     static final String SFTP_FLOW = flow("{ adapter: sftp, connection: billing/sftp, settings: { dir: /inbox } }",
-            "[ { type: to, name: partner, adapter: http, connection: acme/erp/rest, settings: { path: /invoices } } ]");
+            "[ { type: to, id: a00001, name: partner, adapter: http, connection: acme/erp/rest, settings: { path: /invoices } } ]");
 
     @Test
     void aSystemFileIsRecognisedByItsKindWhateverItsNameAndNothingElseOfItIsRead(@TempDir Path dir) throws IOException {
@@ -96,7 +96,7 @@ class PackageSystemsTest {
     void aComputedReceiverIsNotSupportedYet(@TempDir Path dir) throws IOException {
         write(dir, "package.yaml", PACKAGE);
         write(dir, "flows/invoices.yaml", flow("{ adapter: http }",
-                "[ { type: to, name: partner, adapter: http, by: '${prop.PARTNER}', connections: { domestic: acme/erp/rest } } ]"));
+                "[ { type: to, id: a00002, name: partner, adapter: http, by: '${prop.PARTNER}', connections: { domestic: acme/erp/rest } } ]"));
         assertEquals(List.of("flows/invoices.yaml: flow 'invoices' step 'partner' by: a computed receiver (by, connections) is not supported yet; "
                 + "name the connection"), Package.load(dir).problems());
     }
@@ -105,7 +105,7 @@ class PackageSystemsTest {
     void everySettingIsLiteral(@TempDir Path dir) throws IOException {
         write(dir, "package.yaml", PACKAGE);
         write(dir, "flows/invoices.yaml", flow("{ adapter: http, settings: { address: '/in/${x}' } }",
-                "[ { type: to, name: partner, adapter: http, connection: acme/erp/rest, settings: { path: '/invoices/${key.invoiceId}' } } ]"));
+                "[ { type: to, id: a00003, name: partner, adapter: http, connection: acme/erp/rest, settings: { path: '/invoices/${key.invoiceId}' } } ]"));
         assertEquals(List.of(
                 "flows/invoices.yaml: flow 'invoices' from settings.address: '${' is not supported yet: every setting is literal",
                 "flows/invoices.yaml: flow 'invoices' step 'partner' settings.path: '${' is not supported yet: every setting is literal"),
@@ -160,7 +160,7 @@ class PackageSystemsTest {
     void aCallOfAnotherFlowIsMockedByItsAddress(@TempDir Path dir) throws IOException {
         write(dir, "package.yaml", PACKAGE);
         write(dir, "flows/orders.yaml", flow("{ adapter: http, settings: { address: /orders } }",
-                "[ { type: to, name: partner, adapter: direct, settings: { address: /orders/partner } } ]").replace("id: invoices", "id: orders"));
+                "[ { type: to, id: a00004, name: partner, adapter: direct, settings: { address: /orders/partner } } ]").replace("id: invoices", "id: orders"));
         write(dir, "fixtures/ack.xml", "<ack/>");
         write(dir, "flows/orders.test.yaml", """
                 schemaVersion: 2

@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.util.Optional;
+import java.util.List;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
@@ -49,7 +51,7 @@ class XsltCompileCacheTest {
         return resources(flow, new HashSet<>());
     }
 
-    static StepConfig step(String stylesheet) { return new StepConfig(2, "xslt", "map", false, Map.of("stylesheet", stylesheet)); }
+    static StepConfig step(String stylesheet) { return new StepConfig(2, "xslt", "a00001", List.of(new StepConfig.Label(Optional.of("map"), "xslt", Optional.empty())), false, Map.of("stylesheet", stylesheet)); }
 
     static String module(String text) {
         return XSL + "<xsl:template name=\"x\">" + text + "</xsl:template></xsl:stylesheet>";

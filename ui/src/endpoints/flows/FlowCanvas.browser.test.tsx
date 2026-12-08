@@ -22,11 +22,13 @@ id: orders
 from: { endpoint: orders-in }
 steps:
   - type: process
+    id: a00001
     process: prepare
 processes:
   prepare:
     steps:
       - type: jq
+        id: a00002
         name: Normalize
 `, { endpoints: [], steps: [], flows: [] }, en);
   const rangeChanged = vi.fn();
@@ -66,8 +68,10 @@ id: requests
 from: { endpoint: inbox }
 steps:
   - type: xsd
+    id: a00003
     name: Validate
   - type: to
+    id: a00004
     endpoint: depot
 `;
   const parse = (yaml: string) => view(yaml, { endpoints: [], flows: [], steps: [] }, en);
@@ -135,7 +139,7 @@ steps:
     await expect.element(button('Inspect Validate')).toBeVisible();
     expect(host.querySelector('.react-flow__viewport')).toBe(camera);
     expect(camera.style.transform).toBe(before);
-    render(1, parse(source.replace('  - type: xsd', '  - type: jq\n    name: Prepare\n  - type: xsd')));
+    render(1, parse(source.replace('  - type: xsd', '  - type: jq\n    name: Prepare\n  - type: xsd\n    id: a00005')));
     await expect.element(button('Actions before depot')).toHaveAttribute('title', 'Actions before depot');
     expect(rangeChanged).toHaveBeenLastCalledWith(null);
     render(1);
@@ -152,7 +156,7 @@ it('reveals the exact external receiver found outside a long diagram at its mini
   document.body.append(host);
   const root = createRoot(host);
   const steps = Array.from({ length: 48 }, (_, i) => `  - type: jq\n    name: map-${i}`).join('\n');
-  const picture = view(`schemaVersion: 1\nkind: flow\nid: long\nfrom: { endpoint: orders }\nsteps:\n${steps}\n  - type: to\n    endpoint: partner`,
+  const picture = view(`schemaVersion: 1\nkind: flow\nid: long\nfrom: { endpoint: orders }\nsteps:\n${steps}\n  - type: to\n    id: a00006\n    endpoint: partner`,
     { endpoints: [], flows: [], steps: [] }, en);
   const draw = (request: number) => root.render(<ReactFlowProvider><FlowCanvas view={picture} onSelect={vi.fn()}
     selected="/steps/48" inspectSequence={request} inspectTarget="receiver:/steps/48" /></ReactFlowProvider>);
@@ -180,7 +184,7 @@ it('selects only the clicked card when a send step and its receiver share the sa
   Object.assign(host.style, { width: '800px', height: '320px' });
   document.body.append(host);
   const root = createRoot(host);
-  const picture = view('schemaVersion: 1\nkind: flow\nid: ship\nfrom: { endpoint: in }\nsteps:\n  - type: to\n    name: Deliver\n    endpoint: depot',
+  const picture = view('schemaVersion: 1\nkind: flow\nid: ship\nfrom: { endpoint: in }\nsteps:\n  - type: to\n    id: a00007\n    name: Deliver\n    endpoint: depot',
     { endpoints: [], flows: [], steps: [] }, en);
   const station = page.getByRole('button', { name: 'Inspect Deliver' });
   const receiver = page.getByRole('button', { name: 'Inspect depot' });
@@ -203,7 +207,7 @@ it('names the sender and the receiver in the language the user chose', async () 
   Object.assign(host.style, { width: '1000px', height: '480px' });
   document.body.append(host);
   const root = createRoot(host);
-  const picture = view('schemaVersion: 1\nkind: flow\nid: ship\nfrom: { endpoint: in }\nsteps:\n  - type: to\n    name: Deliver\n    endpoint: depot',
+  const picture = view('schemaVersion: 1\nkind: flow\nid: ship\nfrom: { endpoint: in }\nsteps:\n  - type: to\n    id: a00008\n    name: Deliver\n    endpoint: depot',
     { endpoints: [], flows: [], steps: [] }, en);
   chooseLanguage('cs');
   try {

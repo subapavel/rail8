@@ -6,6 +6,7 @@ import type { EndpointsApi } from '../api';
 import { useText, type Texts } from '../../language';
 import { FlowsError, type FlowsApi } from './api';
 import { edit } from './edit';
+import { freshId, randomDraw, type Draw } from './stepIds';
 import { freeSlug, MAX_TITLE, titleRule } from '../../titles';
 
 /**
@@ -41,9 +42,9 @@ const idOf = (draft: Draft) => freeSlug(draft.title.trim(), draft.taken ?? new S
 
 /**
  * The text of a new flow: the least the schema takes, a synchronous flow titled `title` arriving at the endpoint `from`
- * with one step that sends to the endpoint `to`.
+ * with one step that sends to the endpoint `to`, under an id drawn by `draw`.
  */
-export const newFlowText = (title: string, id: string, from: string, to: string) =>
+export const newFlowText = (title: string, id: string, from: string, to: string, draw: Draw = randomDraw) =>
   edit('', {
     op: 'add',
     path: [],
@@ -56,7 +57,7 @@ export const newFlowText = (title: string, id: string, from: string, to: string)
       from: { endpoint: from },
       delivery: { mode: 'sync' },
       limits: { maxBodyBytes: 1048576 },
-      steps: [{ type: 'to', endpoint: to }],
+      steps: [{ type: 'to', id: freshId(new Set(), draw), endpoint: to }],
     },
   });
 

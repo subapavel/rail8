@@ -1,9 +1,10 @@
 import { edit, EditRefused, follow, type Op } from './edit';
-import { STEP_KEYS, STEP_NAME } from './steps';
+import { STEP_KEYS, PROCESS_NAME } from './steps';
+import { freshId, idsOf, randomDraw, type Draw } from './stepIds';
 import { currentLanguage, textsIn, type Texts } from '../../language';
 import type { FlowContext, FlowNode, FlowView, Path } from './types';
 
-/** A step's name is at most this long. */
+/** A process's name, and the id of an endpoint a call creates, is at most this long. */
 const MAX_NAME = 64;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -14,18 +15,16 @@ const valueAt = (value: unknown, keys: readonly string[]) => keys.reduce<unknown
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The name a step of `type` has when it is given none: the process a call calls, else its type. */
-export const defaultName = (type: string, settings: Record<string, unknown> = {}) =>
-  type === 'process' && typeof settings.process === 'string' ? settings.process : type;
-
 /**
  * The operations that add a step of `type` at `at`, an edge's `insertAt`, with `settings`. Its keys come in this order:
- * `type`, `name`, its own settings in the order of `fields` (the fields of its form), any other settings, `retryable`,
- * `recording`. When it has no name and its default name is taken in its list, it is named `<default>-<n>` with the
- * smallest free n from 2, the default cut so that the name fits in 64 characters.
+ * `type`, `id`, `name` when `settings` gives one, its own settings in the order of `fields` (the fields of its form), any
+ * other settings, `retryable`, `recording`. A step of the flow's list or of a process's gets a new id from `draw`, one
+ * no step of the file has; a step inside a step gets none.
  */
-export function addStep(view: FlowView, at: Path, type: string, settings: Record<string, unknown> = {}, fields: readonly string[] = []): Op[] {
-  return [{ op: 'add', path: at, value: stepValue(stepsIn(view, at.slice(0, -1)), type, settings, fields) }];
+export function addStep(view: FlowView, at: Path, type: string, settings: Record<string, unknown> = {}, fields: readonly string[] = [], draw: Draw = randomDraw): Op[] {
+  const list = at.slice(0, -1);
+  const ofFlow = list.length === 1 || (list.length === 3 && list[0] === 'processes');
+  return [{ op: 'add', path: at, value: stepValue(ofFlow ? freshId(view.ids ?? new Set(), draw) : undefined, type, settings, fields) }];
 }
 
 /** The steps of the list at `list`, in its order. */
@@ -34,28 +33,29 @@ const stepsIn = (view: FlowView, list: Path): FlowNode[] =>
     .filter((n) => n.kind === 'step' && typeof n.path.at(-1) === 'number' && samePath(n.path.slice(0, -1), list))
     .sort((a, b) => (a.path.at(-1) as number) - (b.path.at(-1) as number));
 
-/** A new step of `type` with `settings`, among the steps `siblings` of its list, as {@link addStep} writes it. */
-function stepValue(siblings: FlowNode[], type: string, settings: Record<string, unknown>, fields: readonly string[]): Record<string, unknown> {
-  const taken = new Set(siblings.map((n) => n.label));
+/** A new step of `type` with the id `id`, when it has one, and `settings`, as {@link addStep} writes it. */
+function stepValue(id: string | undefined, type: string, settings: Record<string, unknown>, fields: readonly string[]): Record<string, unknown> {
   const value: Record<string, unknown> = { type };
+  if (id !== undefined) value.id = id;
   if (settings.name !== undefined) value.name = settings.name;
-  else {
-    const base = defaultName(type, settings);
-    if (taken.has(base)) {
-      for (let n = 2; ; n++) {
-        const suffix = `-${n}`;
-        const name = `${base.slice(0, MAX_NAME - suffix.length)}${suffix}`;
-        if (!taken.has(name)) {
-          value.name = name;
-          break;
-        }
-      }
-    }
-  }
   const own = [...fields, ...Object.keys(settings)].filter((k) => !STEP_KEYS.has(k));
   for (const k of own) if (settings[k] !== undefined && !Object.hasOwn(value, k)) value[k] = settings[k];
   for (const k of ['retryable', 'recording']) if (settings[k] !== undefined) value[k] = settings[k];
   return value;
+}
+
+/**
+ * The operations that give each step of the lists of `flow`, its own and its processes', that needs one a new id from
+ * `draw`: a step without an id, one whose id is of another form, and, of two steps with one id, the later in the file.
+ * Every other id stays. None when every step has its own id.
+ */
+export function repairIds(flow: Record<string, unknown>, draw: Draw = randomDraw): Op[] {
+  const { taken, needing } = idsOf(flow);
+  return needing.map((path) => {
+    const id = freshId(taken, draw);
+    taken.add(id);
+    return { op: 'add', path, value: id };
+  });
 }
 
 /** The operations that move the step at `from` to `to`, counted after it is taken out of its list. */
@@ -131,21 +131,21 @@ const processesOf = (flow: Record<string, unknown>) => (isRecord(flow.processes)
 /** Why `name` cannot name a new process of `flow`, in the language the UI shows now, or null. */
 function badProcessName(flow: Record<string, unknown>, name: string): string | null {
   const { t } = textsIn(currentLanguage());
-  if (!new RegExp(`^${STEP_NAME}$`).test(name)) return t('flows.ops.processPattern', { pattern: STEP_NAME });
+  if (!new RegExp(`^${PROCESS_NAME}$`).test(name)) return t('flows.ops.processPattern', { pattern: PROCESS_NAME });
   if (name.length > MAX_NAME) return t('flows.ops.processLength', { max: MAX_NAME });
   if (processesOf(flow).includes(name)) return t('flows.ops.processTaken', { name });
   return null;
 }
 
 /**
- * The operations that add the process `name` to `flow`, whose view is `view`, holding one step of `type`: a process
- * holds at least one step. `processes` is added after the flow's last key when the flow has none. Refused with
- * {@link EditRefused} when the name is no step name or is taken.
+ * The operations that add the process `name` to `flow`, whose view is `view`, holding one step of `type` with a new id
+ * from `draw`: a process holds at least one step. `processes` is added after the flow's last key when the flow has none.
+ * Refused with {@link EditRefused} when the name is no process name or is taken.
  */
-export function addProcess(view: FlowView, flow: Record<string, unknown>, name: string, type: string): Op[] {
+export function addProcess(view: FlowView, flow: Record<string, unknown>, name: string, type: string, draw: Draw = randomDraw): Op[] {
   const bad = badProcessName(flow, name);
   if (bad !== null) throw new EditRefused(bad);
-  const process = { steps: [stepValue([], type, {}, [])] };
+  const process = { steps: [stepValue(freshId(view.ids ?? new Set(), draw), type, {}, [])] };
   return isRecord(flow.processes) ? [{ op: 'add', path: ['processes', name], value: process }] : [{ op: 'add', path: ['processes'], value: { [name]: process } }];
 }
 
@@ -156,18 +156,13 @@ export const callsOf = (view: FlowView, name: string): FlowNode[] =>
 /**
  * The operations that rename the process `from` of `flow` to `to`: a move of its key within `processes`, which keeps
  * its place and its comments, and a replace of `process` in every call of it. Refused with {@link EditRefused} when the
- * new name is no step name or is taken, or when a call without a name, which is named after its process, would take a
- * name another step of its list has.
+ * new name is no process name or is taken.
  */
 export function renameProcess(view: FlowView, flow: Record<string, unknown>, from: string, to: string): Op[] {
   if (to === from) return [];
   const bad = badProcessName(flow, to);
   if (bad !== null) throw new EditRefused(bad);
   const calls = callsOf(view, from);
-  for (const call of calls.filter((c) => c.defaultName)) {
-    const clash = stepsIn(view, call.path.slice(0, -1)).find((n) => n.label === to && !calls.some((c) => c.defaultName && c.id === n.id));
-    if (clash !== undefined) throw new EditRefused(textsIn(currentLanguage()).t('flows.ops.nameClash', { step: call.label, name: to }));
-  }
   const move: Op = { op: 'move', from: ['processes', from], path: ['processes', to] };
   return [move, ...calls.map((c): Op => ({ op: 'replace', path: [...(follow(c.path, [move]) ?? c.path), 'process'], value: to }))];
 }

@@ -63,11 +63,11 @@ class BuiltInStepsTest {
     @Test
     void routeFilterExtractKeyAndValidateFromTheFlowDocument() {
         Pipeline p = build(
-                Map.of("type", "validate", "name", "validate", "language", "header", "required", "id=4711"),
-                Map.of("type", "extractKey", "name", "extractKey", "language", "header", "key", "invoiceId", "xpath", "id"),
-                Map.of("type", "route", "name", "route", "language", "header", "prop", "PARTNER",
+                Map.of("type", "validate", "id", "a00001", "language", "header", "required", "id=4711"),
+                Map.of("type", "extractKey", "id", "a00019", "language", "header", "key", "invoiceId", "xpath", "id"),
+                Map.of("type", "route", "id", "a00002", "language", "header", "prop", "PARTNER",
                         "routes", List.of(Map.of("when", "currency=CZK", "set", "domestic")), "otherwise", "foreign"),
-                Map.of("type", "filter", "name", "onlyDomestic", "language", "header", "when", "currency=CZK"));
+                Map.of("type", "filter", "id", "a00003", "name", "onlyDomestic", "language", "header", "when", "currency=CZK"));
         Envelope czk = p.apply(invoice("CZK"));
         assertEquals(Optional.of("4711"), czk.key("invoiceId"));
         assertEquals(Optional.of("domestic"), czk.get(PARTNER));
@@ -84,9 +84,9 @@ class BuiltInStepsTest {
 
     @Test
     void extractKeyWithoutAValueKeepsNoKeyAndRouteWithoutOtherwiseFails() {
-        Pipeline p = build(Map.of("type", "extractKey", "name", "k", "language", "header", "key", "orderNo", "xpath", "order"));
+        Pipeline p = build(Map.of("type", "extractKey", "id", "a00004", "name", "k", "language", "header", "key", "orderNo", "xpath", "order"));
         assertEquals(Optional.empty(), p.apply(invoice("CZK")).key("orderNo"));
-        Pipeline strict = build(Map.of("type", "route", "name", "route", "language", "header", "prop", "PARTNER",
+        Pipeline strict = build(Map.of("type", "route", "id", "a00005", "language", "header", "prop", "PARTNER",
                 "routes", List.of(Map.of("when", "currency=CZK", "set", "domestic"))));
         assertEquals(Optional.of("domestic"), strict.apply(invoice("CZK")).get(PARTNER));
         assertTrue(assertThrows(IllegalStateException.class, () -> strict.apply(invoice("EUR"))).getMessage().contains("PARTNER"));
@@ -94,25 +94,25 @@ class BuiltInStepsTest {
 
     @Test
     void aBadConfigurationIsABuildErrorNamingTheStep() {
-        String noLanguage = assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "filter", "name", "f", "when", "currency=CZK"))).getMessage();
+        String noLanguage = assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "filter", "id", "a00006", "name", "f", "when", "currency=CZK"))).getMessage();
         assertTrue(noLanguage.contains("xpath") && noLanguage.contains("'f'"), "the default language is xpath, and none is registered here: " + noLanguage);
-        String badExpression = assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "filter", "name", "f", "language", "header", "when", "nonsense"))).getMessage();
+        String badExpression = assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "filter", "id", "a00007", "name", "f", "language", "header", "when", "nonsense"))).getMessage();
         assertTrue(badExpression.contains("nonsense"), "compiled at build time: " + badExpression);
-        String badValue = assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "extractKey", "name", "k", "language", "header", "key", "x", "xpath", "!bad"))).getMessage();
+        String badValue = assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "extractKey", "id", "a00008", "name", "k", "language", "header", "key", "x", "xpath", "!bad"))).getMessage();
         assertTrue(badValue.contains("!bad"), badValue);
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "filter", "name", "f", "language", "header"))).getMessage().contains("'when'"));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "validate", "name", "v", "language", "header"))).getMessage().contains("'required'"));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "extractKey", "name", "k", "language", "header", "xpath", "id"))).getMessage().contains("'key'"));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "name", "r", "language", "header", "routes", List.of()))).getMessage().contains("'prop'"));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "name", "r", "language", "header", "prop", "P", "routes", List.of()))).getMessage().contains("'routes'"));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "name", "r", "language", "header", "prop", "P", "routes", "all"))).getMessage().contains("'routes'"));
-        String badBranch = assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "name", "r", "language", "header", "prop", "P",
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "filter", "id", "a00009", "name", "f", "language", "header"))).getMessage().contains("'when'"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "validate", "id", "a00010", "name", "v", "language", "header"))).getMessage().contains("'required'"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "extractKey", "id", "a00020", "name", "k", "language", "header", "xpath", "id"))).getMessage().contains("'key'"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "id", "a00011", "name", "r", "language", "header", "routes", List.of()))).getMessage().contains("'prop'"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "id", "a00012", "name", "r", "language", "header", "prop", "P", "routes", List.of()))).getMessage().contains("'routes'"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "id", "a00013", "name", "r", "language", "header", "prop", "P", "routes", "all"))).getMessage().contains("'routes'"));
+        String badBranch = assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "id", "a00014", "name", "r", "language", "header", "prop", "P",
                 "routes", List.of(Map.of("when", "currency=CZK", "set", "d"), Map.of("when", "currency=EUR"))))).getMessage();
         assertTrue(badBranch.contains("routes[1]"), badBranch);
-        String badSet = assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "name", "r", "language", "header", "prop", "P",
+        String badSet = assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "id", "a00015", "name", "r", "language", "header", "prop", "P",
                 "routes", List.of(Map.of("when", "currency=CZK", "set", 1))))).getMessage();
         assertTrue(badSet.contains("routes[0]") && badSet.contains("'set'"), badSet);
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "name", "r", "language", "header", "prop", "P",
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "id", "a00016", "name", "r", "language", "header", "prop", "P",
                 "routes", List.of("currency=CZK")))).getMessage().contains("routes[0]"));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> new FlowBuilder(rt.runtime(), List.of(), List.of(HEADERS, HEADERS), Map.of())).getMessage().contains("'header'"));
     }
@@ -127,10 +127,10 @@ class BuiltInStepsTest {
     void theBuiltInTypesNeedNoFactoryAndTakeNone() {
         assertEquals(Set.of("to", "route", "filter", "extractKey", "validate", "split", "process"), FlowBuilder.BUILT_INS);
         for (String type : FlowBuilder.BUILT_INS) {
-            RuntimeException failed = assertThrows(RuntimeException.class, () -> build(Map.of("type", type, "name", "s", "language", "header")));
+            RuntimeException failed = assertThrows(RuntimeException.class, () -> build(Map.of("type", type, "id", "a00017", "name", "s", "language", "header")));
             assertFalse(String.valueOf(failed.getMessage()).contains("unknown step type"), type + " is built in: " + failed.getMessage());
         }
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "sign", "name", "s"))).getMessage().contains("unknown step type 'sign'"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "sign", "id", "a00018", "name", "s"))).getMessage().contains("unknown step type 'sign'"));
         StepFactory route = new StepFactory() {
             @Override public String type() { return "route"; }
             @Override public String configSchema() { return "{}"; }

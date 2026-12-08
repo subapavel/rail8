@@ -120,7 +120,7 @@ class DeploymentsSftpLoginTest {
                 .put("from", new JsonObject().put("adapter", "sftp").put("connection", "acme/drop/inbox")
                         .put("settings", new JsonObject().put("dir", "/inbox")).put("schedule", new JsonObject().put("every", "1s")))
                 .put("delivery", new JsonObject().put("mode", "at-most-once")).put("limits", new JsonObject().put("maxBodyBytes", 4096))
-                .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("name", "send").put("adapter", Doors.SCHEME)
+                .put("steps", new JsonArray().add(new JsonObject().put("type", "to").put("id", "a00001").put("name", "send").put("adapter", Doors.SCHEME)
                         .put("connection", "acme/drop/rest").put("settings", new JsonObject().put("level", "high"))));
         return PackageDraft.of("drop", "1.0.0").file("flows/feed.yaml", flow.encodePrettily());
     }

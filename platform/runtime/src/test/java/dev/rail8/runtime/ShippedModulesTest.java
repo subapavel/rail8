@@ -140,7 +140,7 @@ class ShippedModulesTest {
 
     private static String countDown(Plugins plugins, String from) {
         StepFactory jq = plugins.steps().stream().filter(f -> f.type().equals("jq")).findFirst().orElseThrow();
-        Stage stage = jq.create(new StepConfig(1, "jq", "count", false, Map.of("filter", "def f: if . == 0 then 0 else (. - 1 | f) + 1 end; f")),
+        Stage stage = jq.create(new StepConfig(1, "jq", "a00001", List.of(new StepConfig.Label(Optional.of("count"), "jq", Optional.empty())), false, Map.of("filter", "def f: if . == 0 then 0 else (. - 1 | f) + 1 end; f")),
                 new StepResources(RT.clock(), RT.timer(), RT.ids(), RT.blobs(), RT.hasher(), 64, Path.of(".")));
         Envelope in = RT.ingress("f", Headers.empty(), Buffer.buffer(from)).advance();
         return stage.apply(in, e -> e).body().whole().toString();

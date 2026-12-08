@@ -24,6 +24,7 @@ import io.vertx.core.buffer.Buffer;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
+import java.util.Optional;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -52,7 +53,7 @@ class FlowBuilderEdgeTest {
         @Override public Future<Health> health() { return Future.succeededFuture(Health.up()); }
     }
 
-    static StepConfig step(int index, String type, Map<String, Object> config) { return new StepConfig(index, type, "s" + index, false, config); }
+    static StepConfig step(int index, String type, Map<String, Object> config) { return new StepConfig(index, type, "a00001", List.of(new StepConfig.Label(Optional.of("s" + index), type, Optional.empty())), false, config); }
 
     @Test
     void twoFactoriesForOneTypeAreRefused() {
@@ -89,7 +90,7 @@ class FlowBuilderEdgeTest {
         });
         FlowBuilder builder = new FlowBuilder(rt.runtime(), List.of(), List.of(), Map.of("door", new EndpointConfig("door", URI.create("inonly://door"), Map.of())));
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> builder.build(FlowDefinition.from(FlowBuilderTest.flow(List.of(
-                Map.of("type", "to", "name", "send", "endpoint", "door")))), FlowBuilderTest.NO_FILES));
+                Map.of("type", "to", "id", "a00001", "name", "send", "endpoint", "door")))), FlowBuilderTest.NO_FILES));
         assertTrue(refused.getMessage().contains("send") && refused.getMessage().contains("'door'") && refused.getMessage().contains("'inonly' does not send"), refused.getMessage());
         assertEquals(0, built.get(), "no producer built");
     }
@@ -99,15 +100,15 @@ class FlowBuilderEdgeTest {
         rt.withComponent(new NullComponent());
         FlowBuilder builder = new FlowBuilder(rt.runtime(), List.of(), List.of(), Map.of("n", new EndpointConfig("n", URI.create("null://x"), Map.of())));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> builder.build(FlowDefinition.from(FlowBuilderTest.flow(List.of(
-                Map.of("type", "to", "name", "send", "byProp", "P", "endpoints", Map.of())))), FlowBuilderTest.NO_FILES)).getMessage().contains("endpoints"));
+                Map.of("type", "to", "id", "a00002", "name", "send", "byProp", "P", "endpoints", Map.of())))), FlowBuilderTest.NO_FILES)).getMessage().contains("endpoints"));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> builder.build(FlowDefinition.from(FlowBuilderTest.flow(List.of(
-                Map.of("type", "to", "name", "send", "byProp", "P")))), FlowBuilderTest.NO_FILES)).getMessage().contains("endpoints"));
+                Map.of("type", "to", "id", "a00003", "name", "send", "byProp", "P")))), FlowBuilderTest.NO_FILES)).getMessage().contains("endpoints"));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> builder.build(FlowDefinition.from(FlowBuilderTest.flow(List.of(
-                Map.of("type", "to", "name", "send", "endpoint", "")))), FlowBuilderTest.NO_FILES)).getMessage().contains("endpoint"), "an empty endpoint name");
+                Map.of("type", "to", "id", "a00004", "name", "send", "endpoint", "")))), FlowBuilderTest.NO_FILES)).getMessage().contains("endpoint"), "an empty endpoint name");
         assertTrue(assertThrows(IllegalArgumentException.class, () -> builder.build(FlowDefinition.from(FlowBuilderTest.flow(List.of(
-                Map.of("type", "to", "name", "send")))), FlowBuilderTest.NO_FILES)).getMessage().contains("byProp"), "neither endpoint nor byProp");
+                Map.of("type", "to", "id", "a00005", "name", "send")))), FlowBuilderTest.NO_FILES)).getMessage().contains("byProp"), "neither endpoint nor byProp");
         Pipeline p = builder.build(FlowDefinition.from(FlowBuilderTest.flow(List.of(
-                Map.of("type", "to", "name", "send", "byProp", "P", "endpoints", Map.of("a", "n"))))), FlowBuilderTest.NO_FILES);
+                Map.of("type", "to", "id", "a00006", "name", "send", "byProp", "P", "endpoints", Map.of("a", "n"))))), FlowBuilderTest.NO_FILES);
         IllegalStateException unset = assertThrows(IllegalStateException.class, () -> p.apply(rt.ingress("f", Headers.empty(), Buffer.buffer("<x/>"))));
         assertTrue(unset.getMessage().contains("P") && unset.getMessage().contains("send"), unset.getMessage());
         BuiltInStepsTest.assertSaid(unset, "route-prop-unset");
@@ -115,12 +116,12 @@ class FlowBuilderEdgeTest {
                 () -> p.apply(rt.ingress("f", Headers.empty(), Buffer.buffer("<x/>")).with(new dev.rail8.api.Key<String>("P"), "b")));
         assertEquals("step 'send' (step 1, to): no endpoint for P = 'b' ([a])", none.getMessage());
         assertEquals(dev.rail8.api.text.Phrase.quote("b"), BuiltInStepsTest.assertSaid(none, "route-no-endpoint").values().get("value"), "the prop's value quoted");
-        Pipeline direct = builder.build(FlowDefinition.from(FlowBuilderTest.flow(List.of(Map.of("type", "to", "name", "send", "endpoint", "n")))), FlowBuilderTest.NO_FILES);
+        Pipeline direct = builder.build(FlowDefinition.from(FlowBuilderTest.flow(List.of(Map.of("type", "to", "id", "a00007", "name", "send", "endpoint", "n")))), FlowBuilderTest.NO_FILES);
         assertEquals(1, direct.apply(rt.ingress("f", Headers.empty(), Buffer.buffer("<x/>"))).step());
     }
 
     @Test
     void theFlowsRetryPolicyIsReadFromTheDocument() {
-        assertEquals(Duration.ofMillis(10), FlowDefinition.from(FlowBuilderTest.flow(List.of(Map.of("type", "t", "name", "n")))).retry().initial());
+        assertEquals(Duration.ofMillis(10), FlowDefinition.from(FlowBuilderTest.flow(List.of(Map.of("type", "t", "id", "a00008", "name", "n")))).retry().initial());
     }
 }

@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The cases in {@code flow-rule-cases.json}, which the flow editor's view runs too: the rules of step names and process calls.
+ * The cases in {@code flow-rule-cases.json}, which the flow editor's view runs too: the rules of step ids, step names and process calls.
  * A case without problems loads; a case with problems is refused, and the refusal starts with the place of one of them, as the
  * node writes a place ({@code processes.enrich.steps[1].name}).
  */

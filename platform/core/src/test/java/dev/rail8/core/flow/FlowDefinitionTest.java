@@ -25,9 +25,9 @@ class FlowDefinitionTest {
                 Map.entry("forwardHeaders", List.of("Content-Type")),
                 Map.entry("retry", Map.of("attempts", 3, "initial", "100ms", "max", "2s")),
                 Map.entry("steps", List.of(
-                        Map.of("type", "validate", "name", "validate", "required", "/Invoice/Id"),
-                        Map.of("type", "xslt", "name", "toPartner", "stylesheet", "invoice-to-partner.xsl"),
-                        Map.of("type", "to", "name", "partner", "retryable", true, "byProp", "PARTNER", "endpoints", Map.of("domestic", "partner-domestic")))));
+                        Map.of("type", "validate", "id", "a00001", "required", "/Invoice/Id"),
+                        Map.of("type", "xslt", "id", "a00002", "name", "toPartner", "stylesheet", "invoice-to-partner.xsl"),
+                        Map.of("type", "to", "id", "a00003", "name", "partner", "retryable", true, "byProp", "PARTNER", "endpoints", Map.of("domestic", "partner-domestic")))));
     }
 
     @Test
@@ -120,12 +120,12 @@ class FlowDefinitionTest {
     @Test
     void referencedEndpointsListsEveryEndpointOnceAndSkipsWhatIsNotAName() {
         Map<String, Object> doc = new java.util.HashMap<>(demo());
-        Map<String, Object> withNull = new java.util.HashMap<>(Map.of("type", "to", "name", "again", "endpoint", "partner-domestic"));
+        Map<String, Object> withNull = new java.util.HashMap<>(Map.of("type", "to", "id", "a00004", "name", "again", "endpoint", "partner-domestic"));
         withNull.put("recording", null);
         doc.put("steps", List.of(
-                Map.of("type", "to", "name", "a", "endpoint", "partner-domestic"),
-                Map.of("type", "to", "name", "b", "endpoint", 7),
-                Map.of("type", "to", "name", "c", "byProp", "P", "endpoints", Map.of("x", "partner-foreign", "y", "partner-domestic", "z", 9)),
+                Map.of("type", "to", "id", "a00005", "name", "a", "endpoint", "partner-domestic"),
+                Map.of("type", "to", "id", "a00006", "name", "b", "endpoint", 7),
+                Map.of("type", "to", "id", "a00007", "name", "c", "byProp", "P", "endpoints", Map.of("x", "partner-foreign", "y", "partner-domestic", "z", 9)),
                 withNull));
         FlowDefinition f = FlowDefinition.from(doc);
         assertEquals(List.of("partner-domestic", "partner-foreign"), f.referencedEndpoints());
@@ -177,7 +177,7 @@ class FlowDefinitionTest {
         assertEquals(Duration.ofSeconds(30), FlowDefinition.from(demo()).timeout(), "absent: PT30S");
         FlowDefinition built = new FlowDefinition("f", "1.0.0", "in", "sync", Duration.ofSeconds(5), 1024L, Optional.empty(), Optional.empty(),
                 Optional.empty(), List.of(), RetryPolicy.NONE, dev.rail8.core.record.RecordingPolicy.DEFAULT,
-                List.of(new StepConfig(1, "to", "out", false, Map.of("endpoint", "e"))));
+                List.of(new StepConfig(1, "to", "a00001", List.of(new StepConfig.Label(Optional.of("out"), "to", Optional.empty())), false, Map.of("endpoint", "e"))));
         assertEquals(Duration.ofSeconds(30), built.timeout(), "the constructor without a timeout gives PT30S");
         for (String timeout : List.of("0s", "0ms", "-1s")) {
             Map<String, Object> refused = new java.util.HashMap<>(demo());
@@ -247,8 +247,8 @@ class FlowDefinitionTest {
         assertTrue(assertThrows(IllegalArgumentException.class, () -> FlowDefinition.from(listStep)).getMessage().contains("steps[0]"));
         listStep.put("steps", "validate");
         assertTrue(assertThrows(IllegalArgumentException.class, () -> FlowDefinition.from(listStep)).getMessage().contains("steps"));
-        Map<String, Object> dupNames = new java.util.HashMap<>(demo());
-        dupNames.put("steps", List.of(Map.of("type", "a", "name", "same"), Map.of("type", "b", "name", "same")));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> FlowDefinition.from(dupNames)).getMessage().contains("same"), "step names are the labels of the timeline: unique");
+        Map<String, Object> dupIds = new java.util.HashMap<>(demo());
+        dupIds.put("steps", List.of(Map.of("type", "a", "id", "a00008", "name", "one"), Map.of("type", "b", "id", "a00008", "name", "two")));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> FlowDefinition.from(dupIds)).getMessage().contains("a00008"), "a step's id is unique in its file");
     }
 }
