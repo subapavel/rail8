@@ -181,7 +181,7 @@ public final class LedgerMain {
      * directory, the run's journal master key and secret store's key, the package repositories under {@code repos}, which both nodes are given.
      */
     static Map<String, String> nodeEnv(Options o, String nodeId, Path data, Path repos, int adminPort) {
-        Map<String, String> env = new HashMap<>(Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", nodeId, "RAIL8_ADMIN_PORT", String.valueOf(adminPort),
+        Map<String, String> env = new HashMap<>(Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", nodeId, "RAIL8_INSTALLATION", "bench", "RAIL8_ADMIN_PORT", String.valueOf(adminPort),
                 "RAIL8_DATA_DIR", data.toString(), "RAIL8_PG_HOST", o.host(), "RAIL8_PG_PORT", String.valueOf(o.port()),
                 "RAIL8_PG_DATABASE", o.db(), "RAIL8_PG_USER", o.user(), "RAIL8_PG_PASSWORD", o.password()));
         env.put("RAIL8_JOURNAL_KEY", NodeBenchMain.JOURNAL_KEY);   // one key for both nodes: they share journal_keys (D-106)

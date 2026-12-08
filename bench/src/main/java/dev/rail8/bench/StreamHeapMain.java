@@ -229,7 +229,7 @@ public final class StreamHeapMain {
      * on any free port.
      */
     static Map<String, String> nodeEnv(Options o, Path data, Path repos, int admin, int http) {
-        return Map.ofEntries(Map.entry("RAIL8_ENV", "dev"), Map.entry("RAIL8_NODE_ID", "stream-heap-node"),
+        return Map.ofEntries(Map.entry("RAIL8_ENV", "dev"), Map.entry("RAIL8_NODE_ID", "stream-heap-node"), Map.entry("RAIL8_INSTALLATION", "bench"),
                 Map.entry("RAIL8_ADMIN_PORT", String.valueOf(admin)), Map.entry("RAIL8_DATA_DIR", data.toString()),
                 Map.entry("RAIL8_PG_HOST", o.host()), Map.entry("RAIL8_PG_PORT", String.valueOf(o.port())), Map.entry("RAIL8_PG_DATABASE", o.db()),
                 Map.entry("RAIL8_PG_USER", o.user()), Map.entry("RAIL8_PG_PASSWORD", o.password()),
