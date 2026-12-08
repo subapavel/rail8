@@ -1362,14 +1362,15 @@ public final class AdminServer {
     }
 
     /**
-     * The {@code copies} component of {@code /health}: {@code {state}}, {@code OFF} on a node that keeps none, {@code ORIGIN_DIFFERS}
-     * when the copies' pool names another git base or folder than this node's, {@code UNREAD} when that cannot be read, else
-     * {@code ON}. It never turns {@code /health} to 503: the copies serve development only.
+     * The {@code copies} component of {@code /health}: {@code {state}}, {@code OFF} on a node that keeps none or whose pool nobody
+     * set, {@code OPEN} or {@code CLOSED} as the copies' pool is, {@code ORIGIN_DIFFERS} when the pool names another git base or
+     * folder than this node's, and {@code UNREAD} when that cannot be read. It never turns {@code /health} to 503: the copies serve
+     * development only.
      */
     private JsonObject copiesHealth() {
         if (copies.isEmpty()) return new JsonObject().put("state", "OFF");
         try {
-            return new JsonObject().put("state", copies.get().originDiffers() ? "ORIGIN_DIFFERS" : "ON");
+            return new JsonObject().put("state", copies.get().standing().name());
         } catch (CopyRefused | RuntimeException unread) {
             return new JsonObject().put("state", "UNREAD");
         }

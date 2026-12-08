@@ -195,8 +195,8 @@ class AdminServerCopiesTest extends AdminAccessFixture {
         stub.answer.set(CopiesStub.state(7, 0, List.of()));
         assertEquals(200, call(developer, "GET", "/admin/copies/7", null).status(), "the budget took back what the refused answer held");
 
-        assertEquals("ON", send(key, "GET", "/health", Optional.empty(), null).json().getJsonObject("copies").getString("state"));
-        stub.differs = true;
+        assertEquals("OPEN", send(key, "GET", "/health", Optional.empty(), null).json().getJsonObject("copies").getString("state"));
+        stub.standing = dev.rail8.runtime.copies.Copies.Standing.ORIGIN_DIFFERS;
         assertEquals("ORIGIN_DIFFERS", send(key, "GET", "/health", Optional.empty(), null).json().getJsonObject("copies").getString("state"));
     }
 

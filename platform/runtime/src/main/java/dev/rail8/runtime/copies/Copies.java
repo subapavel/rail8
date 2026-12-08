@@ -42,6 +42,18 @@ public interface Copies {
      */
     PoolState configure(Caller caller, String remote, PoolState.Setting setting) throws CopyRefused;
 
-    /** Whether the pool's row names another git base or package folder than this node's: the node's health says so. */
-    boolean originDiffers() throws CopyRefused;
+    /** Where the copies stand on this node, as its health shows them. */
+    Standing standing() throws CopyRefused;
+
+    /** Where the copies stand on a node that keeps them. */
+    enum Standing {
+        /** No pool's row: nobody set the copies' pool. */
+        OFF,
+        /** The pool's row is open and names this node's git base and package folder. */
+        OPEN,
+        /** The pool's row is closed: copies are read, discarded and removed, not opened or saved. */
+        CLOSED,
+        /** The pool's row names another git base or package folder than this node's: this node serves no copy. */
+        ORIGIN_DIFFERS
+    }
 }

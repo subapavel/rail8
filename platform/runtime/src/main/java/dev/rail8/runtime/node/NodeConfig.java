@@ -110,6 +110,8 @@ import java.util.regex.Pattern;
  *             {@code RAIL8_CLICKHOUSE_SSL_ROOT_CERT} (none), {@code RAIL8_FEED_INTERVAL} (PT0.05S to PT10S, PT0.2S),
  *             {@code RAIL8_FEED_TIMEOUT} (PT1S to PT10M, PT30S) and {@code RAIL8_FEED_LAG_WARN} (PT1S to P1D, PT1M). Without it the
  *             node ships no history and every reader reads Postgres
+ * @param copies the developers' working copies, absent without {@code RAIL8_COPIES_DIR} ({@link WorkingCopies}); they need
+ *               {@code RAIL8_GIT_BASE}
  * @since 0.1
  */
 public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline,
@@ -117,7 +119,7 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
                          Retention.Config retention, Optional<Duration> cpuSampling, TargetLimits targets, JournalConfig journal,
                          MasterKeySource journalKey, SweepConfig journalSweep, IntakeGroup intakeGroup, Duration nodeLease,
                          Duration nodeLeaseRenew, RetryPolicy retries, PeerConfig peer, int journalCopies, Http http,
-                         Optional<GitSettings> git, Optional<FeedConfig> feed) {
+                         Optional<GitSettings> git, Optional<FeedConfig> feed, Optional<WorkingCopies> copies) {
 
     /**
      * A journal record is held in memory whole, so the record max is at most the memory tier. The intake pool's share of the Postgres
@@ -140,6 +142,10 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
         Objects.requireNonNull(peer, "peer");
         Objects.requireNonNull(http, "http");
         Objects.requireNonNull(git, "git");
+        Objects.requireNonNull(copies, "copies");
+        if (copies.isPresent() && git.isEmpty()) {
+            throw new IllegalArgumentException("RAIL8_COPIES_DIR needs RAIL8_GIT_BASE: the copies are of the pool's package repositories");
+        }
         git.ifPresent(settings -> {
             if (settings.local() && deployed(env)) {
                 throw new IllegalArgumentException("RAIL8_GIT_BASE is refused: a file:// base serves dev and ci only; a deployed environment reads"
@@ -205,6 +211,16 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
             throw new IllegalArgumentException("RAIL8_PG_IDLE_TIMEOUT " + pg.idleTimeout() + " must be from " + IDLE_TIMEOUT_MIN + " to " + IDLE_TIMEOUT_MAX
                     + ": the longest a pooled connection to Postgres goes without a byte read or written");
         }
+    }
+
+    /** A node without working copies, as {@link #from} reads an env without {@code RAIL8_COPIES_DIR}. */
+    public NodeConfig(String nodeId, String env, AdminServer.Config admin, Path dataDir, Duration stopDeadline, long maxPackageBytes, Pg pg,
+                      Blobs blobs, Secrets secrets, Cache cache, Retention.Config retention,
+                      Optional<Duration> cpuSampling, TargetLimits targets, JournalConfig journal, MasterKeySource journalKey, SweepConfig journalSweep,
+                      IntakeGroup intakeGroup, Duration nodeLease, Duration nodeLeaseRenew, RetryPolicy retries, PeerConfig peer, int journalCopies,
+                      Http http, Optional<GitSettings> git, Optional<FeedConfig> feed) {
+        this(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention, cpuSampling, targets,
+                journal, journalKey, journalSweep, intakeGroup, nodeLease, nodeLeaseRenew, retries, peer, journalCopies, http, git, feed, Optional.empty());
     }
 
     /** A node without ClickHouse, as {@link #from} reads an env without {@code RAIL8_CLICKHOUSE_URL}. */
@@ -330,7 +346,7 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
     public NodeConfig withSecrets(Secrets secrets) {
         return new NodeConfig(nodeId, env, admin, dataDir, stopDeadline, maxPackageBytes, pg, blobs, secrets, cache, retention,
                 cpuSampling, targets, journal, journalKey, journalSweep, intakeGroup, nodeLease, nodeLeaseRenew, retries, peer, journalCopies, http,
-                git, feed);
+                git, feed, copies);
     }
 
     /**
@@ -369,6 +385,34 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
                     || uri.getRawQuery() != null || uri.getRawFragment() != null) {
                 throw new IllegalArgumentException("RAIL8_HTTP_ORIGIN " + origin + " must be http:// or https://, a host and an optional port,"
                         + " with nothing after them, such as https://rail8.example.com");
+            }
+        }
+    }
+
+    /**
+     * The developers' working copies on this node: their rows in the pool's Postgres, their git objects in a cache of the node's.
+     *
+     * @param dir {@code RAIL8_COPIES_DIR}, absolute, no default: the node's cache of the repositories' objects. Losing it loses
+     *            nothing; a node with an empty one fetches before it serves. At its start the node refuses a directory that is,
+     *            holds or lies in its journal's, its deploys' git cache or the folder of a {@code file://} git base
+     * @param cacheMaxBytes {@code RAIL8_COPIES_CACHE_MAX_BYTES} (1 GiB, 64 MiB to 64 GiB): the most bytes of that cache
+     * @param maxBytes {@code RAIL8_COPIES_MAX_BYTES} (4 GiB, 64 MiB to 64 GiB): the most bytes the pool's copies hold changed
+     */
+    public record WorkingCopies(Path dir, long cacheMaxBytes, long maxBytes) {
+
+        /** The least of both sizes. */
+        static final long BYTES_MIN = 64 * MIB;
+        /** The most of both sizes. */
+        static final long BYTES_MAX = 64 * GIB;
+
+        public WorkingCopies {
+            Objects.requireNonNull(dir, "dir");
+            if (!dir.isAbsolute()) throw new IllegalArgumentException("RAIL8_COPIES_DIR must be an absolute path, was " + dir);
+            if (cacheMaxBytes < BYTES_MIN || cacheMaxBytes > BYTES_MAX) {
+                throw new IllegalArgumentException("RAIL8_COPIES_CACHE_MAX_BYTES " + cacheMaxBytes + " must be from " + BYTES_MIN + " to " + BYTES_MAX);
+            }
+            if (maxBytes < BYTES_MIN || maxBytes > BYTES_MAX) {
+                throw new IllegalArgumentException("RAIL8_COPIES_MAX_BYTES " + maxBytes + " must be from " + BYTES_MIN + " to " + BYTES_MAX);
             }
         }
     }
@@ -797,7 +841,15 @@ public record NodeConfig(String nodeId, String env, AdminServer.Config admin, Pa
                 (int) number(env, "RAIL8_JOURNAL_COPIES", deployed(name) ? COPIES_MAX : 1, 1, COPIES_MAX),
                 new Http(env.getOrDefault("RAIL8_HTTP_HOST", Http.DEFAULTS.host()), (int) number(env, "RAIL8_HTTP_PORT", Http.DEFAULTS.port(), 0, 65535),
                         Optional.ofNullable(env.get("RAIL8_HTTP_ORIGIN"))),
-                git(env), feed(env));
+                git(env), feed(env), copies(env));
+    }
+
+    /** The {@code RAIL8_COPIES_*} keys, absent without {@code RAIL8_COPIES_DIR}; a refusal names the key. */
+    private static Optional<WorkingCopies> copies(Map<String, String> env) {
+        String dir = env.get("RAIL8_COPIES_DIR");
+        if (dir == null) return Optional.empty();
+        return Optional.of(new WorkingCopies(Path.of(dir), number(env, "RAIL8_COPIES_CACHE_MAX_BYTES", GIB, WorkingCopies.BYTES_MIN, WorkingCopies.BYTES_MAX),
+                number(env, "RAIL8_COPIES_MAX_BYTES", 4 * GIB, WorkingCopies.BYTES_MIN, WorkingCopies.BYTES_MAX)));
     }
 
     /** The {@code RAIL8_CLICKHOUSE_*} and {@code RAIL8_FEED_*} keys, absent without {@code RAIL8_CLICKHOUSE_URL}; no refusal shows a value. */

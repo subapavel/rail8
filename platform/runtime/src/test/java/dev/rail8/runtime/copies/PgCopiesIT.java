@@ -56,6 +56,12 @@ class PgCopiesIT extends CopiesContract {
         pg.stop();
     }
 
+    @org.junit.jupiter.api.Test
+    void theCopiesSessionsStopAStatementAfterFiveSecondsAndALockWaitAfterTwo() {
+        assertEquals("5s", pool.query("show statement_timeout").execute().await().iterator().next().getString(0));
+        assertEquals("2s", pool.query("show lock_timeout").execute().await().iterator().next().getString(0));
+    }
+
     private PgCopyRows rows;
 
     @Override

@@ -21,8 +21,8 @@ public final class CopiesStub implements Copies {
     public final AtomicReference<Object> answer = new AtomicReference<>();
     /** When set, the next call is refused with it. */
     public final AtomicReference<CopyRefused> refusal = new AtomicReference<>();
-    /** What {@link #originDiffers} answers. */
-    public volatile boolean differs;
+    /** What {@link #standing} answers. */
+    public volatile Standing standing = Standing.OPEN;
 
     @Override
     @SuppressWarnings("unchecked")
@@ -41,8 +41,8 @@ public final class CopiesStub implements Copies {
     }
 
     @Override
-    public boolean originDiffers() {
-        return differs;
+    public Standing standing() {
+        return standing;
     }
 
     private Object answer(Caller caller, Object what) throws CopyRefused {

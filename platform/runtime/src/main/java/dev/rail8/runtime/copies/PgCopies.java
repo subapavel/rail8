@@ -83,8 +83,8 @@ public final class PgCopies implements Copies, AutoCloseable {
     }
 
     @Override
-    public boolean originDiffers() throws CopyRefused {
-        return copies.originDiffers();
+    public Standing standing() throws CopyRefused {
+        return copies.standing();
     }
 
     /** Stops the computing threads; the pool is the node's to close. */

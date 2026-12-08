@@ -32,7 +32,10 @@ import dev.rail8.runtime.db.Deadlines;
 import dev.rail8.runtime.db.Migrations;
 import dev.rail8.runtime.deploy.Deployments;
 import dev.rail8.runtime.deploy.PgDeploymentStore;
+import dev.rail8.runtime.copies.CopiesLimits;
+import dev.rail8.runtime.copies.PgCopies;
 import dev.rail8.runtime.git.CredentialsCheck;
+import dev.rail8.runtime.git.GitSettings;
 import dev.rail8.runtime.feed.Feed;
 import dev.rail8.runtime.feed.FeedConfig;
 import dev.rail8.runtime.feed.HttpFeedTarget;
@@ -208,7 +211,10 @@ public final class Node implements AutoCloseable {
     private final Runnable closeWork;
     /** Tells the node's workers it closes past their drain: a settle that fails is given up, not sent again. */
     private final Runnable endResends;
-    /** Stops the feed of message history, then closes its target and its pool; nothing when no feed is configured. */
+    /**
+     * Stops the feed of message history, then closes its target and its pool, then the working copies and their pool; each nothing
+     * when it is not configured.
+     */
     private final Runnable closeFeed;
     /** The {@code lifecycle} input of {@code /ready}: set once the start finished, cleared as the close's first act. */
     private final AtomicBoolean ready;
@@ -285,6 +291,8 @@ public final class Node implements AutoCloseable {
         Clock clock = Clock.systemUTC();
         NodeConfig.Blobs tiers = config.blobs();
         NodeConfig.Pg pg = config.pg();
+        // the copies' cache apart from the journal, the deploys' git cache and a file:// base, before anything opens
+        Optional<java.nio.file.Path> copiesDir = config.copies().map(c -> CopiesPlace.check(c.dir(), config.journal().dir(), config.dataDir(), config.git()));
         // building a pool connects nowhere (connections open on the first query), so the refusals below still come before
         // anything touches Postgres; from here on every failed start closes both again. One source of the options, each
         // session named by its role: the two pools, the membership and the LISTEN connection connect alike.
@@ -474,7 +482,17 @@ public final class Node implements AutoCloseable {
             SegmentSweeper sweeper = new SegmentSweeper(opened, new PgSegmentRows(pool), intake::openSaves, config.journalSweep(), clock, timer);
             sweeper.start();
             // the copy of message history to ClickHouse, when configured: on its own pool and its own threads, so no message waits on it
-            Runnable closeFeed = config.feed().map(f -> startFeed(vertx, pg, config.nodeId(), f, clock, timer, admin)).orElse(() -> { });
+            Runnable feedClose = config.feed().map(f -> startFeed(vertx, pg, config.nodeId(), f, clock, timer, admin)).orElse(() -> { });
+            // the developers' working copies, when configured: on their own pool and their own threads, apart from every message
+            Runnable copiesClose = config.copies().map(c -> startCopies(vertx, pg, config.nodeId(), c, copiesDir.orElseThrow(), config.git().orElseThrow(),
+                    clock, timer, store, admin)).orElse(() -> { });
+            Runnable closeFeed = () -> {
+                try {
+                    feedClose.run();
+                } finally {
+                    copiesClose.run();
+                }
+            };
             Node node = new Node(restored, http, lease, membership, sampler, admin, port, retention, sweeper, opened, messages, intakePool, pool,
                     accessPool, countsPool, closeValkey, closeSignals, closeWork, endResends, closeFeed, ready, peerReads, peerServer, timer);
             ready.set(true);   // the start's last act: from here /ready may answer UP
@@ -569,6 +587,29 @@ public final class Node implements AutoCloseable {
                         close(buildPool, "the feed's index pool", timer);
                     }
                 }
+            }
+        };
+    }
+
+    /**
+     * Starts the working copies of {@code settings} on a pool of their own ({@link PgCopies#bounds}, {@link PgCopies#session}),
+     * with their cache in {@code dir}, reading the pool's git credentials from {@code store} for each fetch; hands them to
+     * {@code admin}, and returns what stops them: their computing threads, then their pool.
+     */
+    private static Runnable startCopies(Vertx vertx, NodeConfig.Pg pg, String nodeId, NodeConfig.WorkingCopies settings, java.nio.file.Path dir,
+                                        GitSettings git, Clock clock, Timer timer, SecretStore store, AdminServer admin) {
+        NetClientOptions silence = new NetClientOptions().setIdleTimeout(Math.toIntExact(pg.idleTimeout().toMillis()))
+                .setIdleTimeoutUnit(TimeUnit.MILLISECONDS);
+        Pool copiesPool = PgBuilder.pool().connectingTo(PgCopies.session(connectOptions(pg, "copies", nodeId))).with(PgCopies.bounds(pg.poolWait()))
+                .with(silence).using(vertx).build();
+        PgCopies copies = PgCopies.of(copiesPool, git, dir, settings.cacheMaxBytes(), CopiesLimits.defaults(settings.maxBytes()), clock, timer,
+                () -> store.platform(SecretStore.GIT));
+        admin.copies(copies);
+        return () -> {
+            try {
+                copies.close();
+            } finally {
+                close(copiesPool, "the copies' pool", timer);
             }
         };
     }

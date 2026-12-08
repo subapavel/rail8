@@ -719,6 +719,7 @@ abstract class CopiesContract {
         refused(404, "copies-off", () -> a.read(alice, all(Optional.empty(), Optional.empty())));
         refused(404, "copies-off", () -> a.change(alice, REMOTE, new Change.Open("orders")));
         refused(404, "copies-off", () -> a.read(alice, new Query.State(1)));
+        assertEquals(Copies.Standing.OFF, a.standing());
         assertEquals(Optional.empty(), a.read(alice, new Query.Pool()).pool());
         forbidden("not-allowed", () -> a.configure(alice, REMOTE, new PoolState.Setting(PoolState.State.OPEN, host.base().toString(), "", MAIN)));
 
@@ -743,6 +744,7 @@ abstract class CopiesContract {
         write(a, alice, copy, "x.yaml", Optional.empty(), "x\n");
         write(a, alice, copy, "y.yaml", Optional.empty(), "y\n");
         set(a, PoolState.State.CLOSED, MAIN);
+        assertEquals(Copies.Standing.CLOSED, a.standing());
 
         refused(409, "copies-closed", () -> a.change(bob, REMOTE, new Change.Open("orders")));
         refused(409, "copies-closed", () -> write(a, alice, copy, "z.yaml", Optional.empty(), "z\n"));
@@ -768,8 +770,8 @@ abstract class CopiesContract {
         refused(409, "origin-differs", () -> p.change(alice, REMOTE, new Change.Open("orders")));
         refused(409, "origin-differs", () -> write(p, alice, copy, "x.yaml", Optional.empty(), "x\n"));
         refused(409, "origin-differs", () -> p.change(alice, REMOTE, new Change.Remove(copy, new Seen("alice", 0))));
-        assertTrue(p.originDiffers());
-        assertFalse(a.originDiffers());
+        assertEquals(Copies.Standing.ORIGIN_DIFFERS, p.standing());
+        assertEquals(Copies.Standing.OPEN, a.standing());
         assertEquals("pkg", p.read(alice, new Query.Pool()).nodeFolder());
 
         refused(409, "pool-in-use", () -> set(p, PoolState.State.OPEN, MAIN));

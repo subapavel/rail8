@@ -162,8 +162,9 @@ final class RowCopies implements Copies, AutoCloseable {
     // --- the pool
 
     @Override
-    public boolean originDiffers() throws CopyRefused {
-        return rows.read(r -> r.pool().map(row -> !row.base().equals(cache.base()) || !row.folder().equals(cache.folder())).orElse(false));
+    public Standing standing() throws CopyRefused {
+        return rows.read(r -> r.pool().map(row -> !row.base().equals(cache.base()) || !row.folder().equals(cache.folder()) ? Standing.ORIGIN_DIFFERS
+                : row.state() == PoolState.State.OPEN ? Standing.OPEN : Standing.CLOSED).orElse(Standing.OFF));
     }
 
     private PoolState pool(Reader r) {
