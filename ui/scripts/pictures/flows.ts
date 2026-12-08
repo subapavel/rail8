@@ -1,7 +1,7 @@
 import type { EndpointFile, EndpointsApi } from '../../src/endpoints/api';
 import type { TextBundle } from '../../src/endpoints/componentTexts';
 import type { FlowFile, FlowsApi } from '../../src/endpoints/flows/api';
-import { DIRECT_FORMS, HTTP_FORMS, NAMES, SFTP_FORMS } from '../../src/endpoints/fake/forms';
+import { DIRECT_FORMS, HTTP_FORMS, HTTP_RETRY_ON, NAMES, SFTP_FORMS } from '../../src/endpoints/fake/forms';
 import type { Options } from '../../src/endpoints/settings';
 import type { PackagesApi } from '../../src/packages/api';
 import { pictureSystems } from './systems';
@@ -100,6 +100,10 @@ steps:
     adapter: http
     connection: acme/erp/rest
     settings: { path: /invoices }
+    retryOn:
+      - on: connection
+      - on: status
+        codes: 429,502-504
   - type: to
     id: a00008
     name: archive
@@ -182,8 +186,8 @@ export function pictureFlows(packages: PackagesApi, unfinished = false): FlowsAp
       { type: 'jq', configSchema: { type: 'object', required: ['filter'], properties: { filter: { type: 'string', minLength: 1, description: 'The jq program the step runs over the JSON body.' } } } },
     ],
     // a node that names no HTTP prefix and whose sftp adapter receives in rounds: the flow of schemaVersion 2 gives its sender no schedule;
-    // its adapters name themselves and describe their settings, which that flow's sender and send show as fields; a plugin's
-    // adapter that gives no title receives too
+    // its adapters name themselves and describe their settings, which that flow's sender and send show as fields, and the
+    // faults each offers a send to retry, which only http has; a plugin's adapter that gives no title receives too
     ingress: async () => ({
       environment: 'dev',
       httpOrigin: null,
@@ -192,6 +196,7 @@ export function pictureFlows(packages: PackagesApi, unfinished = false): FlowsAp
       adapters: { in: ['http', 'mailbox', 'sftp'], out: ['direct', 'http', 'sftp'] },
       names: new Map([...NAMES, ['mailbox', { title: null, titleKey: null }]]),
       forms: { http: HTTP_FORMS, sftp: SFTP_FORMS, direct: DIRECT_FORMS },
+      retryOn: { http: HTTP_RETRY_ON, sftp: [], direct: [] },
     }),
     // the systems of the pictures' environment, whose connections the flow of schemaVersion 2 names
     systems: async () => (await pictureSystems().list()).systems,
@@ -236,9 +241,9 @@ export function pictureEndpoints(unfinished = false): EndpointsApi {
       environment: 'dev',
       httpOrigin: null,
       items: [
-        { scheme: 'http', title: 'HTTP', titleKey: 'http.title', httpPrefix: '/http', settings: HTTP_FORMS },
-        { scheme: 'sftp', title: 'SFTP', titleKey: 'sftp.title', httpPrefix: null, settings: SFTP_FORMS },
-        { scheme: 'direct', title: 'Direct call', titleKey: 'direct.title', httpPrefix: null, settings: DIRECT_FORMS },
+        { scheme: 'http', title: 'HTTP', titleKey: 'http.title', httpPrefix: '/http', settings: HTTP_FORMS, retryOn: HTTP_RETRY_ON },
+        { scheme: 'sftp', title: 'SFTP', titleKey: 'sftp.title', httpPrefix: null, settings: SFTP_FORMS, retryOn: [] },
+        { scheme: 'direct', title: 'Direct call', titleKey: 'direct.title', httpPrefix: null, settings: DIRECT_FORMS, retryOn: [] },
       ],
     }),
     texts: async (scheme, language) => bundleOf(scheme, language),

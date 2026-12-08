@@ -8,7 +8,7 @@ import { Shell } from '../../Shell';
 import { useWorkingFiles, type WorkingFiles } from '../../workingFiles';
 import type { EndpointFile, EndpointItem, EndpointsApi } from '../api';
 import { filesScreen } from '../fake/files';
-import { DIRECT_FORMS, HTTP_FORMS, NAMES, SFTP_FORMS } from '../fake/forms';
+import { DIRECT_FORMS, HTTP_FORMS, HTTP_RETRY_ON, NAMES, SFTP_FORMS } from '../fake/forms';
 import { flowTab } from '../screen';
 import { FlowsError, type FlowFile, type FlowsApi } from './api';
 import { NewFlowDialog } from './NewFlow';
@@ -159,6 +159,7 @@ function fakeEndpoints(items: EndpointItem[] = ENDPOINT_ITEMS): EndpointsApi {
             flow: [],
             rules: [],
           },
+          retryOn: HTTP_RETRY_ON,
         },
       ],
     })),
@@ -1292,6 +1293,11 @@ steps:
   - type: to
     id: new
     endpoint: partner-domestic
+    retryOn:
+      - "on": connection
+      - "on": timeout
+      - "on": status
+        codes: 429,500-599
 `,
     );
     await expect.element(page.getByRole('heading', { name: 'Payment', level: 1 })).toBeVisible();

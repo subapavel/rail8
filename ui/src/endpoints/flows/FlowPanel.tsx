@@ -9,6 +9,7 @@ import type { Op } from './edit';
 import { addEntry, addRow, moveRow, removeRow, renameEntry, setField, setKeys } from './ops';
 import { FLOW_PARTS, STEP_KEYS, stepKind, stepTabFields } from './steps';
 import type { FlowNode, FlowProblem, Path, StepField, StepForm, ValueField } from './types';
+import { RetryOnField } from './RetryOnField';
 import { pointer } from './view';
 
 /** What the panel may change while the flow is edited. */
@@ -409,6 +410,8 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
         if (f.type === 'map') return <MapTable key={f.name} field={f} values={values} at={path} problems={problems} {...own} />;
         const problem = problems.find((p) => samePath(p.path, path));
         const key = pointer(path);
+        // setting the field, and what goes with the value chosen
+        const set = (next: unknown) => edit?.change([...setField(at, values, f.name, next, f.required), ...(typeof next === 'string' ? (f.alsoChanges?.[next] ?? []) : [])], key);
         if (f.pick !== undefined && edit !== undefined) {
           return (
             <PickField
@@ -416,7 +419,7 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
               field={f}
               pick={f.pick}
               value={value}
-              onChange={(next) => edit.change(setField(at, values, f.name, next, f.required), key)}
+              onChange={set}
               {...(problem === undefined ? {} : { problem: problem.message })}
             />
           );
@@ -427,7 +430,7 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
             field={f as ValueField}
             value={value}
             readOnly={edit === undefined}
-            onChange={(next) => edit?.change(setField(at, values, f.name, next, f.required), key)}
+            onChange={set}
             onInvalid={(bad) => edit?.invalid(key, bad)}
             {...(problem === undefined ? {} : { problem: problem.message })}
             {...(f.pick?.none === undefined ? {} : { note: f.pick.none })}
@@ -442,14 +445,16 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
 
 /**
  * A step's form in tabs: General, its name, the same for every kind of step; then the tabs of its kind, named `kind`,
- * its settings on the first and each tab of its form that holds a field on one of its own; then Processing, what every
- * step but a process call shares. It opens on the first tab of its kind.
+ * its settings on the first and each tab of its form that holds a field on one of its own; then On error, which faults of
+ * a send are retried, when they can be shown; then Processing, what every step but a process call shares. It opens on the
+ * first tab of its kind.
  */
 function StepTabs({ node, form, kind, problems, edit }: { node: FlowNode; form: StepForm; kind: string; problems: FlowProblem[]; edit?: PanelEdit }) {
   const texts = useText();
   const { t } = texts;
   const [tab, setTab] = useState('own');
-  const own = Object.fromEntries(Object.entries(form.values).filter(([k]) => !STEP_KEYS.has(k)));
+  // a send's retryOn is on its own tab while it can be shown there
+  const own = Object.fromEntries(Object.entries(form.values).filter(([k]) => !STEP_KEYS.has(k) && (k !== 'retryOn' || form.retry === undefined)));
   const described = new Set(form.settings.fields.map((f) => f.name));
   const undescribed = Object.fromEntries(Object.entries(own).filter(([k]) => !described.has(k)));
   // the problems in the place of a hidden field that no field shown holds, such as a key of the adapter's settings that no field describes
@@ -504,6 +509,9 @@ function StepTabs({ node, form, kind, problems, edit }: { node: FlowNode; form: 
           label: one.label,
           children: <Fields fields={fieldsOn(one.id)} values={form.values} at={form.path} problems={problems} {...editing} />,
         })),
+        ...(form.retry === undefined
+          ? []
+          : [{ key: 'onError', label: t('flows.panel.onError'), children: <RetryOnField form={form} retry={form.retry} problems={problems} {...editing} /> }]),
         ...(processing.length === 0
           ? []
           : [

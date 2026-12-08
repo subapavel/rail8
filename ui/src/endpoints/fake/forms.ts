@@ -1,4 +1,5 @@
 import { adapterNames } from '../../adapterTitles';
+import type { RetryCondition } from '../api';
 import type { ComponentForms } from '../settings';
 
 // The settings of the http, sftp and direct adapters as the node describes them at GET /admin/components, for the
@@ -317,6 +318,13 @@ export const DIRECT_FORMS: ComponentForms = {
   ],
   rules: [],
 };
+
+/** The retry conditions the `http` adapter offers a send, in the order it declares them. */
+export const HTTP_RETRY_ON: RetryCondition[] = [
+  { name: 'connection', label: 'Connection failed', labelKey: 'http.retry.connection', coded: false, min: null, max: null, byDefault: true, defaultCodes: null },
+  { name: 'timeout', label: 'Timed out', labelKey: 'http.retry.timeout', coded: false, min: null, max: null, byDefault: true, defaultCodes: null },
+  { name: 'status', label: 'Status code', labelKey: 'http.retry.status', coded: true, min: 100, max: 599, byDefault: true, defaultCodes: '429,500-599' },
+];
 
 /** How the http, sftp and direct adapters name themselves at GET /admin/components, by scheme. */
 export const NAMES = adapterNames([

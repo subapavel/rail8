@@ -1,19 +1,21 @@
 import { Alert, Form, Input, Select, Space } from 'antd';
 import { useEffect, useId, useState } from 'react';
 import type { NewArtifactProps } from '../../artifacts';
-import type { EndpointsApi } from '../api';
+import type { EndpointsApi, RetryCondition } from '../api';
 import { useText, type Texts } from '../../language';
 import { MountedModal } from '../../MountedModal';
 import { FlowsError, type FlowsApi } from './api';
 import { edit } from './edit';
+import { defaultsOf, type RetryEntry } from './retryOn';
 import { freshId, randomDraw, type Draw } from './stepIds';
 import { freeSlug, MAX_TITLE, titleRule } from '../../titles';
 
 /**
  * What the New flow dialog holds: the file's path within its folder, whether it was typed rather than made from the id,
  * the flow's title, the endpoints chosen for its first keys ('' until one is), the ids its package's flows have, which
- * the id made from the title is kept free of, and the names of its package's inbound and outbound endpoints, sorted;
- * each null while it is read.
+ * the id made from the title is kept free of, the names of its package's inbound and outbound endpoints, sorted, and
+ * the scheme of each, and the faults each adapter offers a send to retry, by its scheme, which are none known when the
+ * node cannot tell; each null while it is read.
  */
 interface Draft {
   path: string;
@@ -24,6 +26,8 @@ interface Draft {
   taken: ReadonlySet<string> | null;
   inbound: readonly string[] | null;
   outbound: readonly string[] | null;
+  schemes: Readonly<Record<string, string>>;
+  offered: Readonly<Record<string, RetryCondition[]>> | null;
 }
 
 type Typed = 'path' | 'title';
@@ -42,9 +46,10 @@ const idOf = (draft: Draft) => freeSlug(draft.title.trim(), draft.taken ?? new S
 
 /**
  * The text of a new flow: the least the schema takes, a synchronous flow titled `title` arriving at the endpoint `from`
- * with one step that sends to the endpoint `to`, under an id drawn by `draw`.
+ * with one step that sends to the endpoint `to` and retries the faults `retryOn`, else by the earlier rules, under an id
+ * drawn by `draw`.
  */
-export const newFlowText = (title: string, id: string, from: string, to: string, draw: Draw = randomDraw) =>
+export const newFlowText = (title: string, id: string, from: string, to: string, retryOn: readonly RetryEntry[] | undefined, draw: Draw = randomDraw) =>
   edit('', {
     op: 'add',
     path: [],
@@ -57,7 +62,7 @@ export const newFlowText = (title: string, id: string, from: string, to: string,
       from: { endpoint: from },
       delivery: { mode: 'sync' },
       limits: { maxBodyBytes: 1048576 },
-      steps: [{ type: 'to', id: freshId(new Set(), draw), endpoint: to }],
+      steps: [{ type: 'to', id: freshId(new Set(), draw), endpoint: to, ...(retryOn === undefined ? {} : { retryOn }) }],
     },
   });
 
@@ -66,7 +71,8 @@ export const newFlowText = (title: string, id: string, from: string, to: string,
  * else in `flows/`, from the id the title gives until the path is typed, and the endpoint it arrives at and the one its
  * step sends to, each chosen by name from the inbound and the outbound endpoints of `folder` that `endpoints` lists; a
  * package with none of one says to create one first. The id is the title's slug, made free of the ids of the flows
- * already in `folder`; the dialog reads both as it opens. Create writes a flow file that does not exist yet in
+ * already in `folder`; the dialog reads both, and the node's components, as it opens. The step retries the faults its
+ * adapter retries by default, or by the earlier rules when the node cannot tell which it offers. Create writes a flow file that does not exist yet in
  * `folder`, then closes, tells `onCreated` and opens it with `openFlow`.
  */
 export function NewFlowDialog({ api, endpoints, folder, within: chosen, onCreated, onClose, openFlow }: Pick<NewArtifactProps, 'folder' | 'within' | 'onCreated'> & {
@@ -80,21 +86,22 @@ export function NewFlowDialog({ api, endpoints, folder, within: chosen, onCreate
   const { t } = texts;
   // the folder within `folder` a new flow goes in, with its slash: the one chosen, its root for '', else flows/
   const within = chosen === undefined ? 'flows/' : chosen === '' ? '' : `${chosen}/`;
-  const [draft, setDraft] = useState<Draft>({ path: within, pathTyped: false, title: '', from: '', to: '', taken: null, inbound: null, outbound: null });
+  const [draft, setDraft] = useState<Draft>({ path: within, pathTyped: false, title: '', from: '', to: '', taken: null, inbound: null, outbound: null, schemes: {}, offered: null });
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const ids = useId();
   const wrong = wrongOf(texts, draft);
-  const ready = draft.taken !== null && draft.from !== '' && draft.to !== '' && Object.keys(wrong).length === 0;
+  const ready = draft.taken !== null && draft.offered !== null && draft.from !== '' && draft.to !== '' && Object.keys(wrong).length === 0;
   const create = async () => {
     if (!ready) return;
     const path = `${folder}/${draft.path}`;
     const title = draft.title.trim();
     const id = idOf(draft);
+    const offered = draft.offered?.[draft.schemes[draft.to] ?? ''] ?? [];
     setCreating(true);
     setFailure(null);
     try {
-      await api.save(path, newFlowText(title, id, draft.from, draft.to), null);
+      await api.save(path, newFlowText(title, id, draft.from, draft.to, offered.length > 0 ? defaultsOf(offered) : undefined), null);
       onClose();
       onCreated();
       openFlow(path, id);
@@ -110,9 +117,13 @@ export function NewFlowDialog({ api, endpoints, folder, within: chosen, onCreate
       ({ items }) => {
         const mine = items.flatMap((item) => ('id' in item && item.path.startsWith(`${folder}/`) ? [item] : []));
         const named = (direction: 'in' | 'out') => mine.filter((e) => e.direction === direction).map((e) => e.id).sort((a, b) => a.localeCompare(b));
-        setDraft((d) => ({ ...d, inbound: named('in'), outbound: named('out') }));
+        setDraft((d) => ({ ...d, inbound: named('in'), outbound: named('out'), schemes: Object.fromEntries(mine.map((e) => [e.id, e.scheme])) }));
       },
       (error: unknown) => setFailure(error instanceof Error ? error.message : String(error)),
+    );
+    endpoints.components().then(
+      ({ items }) => setDraft((d) => ({ ...d, offered: Object.fromEntries(items.flatMap((c) => (c.retryOn === undefined ? [] : [[c.scheme, c.retryOn]]))) })),
+      () => setDraft((d) => ({ ...d, offered: {} })),
     );
     api.list().then(
       ({ items }) => {

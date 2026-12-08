@@ -1,10 +1,11 @@
 import type { FlowContext as ServedContext } from '../files/flowFiles';
-import type { ReceiveMode } from '../api';
+import type { ReceiveMode, RetryCondition } from '../api';
 import type { NodeIngress } from '../inbound';
 import type { ComponentTexts } from '../componentTexts';
 import type { AdapterNames } from '../../adapterTitles';
 import type { ComponentForms, SettingsDescription, SettingsField } from '../settings';
 import type { Label } from '../../language';
+import type { Op } from './edit';
 
 /** Where a value stands in the file: `['steps', 2, 'xpath']`. */
 export type Path = readonly (string | number)[];
@@ -48,8 +49,9 @@ export type FlowContext = Omit<ServedContext, 'partial'> & {
 /**
  * Where the node takes requests: its environment, its advertised origin, and the HTTP prefix of each scheme that has one;
  * how each component the node names takes messages, null for one that does not tell (it does not receive in rounds); and
- * the components that receive (`in`) and that send (`out`), each sorted by scheme, how each component names itself and
- * the settings each describes, by scheme, when the node was asked for them.
+ * the components that receive (`in`) and that send (`out`), each sorted by scheme, how each component names itself, the
+ * settings each describes and the retry conditions a send with each may list, by scheme, when the node was asked for
+ * them; a component the node does not tell the conditions of has none listed.
  */
 export interface FlowIngress extends NodeIngress {
   prefixes: Record<string, string>;
@@ -57,6 +59,7 @@ export interface FlowIngress extends NodeIngress {
   adapters?: { in: string[]; out: string[] };
   names?: AdapterNames;
   forms?: Record<string, ComponentForms>;
+  retryOn?: Record<string, RetryCondition[]>;
 }
 
 /**
@@ -83,6 +86,8 @@ export type ValueField = Omit<SettingsField, 'type'> & {
   hidden?: true;
   pick?: { none?: string; loading?: true };
   choiceNotes?: Record<string, string>;
+  /** The operations that go with choosing a value, beyond setting the field, by that value, such as a send's list of faults retried. */
+  alsoChanges?: Readonly<Record<string, Op[]>>;
 };
 
 /** A step's settings description: an endpoint's, whose fields may also be lists and maps. */
@@ -99,6 +104,11 @@ export interface StepForm {
   missing?: string;
   /** The keys of the adapter's settings at `path` that no field of its form describes, shown in a raw editor of their own. */
   strays?: { path: Path; values: Record<string, unknown> };
+  /**
+   * A send's `retryOn`, shown as chips: the conditions every adapter it may send with offers, labelled in the UI's
+   * language, and the list in a few words. Absent while those are not known, and when the list cannot be shown as chips.
+   */
+  retry?: { offered: RetryCondition[]; summary: string };
 }
 
 /** One finding in the flow: where it is and what is wrong; a warning is something that may still be right. */

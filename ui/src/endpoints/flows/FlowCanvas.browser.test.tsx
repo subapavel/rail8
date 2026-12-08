@@ -8,6 +8,7 @@ import { stepIcon } from './stepIcons';
 import { view } from './view';
 import { chooseLanguage, textsIn } from '../../language';
 import { opened } from '../../motion-test';
+import { HTTP_RETRY_ON } from '../fake/forms';
 
 const en = textsIn('en');
 
@@ -388,6 +389,36 @@ steps:
         expect(Math.abs(centre(box, vertical) - across), `${direction}: ${description}: ${end}`).toBeLessThanOrEqual(1);
       }
     }
+  } finally {
+    root.unmount();
+    host.remove();
+  }
+});
+
+it('says on a send\u2019s tile which faults it retries', async () => {
+  const host = document.createElement('div');
+  Object.assign(host.style, { width: '1000px', height: '600px' });
+  document.body.append(host);
+  const root = createRoot(host);
+  const flow = view(`schemaVersion: 1
+kind: flow
+title: Orders
+id: orders
+from: { endpoint: orders-in }
+steps:
+  - type: to
+    id: a00001
+    name: Partner
+    endpoint: partner
+    retryOn:
+      - on: timeout
+`, {
+    endpoints: [{ id: 'partner', path: 'demo/endpoints/partner.yaml', scheme: 'http', direction: 'out' }], steps: [], flows: [],
+    ingress: { environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, retryOn: { http: HTTP_RETRY_ON } },
+  }, en);
+  try {
+    root.render(<ReactFlowProvider><FlowCanvas view={flow} selected={null} onSelect={vi.fn()} /></ReactFlowProvider>);
+    await expect.element(page.getByRole('button', { name: 'Inspect Partner' })).toHaveAttribute('title', expect.stringContaining('Retries on: Timed out'));
   } finally {
     root.unmount();
     host.remove();
