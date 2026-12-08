@@ -243,6 +243,12 @@ check_stack() {
   # the node reads this checkout as its package repository rail8, and refuses a shallow one
   [ "$(git rev-parse --is-shallow-repository)" = false ] || cannot "this checkout is shallow: git fetch --unshallow origin"
   build_node
+  # the node fetches every ref of the repository it is given, and a checkout holds every branch, tag and pictures branch
+  # (a gigabyte of history): it is given a bare copy of the commit under test and its history alone
+  git init -q --bare "$tmp/stack-repo.git"
+  git -C "$tmp/stack-repo.git" fetch -q "$root" HEAD:refs/heads/main
+  git -C "$tmp/stack-repo.git" symbolic-ref HEAD refs/heads/main
+  export RAIL8_STACK_REPO=$tmp/stack-repo.git
   cd deploy/compose
   local key password start reply id rows feed
   key=$("$root"/bin/rail8 key new)

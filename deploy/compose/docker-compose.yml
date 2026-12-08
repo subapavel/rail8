@@ -157,7 +157,8 @@ services:
       # directories) is a named volume: a recreated container finds its journal again; `docker compose down -v` removes it together
       # with pg-data
       - rail8-data:/var/lib/rail8
-      - ../..:/repos/rail8:ro
+      # RAIL8_STACK_REPO names a bare copy of the history under test (ci/check stack makes one); by default this checkout
+      - ${RAIL8_STACK_REPO:-../..}:/repos/rail8:ro
     depends_on:
       netns:
         condition: service_healthy
