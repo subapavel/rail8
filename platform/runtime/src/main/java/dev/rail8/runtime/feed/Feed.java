@@ -202,10 +202,15 @@ public final class Feed {
                 wait = backoff;
             } else {
                 backoff = Duration.ZERO;
-                wait = outcome == Outcome.FULL ? Duration.ZERO : options.interval();
+                wait = outcome == Outcome.FULL ? catchUpPause(s) : options.interval();
             }
             if (!wait.isZero()) pause(s, wait);
         }
+    }
+
+    /** After a full round: as long as a full batch of {@code s} takes at the catch-up rate. */
+    private Duration catchUpPause(FeedStream s) {
+        return Duration.ofNanos(Math.multiplyExact((long) s.batchRows(), 1_000_000_000L) / options.catchUp());
     }
 
     /** Waits {@code wait} on the timer, or until the feed stops. */
