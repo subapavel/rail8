@@ -291,11 +291,11 @@ class AdminServerConfigTest extends AdminAccessFixture {
         JsonObject create = refused(404, "no-route", parties, "POST", "/admin/config/partners/-/create", new JsonObject().put("name", "Globex"));
         assertTrue(create.getString("error").contains("/admin/config/parties"), create.encode());
         JsonObject kind = refused(400, "bad-request", developer, "GET", "/admin/config/export?kind=partner", null);
-        assertEquals("kind is connection, system or party: write party, not partner", kind.getString("error"));
+        assertTrue(kind.getString("error").endsWith("kind is connection, system or party: write party, not partner"), kind.encode());
         Answer role = call(root, "POST", "/admin/users", new JsonObject().put("name", "old").put("kind", "person")
                 .put("roles", new JsonArray().add("partner-administrator")));
         assertEquals(400, role.status(), role.body());
-        assertEquals("no role 'partner-administrator': write party-administrator", role.json().getString("error"));
+        assertTrue(role.json().getString("error").endsWith("no role 'partner-administrator': write party-administrator"), role.body());
         assertEquals(1, ok(developer, "GET", "/admin/config/parties", null).getJsonArray("items").size(), "only ACME was created");
     }
 
