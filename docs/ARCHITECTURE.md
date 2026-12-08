@@ -302,7 +302,8 @@ Postgres 17 or newer: it bounds a transaction of the `inputs` table with `transa
 | `deployments` | which commit of which repository each package runs, its content digest and the pins of its dependencies |
 | `node_packages` | what each node of the pool runs, written by that node alone as the epoch it joined with: each package's version, repository, commit, state and why it runs behind; nothing decides by it, and its loss loses no message |
 | `audit` | operator acts and the acts on users and sessions, each with who acted, how they proved it and the id of their session |
-| `users`, `role_assignments`, `sessions`, `tokens`, `devices`, `token_ceiling`, `login_limits`, `admin_bridge` | the users of the admin API with their roles and who granted each, their sessions, named tokens and browsers' device credentials (by fingerprint), the longest a token lives, the failed logins of each name and device, and whether the shared token still works (part 10) |
+| `users`, `direct_roles`, `sessions`, `tokens`, `devices`, `token_ceiling`, `login_limits`, `bridge_marker` | the users of the admin API with the built-in roles each holds over the whole installation and who granted each, their sessions, named tokens and browsers' device credentials (by fingerprint), the longest a token lives, the failed logins of each name and device, and whether the shared token still works (part 10) |
+| `access_format`, `roles`, `groups`, `group_members`, `group_mappings`, `directory_age`, `assignments`, `teams`, `team_administrators`, `owner_marks`, `protected_objects` | the access model (`docs/USERS-AND-ROLES.md`): the format a node must enforce to serve an admin request, roles of one's own, groups and their members, assignments of a role over a scope, teams with what they own, and protected objects. Every admin request reads the caller's part in its one statement; no route writes them yet |
 | `bodies` | old bodies stored in the database; read only, kept as a fallback |
 | `config_store`, `config_objects`, `config_history` | the configuration of the environment (`docs/ENVIRONMENT-CONFIGURATION.md`): each connection's values and each system's instance name, as a draft, the version in force bound under the secret store's key, the secret administrator's consent and a connection's stop, with the history of each object; every node reads it whole at its start, then on each notice on `rail8_config` and every 5 s, and keeps what it read as an immutable snapshot |
 | `step_labels` | one document per flow and commit a deploy ran: each step's path with its labels, from the outermost call to the step, each one's name (or null), type and, for a call, the process it calls. A row of history reads its step's labels from the document of its flow under the commit it ran with, so it keeps them after the step is renamed or deleted. A deploy writes its flows' documents in the transaction that saves its record and marks the package's other documents retired; a rollback brings an earlier one back as it was written; a deploy of a package that has no commit writes its documents under the empty commit, replacing what they held; a delete retires the package's documents |
@@ -1755,8 +1756,10 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 - A login, `POST /admin/sessions {name, password}`, gives a session of 12 hours that ends after 2
   hours without a request, at its logout, at a block of its user, at a reset of the password, at the
   user's own password change (the other sessions) and at an administrator's end of the user's
-  sessions. A user has at most 10; the eleventh login ends the oldest. Roles are read with every
-  request, so a change holds at the next one, on every node.
+  sessions. A user has at most 10; the eleventh login ends the oldest. Roles, assignments and the
+  marks of protection and ownership are read with every request, so a change holds at the next one,
+  on every node. A store whose access format is higher than the node's build answers every admin
+  request 503 `upgrade-needed`.
 - The failed logins of a name are free 5 times, then each waits twice as long as the one before, up
   to 5 minutes: 429 with `Retry-After`. Passwords, 12 characters at least, are hashed with Argon2id,
   two at once on a node (503 `busy` beyond). A new user and a reset password get a first password the
@@ -1776,7 +1779,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
   makes users, gives and takes the administrator role, blocks, resets passwords, ends sessions, reads
   and revokes tokens, and nothing else. Each use is written to the audit before anything runs, a use refused or of no route
   too, or the answer is 503.
-- During the bridge, until the marker `admin_bridge` closes, a token of another form is the shared
+- During the bridge, until the marker `bridge_marker` closes, a token of another form is the shared
   token of before: it may do what existed before users and what the key may, the audit naming the
   actor of the `X-Rail8-Actor` header (`unknown` without it). Without a token, the API on loopback
   may do what existed before users.

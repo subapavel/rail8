@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -15,13 +14,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CallerRefusalTest {
 
     private static final List<Caller> CALLERS = List.of(
-            Caller.emergencyKey(),
-            Caller.bridge(Via.SHARED_TOKEN, "ci"),
-            Caller.bridge(Via.LOCAL, "unknown"),
-            new Caller(OptionalLong.of(1), "alice", Kind.PERSON, Set.of(Role.OPERATOR), Via.SESSION, Optional.of("a"), false),
-            new Caller(OptionalLong.of(1), "alice", Kind.PERSON, Set.of(Role.OPERATOR), Via.SESSION, Optional.of("a"), true),
-            new Caller(OptionalLong.of(2), "root", Kind.PERSON, Set.of(Role.ADMINISTRATOR, Role.DEVELOPER), Via.TOKEN, Optional.of("b"), false),
-            new Caller(OptionalLong.of(3), "ci-deploy", Kind.TECHNICAL, Set.of(Role.DEVELOPER), Via.TOKEN, Optional.of("c"), false));
+            Caller.emergencyKey(Callers.ADMITTED, Access.FORMAT),
+            Caller.bridge(Via.SHARED_TOKEN, "ci", Marks.NONE, Callers.ADMITTED, Access.FORMAT),
+            Caller.bridge(Via.LOCAL, "unknown", Marks.NONE, Callers.ADMITTED, Access.FORMAT),
+            Callers.account(1, "alice", Kind.PERSON, Via.SESSION, "a", false, Role.OPERATOR),
+            Callers.account(1, "alice", Kind.PERSON, Via.SESSION, "a", true, Role.OPERATOR),
+            Callers.account(2, "root", Kind.PERSON, Via.TOKEN, "b", false, Role.ADMINISTRATOR, Role.DEVELOPER),
+            Callers.account(3, "ci-deploy", Kind.TECHNICAL, Via.TOKEN, "c", false, Role.DEVELOPER));
 
     @Test
     void theRefusalOfAnActionIsWhatRequireThrows() {

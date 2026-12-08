@@ -887,7 +887,8 @@ public final class AdminServer {
         /**
          * Every request of {@code /admin} but the login: its caller from its credential and its {@value #ACTOR} header, on a virtual
          * thread — the read of the store blocks — left in the context for the door; or its refusal, before any body is read. The
-         * request is paused meanwhile, so its body waits for the route's body handler.
+         * request is paused meanwhile, so its body waits for the route's body handler. A GET changes no object, so its read leaves
+         * out the protected objects.
          */
         private void authenticate(RoutingContext ctx) {
             HttpServerRequest req = ctx.request();
@@ -898,10 +899,11 @@ public final class AdminServer {
             }
             req.pause();
             Optional<String> declared = Optional.ofNullable(req.getHeader(ACTOR));
+            boolean changes = req.method() != HttpMethod.GET;
             Thread.ofVirtual().name("rail8-admin").start(() -> {
                 Caller who;
                 try {
-                    who = access.authenticate(authorization, declared);
+                    who = access.authenticate(authorization, declared, changes);
                 } catch (Throwable refused) {   // a refusal, the pool's, or a store that failed: answered, never a hang
                     Reply reply = failed(refused, ctx);
                     context.runOnContext(v -> refuse(ctx, reply));

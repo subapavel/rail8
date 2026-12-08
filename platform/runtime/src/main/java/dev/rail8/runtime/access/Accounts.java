@@ -93,49 +93,74 @@ abstract class Accounts implements Access {
     protected abstract <T> T transaction(Function<Tx, T> work);
 
     @Override
-    public Caller authenticate(Optional<String> authorization, Optional<String> declaredActor) {
+    public Caller authenticate(Optional<String> authorization, Optional<String> declaredActor, boolean changes) {
         if (authorization.isEmpty()) {
-            if (key.isEmpty() && shared.isEmpty() && query(Tx::bridgeOpen)) return Caller.bridge(Via.LOCAL, declared(declaredActor));
+            if (key.isEmpty() && shared.isEmpty()) {
+                Optional<Caller> local = bridge(Via.LOCAL, declaredActor, changes);
+                if (local.isPresent()) return local.get();
+            }
             throw AccessRefused.unauthenticated(RefusalCode.NO_CREDENTIAL, "the admin API needs a credential: Authorization: Bearer <credential>");
         }
         String presented = Credentials.presented(authorization.get()).orElseThrow(Accounts::unknownCredential);
         String fingerprint = Credentials.fingerprint(presented);
-        if (key.isPresent() && Credentials.isKey(presented) && Credentials.same(fingerprint, key.get())) return Caller.emergencyKey();
+        if (key.isPresent() && Credentials.isKey(presented) && Credentials.same(fingerprint, key.get())) {
+            int format = query(Tx::format);
+            Instant admitted = clock.instant();
+            enforced(format);
+            return Caller.emergencyKey(admitted, format);
+        }
         if (shared.isPresent() && Credentials.same(fingerprint, shared.get())) {
-            if (query(Tx::bridgeOpen)) return Caller.bridge(Via.SHARED_TOKEN, declared(declaredActor));
-            throw unknownCredential();
+            return bridge(Via.SHARED_TOKEN, declaredActor, changes).orElseThrow(Accounts::unknownCredential);
         }
         Optional<String> token = Credentials.tokenId(presented);
-        if (token.isPresent()) return byToken(token.get(), fingerprint);
+        if (token.isPresent()) return byToken(token.get(), fingerprint, changes);
         Optional<String> id = Credentials.sessionId(presented);
         if (id.isEmpty()) throw unknownCredential();
-        Optional<Tx.SessionOfUser> found = query(tx -> tx.session(id.get()));
+        Optional<Tx.SessionOfUser> found = query(tx -> tx.session(id.get(), changes));
         boolean same = Credentials.same(fingerprint, found.map(f -> f.session().fingerprint()).orElse(Credentials.DUMMY_FINGERPRINT));
         if (found.isEmpty() || !same) throw unknownCredential();
         Tx.SessionRow session = found.get().session();
         Tx.UserRow user = found.get().user();
         Instant now = clock.instant();
+        enforced(found.get().access().format());
         if (!live(session, now)) throw AccessRefused.unauthenticated(RefusalCode.SESSION_ENDED, "the session ended: log in again");
         if (user.blockedAt().isPresent()) throw AccessRefused.unauthenticated(RefusalCode.BLOCKED, "the user is blocked");
         if (!now.isBefore(session.lastSeenAt().plus(TOUCH_EVERY))) query(tx -> { tx.touch(session.id(), now); return null; });
-        return new Caller(OptionalLong.of(user.id()), user.name(), user.kind(), found.get().roles(), Via.SESSION,
-                Optional.of(session.id()), session.firstPassword());
+        return Snapshot.caller(user, Via.SESSION, Optional.of(session.id()), session.firstPassword(), found.get().access(), now);
     }
 
     /** The caller of the token {@code id} whose credential has {@code fingerprint}. */
-    private Caller byToken(String id, String fingerprint) {
-        Optional<Tx.TokenOfUser> found = query(tx -> tx.token(id));
+    private Caller byToken(String id, String fingerprint, boolean changes) {
+        Optional<Tx.TokenOfUser> found = query(tx -> tx.token(id, changes));
         boolean same = Credentials.same(fingerprint, found.map(f -> f.token().fingerprint()).orElse(Credentials.DUMMY_FINGERPRINT));
         if (found.isEmpty() || !same) throw unknownCredential();
         Tx.TokenRow token = found.get().token();
         Tx.UserRow user = found.get().user();
         Instant now = clock.instant();
+        enforced(found.get().access().format());
         if (token.revokedAt().isPresent()) throw AccessRefused.unauthenticated(RefusalCode.TOKEN_REVOKED, "the token was revoked");
         if (!now.isBefore(token.expiresAt())) throw AccessRefused.unauthenticated(RefusalCode.TOKEN_EXPIRED, "the token expired");
         if (user.blockedAt().isPresent()) throw AccessRefused.unauthenticated(RefusalCode.BLOCKED, "the user is blocked");
         Instant before = now.minus(USE_EVERY);
         if (token.lastUsedAt().map(at -> !at.isAfter(before)).orElse(true)) query(tx -> { tx.used(id, now, before); return null; });
-        return new Caller(OptionalLong.of(user.id()), user.name(), user.kind(), found.get().roles(), Via.TOKEN, Optional.of(id), false);
+        return Snapshot.caller(user, Via.TOKEN, Optional.of(id), false, found.get().access(), now);
+    }
+
+    /** A caller of the bridge through {@code via} while its marker is open; empty when it is closed. */
+    private Optional<Caller> bridge(Via via, Optional<String> declaredActor, boolean changes) {
+        Tx.BridgeRows rows = query(tx -> tx.bridge(changes));
+        Instant admitted = clock.instant();
+        if (!rows.open()) return Optional.empty();
+        enforced(rows.format());
+        return Optional.of(Caller.bridge(via, declared(declaredActor), Snapshot.marks(rows.protectedObjects(), List.of()), admitted, rows.format()));
+    }
+
+    /** Nothing, when this build enforces {@code format}; a 503 {@code upgrade-needed} when the store's is higher. */
+    private static void enforced(int format) {
+        if (format > FORMAT) {
+            throw AccessRefused.of(503, RefusalCode.UPGRADE_NEEDED, "the access model's format is " + format + " and this node enforces "
+                    + FORMAT + ": upgrade the node", Map.of("format", format, "enforced", FORMAT));
+        }
     }
 
     /** The name a caller of the bridge declared, stripped; {@code unknown} when none; above {@link #ACTOR_MAX} characters a 400. */
@@ -197,18 +222,19 @@ abstract class Accounts implements Access {
                 issued.ifPresent(d -> detail.put("issued", d.id()));
                 tx.audit(new Tx.AuditRow(now, u.name(), "login", "user/" + u.name(), detail, OptionalLong.of(u.id()), Via.SESSION.id(),
                         Optional.of(id)));
-                return Optional.of(new Made(roles(tx.grants(u.id())), issued.map(NewDevice::credential)));
+                return Optional.of(new Made(issued.map(NewDevice::credential)));
             });
             if (made.isEmpty()) throw refusedLogin(typed, counted, user, claimed, "account-changed", remote, now);
             rehashed.ifPresent(h -> query(tx -> { tx.rehash(u.id(), stored, h); return null; }));
-            Caller caller = new Caller(OptionalLong.of(u.id()), u.name(), Kind.PERSON, made.get().roles(), Via.SESSION, Optional.of(id),
-                    u.firstPassword());
+            Tx.SessionOfUser opened = query(tx -> tx.session(id, true)).orElseThrow(Accounts::sessionEnded);
+            enforced(opened.access().format());
+            Caller caller = Snapshot.caller(opened.user(), Via.SESSION, Optional.of(id), u.firstPassword(), opened.access(), clock.instant());
             return new Login(credential, row.expiresAt(), IDLE.toSeconds(), caller, made.get().device());
         }
     }
 
-    /** What a login's transaction made: the user's roles, and the device credential it issued. */
-    private record Made(Set<Role> roles, Optional<String> device) {}
+    /** What a login's transaction made: the device credential it issued. */
+    private record Made(Optional<String> device) {}
 
     /** A device just issued: its id, and its credential, shown once. */
     private record NewDevice(String id, String credential) {}
@@ -267,7 +293,7 @@ abstract class Accounts implements Access {
             String stored = hash.hash(chosen);
             transaction(tx -> {
                 if (tx.user(userId, Tx.Lock.UPDATE).isEmpty()) throw sessionEnded();
-                if (tx.session(session).isEmpty()) throw sessionEnded();
+                if (tx.session(session, false).isEmpty()) throw sessionEnded();
                 tx.password(userId, stored, false, now);
                 int ended = tx.endSessions(userId, Optional.of(session));
                 tx.passwordChanged(session);
@@ -293,8 +319,8 @@ abstract class Accounts implements Access {
         if (who.credential().isEmpty()) return Optional.empty();
         String id = who.credential().get();
         return switch (who.via()) {
-            case SESSION -> query(tx -> tx.session(id)).map(s -> s.session().expiresAt());
-            case TOKEN -> query(tx -> tx.token(id)).map(t -> t.token().expiresAt());
+            case SESSION -> query(tx -> tx.session(id, false)).map(s -> s.session().expiresAt());
+            case TOKEN -> query(tx -> tx.token(id, false)).map(t -> t.token().expiresAt());
             case EMERGENCY_KEY, SHARED_TOKEN, LOCAL -> Optional.empty();
         };
     }
@@ -457,7 +483,7 @@ abstract class Accounts implements Access {
     private Tx.UserRow unchanged(Tx tx, long userId, String session, Tx.UserRow read) {
         Tx.UserRow locked = tx.user(userId, Tx.Lock.UPDATE).orElseThrow(Accounts::sessionEnded);
         Instant now = clock.instant();
-        if (tx.session(session).filter(s -> live(s.session(), now)).isEmpty()) throw sessionEnded();
+        if (tx.session(session, false).filter(s -> live(s.session(), now)).isEmpty()) throw sessionEnded();
         if (locked.generation() != read.generation()) {
             throw AccessRefused.of(409, RefusalCode.ACCOUNT_CHANGED, "the account changed while the password was checked: try again", Map.of());
         }
@@ -557,7 +583,7 @@ abstract class Accounts implements Access {
         if (!TOKEN_ID.matcher(id).matches()) throw noSuchToken(id);
         Instant now = clock.instant();
         transaction(tx -> {
-            Tx.TokenOfUser found = tx.token(id).filter(t -> owner.isEmpty() || owner.getAsLong() == t.user().id())
+            Tx.TokenOfUser found = tx.token(id, false).filter(t -> owner.isEmpty() || owner.getAsLong() == t.user().id())
                     .orElseThrow(() -> noSuchToken(id));
             if (tx.revokeToken(id, now, by.name())) {
                 tx.audit(row(by, now, "token.revoke", "user/" + found.user().name(),

@@ -2,6 +2,7 @@ package dev.rail8.runtime.access;
 
 import io.vertx.core.json.JsonObject;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -27,15 +28,58 @@ interface Tx {
     record SessionRow(String id, long user, String fingerprint, boolean firstPassword, Instant createdAt, Instant lastSeenAt,
                       Instant expiresAt) {}
 
-    /** A session with its user and the user's roles, as one read finds them. */
-    record SessionOfUser(SessionRow session, UserRow user, Set<Role> roles) {}
+    /** A session with its user and what the user may do, as one read finds them. */
+    record SessionOfUser(SessionRow session, UserRow user, AccessRows access) {}
 
     /** A token's row; {@code fingerprint} as 64 lowercase hex digits. */
     record TokenRow(String id, long user, String name, String fingerprint, Instant createdAt, String createdBy, Instant expiresAt,
                     Optional<Instant> lastUsedAt, Optional<Instant> revokedAt) {}
 
-    /** A token with its user and the user's roles, as one read finds them. */
-    record TokenOfUser(TokenRow token, UserRow user, Set<Role> roles) {}
+    /** A token with its user and what the user may do, as one read finds them. */
+    record TokenOfUser(TokenRow token, UserRow user, AccessRows access) {}
+
+    /**
+     * What the authentication statement reads of the access model for one user, beside the credential's rows.
+     *
+     * @param format the stored format of the access model
+     * @param direct the user's direct roles
+     * @param assignments the assignments to the user and to each group the user is in
+     * @param ownRoles the actions of each role of one's own those assignments name, by its id
+     * @param administers the teams the user administers
+     * @param directoryMaxAge how long a directory's membership counts after it was last confirmed
+     * @param owners the owner marks of the teams the assignments' scopes name
+     * @param protectedObjects the protected objects; read only for a request that may change something, empty otherwise
+     */
+    record AccessRows(int format, List<DirectRow> direct, List<AssignmentRow> assignments, Map<String, List<String>> ownRoles,
+                      Set<String> administers, Duration directoryMaxAge, List<OwnerRow> owners, List<MarkRow> protectedObjects) {}
+
+    /** A direct role: its id and the built-in role's id. */
+    record DirectRow(long id, String role) {}
+
+    /**
+     * An assignment that reaches a user: its own, or its group's with the group.
+     *
+     * @param role a built-in role's id, or empty for a role of one's own
+     * @param ownRole the id of a role of one's own, or empty for a built-in role
+     * @param group the group it comes through, or empty for the user's own
+     */
+    record AssignmentRow(long id, Optional<String> role, Optional<String> ownRole, Optional<String> team, Optional<String> kind,
+                         String pattern, Optional<String> managedBy, Optional<Instant> notAfter, Optional<GroupRow> group) {}
+
+    /** A group with every way the user is in it. */
+    record GroupRow(String name, Optional<String> team, List<Membership> memberships) {}
+
+    /** A team's owner mark. */
+    record OwnerRow(String kind, String pattern, String team) {}
+
+    /** A protected object's mark. */
+    record MarkRow(String kind, String name) {}
+
+    /**
+     * What a caller of the bridge reads: whether the marker is open, the access model's format and, for a request that may change
+     * something, the protected objects.
+     */
+    record BridgeRows(boolean open, int format, List<MarkRow> protectedObjects) {}
 
     /** A device's row; {@code fingerprint} as 64 lowercase hex digits, {@code generation} the user's at its issue. */
     record DeviceRow(String id, long user, String fingerprint, long generation, Instant createdAt, Instant expiresAt) {}
@@ -65,8 +109,11 @@ interface Tx {
     record AuditFilter(Optional<String> subject, Optional<String> user, Optional<String> action, Optional<Instant> from,
                        Optional<Instant> to) {}
 
-    /** Whether the bridge's marker is open. */
-    boolean bridgeOpen();
+    /** The bridge's marker, the format and, when {@code marks}, the protected objects, in one statement. */
+    BridgeRows bridge(boolean marks);
+
+    /** The stored format of the access model. */
+    int format();
 
     Optional<UserRow> user(String name, Lock lock);
 
@@ -108,7 +155,8 @@ interface Tx {
 
     void raiseGeneration(long user);
 
-    Optional<SessionOfUser> session(String id);
+    /** The session {@code id} with its user and what the user may do, in one statement; the protected objects when {@code marks}. */
+    Optional<SessionOfUser> session(String id, boolean marks);
 
     /** Every session row of {@code user}, ended ones included. */
     List<SessionRow> sessions(long user);
@@ -141,7 +189,8 @@ interface Tx {
     /** The device deleted. */
     void endDevice(String id);
 
-    Optional<TokenOfUser> token(String id);
+    /** The token {@code id} with its user and what the user may do, in one statement; the protected objects when {@code marks}. */
+    Optional<TokenOfUser> token(String id, boolean marks);
 
     /** The unrevoked tokens of {@code user}, expired ones included. */
     List<TokenRow> unrevokedTokens(long user);

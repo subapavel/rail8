@@ -9,8 +9,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
-import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -62,8 +62,8 @@ public final class MemoryAccess extends Accounts {
     }
 
     @Override
-    public Caller authenticate(Optional<String> authorization, Optional<String> declaredActor) {
-        return fixed.isPresent() ? fixed.get() : super.authenticate(authorization, declaredActor);
+    public Caller authenticate(Optional<String> authorization, Optional<String> declaredActor, boolean changes) {
+        return fixed.isPresent() ? fixed.get() : super.authenticate(authorization, declaredActor, changes);
     }
 
     /** The store this access keeps its users in. */
@@ -105,6 +105,88 @@ public final class MemoryAccess extends Accounts {
             }
         }
 
+        /** The access model's stored format set to {@code format}. */
+        public void format(int format) {
+            model(m -> m.format = format);
+        }
+
+        /** How long a directory's membership counts after it was last confirmed. */
+        public void directoryAge(Duration maxAge) {
+            model(m -> m.directoryAge = maxAge);
+        }
+
+        /** A role of one's own {@code id} holding the action ids {@code actions}, made or replaced. */
+        public void ownRole(String id, List<String> actions) {
+            model(m -> m.roles.put(id, List.copyOf(actions)));
+        }
+
+        /** A team {@code name}. */
+        public void team(String name) {
+            model(m -> m.teams.add(name));
+        }
+
+        /** The user {@code user} made an administrator of {@code team}. */
+        public void administers(String team, String user) {
+            model(m -> m.administrators.add(new Administrator(team, userId(user))));
+        }
+
+        /** A group {@code name}, of {@code team} or of none. */
+        public void group(String name, Optional<String> team) {
+            model(m -> m.groups.put(name, team));
+        }
+
+        /** The user {@code user} in {@code group} by {@code membership}. */
+        public void member(String group, String user, Membership membership) {
+            model(m -> m.members.add(new Member(group, userId(user), membership)));
+        }
+
+        /**
+         * An assignment to the user {@code user} or the group {@code group} of {@code role} (a built-in role's id, or
+         * {@code custom/<id>}) over the scope of {@code team}, {@code kind} and {@code pattern}, made by {@code managedBy}'s
+         * administrator when given, ending at {@code notAfter} when given: its id.
+         */
+        public long assign(Optional<String> user, Optional<String> group, String role, Optional<String> team, Optional<String> kind,
+                           String pattern, Optional<String> managedBy, Optional<Instant> notAfter) {
+            lock.lock();
+            try {
+                long id = state.nextAssignment++;
+                Optional<String> own = role.startsWith(dev.rail8.runtime.access.Grant.CUSTOM) ? Optional.of(role.substring(dev.rail8.runtime.access.Grant.CUSTOM.length())) : Optional.empty();
+                state.model.assignments.add(new Assigned(id, user.map(this::userId), group, own.isPresent() ? Optional.empty() : Optional.of(role),
+                        own, team, kind, pattern, managedBy, notAfter));
+                return id;
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        /** The assignment {@code id} removed. */
+        public void unassign(long id) {
+            model(m -> m.assignments.removeIf(a -> a.id() == id));
+        }
+
+        /** The object {@code kind} {@code name} marked protected. */
+        public void protect(String kind, String name) {
+            model(m -> m.protectedObjects.add(new Tx.MarkRow(kind, name)));
+        }
+
+        /** {@code team} owns the objects of {@code kind} that {@code pattern} matches. */
+        public void owns(String team, String kind, String pattern) {
+            model(m -> m.owners.add(new Tx.OwnerRow(kind, pattern, team)));
+        }
+
+        private long userId(String name) {
+            return state.user(name, Tx.Lock.NONE).orElseThrow(() -> new IllegalArgumentException("no user " + name)).id();
+        }
+
+        private void model(java.util.function.Consumer<Model> change) {
+            lock.lock();
+            try {
+                change.accept(state.model);
+            } finally {
+                lock.unlock();
+            }
+        }
+
         /**
          * Every audit row written, oldest first, each as {@code {at, actor, action, subject, detail, user, via, credential}}.
          */
@@ -126,8 +208,10 @@ public final class MemoryAccess extends Accounts {
 
         private boolean bridgeOpen = true;
         private long nextUser = 1;
+        private long nextAssignment = 1;
         private final Map<Long, UserRow> users = new HashMap<>();
-        private final Map<Long, Map<Role, Access.Grant>> grants = new HashMap<>();
+        private final Map<Long, Map<Role, Held>> grants = new HashMap<>();
+        private Model model = new Model();
         private final Map<String, SessionRow> sessions = new HashMap<>();
         private final Map<String, TokenRow> tokens = new HashMap<>();
         private final Map<String, DeviceRow> devices = new HashMap<>();
@@ -139,6 +223,8 @@ public final class MemoryAccess extends Accounts {
             State c = new State();
             c.bridgeOpen = bridgeOpen;
             c.nextUser = nextUser;
+            c.nextAssignment = nextAssignment;
+            c.model = model.copy();
             c.users.putAll(users);
             grants.forEach((user, held) -> c.grants.put(user, new EnumMap<>(held)));
             c.sessions.putAll(sessions);
@@ -158,8 +244,39 @@ public final class MemoryAccess extends Accounts {
             users.put(u.id(), u);
         }
 
-        @Override public boolean bridgeOpen() {
-            return bridgeOpen;
+        @Override public BridgeRows bridge(boolean marks) {
+            return new BridgeRows(bridgeOpen, model.format, marks ? List.copyOf(model.protectedObjects) : List.of());
+        }
+
+        @Override public int format() {
+            return model.format;
+        }
+
+        /** What the authentication statement reads of the access model for {@code user}. */
+        private AccessRows access(long user, boolean marks) {
+            List<DirectRow> direct = new ArrayList<>();
+            new TreeMap<>(grants.getOrDefault(user, Map.of())).forEach((role, held) -> direct.add(new DirectRow(held.id(), role.id())));
+            List<AssignmentRow> reaching = new ArrayList<>();
+            for (Assigned a : model.assignments) {
+                Optional<GroupRow> group = Optional.empty();
+                if (a.group().isPresent()) {
+                    List<Membership> memberships = model.members.stream().filter(m -> m.group().equals(a.group().get()) && m.user() == user)
+                            .map(Member::membership).toList();
+                    if (memberships.isEmpty()) continue;
+                    group = Optional.of(new GroupRow(a.group().get(), model.groups.getOrDefault(a.group().get(), Optional.empty()), memberships));
+                } else if (a.user().orElseThrow() != user) {
+                    continue;
+                }
+                reaching.add(new AssignmentRow(a.id(), a.role(), a.ownRole(), a.team(), a.kind(), a.pattern(), a.managedBy(), a.notAfter(), group));
+            }
+            Map<String, List<String>> roles = new HashMap<>();
+            reaching.forEach(a -> a.ownRole().ifPresent(id -> roles.put(id, model.roles.getOrDefault(id, List.of()))));
+            Set<String> teams = new HashSet<>();
+            reaching.forEach(a -> a.team().ifPresent(teams::add));
+            Set<String> administers = new HashSet<>();
+            model.administrators.stream().filter(x -> x.user() == user).forEach(x -> administers.add(x.team()));
+            return new AccessRows(model.format, direct, reaching, roles, administers, model.directoryAge,
+                    model.owners.stream().filter(o -> teams.contains(o.team())).toList(), marks ? List.copyOf(model.protectedObjects) : List.of());
         }
 
         @Override public Optional<UserRow> user(String name, Lock lock) {
@@ -179,13 +296,13 @@ public final class MemoryAccess extends Accounts {
         }
 
         @Override public List<Access.Grant> grants(long user) {
-            return new ArrayList<>(new TreeMap<>(grants.getOrDefault(user, Map.of())).values());
+            return new TreeMap<>(grants.getOrDefault(user, Map.of())).values().stream().map(Held::grant).toList();
         }
 
         @Override public Map<Long, List<Access.Grant>> grants() {
             Map<Long, List<Access.Grant>> out = new HashMap<>();
             grants.forEach((user, held) -> {
-                if (!held.isEmpty()) out.put(user, new ArrayList<>(new TreeMap<>(held).values()));
+                if (!held.isEmpty()) out.put(user, new TreeMap<>(held).values().stream().map(Held::grant).toList());
             });
             return out;
         }
@@ -208,7 +325,8 @@ public final class MemoryAccess extends Accounts {
         }
 
         @Override public void grant(long user, Role role, Instant at, String by, String via) {
-            grants.computeIfAbsent(user, u -> new EnumMap<>(Role.class)).putIfAbsent(role, new Access.Grant(role, at, by, via));
+            Map<Role, Held> held = grants.computeIfAbsent(user, u -> new EnumMap<>(Role.class));
+            if (!held.containsKey(role)) held.put(role, new Held(nextAssignment++, new Access.Grant(role, at, by, via)));
         }
 
         @Override public void revoke(long user, Role role) {
@@ -240,12 +358,10 @@ public final class MemoryAccess extends Accounts {
                     u.createdAt(), u.createdBy(), u.blockedAt()));
         }
 
-        @Override public Optional<SessionOfUser> session(String id) {
+        @Override public Optional<SessionOfUser> session(String id, boolean marks) {
             SessionRow s = sessions.get(id);
             if (s == null) return Optional.empty();
-            Set<Role> roles = EnumSet.noneOf(Role.class);
-            roles.addAll(grants.getOrDefault(s.user(), Map.of()).keySet());
-            return Optional.of(new SessionOfUser(s, existing(s.user()), roles));
+            return Optional.of(new SessionOfUser(s, existing(s.user()), access(s.user(), marks)));
         }
 
         @Override public List<SessionRow> sessions(long user) {
@@ -299,12 +415,10 @@ public final class MemoryAccess extends Accounts {
             devices.remove(id);
         }
 
-        @Override public Optional<TokenOfUser> token(String id) {
+        @Override public Optional<TokenOfUser> token(String id, boolean marks) {
             TokenRow t = tokens.get(id);
             if (t == null) return Optional.empty();
-            Set<Role> roles = EnumSet.noneOf(Role.class);
-            roles.addAll(grants.getOrDefault(t.user(), Map.of()).keySet());
-            return Optional.of(new TokenOfUser(t, existing(t.user()), roles));
+            return Optional.of(new TokenOfUser(t, existing(t.user()), access(t.user(), marks)));
         }
 
         @Override public List<TokenRow> unrevokedTokens(long user) {
@@ -433,6 +547,48 @@ public final class MemoryAccess extends Accounts {
                     .sorted(newestFirst).limit(limit)
                     .map(a -> new AuditedRow(a.id(), new AuditRow(a.row().at(), a.row().actor(), a.row().action(), a.row().subject(),
                             a.row().detail().copy(), a.row().user(), a.row().via(), a.row().credential()))).toList();
+        }
+    }
+
+    /** A direct role with its id. */
+    private record Held(long id, Access.Grant grant) {}
+
+    /** An administrator of a team. */
+    private record Administrator(String team, long user) {}
+
+    /** A user in a group by one membership. */
+    private record Member(String group, long user, Membership membership) {}
+
+    /** An assignment's row: to a user or a group, a built-in role or one of one's own. */
+    private record Assigned(long id, Optional<Long> user, Optional<String> group, Optional<String> role, Optional<String> ownRole,
+                            Optional<String> team, Optional<String> kind, String pattern, Optional<String> managedBy, Optional<Instant> notAfter) {}
+
+    /** The access model's tables, as a test writes them: no route writes them yet. */
+    private static final class Model {
+        private int format;
+        private Duration directoryAge = Duration.ofHours(24);
+        private final Map<String, List<String>> roles = new HashMap<>();
+        private final Set<String> teams = new HashSet<>();
+        private final Set<Administrator> administrators = new HashSet<>();
+        private final Map<String, Optional<String>> groups = new HashMap<>();
+        private final List<Member> members = new ArrayList<>();
+        private final List<Assigned> assignments = new ArrayList<>();
+        private final List<Tx.MarkRow> protectedObjects = new ArrayList<>();
+        private final List<Tx.OwnerRow> owners = new ArrayList<>();
+
+        Model copy() {
+            Model c = new Model();
+            c.format = format;
+            c.directoryAge = directoryAge;
+            c.roles.putAll(roles);
+            c.teams.addAll(teams);
+            c.administrators.addAll(administrators);
+            c.groups.putAll(groups);
+            c.members.addAll(members);
+            c.assignments.addAll(assignments);
+            c.protectedObjects.addAll(protectedObjects);
+            c.owners.addAll(owners);
+            return c;
         }
     }
 }

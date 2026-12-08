@@ -23,18 +23,35 @@ public interface Access {
     int ACTOR_MAX = 128;
 
     /**
-     * The caller of one admin request, from its {@code Authorization} header, read from the store with nothing cached: a session,
-     * the emergency key, or while the bridge is open the shared token and, on a node without a token, a request without a
-     * credential. {@code declaredActor} is the {@code X-Rail8-Actor} header, which only the bridge's callers are named by. A
-     * token's {@code last_used_at} is written when it is empty or an hour old. Each node judges an expiry by its own clock, so a
-     * node behind takes a token for as long as its clock lags. A token answers {@code token-expired} until retention deletes
-     * its row, {@code RAIL8_AUDIT_MAX_AGE} after its stored expiry, and {@code unknown-credential} after.
-     *
-     * @throws AccessRefused 401 {@code no-credential}, {@code unknown-credential}, {@code session-ended}, {@code token-revoked},
-     *                       {@code token-expired} or {@code blocked}; 400
-     *                       for a caller of the bridge whose declared name is above {@link #ACTOR_MAX} characters
+     * The format of the access model this build enforces. A request whose store holds a higher one is refused: an older build
+     * would enforce less than the store says.
      */
-    Caller authenticate(Optional<String> authorization, Optional<String> declaredActor);
+    int FORMAT = 0;
+
+    /**
+     * The caller of one admin request, from its {@code Authorization} header, read from the store with nothing cached, in one
+     * statement: a session or a token with its user's direct roles, the assignments that reach the user with the memberships
+     * behind them, the roles of one's own they name, the teams the user administers, the directory's age, the owner marks of the
+     * teams the assignments name and, when {@code changes}, the protected objects; the emergency key; or while the bridge is
+     * open the shared token and, on a node without a token, a request without a credential. Every credential reads the stored
+     * format. The request is admitted at one instant of the node's clock, which every end is judged against.
+     * {@code declaredActor} is the {@code X-Rail8-Actor} header, which only the bridge's callers are named by. A token's
+     * {@code last_used_at} is written when it is empty or an hour old. Each node judges an expiry by its own clock, so a node
+     * behind takes a token for as long as its clock lags. A token answers {@code token-expired} until retention deletes its row,
+     * {@code RAIL8_AUDIT_MAX_AGE} after its stored expiry, and {@code unknown-credential} after.
+     *
+     * @param changes whether the request may change an object: every method but GET
+     * @throws AccessRefused 401 {@code no-credential}, {@code unknown-credential}, {@code session-ended}, {@code token-revoked},
+     *                       {@code token-expired} or {@code blocked}; 400 for a caller of the bridge whose declared name is above
+     *                       {@link #ACTOR_MAX} characters; 503 {@code upgrade-needed} when the stored format is above
+     *                       {@link #FORMAT}
+     */
+    Caller authenticate(Optional<String> authorization, Optional<String> declaredActor, boolean changes);
+
+    /** {@link #authenticate(Optional, Optional, boolean)} of a request that may change an object. */
+    default Caller authenticate(Optional<String> authorization, Optional<String> declaredActor) {
+        return authenticate(authorization, declaredActor, true);
+    }
 
     /**
      * Whether {@code authorization} presents a session's credential, {@code Bearer rail8s_<id>_<secret>}, by its form alone, read

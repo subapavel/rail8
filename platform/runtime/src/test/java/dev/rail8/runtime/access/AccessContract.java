@@ -65,6 +65,48 @@ abstract class AccessContract {
     /** The login limit filled with {@code count} names {@code limited-0}, {@code limited-1} and so on, each failed once at {@link #T0}. */
     abstract void limitNames(int count);
 
+    /** The writes of the access model on the shared store, which no route makes yet. */
+    abstract Seed seed();
+
+    /** Rows of the access model written straight into the store. Users are named; they must exist. */
+    interface Seed {
+        /** The stored format of the access model. */
+        void format(int format);
+
+        /** How long a directory's membership counts after it was last confirmed. */
+        void directoryAge(Duration maxAge);
+
+        /** A role of one's own {@code id} with the action ids {@code actions}. */
+        void ownRole(String id, List<String> actions);
+
+        void team(String name);
+
+        void administers(String team, String user);
+
+        void group(String name, Optional<String> team);
+
+        void member(String group, String user, Membership membership);
+
+        /**
+         * An assignment to {@code user} or {@code group} of {@code role} (a built-in role's id or {@code custom/<id>}) over
+         * {@code [@team/][kind:]pattern}, made by {@code managedBy}'s administrator when given, ending at {@code notAfter} when
+         * given: its id.
+         */
+        long assign(Optional<String> user, Optional<String> group, String role, Optional<String> team, Optional<String> kind, String pattern,
+                    Optional<String> managedBy, Optional<Instant> notAfter);
+
+        void unassign(long id);
+
+        void protect(String kind, String name);
+
+        void owns(String team, String kind, String pattern);
+
+        /** {@code role} over {@code kind:pattern} to the user {@code user}, its own, without an end. */
+        default long assign(String user, String role, String kind, String pattern) {
+            return assign(Optional.of(user), Optional.empty(), role, Optional.empty(), Optional.of(kind), pattern, Optional.empty(), Optional.empty());
+        }
+    }
+
     @BeforeEach
     void nodes() {
         clockA = FakeClock.at(T0);
@@ -1106,7 +1148,7 @@ abstract class AccessContract {
                 .put("remote", REMOTE), row.getJsonObject("detail"));
         assertFalse(audit().toString().contains(issued.token()), "never a token in the audit");
         assertEquals(Optional.of(Credentials.fingerprint(issued.token())),
-                ((Accounts) a).query(tx -> tx.token(issued.id())).map(t -> t.token().fingerprint()), "only its fingerprint is kept");
+                ((Accounts) a).query(tx -> tx.token(issued.id(), false)).map(t -> t.token().fingerprint()), "only its fingerprint is kept");
 
         assertEquals(T0.plus(Duration.ofDays(365)), a.issueOwnToken(self, NEW_PASSWORD, "a-year", OptionalInt.of(365)).expiresAt());
         refused(400, "token-life", () -> a.issueOwnToken(self, NEW_PASSWORD, "beyond", OptionalInt.of(366)));
@@ -1516,5 +1558,157 @@ abstract class AccessContract {
         assertEquals(List.of("/admin/tokens/rail8t_0123456789abcdef_***/revoke", "/admin/rail8s_00112233445566ff_***/rail8k_***",
                         "/admin/rail8d_00112233445566aa_***"),
                 audit("emergency-key.use").stream().map(r -> r.getJsonObject("detail").getString("path")).toList());
+    }
+
+    // --- the access model: one statement, one time, on two nodes
+
+    static final Ref ORDERS = new Ref(ObjectKind.PACKAGE, "czint-orders");
+
+    /** {@code credential}'s caller on {@code node} for a request that changes something. */
+    static Caller changing(Access node, String credential) {
+        return node.authenticate(bearer(credential), Optional.empty(), true);
+    }
+
+    static boolean deploys(Caller caller, Ref pkg) {
+        return caller.decide(Action.PACKAGE_DEPLOY, Optional.of(pkg)) instanceof Decision.Granted;
+    }
+
+    @Test
+    void aRevokeHoldsForEveryRequestAdmittedAfterItCommitsOnEveryNodeAndNotForOneAdmittedBefore() {
+        String session = session("dora");
+        long id = seed().assign("dora", "developer", "package", "czint-orders");
+        Caller beforeOnA = changing(a, session);
+        Caller beforeOnB = changing(b, session);
+        assertTrue(deploys(beforeOnA, ORDERS) && deploys(beforeOnB, ORDERS), "the assignment, read on either node");
+        assertFalse(deploys(beforeOnB, new Ref(ObjectKind.PACKAGE, "fin-ledger")), "only its scope");
+
+        seed().unassign(id);
+        Caller afterOnA = changing(a, session);
+        Caller afterOnB = changing(b, session);
+        assertFalse(deploys(afterOnA, ORDERS), "admitted after the revoke committed, on the node that did not make it");
+        assertFalse(deploys(afterOnB, ORDERS));
+        assertTrue(deploys(beforeOnA, ORDERS) && deploys(beforeOnB, ORDERS), "admitted before: runs to its end");
+    }
+
+    @Test
+    void aRequestHeldBetweenItsAdmissionAndItsLateCheckDecidesAsItWasAdmitted() {
+        String session = session("dora");
+        long id = seed().assign(Optional.of("dora"), Optional.empty(), "developer", Optional.empty(), Optional.of("package"), "czint-*",
+                Optional.empty(), Optional.of(T0.plusSeconds(60)));
+        Caller held = changing(a, session);
+        assertTrue(deploys(held, ORDERS), "at its door");
+
+        seed().protect("package", "czint-orders");
+        seed().unassign(id);
+        clockA.advance(Duration.ofMinutes(5));
+        assertTrue(deploys(held, ORDERS), "its late check reads nothing again: not the revoke, the mark or the clock");
+        assertEquals(T0, held.admittedAt());
+        Caller next = changing(a, session);
+        assertFalse(deploys(next, ORDERS));
+        assertEquals(List.of(ORDERS), List.copyOf(next.marks().protectedObjects()), "the next request reads the mark");
+    }
+
+    @Test
+    void anEndIsJudgedByTheClockOfTheNodeThatAdmitsTheRequest() {
+        String session = session("dora");
+        seed().assign(Optional.of("dora"), Optional.empty(), "developer", Optional.empty(), Optional.of("package"), "czint-orders",
+                Optional.empty(), Optional.of(T0.minusSeconds(10)));
+        Caller onA = changing(a, session);
+        Caller onB = changing(b, session);
+        assertFalse(deploys(onA, ORDERS), "A's clock is past the end");
+        assertTrue(deploys(onB, ORDERS), "B's clock, 20 seconds behind, is not: two nodes differ by their skew");
+        Decision.Refused ended = (Decision.Refused) onA.decide(Action.PACKAGE_DEPLOY, Optional.of(ORDERS));
+        assertEquals(List.of(Why.ENDED), List.copyOf(ended.near().values()));
+        clockB.advance(Duration.ofSeconds(10));
+        assertFalse(deploys(changing(b, session), ORDERS), "at the end itself it has ended");
+    }
+
+    @Test
+    void aStoreOfAHigherFormatIsRefusedForEveryCredential() {
+        String session = session("dora");
+        Caller self = changing(a, session);
+        Access.Issued token = a.issueOwnToken(self.acting(Action.SELF_TOKEN_ISSUE, PackageRef.ANY, REMOTE), NEW_PASSWORD, "laptop", OptionalInt.empty());
+        Access shared = node(clockA, hash, new HashPlaces(), Optional.of(SHARED));
+        Access open = node(clockA, hash, new HashPlaces(), Optional.empty());
+        assertEquals(Access.FORMAT, changing(a, session).format());
+
+        seed().format(Access.FORMAT + 1);
+        for (boolean changes : List.of(true, false)) {
+            AccessRefused bySession = refused(503, "upgrade-needed", () -> a.authenticate(bearer(session), Optional.empty(), changes));
+            assertEquals(Access.FORMAT + 1, bySession.values().get("format"));
+            assertEquals(Access.FORMAT, bySession.values().get("enforced"));
+            refused(503, "upgrade-needed", () -> b.authenticate(bearer(token.token()), Optional.empty(), changes));
+            refused(503, "upgrade-needed", () -> a.authenticate(bearer(KEY), Optional.empty(), changes));
+            refused(503, "upgrade-needed", () -> shared.authenticate(bearer(SHARED), Optional.empty(), changes));
+            refused(503, "upgrade-needed", () -> open.authenticate(Optional.empty(), Optional.empty(), changes));
+        }
+
+        seed().format(Access.FORMAT);
+        assertEquals(Via.SESSION, changing(a, session).via());
+    }
+
+    @Test
+    void theProtectedMarksAreReadOnlyForARequestThatChanges() {
+        String session = session("dora");
+        seed().protect("package", "czint-orders");
+        seed().protect("table", "czint-orders/rates");
+        Access shared = node(clockA, hash, new HashPlaces(), Optional.of(SHARED));
+        assertEquals(Set.of(ORDERS), changing(a, session).marks().protectedObjects(), "a kind this node does not know marks nothing");
+        assertEquals(Set.of(), a.authenticate(bearer(session), Optional.empty(), false).marks().protectedObjects());
+        Caller bridge = shared.authenticate(bearer(SHARED), Optional.of("ci"), true);
+        assertEquals(Set.of(ORDERS), bridge.marks().protectedObjects());
+        assertFalse(deploys(bridge, ORDERS), "protection binds the shared token");
+        assertTrue(deploys(bridge, new Ref(ObjectKind.PACKAGE, "fin-ledger")));
+        assertEquals(Set.of(), shared.authenticate(bearer(SHARED), Optional.of("ci"), false).marks().protectedObjects());
+    }
+
+    @Test
+    void groupsRolesOfOnesOwnAndTeamsReachTheCallerInItsOneStatement() {
+        String session = session("dora");
+        session("emil");
+        seed().directoryAge(Duration.ofHours(2));
+        seed().ownRole("runner", List.of("config.run", "user.create", "no.such-action"));
+        seed().team("czint");
+        seed().team("fin");
+        seed().owns("czint", "package", "czint-*");
+        seed().owns("fin", "package", "fin-*");
+        seed().administers("fin", "dora");
+        seed().group("ops", Optional.empty());
+        seed().group("czint-devs", Optional.of("czint"));
+        seed().group("stale", Optional.empty());
+        seed().member("ops", "dora", new Membership(Membership.BY_HAND, Optional.empty()));
+        seed().member("czint-devs", "dora", new Membership("oidc:corp", Optional.of(T0.minus(Duration.ofHours(1)))));
+        seed().member("stale", "dora", new Membership("oidc:corp", Optional.of(T0.minus(Duration.ofHours(3)))));
+        long viaOps = seed().assign(Optional.empty(), Optional.of("ops"), "custom/runner", Optional.empty(), Optional.empty(), "*",
+                Optional.empty(), Optional.empty());
+        long viaTeam = seed().assign(Optional.empty(), Optional.of("czint-devs"), "developer", Optional.of("czint"), Optional.empty(), "*",
+                Optional.empty(), Optional.empty());
+        long viaStale = seed().assign(Optional.empty(), Optional.of("stale"), "operator", Optional.empty(), Optional.empty(), "*",
+                Optional.empty(), Optional.empty());
+        long byFin = seed().assign(Optional.of("dora"), Optional.empty(), "operator", Optional.of("fin"), Optional.empty(), "*",
+                Optional.of("fin"), Optional.empty());
+        long unreadable = seed().assign("dora", "developer", "table", "czint-orders/rates");
+        seed().assign(Optional.of("emil"), Optional.empty(), "developer", Optional.empty(), Optional.empty(), "*", Optional.empty(),
+                Optional.of(T0.plus(Duration.ofDays(1))));
+
+        Caller dora = changing(b, session);
+        assertEquals(Set.of(viaOps, viaTeam, viaStale, byFin), dora.grants().stream().map(Grant::assignment).collect(java.util.stream.Collectors.toSet()),
+                "her own and her groups', not emil's; a scope of a kind this node does not know is left out (" + unreadable + ")");
+        assertEquals(Set.of("fin"), dora.administers());
+        assertEquals(Duration.ofHours(2), dora.directoryMaxAge());
+        assertEquals(Set.of("czint", "fin"), dora.marks().owners().stream().map(Marks.Owned::team).collect(java.util.stream.Collectors.toSet()),
+                "the owner marks of the teams her assignments name");
+        Ref sapProd = new Ref(ObjectKind.CONNECTION, "sap/prod");
+        assertTrue(dora.decide(Action.CONFIG_RUN, Optional.of(sapProd)) instanceof Decision.Granted, "a role of one's own through a group");
+        assertFalse(dora.holds(Action.USER_CREATE), "never an action without ownRole");
+        assertTrue(deploys(dora, ORDERS), "through the team's group, over what czint owns");
+        assertFalse(deploys(dora, new Ref(ObjectKind.PACKAGE, "fin-ledger")));
+        assertFalse(dora.decide(Action.MESSAGE_RETRY, Optional.of(Ref.ofFlow("fin-ledger/in"))) instanceof Decision.Granted,
+                "not what fin's administrators made for her, nor the stale group's");
+        assertEquals(Set.of(), dora.roles(), "no direct role");
+
+        Caller emil = changing(a, login(a, "emil", NEW_PASSWORD));
+        assertEquals(Set.of(), emil.roles(), "a developer over * with an end is no direct role");
+        assertTrue(emil.overAll(Action.PACKAGE_DEPLOY));
     }
 }

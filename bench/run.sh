@@ -52,6 +52,14 @@
 # reaches the node. Then the median of each state's rounds is compared with the median of the off rounds in the band of
 # check_regression.py (msg/s more than 20 % lower, p50 or p99 more than 50 % higher fails), each state's spread (highest minus lowest
 # over the median) is printed, and a drain past 5 minutes fails.
+# `access` (needs Postgres): the http `ack` at c=64 with admin requests sent beside it by two senders in a closed loop, in
+# BENCH_ACCESS_ROUNDS (3) rounds, each round starting one state later: node-access-off-c64-<round> with none; for each caller of the
+# access bench (whole, prefix-few, prefix-none, many-groups, at-limit: seeded with their roles, groups, teams and marks before the
+# run) node-access-<caller>-c64-<round> alternating that caller's GET /admin/me and a refused POST /admin/me/logout, so both the
+# reading and the changing statement run; node-access-counts-c64-<round> the whole caller's GET /admin/message-status-counts. Each
+# state's median is compared with the off median in the band of check_regression.py, and an admin answer other than the expected
+# fails. Then AccessBenchMain (BENCH_ACCESS_REQUESTS, 1000) measures each caller's authentication alone and 16 at once on two
+# nodes, its pool wait and the bytes its statement returns, and a revoke on one node read on the other (bench/out/access.json).
 # CORE-15b: BENCH_IO_DEVICE (unset) names the block device of Postgres' data directory as /proc/diskstats lists it (--io-device,
 # the record's per-second `io` series); BENCH_PG_STATEMENTS=1 (unset/0: off) creates the pg_stat_statements extension in BENCH_DB
 # before the run (the server must preload it, shared_preload_libraries; a refusal is printed and the run goes on, its record
@@ -202,6 +210,45 @@ sys.exit(1 if problems else 0)
 PY
 }
 
+access_run() { # the access scenario: message throughput with admin requests beside it, then the access statement alone
+  local rounds="${BENCH_ACCESS_ROUNDS:-3}" states=(off whole prefix-few prefix-none many-groups at-limit counts) round shift state
+  for round in $(seq "$rounds"); do
+    for shift in $(seq 0 $(( ${#states[@]} - 1 ))); do
+      state="${states[$(( (round - 1 + shift) % ${#states[@]} ))]}"
+      run_node "node-access-$state-c64-$round" --scenario ack --concurrency 64 --admin-load "$state"
+    done
+  done
+  java -cp "$cp" dev.rail8.bench.AccessBenchMain --host "$PGHOST" --port "$PGPORT" --db "$BENCH_DB" --user "$PGUSER" --password "$PGPASSWORD" \
+    --requests "${BENCH_ACCESS_REQUESTS:-1000}" --out bench/out/access.json --commit "$commit" > bench/out/access.log
+  BENCH_ACCESS_ROUNDS="$rounds" python3 - <<'PY'
+import json, os, statistics, sys
+sys.path.insert(0, "bench")
+from check_regression import THROUGHPUT_LIMIT, P99_LIMIT
+rounds = range(1, int(os.environ["BENCH_ACCESS_ROUNDS"]) + 1)
+states = ("off", "whole", "prefix-few", "prefix-none", "many-groups", "at-limit", "counts")
+runs = {s: [json.load(open(f"bench/out/node-access-{s}-c64-{r}.json")) for r in rounds] for s in states}
+median = lambda state, m: statistics.median(run[m] for run in runs[state])
+problems = []
+for state in states:
+    admin = [run["admin"] for run in runs[state]]
+    sent = "" if state == "off" else (f"; admin requests {sum(a['requests'] for a in admin)}, p50 {statistics.median(a['p50Ms'] for a in admin):.2f} ms,"
+                                      f" p99 {statistics.median(a['p99Ms'] for a in admin):.2f} ms")
+    print(f"node-access-{state}-c64: median of {len(rounds)} msg/s {median(state, 'throughputPerSecond'):.0f}, p50 {median(state, 'p50Ms'):.2f} ms,"
+          f" p99 {median(state, 'p99Ms'):.2f} ms{sent}")
+    for r, a in zip(rounds, admin):
+        if a["unexpected"]: problems.append(f"node-access-{state}-c64-{r}: {a['unexpected']} admin answers not as expected ({a['firstUnexpected']})")
+for state in states[1:]:
+    drop = 100.0 * (median("off", "throughputPerSecond") - median(state, "throughputPerSecond")) / median("off", "throughputPerSecond")
+    rises = {m: 100.0 * (median(state, m) - median("off", m)) / median("off", m) for m in ("p50Ms", "p99Ms")}
+    print(f"node-access-{state}-c64 against no admin requests, medians: msg/s {-drop:+.1f} %, p50 {rises['p50Ms']:+.1f} %, p99 {rises['p99Ms']:+.1f} %")
+    if drop > THROUGHPUT_LIMIT: problems.append(f"node-access-{state}-c64: msg/s {drop:.1f} % below no admin requests (limit {THROUGHPUT_LIMIT:.0f} %)")
+    for m, rise in rises.items():
+        if rise > P99_LIMIT: problems.append(f"node-access-{state}-c64: {m} {rise:.1f} % above no admin requests (limit {P99_LIMIT:.0f} %)")
+for p in problems: print(f"ACCESS GATE: {p}", file=sys.stderr)
+sys.exit(1 if problems else 0)
+PY
+}
+
 pg_statements() { # BENCH_PG_STATEMENTS: the extension in BENCH_DB, where the node's statements run; a refusal keeps the run going
   if ! psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$BENCH_DB" -v ON_ERROR_STOP=1 -tAc "create extension if not exists pg_stat_statements" > /dev/null; then
     echo "BENCH_PG_STATEMENTS: pg_stat_statements could not be created in $BENCH_DB (the error above); the run goes on, its statements unknown" >&2
@@ -305,6 +352,8 @@ for scenario in $BENCH_SCENARIOS; do
       (clickhouse_run) ;;
     feed)
       (feed_run) ;;
+    access)
+      access_run ;;
     open)
       open_args=(--scenario "$open_scenario" --rate "${BENCH_RATE:-5000}")
       if [[ -n "${BENCH_RAMP:-}" ]]; then open_args+=(--ramp "$BENCH_RAMP"); fi
@@ -316,7 +365,7 @@ for scenario in $BENCH_SCENARIOS; do
       if [[ -n "${BENCH_MAX_IN_FLIGHT:-}" ]]; then open_args+=(--max-in-flight "$BENCH_MAX_IN_FLIGHT"); fi
       run_node "node-open-$open_scenario-r${BENCH_RATE:-5000}${BENCH_RECORDING_LEVEL:+-$BENCH_RECORDING_LEVEL}" "${open_args[@]}" ;;
     *)
-      echo "BENCH_SCENARIOS: unknown scenario '$scenario' (batched, sync, ack, exclusive, worker, at-most-once, cpu, clickhouse, feed, open)" >&2
+      echo "BENCH_SCENARIOS: unknown scenario '$scenario' (batched, sync, ack, exclusive, worker, at-most-once, cpu, clickhouse, feed, access, open)" >&2
       exit 2 ;;
   esac
 done

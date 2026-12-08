@@ -65,6 +65,16 @@ public enum RefusalCode {
     SESSION_REQUIRED("session-required"),
     /** 403: {@code action} is not allowed to {@code caller}. */
     NOT_ALLOWED("not-allowed"),
+    /** 403: {@code action} over the {@code kind} {@code name} is outside the caller's scope. */
+    OUT_OF_SCOPE("out-of-scope"),
+    /** 403: the {@code kind} {@code name} is protected: {@code action} needs an assignment whose scope names it. */
+    PROTECTED("protected"),
+    /** 503: the store's access model is of a newer format than this node enforces: the node needs upgrading. */
+    UPGRADE_NEEDED("upgrade-needed"),
+    /** 422: {@code scope} is no scope. */
+    BAD_SCOPE("bad-scope"),
+    /** 422: this node knows no kind {@code kind}. */
+    UNKNOWN_KIND("unknown-kind"),
 
     // --- users and tokens
 

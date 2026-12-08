@@ -1,17 +1,16 @@
 # Users, roles and the permission check
 
 This document is the agreed design of who uses Rail8 and what they may do:
-- the user model and the roles;
-- the one decision point that every admin route asks, and the list of actions;
+- the user model, the roles, and roles of one's own;
+- assignments of a role over a scope, groups, protected objects and teams;
+- the one decision that every admin request comes to, and the catalogue of kinds and actions;
 - password storage, the limit of login attempts and the first password;
 - the session of a user logged in to the UI, and the tokens of the command line and of machines;
 - the emergency key, the audit, the tables in Postgres, and encryption on the admin port;
 - the transition from the shared token.
 
-It is built in the steps listed at the end, and no step reworks what an earlier one built.
-
-Today the admin API has one shared bearer token (`RAIL8_ADMIN_TOKEN`) and no users, and the audit takes the actor's name
-from the header `X-Rail8-Actor`.
+The credentials are built. The permissions are built in the steps listed at the end, and no step reworks what an earlier
+one built.
 
 ## Rules
 
@@ -22,31 +21,38 @@ from the header `X-Rail8-Actor`.
   password. Rail8 sends no e-mail and has no second factor of its own.
 - An account has a `source`, and roles belong to the account, not to its password, so that sign-in through OIDC can be
   added later. A technical account, such as `ci-deploy`, has no password: it has tokens only.
-- There are eight fixed roles, five of them built. A user may hold several, and they add up. No role implies another.
-  Each role says whether a person, a technical account or both may hold it.
-- A role holds for the whole installation. An environment is an installation of its own, so who may do what in
-  production is who holds the role in the production installation. Nothing inside Rail8 decides by environment.
-- Every permission check asks three things: the user, the action and the package. The package is ignored for now.
-- The node authenticates every admin request from Postgres and caches nothing. The check is made when a request is
-  admitted. A revoke, a block, a logout or a role taken away holds for every request admitted after it commits, on
-  every node of the pool. A request admitted before then runs to its end, within its route's own limits.
+- Who may do what is decided from **assignments**: to a user or to a group, one role, over one scope. Assignments add
+  up. There is no deny and no group of roles. No role implies another.
+- A role is a built-in one, whose actions are in the code, or a role of one's own, a row. A scope is one text,
+  `[@team/][kind:]pattern`: everything, a name or a prefix, of one kind or of any, and optionally only what a team owns.
+- An environment is an installation of its own, so who may do what in production is who holds what in the production
+  installation. Nothing inside Rail8 decides by environment.
+- Protection and ownership are marks on names. A protected object's definition is changed only by an assignment that
+  names it. A team owns what its marks name, and sees and uses what it does not own exactly when an assignment gives
+  it that.
+- The node authenticates every admin request from Postgres in one statement and caches nothing: the caller's
+  assignments, the roles of one's own they name and the marks come with it, and every decision after it is pure code in
+  memory. The check is made when a request is admitted. A revoke, a block, a logout, an assignment or a membership
+  removed, a role's actions changed and a mark set hold for every request admitted after they commit, on every node of
+  the pool. A request admitted before then runs to its end, within its route's own limits.
 - A token never changes an account. Acts on users, roles, sessions and other users' tokens need a person logged in, or
-  the emergency key.
+  the emergency key. Every write of the access model needs a person's session.
 - The node still answers no browser. The UI server carries a browser's session to the node as a bearer credential.
 - Every credential is random, is handed out once, and is stored only as its fingerprint.
 - A password or a credential crosses a network only encrypted, unless an operator states that the network is protected
   another way.
 - The audit names who acted from the login or the token, never from a header.
 - Two independent locks decide a deploy. The git host decides what may be deployed: who changes a package and who
-  approves the pull request into the release branch. Rail8 decides who may deploy: it checks the developer role in this
-  installation and nothing more. Rail8 accounts and git host accounts are not linked.
+  approves the pull request into the release branch. Rail8 decides who may deploy: an assignment whose scope covers the
+  package, and the use of every package, connection, secret and address the package names. Rail8 accounts and git host
+  accounts are not linked.
 
 ## Roles
 
 | Role | Id | Held by | Holds |
 | --- | --- | --- | --- |
-| Administrator | `administrator` | a person | users, their roles, technical accounts and their tokens, sessions, the Audit screen |
-| Developer | `developer` | both | deploys and undeploys a commit, sees the deployed configuration, calls the modules' services (the mapping studio) |
+| Administrator | `administrator` | a person | users, their roles, technical accounts and their tokens, sessions, the Audit screen; the access model: roles of one's own, groups, assignments, protected objects and teams |
+| Developer | `developer` | both | deploys and undeploys a commit, uses the packages, connections, secrets and addresses a deploy names, sees the deployed configuration, calls the modules' services (the mapping studio) |
 | Operator | `operator` | both | monitoring, retry, cancel, release and discard. Sees a message's status, times, error, flow, headers and the lines its steps logged. Stops and starts a connection |
 | Message bodies | `message-bodies` | both | sees and downloads a message's body after each step |
 | Secret administrator | `secret-administrator` | both | creates, overwrites and deletes secrets (the secret store, designed apart). Consents that a secret may be sent where a draft of a connection sends it |
@@ -55,12 +61,112 @@ from the header `X-Rail8-Actor`.
 | Message sender | `message-sender` | both | planned (`docs/WHO-MAY-SEND.md`): sends a test message to a flow on the node's HTTP port, with the user's name and a personal token as the password of basic authentication |
 
 An administrator does not hold the message bodies role unless it is assigned. Assigning it to oneself is allowed and is
-in the audit, marked as one's own. Only a person may hold the administrator role.
+in the audit, marked as one's own.
+
+**A direct role** is a built-in role a user holds over the whole installation (`*`) without an end. It is a row of
+`direct_roles` and counts as an assignment over `*`. The administrator role exists only as a direct role of a person:
+never over a narrower scope, with an end, or through a group. The count of administrators and its lock stay on the
+direct roles.
+
+**A role of one's own** is an id (`[a-z][a-z0-9-]{1,63}`), a title, a description and a set of actions that a role of
+one's own may hold (`ownRole` in the catalogue). The API and the UI name it `custom/<id>`, so it is never taken for a
+built-in role, present or future. A person and a technical account may hold one. No role of one's own holds an action
+that changes who may do what: that is refused when the role is saved and again in the decision.
+
+## Kinds of object
+
+A typed catalogue fixed when the node starts. A child's name is its parent's name, `/`, one segment.
+
+| Kind | Name | Parent |
+| --- | --- | --- |
+| `package` | `[a-z][a-z0-9-]{0,63}` | none |
+| `flow` | `<package>/<flow>` | `package` |
+| `address` | the address of an in endpoint without its leading `/`, at most 256 characters; the component's scheme is no part of it: one name whoever serves it | none |
+| `party` | a party's key: one segment | none |
+| `system` | a system's key: one or two segments | none |
+| `connection` | `<system key>/<one segment>` | `system`: the key without its last segment |
+| `secret` | `[a-z0-9][a-z0-9._-]{0,127}` | none |
+| `table` | registered with the tables of the environment; a table that lies in a package is `<package>/<table>`, parent `package` | |
+| `team` | a team's name | none |
+
+Keys of parties, systems and connections are checked by the key parser of the configuration (`Keys`). The **lineage**
+of an object is itself and then its parent: at most two. A message, a work item and a DLQ row are checked as their
+`flow`. A system's party is an attribute that a move changes, so it is no part of the lineage: a scope or a mark on a
+party covers the party's own record and nothing else.
+
+`Catalogue.of(kinds, actions)` is built once at the node's start from the `Action` enum, the built-in kinds, and what
+the node's modules register (`ModuleAction(module, name, over, changes)`, id `<module>.<name>`; `ObjectKind(id, names,
+parent)`). It holds at most 64 kinds and 512 actions and never changes while the node runs. Postgres stores ids as text
+checked for form only. An id a node does not know gives nothing on that node. An action that comes with an object at
+run time is the pair of an action and an object: to edit the rows of table `t` is `(table.rows, table:t)`, given by an
+assignment whose scope names `table:t`; nothing is stored per object and no role is made per table.
+
+## Assignments, groups and scopes
+
+**An assignment** is: to a user or to a group; one role; one scope; optionally an end (`notAfter`) and a note. A direct
+role is the one shape kept apart; everything else is a row of `assignments`.
+
+**A group** has a name (`[a-z][a-z0-9-]{1,63}`, never changed), a title, and optionally the team it belongs to, set
+when it is made and never changed. Its members are users: one level, no group in a group. A membership has a source:
+`rail8` (added by hand) or `oidc:<provider>` (set by a sign-in through a directory). A grant through a group counts while
+one membership behind it is by hand or was confirmed within the directory's age: one value for the installation, PT1H
+to P30D, PT24H at first, read in the request's statement, so every node judges alike.
+
+**A scope** is `[@team/][kind:]pattern`:
+- `pattern` is `*` (everything), a name, or a prefix ending in `*`.
+- `kind:` keeps it to one kind and what lies below it. A pattern without a kind is `*` or a prefix without a `/`
+  (`czint-*`): a name, and any pattern with a `/`, needs its kind. A pattern that no name of its kind can match is 422
+  `bad-scope`.
+- `@team/` keeps it to what that team owns.
+
+Examples: `*`, `czint-*`, `package:czint-orders`, `flow:czint-orders/in`, `secret:sap.*`, `connection:sap/*`,
+`@czint/*`, `@czint/secret:*`.
+
+A scope **covers** an object when some object of its lineage matches: the kind is absent or equal, the pattern matches
+the name, and with a team part the object's owner is that team. So `package:czint-orders` covers the package, its flows
+and its tables; `system:sap` covers the system `sap` and its connections, and not the system `sap/erp`; `czint-*`
+covers the objects of every kind whose name begins so, which gives a team its packages, addresses, systems with their
+connections, and secrets in one assignment. A package's name takes no underscore, so the prefix is written `czint-*`.
+
+## Protection, owners and teams
+
+**A protected object** is a mark `(kind, name)` on a `package`, `party`, `system`, `connection`, `secret` or `table`. An
+object is protected when it or its parent is marked, and **the nearest mark governs**: a change of a protected object is
+covered only by an assignment that is not team-borne, whose scope has no team part and names, with its kind and without
+a star, the object itself, or its parent when the object itself carries no mark. So when a connection and its system
+are both marked, a scope that names the system does not cover a change of the connection. `*`, a prefix and a scope by
+owner never cover a protected object's change. Reading, operating and using are not changes. Protection binds every
+caller that is decided by grants, the bridge's shared token and the open loopback API included.
+
+**A team** is a name with marks of what it owns, groups, administrators, and the roles its administrators may give
+(delegated roles).
+- **Owner marks** are `(kind, pattern)`, the pattern a name or a prefix, on a `package`, `address`, `party`, `system`,
+  `connection`, `secret` or `table`; a flow is owned with its package. An object's owner is the team that has a mark
+  matching an object of its lineage. A mark that would let some name have two owners is refused, 409 `overlaps`, so an
+  object has one owner or none, and a new object under a team's prefix is the team's from its first deploy. Only
+  `access.teams` sets marks: a team never widens what it owns.
+- **`@team/...`** is the scope by owner.
+- **Team-borne.** A grant is team-borne when a team's administrator made it (`managedBy`) or it comes through a group
+  that has a team. A team-borne grant (a) never gives an action that takes no scope, (b) never covers a change of a
+  protected object, (c) is not counted for a caller who administers that team.
+- **A team's group** carries only roles delegated to that team (409 `not-delegated`). The team's administrators choose
+  its members among persons (409 `persons-only`).
+- **A team's administrator** is a person, set by `access.teams`. In a session such a person makes and removes the
+  team's groups and their members, makes and removes assignments of a role delegated to the team over a scope with the
+  team part, and reads what the team administers. They get no right from their own team; the writes that would store
+  such a right are refused, 409 `own-rights`.
+- **Taking a role back from a team** removes, in the same transaction, every assignment the team's administrators made
+  with that role and every assignment of it to a group of the team, each with its audit row.
+- `administrator` is never delegated. The built-in developer may be; through a team it gives only its scoped actions.
+
+What a team does not own (a connection, system, secret, address or table) it sees and uses exactly when an assignment
+gives its group the reads and the use action over it: made by the installation's administrator for what has no owner,
+by the owning team's administrator for what another team owns.
 
 ## Actions
 
 Each action has an id. The `Action` enum in the code is the whole table: an action, the roles that grant it, whether it
-needs a person logged in, and whether the emergency key may do it. A test compares the enum with this table.
+needs a person logged in, whether the emergency key may do it, and what it takes a scope over. A test compares the enum with this table.
 
 The configuration of an environment (`docs/ENVIRONMENT-CONFIGURATION.md`) has `config.read`, `config.connections`,
 `config.run`, `config.consent`, `config.import` and `config.parties`, and grants `secret.list` to the connection administrator and the
@@ -107,6 +213,17 @@ the emergency key may not. It joins this table, and the enum, when it is built.
 | `config.consent` | `POST /admin/config/connections/{key}/-/consent`: a consent and its withdrawal | secret-administrator |
 | `config.import` | `POST /admin/config/import` | connection-administrator, party-administrator |
 | `config.parties` | `POST /admin/config/parties/-/create`, `/admin/config/parties/{key}/-/name`, `/admin/config/parties/{key}/-/remove`: a party's create, its name and description, and its removal | party-administrator |
+| `package.use` | none yet: a deploy and its check, over every other package of the closure of dependencies | developer |
+| `connection.use` | none yet: a deploy and its check, over each connection its endpoints and flows name | developer |
+| `secret.use` | none yet: a deploy and its check, over each secret its endpoints and steps name | developer |
+| `address.serve` | none yet: a deploy and its check, over each address its flows serve | developer |
+| `address.call` | none yet: a deploy and its check, over each address its flows send to | developer |
+| `access.read` | none yet: the reads of the access model | administrator |
+| `access.roles` | none yet: roles of one's own | administrator logged in |
+| `access.groups` | none yet: groups, their members and the directory's age | administrator logged in |
+| `access.protect` | none yet: protected objects | administrator logged in |
+| `access.teams` | none yet: teams, their administrators, delegated roles and owner marks | administrator logged in |
+| `team.manage` | none yet: a team's groups and the assignments it makes | the team's administrator logged in |
 | `self.read` | `GET /admin/me` | every caller, the key included |
 | `self.password` | `POST /admin/me/password` | a person logged in |
 | `self.logout` | `POST /admin/me/logout` | a session |
@@ -118,7 +235,8 @@ the emergency key may not. It joins this table, and the enum, when it is built.
 
 The actions that exist before step 1 are `message.read`, `message.body`, `message.retry`, `message.cancel`,
 `work.release`, `work.discard`, `deployment.read`, `package.deploy`, `package.undeploy` and `module.call`. The transition
-names them. The bridge also keeps `git.read` and `deployment.uses`, which came later: reads that hold no secret. The UI's
+names them. The use actions `package.use`, `connection.use`, `secret.use`, `address.serve` and `address.call` carry the
+same flags as `package.deploy`, so the bridge deploys as before. The bridge also keeps `git.read` and `deployment.uses`, which came later: reads that hold no secret. The UI's
 development server reads `git.read` with the shared token; `deployment.uses` took `GET /admin/systems` over from
 `deployment.read`, which the bridge kept. `GET /admin/components` and its translations are let through by either
 action: they hold the adapters' forms, titles and translations, never a value of a connection or a secret, and every
@@ -134,7 +252,7 @@ open, as today. There is no `secret.read`: nobody reads a secret's value back.
 - The audit names what actually changed. A role already held, or already absent, is not a change.
 - Two administrators who edit one user at once do not revert each other.
 
-A user created with roles (`POST /admin/users {name, kind, roles}`) is checked for each role as an `add`. The emergency
+These routes give and take only direct roles. A user created with roles (`POST /admin/users {name, kind, roles}`) is checked for each role as an `add`. The emergency
 key may create a person with no role or with the administrator role only, and a technical account with no role.
 
 Invariants, each answered 409 when a request would break it:
@@ -148,47 +266,134 @@ Invariants, each answered 409 when a request would break it:
 administrators also takes one advisory lock for the whole pool first. Such a change is the removal of the administrator
 role, or a block of an administrator. So two nodes cannot each remove the administrator they count on the other.
 
+## What an action takes a scope over
+
+Every action also says three things: `over`, the kinds it takes a scope over (empty: it takes no
+scope, and only an assignment over `*` that is not team-borne gives it); `changes`, whether it changes an object's
+definition or existence, which is all protection binds; and `ownRole`, whether a role of one's own may hold it.
+
+| Action | `over` | `changes` | `ownRole` |
+| --- | --- | --- | --- |
+| `message.read`, `message.body`, `message.retry`, `message.cancel`, `work.release`, `work.discard` | `flow` | no | yes |
+| `deployment.read` | `package` | no | yes |
+| `deployment.uses` | `system`, `connection` | no | yes |
+| `package.deploy`, `package.undeploy` | `package` | yes | yes |
+| `secret.list` | `secret` | no | yes |
+| `secret.write`, `secret.delete` | `secret` | yes | yes |
+| `config.read` | `party`, `system`, `connection` | no | yes |
+| `config.connections` | `system`, `connection` | yes | yes |
+| `config.parties` | `party` | yes | yes |
+| `config.import` | `party`, `system`, `connection` | yes | yes |
+| `config.run` | `connection` | no | yes |
+| `config.consent` | `secret`: each secret of the pairs consented | no | yes |
+| `package.use`, `connection.use`, `secret.use`, `address.serve`, `address.call` | their kind | no | yes |
+| `git.read`, `module.call`, `feed.repair`, `user.read`, `token.read`, `audit.read`, `access.read` | none: `*` only | no | yes |
+| `user.create`, `roles.change`, `administrators.change`, `user.block`, `user.password-reset`, `session.end`, `token.issue`, `token.revoke`, `token.ceiling`, `access.roles`, `access.groups`, `access.protect`, `access.teams` | none: `*` only | yes | no |
+| `team.manage` | `team` | yes | no: being the team's administrator gives it, never a role |
+| `self.*` | by who the caller is | | no |
+
+The use actions are asked by a deploy and its check, once the package's own files name what it uses: `package.use` over
+every other package of the resolved closure of dependencies, `connection.use` over each connection its endpoints and
+flows name, `secret.use` over each secret its endpoints and steps name, `address.serve` over each address its flows
+serve and `address.call` over each address they send to. They are granted by the developer and carry the flags of
+`package.deploy`, so the bridge deploys as before. `access.read` (a token may do it) and the writes `access.roles`,
+`access.groups`, `access.protect` and `access.teams` are granted by the administrator; the writes and `team.manage` need
+a person's session, and the emergency key does none of them. No route asks these yet.
+
+Because `git.read` and `module.call` take no object, a developer limited to a scope has no Git status and no admin calls
+of a plugin until a plugin can name the object of a call. The installation's administrator gives them to such a
+developer by one more assignment, over `*`, of a role of one's own that holds `module.call`.
+
 ## The decision point
 
 ```java
 // dev.rail8.runtime.access
-enum Role { ADMINISTRATOR, DEVELOPER, OPERATOR, MESSAGE_BODIES, SECRET_ADMINISTRATOR }   // stored and answered by id
-enum Action { MESSAGE_READ, MESSAGE_RETRY, …;
-    String id(); Set<Role> roles(); boolean needsSession(); boolean emergencyKey(); boolean beforeStepOne(); Who who(); }
-record PackageRef(Optional<String> name) { static PackageRef ANY; static PackageRef ofFlow(String qualifiedFlow); }
-record Caller(OptionalLong user, String name, Kind kind, Set<Role> roles, Via via, Optional<String> credential,
-              boolean firstPassword) {
-    boolean may(Action action, PackageRef pkg);                 // the decision point; the package is taken and ignored
-    void require(Action action, PackageRef pkg);                // may, else 403 naming what grants it
-    Actor acting(Action action, PackageRef pkg, String remote); // require, then the audit's actor: the only way to get one
+record Ref(ObjectKind kind, String name) { static Ref ofFlow(String qualifiedFlow); List<Ref> lineage(); }
+record Scope(Optional<String> team, Optional<ObjectKind> kind, String pattern) { static Scope parse(String text, Catalogue c); String text(); }
+record Membership(String source, Optional<Instant> confirmedAt) {}      // "rail8", or "oidc:<provider>" with its last confirmation
+record Through(String group, Optional<String> team, List<Membership> memberships) {}   // every way the caller is in the group
+record Grant(long assignment, String role, Set<ActionSpec> actions, Scope scope, Optional<Through> through,
+    Optional<Instant> notAfter, Optional<String> managedBy) { boolean teamBorne(); }
+record Marks(Set<Ref> protectedObjects, List<Owned> owners) {            // Owned(kind, pattern, team)
+    Optional<Ref> governing(Ref on); Optional<String> owner(Ref on); }
+sealed interface Decision {
+    record Granted(List<Grant> through) implements Decision {}
+    record Refused(RefusalCode code, Set<String> needs, Map<Grant, Why> near) implements Decision {} }
+enum Why { OUT_OF_SCOPE, PROTECTED, ENDED, MEMBERSHIP_STALE, UNKNOWN_HERE, NEEDS_WHOLE_INSTALLATION, OWN_TEAM, THROUGH_TEAM }
+record Caller(OptionalLong user, String name, Kind kind, Via via, Optional<String> credential, boolean firstPassword,
+    List<Grant> grants, Set<String> administers, Marks marks, Duration directoryMaxAge, Instant admittedAt, int format) {
+    Decision decide(ActionSpec action, Optional<Ref> on);   // pure; the one decision point; reads no clock
+    boolean holds(ActionSpec action);       // some counted grant holds it: the door of a list and of a late route
+    boolean overAll(ActionSpec action);     // a counted grant holds it with the scope `*`
 }
 interface Access {   // Postgres behind it; a fake in memory for tests
-    Caller authenticate(Optional<String> authorization, String method, String path, String remote);   // 401, 503
-    Login login(String name, String password, Optional<String> device, String remote);                // 401, 429, 503
+    int FORMAT = 0;  // the format of the access model this build enforces
+    Caller authenticate(Optional<String> authorization, Optional<String> declaredActor, boolean changes);   // 401, 503
+    Login login(String name, String password, Optional<String> device, String remote);      // 401, 429, 503
     …   // the password change, the logout, and the administrator's acts on users, roles, sessions and tokens
 }
-// dev.rail8.core.audit: replaces FailedMessages.Actor and the actor strings of the work queue and of the deploy
+// dev.rail8.core.audit
 record Actor(String name, OptionalLong user, String via, Optional<String> credential, String remote) {}
 ```
 
-`credential` is the id of the session or the token, never its secret. `acting` copies it into the `Actor`.
+`credential` is the id of the session or the token, never its secret. `changes` is true for every request that is not a
+GET: only then does the statement read the protected marks, since no GET changes an object.
 
-`may` decides in this order:
-1. During the bridge, while the marker in Postgres says so:
-   - the shared token may do the actions that exist before step 1 and the emergency key's actions;
-   - a request without a credential on a loopback bind may do the actions that exist before step 1.
-   Once the marker is closed, both are 401.
+**One statement.** A request's authentication is one statement on the access pool, as before: the format, the bridge's
+marker, the credential and its user, the direct roles, the assignments that reach the user (its own and its groups',
+by two indexes) with the memberships behind them, each role of one's own they name, once, with its actions, the teams
+the user administers, the directory's age, the owner marks of the teams those assignments name, and, when the request
+changes, the protected marks. With no group, no role of one's own and no team it returns what the statement before the
+access model did. No check after it reads Postgres.
+
+**The format.** Every build carries the format it enforces, `Access.FORMAT`, and reads `access_format.format` on every
+`/admin` request, whatever the credential: in the session's and the token's statement, with the bridge's marker, and in
+a statement of its own for the emergency key. When the row is higher it refuses, 503 `upgrade-needed` with the row's
+and the build's formats. The format is 0 until the step whose routes first write the model; that step's migration sets
+the row to 1. A later change that an older build would enforce less raises both.
+
+**One time.** Admission is the moment the statement takes its snapshot. `admittedAt` is read once from the node's
+injected clock; the later checks of the request use the same `Caller` and read nothing again. An end is judged by the
+clock of the node that admits the request, as a token's expiry is: two nodes may differ by their clock skew.
+
+`decide` keeps these steps in this order:
+1. During the bridge, while the marker in Postgres says so, the shared token and a request without a credential on a
+   loopback bind each count as one grant over `*` of the actions they had before the access model. Once the marker is
+   closed, both are 401.
 2. The emergency key may do the actions whose `emergencyKey()` is true, and nothing else.
 3. A caller with a first password may do `self.read`, `self.password` and `self.logout`, and nothing else.
 4. A token may not do an action that needs a session.
 5. An action of the caller's own (`self.*`) is granted by who the caller is: every caller, a person, or a session.
-6. Every other action is granted when the caller holds one of its roles.
+6. `team.manage` over a team is given when the caller administers it.
+7. Then the grants. A grant **counts** when its role holds the action (a role of one's own only for an `ownRole`
+   action), `notAfter` is after `admittedAt`, it is held directly or some membership behind it is by hand or was
+   confirmed within the directory's age, and the team-borne rules hold. A counted grant gives an action without a scope
+   when its scope is `*`, and an action over an object when its scope covers the object; when the action changes and
+   the object is protected, only as protection says.
 
-**Mounting.** `AdminServer` mounts an `/admin` route only through `admin.get`, `admin.post` and `admin.delete`. Each
-names the route's path and its action. Only the change of roles names two actions, either of which lets a caller
-through the door. The route's body takes the checked `Caller`. A route without an action does not compile, and a test
-walks the router and fails for any `/admin` route mounted otherwise. The login and the browser guard are the only
-exceptions.
+An action that takes a scope is decided only with its object: `decide` without one throws. A refusal names in `near`
+every grant that holds the action and does not give it here, with why. A role or an action a node does not know gives
+nothing on that node.
+
+**Mounting.** Until the routes are remounted, `AdminServer` mounts an `/admin` route only through `admin.get`,
+`admin.post` and `admin.delete`. Each names the route's path and its action, decided over the whole installation; only
+the change of roles names two actions, either of which lets a caller through the door. A route without an action does
+not compile, and a test walks the router and fails for any `/admin` route mounted otherwise. The login and the browser
+guard are the only exceptions.
+
+When the routes are remounted, each names how the request names its object, and the door hands the route's body a proof
+in place of the `Caller`:
+- `own`: the caller's own action, no assignment needed;
+- `whole`: no object, an action without a scope or a route about the whole installation, which needs the scope `*`;
+- `any`: no object, whoever holds one of the actions over something;
+- `one`: the path names the object; outside the scope it is 403 `out-of-scope` whether or not such an object exists;
+- `list`: a list, a count or an overview; the store applies the caller's `Visible` of each kind before a page is cut
+  and before anything is counted;
+- `late`: the object is known from the body or a read, and asked once known;
+- `byId`: an item found by its id; outside the scope the answer is exactly the route's answer for an absent id.
+
+A store's write of an object of a scoped kind takes a `Permit` bound to its action and its target, and verifies both. A
+body asks about another action only through its proof; no body calls `decide`.
 
 **The order of every `/admin` request:**
 1. The browser guard: a request with an `Origin` or a `Referer` header, or a `Sec-Fetch-Site` other than `none`, is 403: the signs the node's HTTP port reads.
@@ -196,15 +401,11 @@ exceptions.
 3. Every other request is authenticated: 401 or 503. An unknown path is authenticated too, so a caller without a
    credential learns nothing of the routes. No body has been read yet.
 4. The router: 404, 405.
-5. The action at the door: `who.require(action, PackageRef.ANY)`, 403. Still no body has been read, so a refused caller
-   never sends a large body.
+5. The action at the door, 403. Still no body has been read, so a refused caller never sends a large body.
 6. The body: 400, 413.
 7. The route's own checks: 400, 404, 409, 422. Before a route that acts on one message or work item changes anything,
-   it asks `who.acting(action, PackageRef.ofFlow(flow), remote)` with the flow it acts on. It passes the `Actor` to the
-   store, which writes the act and its audit row in one transaction.
-
-A deploy knows its package only once it has read the commit. Its check names `PackageRef.ANY` for now. A later scope by
-package asks again inside the deploy, once the manifest names the package.
+   it asks for the `Actor` with the flow it acts on. It passes the `Actor` to the store, which writes the act and its
+   audit row in one transaction.
 
 **Errors.** Every refusal has a `code` and `values`, the values its text names:
 - 401 `{error, code, values}`, with `WWW-Authenticate: Bearer`. The codes:
@@ -213,7 +414,9 @@ package asks again inside the deploy, once the manifest names the package.
   - Only once the secret matched: `session-ended`, `token-expired`, `token-revoked` or `blocked`.
   - `login-refused`, for a refused login, with one text for every reason. The audit holds the reason.
 - 403 `{error, code, values, needs}`. The codes:
-  - `not-allowed`, with `needs` the roles that grant the action.
+  - `not-allowed`: no grant holds the action; `needs` names the roles that do.
+  - `out-of-scope`: grants hold the action, and none covers the object; `values {action, kind, name}`.
+  - `protected`: the object is protected and no grant names it as protection asks; `values {action, kind, name}`.
   - `wrong-password`, for a wrong current password asked again by the password change or the issue of a personal token.
     The session goes on.
   - `session-required`, for a token.
@@ -222,7 +425,8 @@ package asks again inside the deploy, once the manifest names the package.
 - 429 `{error, code: "too-many-attempts", values}` with `Retry-After`: the login, the password change and the issue of a
   personal token.
 - 503:
-  - the Postgres pool refused, as today;
+  - the Postgres pool refused, as before;
+  - `upgrade-needed`, with `values {format, enforced}`, when the store's format is higher than the build's;
   - `busy` with `Retry-After: 1`, when no place to hash a password is free;
   - a required audit row could not be written (a use of the emergency key, a view of a body, a deploy), and then
     nothing runs.
@@ -593,8 +797,8 @@ outlives the messages. The node's retention job deletes, in its batches:
 
 ## Tables
 
-Each step adds its migration under the next free number: the users (1a), the devices (1f), the tokens (2a) and the cut
-(2d).
+Each step adds its migration under the next free number: the users (1a), the devices (1f), the tokens (2a), the cut
+(2d), and the two of the permissions' first step.
 
 ```sql
 -- the users (1a)
@@ -671,9 +875,109 @@ insert into token_ceiling values (true, 365);
 -- the cut (2d)
 update admin_bridge set open = false;
 alter table audit alter column via drop default;
+
+-- the permissions, step 1: the direct roles and the format
+alter table role_assignments rename to direct_roles;
+create sequence assignment_ids;
+alter table direct_roles add column id bigint not null default nextval('assignment_ids'),
+                         add column note text check (length(note) <= 256);
+create unique index direct_roles_id on direct_roles (id);
+alter table admin_bridge rename to bridge_marker;
+create table access_format (one boolean primary key default true check (one), format int not null check (format >= 0));
+insert into access_format values (true, 0);
+
+-- the permissions, step 1: the model
+create table roles (
+  id text primary key check (id ~ '^[a-z][a-z0-9-]{1,63}$'),
+  title text not null check (length(title) between 1 and 128),
+  description text not null default '' check (length(description) <= 1024),
+  actions text[] not null check (cardinality(actions) <= 256),
+  version bigint not null default 1,
+  changed_at timestamptz not null, changed_by text not null);
+create table teams (
+  name text primary key check (name ~ '^[a-z][a-z0-9-]{1,63}$'),
+  title text not null default '' check (length(title) <= 128),
+  delegated_roles text[] not null default '{}' check (cardinality(delegated_roles) <= 32),
+  created_at timestamptz not null, created_by text not null);
+create table team_administrators (
+  team text not null references teams (name), user_id bigint not null references users (id),
+  set_at timestamptz not null, set_by text not null, primary key (team, user_id));
+create index team_administrators_user on team_administrators (user_id);
+create table groups (
+  id bigint generated always as identity primary key,
+  name text not null unique check (name ~ '^[a-z][a-z0-9-]{1,63}$'),
+  title text not null default '' check (length(title) <= 128),
+  team text references teams (name),
+  created_at timestamptz not null, created_by text not null);
+create index groups_team on groups (team) where team is not null;
+create table group_members (
+  group_id bigint not null references groups (id), user_id bigint not null references users (id),
+  source text not null check (source = 'rail8' or source ~ '^oidc:[a-z][a-z0-9-]{0,31}$'),
+  support text not null default '' check (length(support) <= 256),
+  added_at timestamptz not null, added_by text not null,
+  confirmed_at timestamptz,
+  primary key (group_id, user_id, source, support),
+  check ((source = 'rail8') = (support = '')), check ((source = 'rail8') = (confirmed_at is null)));
+create index group_members_user on group_members (user_id);
+create table group_mappings (
+  provider text not null check (provider ~ '^[a-z][a-z0-9-]{0,31}$'),
+  directory_group text not null check (length(directory_group) between 1 and 256),
+  group_id bigint not null references groups (id),
+  set_at timestamptz not null, set_by text not null,
+  primary key (provider, directory_group, group_id));
+create index group_mappings_group on group_mappings (group_id);
+create table directory_age (one boolean primary key default true check (one),
+  max_age interval not null check (max_age between interval '1 hour' and interval '30 days'));
+insert into directory_age values (true, interval '24 hours');
+create table assignments (
+  id bigint primary key default nextval('assignment_ids'),
+  user_id bigint references users (id), group_id bigint references groups (id),
+  role text check (role in ('developer', 'operator', 'message-bodies', 'secret-administrator',
+                            'connection-administrator', 'party-administrator')),
+  own_role text references roles (id),
+  team text references teams (name),
+  kind text check (kind ~ '^[a-z][a-z0-9.-]{0,63}$'),
+  pattern text not null check (length(pattern) between 1 and 257 and pattern !~ '[[:cntrl:]]'),
+  managed_by text references teams (name),
+  not_after timestamptz, note text check (length(note) <= 256),
+  granted_at timestamptz not null, granted_by text not null,
+  check (num_nonnulls(user_id, group_id) = 1), check (num_nonnulls(role, own_role) = 1),
+  check (kind is not null or pattern like '%*' and pattern not like '%/%'),
+  check (managed_by is null or (team is not null and team = managed_by)),
+  check (not (user_id is not null and role is not null and team is null and kind is null
+              and pattern = '*' and not_after is null)));
+create unique index assignments_one on assignments (coalesce(user_id, 0), coalesce(group_id, 0), coalesce(role, ''),
+  coalesce(own_role, ''), coalesce(team, ''), coalesce(kind, ''), pattern, coalesce(managed_by, ''));
+create index assignments_user on assignments (user_id) where user_id is not null;
+create index assignments_group on assignments (group_id) where group_id is not null;
+create index assignments_own_role on assignments (own_role) where own_role is not null;
+create index assignments_managed_by on assignments (managed_by) where managed_by is not null;
+create table protected_objects (
+  kind text not null check (kind ~ '^[a-z][a-z0-9.-]{0,63}$'),
+  name text not null check (length(name) between 1 and 256 and name !~ '[[:cntrl:]]'),
+  note text check (length(note) <= 256),
+  marked_at timestamptz not null, marked_by text not null, primary key (kind, name));
+create table owner_marks (
+  kind text not null check (kind ~ '^[a-z][a-z0-9.-]{0,63}$'),
+  pattern text not null check (length(pattern) between 1 and 257 and pattern !~ '[[:cntrl:]]'),
+  team text not null references teams (name),
+  set_at timestamptz not null, set_by text not null, primary key (kind, pattern));
+create index owner_marks_team on owner_marks (team);
+alter table audit add column team text;
+create index audit_team_at on audit (team, at) where team is not null;
 ```
 
 A session ends by deleting its row. At most 10,000 users; one more is 409.
+
+The first step of the permissions renames `role_assignments` to `direct_roles` and `admin_bridge` to `bridge_marker`;
+nobody's rights change at the migration. Ids of direct roles and of assignments come from one sequence, so one id names
+either. The message path reads none of these tables and gets no new column and no new index.
+
+**Every write of the model** is one transaction: the row of the user, the group, the role or the team it changes `for
+update` first (a mark: one advisory lock, so that two teams' marks cannot overlap), then the invariants, the change, and
+its audit row. A limit is counted under the lock of what is counted. A removed role, group or team is deleted, and its
+name may be used again; the audit keeps what it was. A role must have no assignment and be delegated to no team, a
+group no assignment, a team no group and no assignment with its team part or made by it; otherwise 409 `in-use`.
 
 ## New routes of the admin API
 
@@ -696,9 +1000,22 @@ A session ends by deleting its row. At most 10,000 users; one more is 409.
 Bodies of these routes are at most 4 KiB. A login's `device` is the device credential the browser holds, or an empty
 string when it holds none; the answer carries `device` when the node issued a new one.
 
+**The access model's routes** come with the steps that write it, all under `/admin/access`: JSON bodies of at most
+16 KiB, POST for every write, lists paged with `after` and `limit`, every write in a person's session. They read the
+catalogue, the roles, the accounts, the groups, the assignments, a scope's normal form with the protected objects it
+will not cover, the protected objects, the teams, and why an account may or may not do an action on an object; and they
+create, change and remove roles of one's own, groups and their members, assignments (at most 32 scopes at once, all or
+none, with a dry run), marks and teams. Beside them, `GET /admin/me/access` answers the caller's own access, and
+`POST /admin/me/-/check` answers up to 100 questions of the UI's rows; the door decides. `POST /admin/users/{name}/roles`
+and `POST /admin/users` give and take only roles held directly over `*` without an end. The errors beside the three
+403s: 409 `limit`, `in-use`, `exists`, `overlaps`, `own-rights`, `not-delegated`, `persons-only`,
+`administrator-direct`, `stale`; 422 `unknown-action`, `not-own-role`, `unknown-kind`, `bad-scope`, `bad-name`. The
+audit's rows are `access.*`, and a team's administration sets the audit's `team`. The command line reads the model
+with a token and changes nothing.
+
 ## Plugins' admin services
 
-Every `/admin/modules/{plugin}/{path}` is `module.call`, granted by the developer role. `ModuleCalls` asks it after the
+Every `/admin/modules/{plugin}/{path}` is `module.call` over `*`, granted by the developer role. `ModuleCalls` asks it after the
 authentication and before its own 415, 413 and 503, so a refused caller never holds one of a plugin's places or sends
 its 16 MiB. `AdminService` and `AdminRequest` do not change, and a plugin does not learn who called. A plugin that one
 day needs another role, or the caller's name, is a change of the public api with a design of its own.
@@ -715,7 +1032,7 @@ qualified id `<package>/<flow>`:
 - the searches by key and by step, `GET /admin/messages?key=…` and `GET /admin/messages?flow=…&step=…`, whose items are
   `{id, flow}`.
 
-A package's name matches `^[a-z][a-z0-9-]*$`, so the package is the part before the first slash, and `PackageRef.ofFlow`
+A package's name matches `^[a-z][a-z0-9-]*$`, so the package is the part before the first slash, and `Ref.ofFlow`
 takes it.
 
 ## The transition
@@ -730,8 +1047,8 @@ takes it.
   - The audit takes its actor from `X-Rail8-Actor`, with `via` `shared-token`.
 - Without a token, an API on a loopback bind may do the actions that exist before step 1, with `via` `local`. Without a
   token there is no key, so a user is made only once the node has one.
-- A role assignment records who granted it and how (`granted_via`). The Users screen shows it.
-- Each node reads the marker `admin_bridge` with every authentication that would use the bridge's powers.
+- A direct role records who granted it and how (`granted_via`). The Users screen shows it.
+- Each node reads the bridge's marker (`bridge_marker`) with every authentication that would use the bridge's powers.
 - Step 1 is a rolling upgrade. The audit's `via` keeps its default, so the writers of an older node go on working.
 - The command line, CI and the compose stacks do not change until step 2.
 - The development server runs in token mode with the shared token, or in session mode without one.
@@ -759,7 +1076,7 @@ The two steps follow each other closely: until the cut, the shared token can do 
 These are accepted:
 - Sensitive data can be in an error's text, in headers, in a message's properties and keys, and in the lines its steps
   logged. An operator sees all of them without the message bodies role, and custom code can fill them from the body.
-- A developer can deploy any package of the installation.
+- A developer over `*` can deploy any package of the installation.
 - The audit does not protect against a person with access to Postgres.
 - Until the cut, the shared token can do everything that exists today, so the first step and the tokens follow each
   other closely.
@@ -819,6 +1136,16 @@ These are accepted:
   and a record of callers' addresses belong to what stands in front of it.
 - Reads are not audited, except a view of a body and every use of the emergency key.
 - A new certificate comes with a rolling restart.
+- The model's limits, each 409 `limit` at the write: 200 roles of one's own of 256 actions; 2,000 groups; 32 distinct
+  groups a user, over all sources; 100 assignments a user or a group; 200 teams, each with 16 administrators, 32
+  delegated roles and 100 owner marks; 500 protected objects; 2,000 mappings of a directory's groups. They bound what
+  one request's statement reads.
+- An assignment's end is judged by the clock of the node that admits the request, so two nodes may differ by their
+  clock skew.
+- A person taken out of a directory's group keeps what the group gives here until the directory's age passes, at most
+  30 days.
+- A developer limited to a scope has no Git status and no admin calls of a plugin unless an assignment over `*` gives
+  them.
 
 ## Against an attacker
 
@@ -845,6 +1172,9 @@ These are accepted:
 | a request that skips the check | a route mounts only with an action; the audit's actor exists only after a check |
 | an administrator who quietly reads bodies | the role must be assigned, and a self-assignment is marked in the audit |
 | a deploy with no record of who made it | its audit row commits with its record, or the deploy rolls back |
+| a team widening what it owns or what it may do | only `access.teams` sets owner marks and delegated roles; a team-borne grant never gives an action without a scope nor a change of a protected object, and a team's administrator gets no right from their own team |
+| a revoked assignment still used on another node | no cache: every request reads the caller's assignments and marks in its own statement |
+| an older node enforcing less than the stored model | the format in Postgres, read with every admin request: 503 `upgrade-needed` |
 
 ## Tests
 
@@ -878,22 +1208,42 @@ These are accepted:
   - a write naming another session is 409;
   - the session routes take the node's client as an argument, as the git half's client does.
 - The command line and the UI server refuse `http://` off loopback without `RAIL8_ADMIN_TLS=off`.
+- `decide` is tested as a pure function over a `Caller` built in the test: each refusal and its `near`, a grant's end
+  and a membership's age on both sides of their boundary, the team-borne rules, the nearest mark, a role of one's own
+  and an action it may not hold, and an id the node does not know. The catalogue's table of `over`, `changes` and
+  `ownRole` is compared with this document's, and every example scope keeps its text.
+- The contract suite seeds the model in both stores. Across the two `PgAccess`:
+  - a revoke holds for every request admitted after it commits, on every node, and not for one admitted before;
+  - a request held between its admission and its later check decides as it was admitted;
+  - an end is judged by the clock of the node that admits the request;
+  - a store of a higher format is refused for every credential;
+  - the protected marks are read only for a request that changes.
+- The access bench (`bench/run.sh`, scenario `access`) measures messages at 64 in flight with admin requests of each
+  caller beside them: one over the whole installation, a prefix that matches few flows and one that matches none, a
+  member of many groups, the caller at every limit, and counts. It compares each with no admin request in the band of
+  the performance gate, and measures each caller's statement alone, 16 at once, its wait for the access pool and its
+  bytes, and a revoke on one node read on another. When the gate fails, the limits come down: a stored table of
+  effective access or a generation is a cache and is not built.
 
 ## Out
 
-- Teams, custom roles, prefixes, a screen of scopes, and filtering results by scope.
-- Sign-in through OIDC: step 5, with a design of its own. `source` and `subject` wait for it.
+- Sign-in through OIDC: with a design of its own. `source` and `subject` wait for it; what it does to groups is part
+  of this design.
+- Actions and kinds that a plugin declares, and how a plugin's admin call names its object: a change of the public API.
+- Roles of one's own, groups and assignments in the export and import of a configuration.
+- Upgrading permissions on a running fleet, with nodes of two formats.
+- The tables of the environment, which register their kind and actions with their own design.
 - A second factor, e-mail, lists of common passwords.
 - Binding a session to the UI server that made it, and limits per client address: the node sees the UI server's
   address, not the browser's.
 - Managing users with a token.
-- A cache of credentials or roles.
+- A cache of credentials, roles, assignments or marks, and a stored table of effective access.
 - Auditing reads other than a body's.
 - Loading a new certificate without a restart.
 
 ## Steps
 
-Each step is one issue, built and merged on its own. Step 1 and step 2 are groups.
+**The credentials.** Each step is one issue, built and merged on its own. Step 1 and step 2 are groups.
 
 **Step 1, the bridge opens.**
 - **1a. Users, sessions and the check at the node.** `class:C`.
@@ -937,3 +1287,24 @@ own.
 
 Deploying a commit from the UI counts on the developer role and on the two names in the audit: the user who deployed
 and the commit's author.
+
+**The permissions.** Each is one issue, in this order. Steps 1 to 5 change no one's rights.
+1. **Schema and the whole decision.** Both migrations; the catalogue; the types; `decide` complete; the authentication
+   statement with the format, and the refusal when the row is higher; `MemoryAccess`; the contract tests on two nodes
+   over a real Postgres; the access bench; this document. No route writes the new tables. Format 0.
+2. **Mounts, permits and sinks together.** Every route remounted, every store's write taking its permit, the credential
+   rules, the order of routes by id, the ArchUnit rule, the walking tests with the caller matrix.
+3. **What an answer names.** An answer names another object only when the caller's read covers it.
+4. **The scope in the stores of messages**, applied before a page is cut, with its bounds and its bench.
+5. **Use at a deploy.** The five use actions, asked before anything is resolved, stopped or started.
+6. **Assignments and groups.** Format 1. Their routes, limits and audit; the older route; `/admin/me`,
+   `/admin/me/access`, `/admin/me/-/check`; the accounts and the scope's preview.
+7. **Roles of one's own.**
+8. **Why**, and the command line's reads.
+9. **Protected objects.** Their routes; the rule is in `decide` from step 1.
+10. **The UI: Groups, Roles, Assign..., the Users screen's tabs.**
+11. **The UI: Protected objects, Access check, and each row enabled by the check.**
+12. **Teams: marks and the scope by owner.**
+13. **Teams: delegated administration.**
+14. **The UI: Teams.**
+15. **Groups from the directory**, with the sign-in through OIDC.

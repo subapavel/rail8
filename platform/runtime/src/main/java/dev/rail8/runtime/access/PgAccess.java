@@ -1,6 +1,8 @@
 package dev.rail8.runtime.access;
 
 import dev.rail8.runtime.pg.PgTx;
+import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
@@ -10,12 +12,12 @@ import io.vertx.sqlclient.Transaction;
 import io.vertx.sqlclient.Tuple;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,8 +30,9 @@ import java.util.function.Function;
 import java.util.random.RandomGenerator;
 
 /**
- * {@link Access} in Postgres: the tables {@code users}, {@code role_assignments}, {@code sessions}, {@code tokens},
- * {@code token_ceiling}, {@code devices}, {@code login_limits} and {@code admin_bridge}, and the {@code audit}. Every request is authenticated from Postgres and nothing is cached, so a block, a
+ * {@link Access} in Postgres: the tables {@code users}, {@code direct_roles}, {@code sessions}, {@code tokens},
+ * {@code token_ceiling}, {@code devices}, {@code login_limits} and {@code bridge_marker}, the {@code audit}, and the access model's
+ * tables, which one statement reads with each request's credential. Every request is authenticated from Postgres and nothing is cached, so a block, a
  * logout or a role taken away holds on every node of the pool for every request admitted after it commits. The changes that
  * can lower the number of administrators take the pool's transaction advisory lock {@code (296, 0)} first.
  */
@@ -54,6 +57,41 @@ public final class PgAccess extends Accounts {
             + " values ('*', '*', 1, $1) on conflict (name, device) do update"
             + " set failures = case when l.last_failure_at < $1 then 1 else least(l.failures + 1, 1000000) end,"
             + " last_failure_at = greatest(l.last_failure_at, $1) returning failures";
+    /**
+     * What a request reads of the access model for the user {@code u.id}, as the columns of a lateral subquery: the format, the
+     * direct roles, the assignments to the user (index {@code assignments_user}) and to its groups (by {@code group_members_user},
+     * then {@code assignments_group}) with every membership behind each group, each role of one's own they name once with its
+     * actions, the teams the user administers, the directory's age in seconds, the owner marks of the teams their scopes name,
+     * and, when the parameter {@code $2} is true, the protected objects. It follows a {@code from} that names the user {@code u};
+     * the access bench measures the bytes it returns.
+     */
+    public static final String ACCESS = """
+             cross join lateral (
+              with mg as (select g.id, g.name, g.team,
+                                 json_agg(json_build_object('source', m.source, 'confirmedAt', m.confirmed_at)) as memberships
+                          from group_members m join groups g on g.id = m.group_id where m.user_id = u.id group by g.id),
+                   aa as (select a.*, null::text as g_name, null::text as g_team, null::json as g_memberships
+                          from assignments a where a.user_id = u.id
+                          union all
+                          select a.*, mg.name, mg.team, mg.memberships from mg join assignments a on a.group_id = mg.id)
+              select (select format from access_format) as a_format,
+                (select json_agg(json_build_object('id', r.id, 'role', r.role)) from direct_roles r
+                 where r.user_id = u.id and r.scope = 'installation') as a_direct,
+                (select json_agg(json_build_object('id', aa.id, 'role', aa.role, 'ownRole', aa.own_role, 'team', aa.team,
+                        'kind', aa.kind, 'pattern', aa.pattern, 'managedBy', aa.managed_by, 'notAfter', aa.not_after,
+                        'group', aa.g_name, 'groupTeam', aa.g_team, 'memberships', aa.g_memberships)) from aa) as a_assignments,
+                (select json_agg(json_build_object('id', o.id, 'actions', o.actions)) from roles o
+                 where o.id in (select own_role from aa)) as a_roles,
+                array(select t.team from team_administrators t where t.user_id = u.id) as a_administers,
+                (select extract(epoch from max_age)::bigint from directory_age) as a_directory_age,
+                (select json_agg(json_build_object('kind', w.kind, 'pattern', w.pattern, 'team', w.team)) from owner_marks w
+                 where w.team in (select team from aa)) as a_owners,
+                case when $2::boolean then (select json_agg(json_build_object('kind', p.kind, 'name', p.name)) from protected_objects p)
+                end as a_protected) acc""";
+    /** The protected objects, as a {@code json} array, when the parameter {@code $1} is true. */
+    private static final String PROTECTED = "case when $1::boolean then (select json_agg(json_build_object('kind', p.kind, 'name', p.name))"
+            + " from protected_objects p) end";
+
     /** The audit rows; the caller adds what it keeps, the order and the limit. */
     private static final String AUDIT_OF = "select id, at, actor, action, subject, detail, user_id, via, credential from audit where true";
 
@@ -137,10 +175,58 @@ public final class PgAccess extends Accounts {
                     instant(r, "d_created_at"), instant(r, "d_expires_at"));
         }
 
-        private static Set<Role> roles(Row r) {
-            Set<Role> roles = EnumSet.noneOf(Role.class);
-            for (String role : r.getArrayOfStrings("roles")) roles.add(Role.byId(role).orElseThrow());
-            return roles;
+        /** The access rows of the columns {@link #ACCESS} reads. */
+        private static AccessRows access(Row r) {
+            Integer format = r.getInteger("a_format");
+            if (format == null) throw new IllegalStateException("access_format has no row: the migration's row was deleted");
+            Long age = r.getLong("a_directory_age");
+            if (age == null) throw new IllegalStateException("directory_age has no row: the migration's row was deleted");
+            List<DirectRow> direct = new ArrayList<>();
+            for (JsonObject d : objects(r, "a_direct")) direct.add(new DirectRow(d.getLong("id"), d.getString("role")));
+            List<AssignmentRow> assignments = new ArrayList<>();
+            for (JsonObject a : objects(r, "a_assignments")) {
+                Optional<GroupRow> group = Optional.ofNullable(a.getString("group")).map(name -> {
+                    List<Membership> memberships = new ArrayList<>();
+                    for (Object m : a.getJsonArray("memberships")) {
+                        JsonObject o = (JsonObject) m;
+                        memberships.add(new Membership(o.getString("source"), Optional.ofNullable(o.getString("confirmedAt")).map(Statements::parsed)));
+                    }
+                    return new GroupRow(name, Optional.ofNullable(a.getString("groupTeam")), memberships);
+                });
+                assignments.add(new AssignmentRow(a.getLong("id"), Optional.ofNullable(a.getString("role")), Optional.ofNullable(a.getString("ownRole")),
+                        Optional.ofNullable(a.getString("team")), Optional.ofNullable(a.getString("kind")), a.getString("pattern"),
+                        Optional.ofNullable(a.getString("managedBy")), Optional.ofNullable(a.getString("notAfter")).map(Statements::parsed), group));
+            }
+            Map<String, List<String>> roles = new HashMap<>();
+            for (JsonObject o : objects(r, "a_roles")) {
+                List<String> actions = new ArrayList<>();
+                o.getJsonArray("actions").forEach(id -> actions.add((String) id));
+                roles.put(o.getString("id"), actions);
+            }
+            List<OwnerRow> owners = new ArrayList<>();
+            for (JsonObject o : objects(r, "a_owners")) owners.add(new OwnerRow(o.getString("kind"), o.getString("pattern"), o.getString("team")));
+            return new AccessRows(format, direct, assignments, roles, Set.of(r.getArrayOfStrings("a_administers")), Duration.ofSeconds(age),
+                    owners, marks(r, "a_protected"));
+        }
+
+        private static List<MarkRow> marks(Row r, String column) {
+            List<MarkRow> out = new ArrayList<>();
+            for (JsonObject m : objects(r, column)) out.add(new MarkRow(m.getString("kind"), m.getString("name")));
+            return out;
+        }
+
+        /** The objects of the {@code json} array in {@code column}; none for a null. */
+        private static List<JsonObject> objects(Row r, String column) {
+            Object value = r.getValue(column);
+            if (value == null) return List.of();
+            List<JsonObject> out = new ArrayList<>();
+            for (Object o : (JsonArray) value) out.add((JsonObject) o);
+            return out;
+        }
+
+        /** An instant as {@code json_build_object} writes a {@code timestamptz}. */
+        private static Instant parsed(String text) {
+            return OffsetDateTime.parse(text).toInstant();
         }
 
         private static <T> Optional<T> first(RowSet<Row> rows, Function<Row, T> map) {
@@ -156,8 +242,17 @@ public final class PgAccess extends Accounts {
             };
         }
 
-        @Override public boolean bridgeOpen() {
-            return first(run("select open from admin_bridge", Tuple.tuple()), r -> r.getBoolean(0)).orElse(false);
+        @Override public BridgeRows bridge(boolean marks) {
+            Row r = run("select (select open from bridge_marker) as open, (select format from access_format) as format, " + PROTECTED
+                    + " as a_protected", Tuple.of(marks)).iterator().next();
+            Integer format = r.getInteger("format");
+            if (format == null) throw new IllegalStateException("access_format has no row: the migration's row was deleted");
+            return new BridgeRows(Boolean.TRUE.equals(r.getBoolean("open")), format, marks(r, "a_protected"));
+        }
+
+        @Override public int format() {
+            return first(run("select format from access_format", Tuple.tuple()), r -> r.getInteger(0))
+                    .orElseThrow(() -> new IllegalStateException("access_format has no row: the migration's row was deleted"));
         }
 
         @Override public Optional<UserRow> user(String name, Lock lock) {
@@ -180,7 +275,7 @@ public final class PgAccess extends Accounts {
 
         @Override public List<Access.Grant> grants(long user) {
             List<Access.Grant> out = new ArrayList<>();
-            run("select role, granted_at, granted_by, granted_via from role_assignments where user_id = $1 and scope = 'installation'",
+            run("select role, granted_at, granted_by, granted_via from direct_roles where user_id = $1 and scope = 'installation'",
                     Tuple.of(user)).forEach(r -> out.add(new Access.Grant(Role.byId(r.getString("role")).orElseThrow(), instant(r, "granted_at"),
                     r.getString("granted_by"), r.getString("granted_via"))));
             out.sort(Comparator.comparing(Access.Grant::role));
@@ -189,7 +284,7 @@ public final class PgAccess extends Accounts {
 
         @Override public Map<Long, List<Access.Grant>> grants() {
             Map<Long, List<Access.Grant>> out = new HashMap<>();
-            run("select user_id, role, granted_at, granted_by, granted_via from role_assignments where scope = 'installation'", Tuple.tuple())
+            run("select user_id, role, granted_at, granted_by, granted_via from direct_roles where scope = 'installation'", Tuple.tuple())
                     .forEach(r -> out.computeIfAbsent(r.getLong("user_id"), u -> new ArrayList<>()).add(new Access.Grant(
                             Role.byId(r.getString("role")).orElseThrow(), instant(r, "granted_at"), r.getString("granted_by"),
                             r.getString("granted_via"))));
@@ -198,7 +293,7 @@ public final class PgAccess extends Accounts {
         }
 
         @Override public long unblockedAdministrators() {
-            return run("select count(*) from users u join role_assignments r on r.user_id = u.id where r.role = 'administrator'"
+            return run("select count(*) from users u join direct_roles r on r.user_id = u.id where r.role = 'administrator'"
                     + " and r.scope = 'installation' and u.kind = 'person' and u.blocked_at is null", Tuple.tuple()).iterator().next().getLong(0);
         }
 
@@ -216,12 +311,12 @@ public final class PgAccess extends Accounts {
         }
 
         @Override public void grant(long user, Role role, Instant at, String by, String via) {
-            run("insert into role_assignments (user_id, role, scope, granted_at, granted_by, granted_via)"
+            run("insert into direct_roles (user_id, role, scope, granted_at, granted_by, granted_via)"
                     + " values ($1, $2, 'installation', $3, $4, $5) on conflict do nothing", Tuple.of(user, role.id(), at(at), by, via));
         }
 
         @Override public void revoke(long user, Role role) {
-            run("delete from role_assignments where user_id = $1 and role = $2 and scope = 'installation'", Tuple.of(user, role.id()));
+            run("delete from direct_roles where user_id = $1 and role = $2 and scope = 'installation'", Tuple.of(user, role.id()));
         }
 
         @Override public void password(long user, String stored, boolean first, Instant at) {
@@ -242,16 +337,14 @@ public final class PgAccess extends Accounts {
             run("update users set generation = generation + 1 where id = $1", Tuple.of(user));
         }
 
-        @Override public Optional<SessionOfUser> session(String id) {
+        @Override public Optional<SessionOfUser> session(String id, boolean marks) {
             return first(run("select " + SESSION_COLUMNS + ", u.id as uid, u.name, u.kind, u.password, u.first_password as user_first_password,"
-                    + " u.password_set_at, u.generation, u.created_at as user_created_at, u.created_by, u.blocked_at,"
-                    + " array(select r.role from role_assignments r where r.user_id = u.id and r.scope = 'installation') as roles"
-                    + " from sessions s join users u on u.id = s.user_id where s.id = $1", Tuple.of(id)), r -> {
-                Set<Role> roles = roles(r);
+                    + " u.password_set_at, u.generation, u.created_at as user_created_at, u.created_by, u.blocked_at, acc.*"
+                    + " from sessions s join users u on u.id = s.user_id " + ACCESS + " where s.id = $1", Tuple.of(id, marks)), r -> {
                 UserRow user = new UserRow(r.getLong("uid"), r.getString("name"), Kind.ofAccount(r.getString("kind")).orElseThrow(),
                         Optional.ofNullable(r.getString("password")), r.getBoolean("user_first_password"), maybe(r, "password_set_at"),
                         r.getLong("generation"), instant(r, "user_created_at"), r.getString("created_by"), maybe(r, "blocked_at"));
-                return new SessionOfUser(session(r), user, roles);
+                return new SessionOfUser(session(r), user, access(r));
             });
         }
 
@@ -313,11 +406,10 @@ public final class PgAccess extends Accounts {
             run("delete from devices where id = $1", Tuple.of(id));
         }
 
-        @Override public Optional<TokenOfUser> token(String id) {
-            return first(run("select " + USER_COLUMNS + ", " + TOKEN_COLUMNS + ","
-                    + " array(select r.role from role_assignments r where r.user_id = u.id and r.scope = 'installation') as roles"
-                    + " from tokens t join users u on u.id = t.user_id where t.id = $1", Tuple.of(id)),
-                    r -> new TokenOfUser(token(r), user(r), roles(r)));
+        @Override public Optional<TokenOfUser> token(String id, boolean marks) {
+            return first(run("select " + USER_COLUMNS + ", " + TOKEN_COLUMNS + ", acc.*"
+                    + " from tokens t join users u on u.id = t.user_id " + ACCESS + " where t.id = $1", Tuple.of(id, marks)),
+                    r -> new TokenOfUser(token(r), user(r), access(r)));
         }
 
         @Override public List<TokenRow> unrevokedTokens(long user) {

@@ -122,13 +122,16 @@ import java.util.stream.Stream;
  * <p>Before the node starts the run migrates the database, sets {@code synchronous_commit = on} on it (ALTER DATABASE: the
  * node's sessions commit durably whatever the database's default, and a node refuses off), truncates every table but
  * Flyway's history, {@code deploy_pool}, the pool's generation in its one row that a node reads its records with,
- * {@code admin_bridge}, the one row that keeps the open loopback API the run deploys through, and {@code token_ceiling}, the
- * one row of the longest a token lives, and, for
+ * {@code bridge_marker}, the one row that keeps the open loopback API the run deploys through, {@code access_format} and
+ * {@code directory_age}, the one-row settings every authentication reads, and {@code token_ceiling}, the one row of the
+ * longest a token lives, and, for
  * {@code worker} only, installs the two triggers (any other run drops them). Arguments: BenchMain's
  * {@code --host --port --db --user --password --messages --warmup --concurrency --name --out --sync-commit --commit} plus
  * {@code --scenario sync|ack|worker} (required), {@code --recording keep|metadata-only} (keep), {@code --step passthrough|xslt|mapping}
  * (passthrough), {@code --max-in-flight} (a positive number), {@code --cpu-sampling off|<ISO-8601 period>} (off: the node's
- * {@code RAIL8_CPU_SAMPLING}, D-094, refused as the node refuses it). {@code --sync-commit} is on or off, and off is refused by the run; a {@code --db} whose name lacks "bench" is
+ * {@code RAIL8_CPU_SAMPLING}, D-094, refused as the node refuses it), {@code --admin-load off|<state>} (off: {@link AdminLoad}'s
+ * states, admin requests sent beside the window by the access bench's callers, seeded after the truncate; the record adds
+ * {@code admin}, their count, latency and answers other than expected). {@code --sync-commit} is on or off, and off is refused by the run; a {@code --db} whose name lacks "bench" is
  * refused before anything connects.
  *
  * <p>FIX-108: a sync or ack window also carries {@code processCpuMsPerMessage} (the bench process' CPU time over the window's load
@@ -296,7 +299,7 @@ public final class NodeBenchMain {
             drop trigger if exists bench_claim on work;
             drop trigger if exists bench_complete on work;
             do $$ begin execute (select 'truncate ' || string_agg(format('%I', tablename), ', ') from pg_tables
-              where schemaname = current_schema() and tablename not in ('flyway_schema_history', 'deploy_pool', 'admin_bridge', 'token_ceiling', 'secret_store', 'config_store')); end $$;
+              where schemaname = current_schema() and tablename not in ('flyway_schema_history', 'deploy_pool', 'bridge_marker', 'access_format', 'directory_age', 'token_ceiling', 'secret_store', 'config_store')); end $$;
             """;
 
     /**
@@ -325,10 +328,11 @@ public final class NodeBenchMain {
      */
     public static int run(String[] args) throws Exception {
         Options o = options(args);
+        String adminLoad = AdminLoad.state(BenchMain.parse(args).getOrDefault("admin-load", "off"));
         if (!o.syncCommit()) {
             throw new IllegalArgumentException("--sync-commit off: a node refuses synchronous_commit off (D-061); the node bench runs with on");
         }
-        FutureTask<Integer> run = new FutureTask<>(() -> o.scenario() == Scenario.ECHO ? echo(o) : measure(o));
+        FutureTask<Integer> run = new FutureTask<>(() -> o.scenario() == Scenario.ECHO ? echo(o) : measure(o, adminLoad));
         Thread.ofVirtual().name("node-bench").start(run).join();
         try {
             return run.get();
@@ -473,7 +477,7 @@ public final class NodeBenchMain {
         return type.getEnumConstants()[index];
     }
 
-    static int measure(Options o) throws Exception {
+    static int measure(Options o, String adminLoad) throws Exception {
         Migrations.Result migrated = Migrations.migrate("jdbc:postgresql://" + o.host() + ":" + o.port() + "/" + o.db(), o.user(), o.password());
         Vertx vertx = Vertx.vertx();
         Path data = Files.createTempDirectory("rail8-node-bench-");
@@ -486,7 +490,7 @@ public final class NodeBenchMain {
             }
             Pool pool = pool(vertx, o, 2);   // opened after the ALTER DATABASE: its sessions see what the node's see
             try {
-                return report(o, migrated, vertx, pool, data);
+                return report(o, adminLoad, migrated, vertx, pool, data);
             } finally {
                 pool.close().await();
             }
@@ -499,7 +503,7 @@ public final class NodeBenchMain {
         }
     }
 
-    private static int report(Options o, Migrations.Result migrated, Vertx vertx, Pool pool, Path data) throws Exception {
+    private static int report(Options o, String adminLoad, Migrations.Result migrated, Vertx vertx, Pool pool, Path data) throws Exception {
         Buffer body = invoice(o.step() == Step.PASSTHROUGH ? 0 : XSLT_BODY_BYTES);
         int in = freePort();
         AtomicLong receipts = new AtomicLong();
@@ -520,6 +524,7 @@ public final class NodeBenchMain {
         try {
             int admin = node.adminPort();
             h.deploy(admin, commit(repos, benchPackage(o, echo.actualPort())));
+            AdminLoad load = AdminLoad.start(adminLoad, admin, adminLoad.equals("off") ? Map.of() : AccessCallers.seed(pool));
             long failuresAtStart = h.snapshotWriteFailures(admin);
             boolean http = !exclusive(o.scenario()) || beside(o.scenario());   // the feed input alone warms up nothing else
             int warmupFailed = http ? h.load(in, IN_PATH, o.warmup()).failed() : 0;
@@ -533,6 +538,7 @@ public final class NodeBenchMain {
             JsonObject window = exclusive(o.scenario()) ? h.exclusive(warmedUp, admin, feed)
                     : o.open() == null ? h.measure(warmedUp, admin, receipts::get) : h.open(warmedUp, admin, receipts);
             measured = window.put("warmupFailed", warmupFailed)   // settled too: the node stops with nothing in flight
+                    .put("admin", load.stop())
                     .put("cpu", h.cpu(admin));
             measured.put("feed", drain != null);
             if (drain != null) measured.put("feedWaiting", drain.waiting()).put("feedDrainSeconds", drain.await());

@@ -21,6 +21,8 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,8 +59,11 @@ class PgAccessIT extends AccessContract {
 
     @BeforeEach
     void empty() {
-        pool.query("truncate audit, sessions, tokens, devices, role_assignments, login_limits, users restart identity").execute().await();
-        pool.query("update admin_bridge set open = true").execute().await();
+        pool.query("truncate audit, sessions, tokens, devices, direct_roles, assignments, group_mappings, group_members, groups,"
+                + " team_administrators, owner_marks, protected_objects, teams, roles, login_limits, users restart identity").execute().await();
+        pool.query("update bridge_marker set open = true").execute().await();
+        pool.query("update access_format set format = 0").execute().await();
+        pool.query("update directory_age set max_age = interval '24 hours'").execute().await();
         pool.query("update token_ceiling set max_days = 365").execute().await();
     }
 
@@ -69,7 +74,7 @@ class PgAccessIT extends AccessContract {
 
     @Override
     void closeBridge() {
-        pool.query("update admin_bridge set open = false").execute().await();
+        pool.query("update bridge_marker set open = false").execute().await();
     }
 
     @Override
@@ -108,5 +113,70 @@ class PgAccessIT extends AccessContract {
     void limitNames(int count) {
         pool.preparedQuery("insert into login_limits (name, device, failures, last_failure_at)"
                 + " select 'limited-' || g, '', 1, $1 from generate_series(0, $2 - 1) g").execute(Tuple.of(T0.atOffset(ZoneOffset.UTC), count)).await();
+    }
+
+    @Override
+    Seed seed() {
+        return new Seed() {
+            @Override public void format(int format) {
+                run("update access_format set format = $1", Tuple.of(format));
+            }
+
+            @Override public void directoryAge(Duration maxAge) {
+                run("update directory_age set max_age = make_interval(secs => $1)", Tuple.of(maxAge.toSeconds()));
+            }
+
+            @Override public void ownRole(String id, List<String> actions) {
+                run("insert into roles (id, title, actions, changed_at, changed_by) values ($1, $1, $2, now(), 'test')"
+                        + " on conflict (id) do update set actions = excluded.actions", Tuple.tuple().addString(id).addArrayOfString(actions.toArray(String[]::new)));
+            }
+
+            @Override public void team(String name) {
+                run("insert into teams (name, created_at, created_by) values ($1, now(), 'test')", Tuple.of(name));
+            }
+
+            @Override public void administers(String team, String user) {
+                run("insert into team_administrators (team, user_id, set_at, set_by) select $1, id, now(), 'test' from users where name = $2",
+                        Tuple.of(team, user));
+            }
+
+            @Override public void group(String name, Optional<String> team) {
+                run("insert into groups (name, team, created_at, created_by) values ($1, $2, now(), 'test')", Tuple.of(name, team.orElse(null)));
+            }
+
+            @Override public void member(String group, String user, Membership m) {
+                run("insert into group_members (group_id, user_id, source, support, added_at, added_by, confirmed_at)"
+                        + " select g.id, u.id, $3, case when $3 = 'rail8' then '' else 'directory-group' end, now(), 'test', $4"
+                        + " from groups g, users u where g.name = $1 and u.name = $2",
+                        Tuple.of(group, user, m.source(), m.confirmedAt().map(at -> at.atOffset(ZoneOffset.UTC)).orElse(null)));
+            }
+
+            @Override public long assign(Optional<String> user, Optional<String> group, String role, Optional<String> team,
+                                         Optional<String> kind, String pattern, Optional<String> managedBy, Optional<Instant> notAfter) {
+                boolean own = role.startsWith(Grant.CUSTOM);
+                Tuple args = Tuple.tuple().addValue(user.orElse(null)).addValue(group.orElse(null)).addValue(own ? null : role)
+                        .addValue(own ? role.substring(Grant.CUSTOM.length()) : null).addValue(team.orElse(null)).addValue(kind.orElse(null))
+                        .addValue(pattern).addValue(managedBy.orElse(null)).addValue(notAfter.map(at -> at.atOffset(ZoneOffset.UTC)).orElse(null));
+                return pool.preparedQuery("insert into assignments (user_id, group_id, role, own_role, team, kind, pattern, managed_by, not_after,"
+                        + " granted_at, granted_by) values ((select id from users where name = $1), (select id from groups where name = $2),"
+                        + " $3, $4, $5, $6, $7, $8, $9, now(), 'test') returning id").execute(args).await().iterator().next().getLong(0);
+            }
+
+            @Override public void unassign(long id) {
+                run("delete from assignments where id = $1", Tuple.of(id));
+            }
+
+            @Override public void protect(String kind, String name) {
+                run("insert into protected_objects (kind, name, marked_at, marked_by) values ($1, $2, now(), 'test')", Tuple.of(kind, name));
+            }
+
+            @Override public void owns(String team, String kind, String pattern) {
+                run("insert into owner_marks (kind, pattern, team, set_at, set_by) values ($1, $2, $3, now(), 'test')", Tuple.of(kind, pattern, team));
+            }
+
+            private void run(String sql, Tuple args) {
+                pool.preparedQuery(sql).execute(args).await();
+            }
+        };
     }
 }
