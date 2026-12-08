@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import { say, useText, type Message, type Texts } from '../language';
 import { StateTag } from '../rows';
 import type { Outcome, Recording, Runs } from './admin';
-import { duration, INGRESS, stepWords, type Account, type Row, type WaitReason } from './progress';
+import { duration, stepWords, type Account, type Row, type WaitReason } from './progress';
 
 /** The points of the axis, as parts of the message's duration. */
 const TICKS = [0, 0.25, 0.5, 0.75, 1];
@@ -18,7 +18,7 @@ export function stepNames(texts: Texts, runs: Runs | null | undefined, attempt: 
   for (let n = from; n <= to; n++) {
     const known = runs.steps.find((s) => s.step === n);
     if (known === undefined) return null;
-    names.push(stepWords(texts, known.name));
+    names.push(stepWords(texts, known));
   }
   return names;
 }
@@ -110,16 +110,16 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
     const at = duration(texts, row.at - start);
     if (row.kind === 'step') {
       const { step } = row;
-      const ingress = step.name === INGRESS;
+      const ingress = step.step === 0;
       const outcome = say(texts, outcomes[step.outcome]);
       const took = duration(texts, step.wallNanos);
       return {
         label: ingress
           ? t('messages.timeline.ingress', { step: step.step, at })
-          : t('messages.timeline.step', { step: step.step, name: stepWords(texts, step.name), outcome, at, took }),
+          : t('messages.timeline.step', { step: step.step, name: stepWords(texts, step), outcome, at, took }),
         name: (
           <>
-            <Typography.Text type="secondary">{step.step}</Typography.Text> {stepWords(texts, step.name)}
+            <Typography.Text type="secondary">{step.step}</Typography.Text> {stepWords(texts, step)}
           </>
         ),
         tag: step.outcome === 'OK' ? null : <StateTag status={step.outcome === 'FAILED' ? 'error' : 'default'} text={outcome} />,
@@ -157,7 +157,7 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
           </Typography.Text>
           {own.length > 0 && (
             <Typography.Text type="secondary">
-              {t('messages.runs.own', { count: own.length, list: texts.intl.formatList(own.map((s) => `${s.step} ${stepWords(texts, s.name)}`)) })}
+              {t('messages.runs.own', { count: own.length, list: texts.intl.formatList(own.map((s) => `${s.step} ${stepWords(texts, s)}`)) })}
             </Typography.Text>
           )}
           {runs.commit !== null && ran.length < accounted.attempts.length && (

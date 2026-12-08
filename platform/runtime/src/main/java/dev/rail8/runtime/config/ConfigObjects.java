@@ -1999,11 +1999,11 @@ public final class ConfigObjects implements ConfigStore {
     }
 
     /**
-     * {@code json} with the step of use {@code u}: its {@code path} ({@code from} for the sender), its {@code labels} (null when
-     * no step labels document has an entry for it) and, as {@code step}, the labels' texts joined by {@code /}, else the path.
+     * {@code json} with the step of use {@code u}: its {@code path} ({@code from} for the sender) and its {@code labels} (null
+     * when no step labels document has an entry for it).
      */
     private static JsonObject step(JsonObject json, ConfigRows.Use u) {
-        return json.put("step", u.labels() == null ? u.step() : StepChains.name(u.labels())).put("path", u.step()).put("labels", u.labels());
+        return json.put("path", u.step()).put("labels", u.labels());
     }
 
     /**

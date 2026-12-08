@@ -11,7 +11,7 @@ import { ReadSpinner } from '../ReadSpinner';
 import { RoutePicture, type RouteStep } from '../RoutePicture';
 import { Allowed, useMay } from '../SessionGate';
 import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Outcome, type Payload, type StepRecord, type Timeline } from './admin';
-import { account, byAttempt, connectionWords, duration, flowTitled, INGRESS, latestState, mediaWords, ownStepWords, processOf, processWords, stepWords, type Account, type Row, type WaitReason } from './progress';
+import { account, byAttempt, connectionWords, duration, flowTitled, latestState, mediaWords, ownStepWords, processOf, processWords, stepWords, type Account, type Row, type WaitReason } from './progress';
 import { spanWords, stepNames, StepTimeline, unrecordedWords } from './StepTimeline';
 
 export interface MessageViewProps {
@@ -137,7 +137,7 @@ export function MessageView({ api, id }: MessageViewProps) {
           <Alert
             showIcon
             type="error"
-            title={failedWords(texts, state.failed.step, state.failed.name, state.attempt)}
+            title={failedWords(texts, state.failed, state.attempt)}
             description={<FailureView error={state.failed.error} phrase={state.failed.phrase} context={phrases} />}
           />
         )}
@@ -232,7 +232,7 @@ function usePhraseContext(api: AdminApi, timeline: Timeline | null): PhraseConte
  */
 function ranSteps(texts: Texts, { attempt, rows }: Account['attempts'][number], runs: Timeline['runs']): RouteStep[] {
   return rows.flatMap((row): RouteStep[] => {
-    if (row.kind === 'step') return row.step.step === 0 ? [] : [{ name: stepWords(texts, row.step.name), failed: row.step.outcome === 'FAILED' }];
+    if (row.kind === 'step') return row.step.step === 0 ? [] : [{ name: stepWords(texts, row.step), failed: row.step.outcome === 'FAILED' }];
     const span = row.kind === 'unrecorded' ? row : row.then;
     if (span === undefined) return [];
     const names = stepNames(texts, runs, attempt, span.from, span.to);
@@ -296,7 +296,7 @@ function StepsTable({
         // steps not recorded have no wall time: their label says the time around them
         if (row.kind === 'unrecorded') return '';
         if (row.kind === 'wait') return duration(texts, row.nanos);
-        return row.step.name === INGRESS ? '-' : duration(texts, row.step.wallNanos);
+        return row.step.step === 0 ? '-' : duration(texts, row.step.wallNanos);
       },
     },
     {
@@ -307,7 +307,7 @@ function StepsTable({
       onCell: across(3),
       render: (_, row) => {
         if (row.kind !== 'step') return '';
-        if (row.step.name === INGRESS) return '-';
+        if (row.step.step === 0) return '-';
         return row.step.cpuNanos === null ? t('messages.cpuTime.unknown') : duration(texts, row.step.cpuNanos);
       },
     },
@@ -352,11 +352,12 @@ function StepsTable({
 }
 
 /** The title of the alert of a step that failed: its number, its name, the process it ran inside if any, and the attempt. */
-function failedWords(texts: Texts, step: number, name: string, attempt: number): string {
-  const process = processOf(name);
+function failedWords(texts: Texts, failed: StepRecord, attempt: number): string {
+  const process = processOf(texts, failed);
+  const { step } = failed;
   return process === null
-    ? texts.t('messages.step.failed', { step, name: ownStepWords(texts, name), attempt })
-    : texts.t('messages.step.failedInProcess', { step, name: ownStepWords(texts, name), process, attempt });
+    ? texts.t('messages.step.failed', { step, name: ownStepWords(texts, failed), attempt })
+    : texts.t('messages.step.failedInProcess', { step, name: ownStepWords(texts, failed), process, attempt });
 }
 
 /**
@@ -366,8 +367,8 @@ function failedWords(texts: Texts, step: number, name: string, attempt: number):
 function StepName({ step, connections, through = false }: { step: StepRecord; connections?: Timeline['connections']; through?: boolean }) {
   const texts = useText();
   const connection = through ? step.versions?.connection : undefined;
-  const below = [processWords(texts, step.name), connection === undefined ? null : connectionWords(texts, connections?.[connection])].filter((line) => line !== null);
-  const name = ownStepWords(texts, step.name);
+  const below = [processWords(texts, step), connection === undefined ? null : connectionWords(texts, connections?.[connection])].filter((line) => line !== null);
+  const name = ownStepWords(texts, step);
   if (below.length === 0) return name;
   return (
     <Flex vertical>
@@ -449,7 +450,7 @@ function PayloadView({ api, id, step }: { api: AdminApi; id: string; step: StepR
   }, [api, id, step]);
 
   return (
-    <section aria-label={t('messages.payload.title', { step: step.step, name: stepWords(texts, step.name), attempt: step.attempt })}>
+    <section aria-label={t('messages.payload.title', { step: step.step, name: stepWords(texts, step), attempt: step.attempt })}>
       {load.kind === 'loading' && <ReadSpinner label={t('messages.payload.loading')} />}
       {load.kind === 'failed' && <Alert showIcon type="error" title={t('messages.payload.unread')} description={load.message} />}
       {load.kind === 'loaded' && (

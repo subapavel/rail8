@@ -52,7 +52,7 @@ const stepOfTab = new WeakMap<Screen, string>();
 
 /**
  * The tab of one flow file: its id is `flow:` and the file's path, its title the flow's id. It opens with `step` chosen
- * when one is given, as the node names it, `from` for the sender; opened again at a step while it is open, it chooses
+ * when one is given, by its path as the node records it, `from` for the sender; opened again at a step while it is open, it chooses
  * that step and keeps what is being edited. Its picture opens the endpoints and flows it links to in tabs of their own.
  * Closing it while the flow has unsaved changes asks first whether to save them.
  */

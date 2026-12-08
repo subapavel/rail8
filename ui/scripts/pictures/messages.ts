@@ -1,4 +1,25 @@
-import { httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type Recording, type Runs, type StepRecord, type Timeline } from '../../src/messages/admin';
+import { httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type Recording, type Runs, type StepLabel, type StepRecord, type Timeline } from '../../src/messages/admin';
+
+/**
+ * The labels of each step here, by the short name the fixtures below write it with: a name as its author wrote it, or
+ * none, which the screen shows as its type's title; a step inside a process has the calls before it, outermost first.
+ */
+const LABELS: Record<string, StepLabel[]> = {
+  validate: [{ name: null, type: 'validate' }],
+  map: [{ name: 'Map to the partner’s format', type: 'xslt' }],
+  send: [{ name: 'Send to ACME', type: 'to' }],
+  'check/validate': [{ name: null, type: 'process', process: 'check' }, { name: null, type: 'validate' }],
+  'check/normalize': [{ name: null, type: 'process', process: 'check' }, { name: 'Normalize addresses', type: 'jq' }],
+  'enrich/customer/lookup': [
+    { name: 'Enrich order', type: 'process', process: 'enrich' },
+    { name: null, type: 'process', process: 'customer' },
+    { name: 'Look up customer', type: 'mapping' },
+  ],
+};
+
+/** The path and labels of step `n` written `name` here; the arrival, step 0, has neither. */
+const labelled = (n: number, name: string): Pick<StepRecord, 'path' | 'labels'> =>
+  n === 0 ? { path: '', labels: null } : { path: name.split('/').map((_, i) => `a${n}${i}x7q`).join('/'), labels: LABELS[name]! };
 
 const step = (
   n: number,
@@ -11,7 +32,7 @@ const step = (
 ): StepRecord => ({
   step: n,
   attempt: 1,
-  name,
+  ...labelled(n, name),
   outcome,
   error,
   startedAt,
@@ -27,7 +48,7 @@ const ordersNow = (level: Recording['level'], attempts: number[]): Runs => ({
   packageVersion: '2.4.0',
   commit: '9c4e1d07a2b35f6e8d1c0b9a7f6e5d4c3b2a1908',
   recording: { level, payload: 'keep' },
-  steps: ['ingress', 'validate', 'map', 'send'].map((name, n) => ({ step: n, name, recording: { level: n === 0 ? 'all' : level, payload: 'keep' } })),
+  steps: ['ingress', 'validate', 'map', 'send'].map((name, n) => ({ step: n, ...labelled(n, name), recording: { level: n === 0 ? 'all' : level, payload: 'keep' } })),
   attempts,
 });
 
@@ -100,7 +121,7 @@ const sparse: Timeline = {
 };
 
 /**
- * An order checked and enriched in processes its flow calls, one inside another, recorded as `<call>/<step>`: it was
+ * An order checked and enriched in processes its flow calls, one inside another: it was
  * validated and normalised in the process check, and the lookup of its customer failed in the process customer, which
  * the process enrich calls.
  */

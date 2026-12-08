@@ -309,12 +309,12 @@ class DeploymentsConnectionsTest {
                  "instanceName": "ACME-ERP-DEV",
                  "connections": [
                    {"key": "acme/erp/rest", "name": "REST API", "description": null, "adapter": "rec", "state": "set",
-                    "flows": [{"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop", "repository": "shop-repository"}, "step": "send", "path": "a00001", "labels": [{"name": "send", "type": "to"}]}]},
+                    "flows": [{"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop", "repository": "shop-repository"}, "path": "a00001", "labels": [{"name": "send", "type": "to"}]}]},
                    {"key": "acme/erp/files", "name": null, "description": null, "adapter": "rec", "state": "missing",
-                    "flows": [{"flow": {"id": "erp/invoices", "title": "Flow invoices"}, "package": {"name": "erp", "title": "Package erp", "repository": "erp"}, "step": "send", "path": "a00001", "labels": [{"name": "send", "type": "to"}]}]},
+                    "flows": [{"flow": {"id": "erp/invoices", "title": "Flow invoices"}, "package": {"name": "erp", "title": "Package erp", "repository": "erp"}, "path": "a00001", "labels": [{"name": "send", "type": "to"}]}]},
                    {"key": "acme/erp/inbox", "name": null, "description": null, "adapter": "rec", "state": "stopped",
-                    "flows": [{"flow": {"id": "erp/invoices", "title": "Flow invoices"}, "package": {"name": "erp", "title": "Package erp", "repository": "erp"}, "step": "from", "path": "from", "labels": null},
-                              {"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop", "repository": "shop-repository"}, "step": "from", "path": "from", "labels": null}]}]}
+                    "flows": [{"flow": {"id": "erp/invoices", "title": "Flow invoices"}, "package": {"name": "erp", "title": "Package erp", "repository": "erp"}, "path": "from", "labels": null},
+                              {"flow": {"id": "shop/orders", "title": "Flow orders"}, "package": {"name": "shop", "title": "Package shop", "repository": "shop-repository"}, "path": "from", "labels": null}]}]}
                 """);
         assertEquals(new JsonObject().put("environment", "dev")
                 .put("parties", new JsonArray().add(new JsonObject().put("key", "acme-corporation").put("name", "ACME Corporation").put("description", "The customer.")))

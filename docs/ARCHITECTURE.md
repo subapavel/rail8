@@ -523,12 +523,12 @@ one is shown by its kind, and a call of a process by the process it calls.
 
 Each row of a message's history records its step's path; the arrival's path is empty. The node keeps
 each step's labels, from the outermost call to the step, in one document per flow and commit
-(`step_labels`, part 3), and the admin API answers each row with its `path`, its `labels` from the
-document of the commit the row ran with, and a `name`: the labels' texts (each one's name, else the
-process a call calls, else its type) joined by `/`. The steps of the flow above are named `xsd`,
-`extractKey`, `route`, `xslt` and `to`, and the arrival `ingress`. A row keeps its labels after its
-step is renamed or deleted. A row written before the paths keeps the name it was written under and
-has no labels.
+(`step_labels`, part 3), and the admin API answers each row with its `path` and its `labels` from the
+document of the commit the row ran with. A screen shows a step by its labels: each one's name, else the
+process a call calls, else the title of its type, the calls before the step joined by `›`; the arrival
+in words, and a step without labels by its number. No screen shows a path or splits text on `/`. A row
+keeps its labels after its step is renamed or deleted. A row written before the paths keeps the name it
+was written under as its path and has no labels.
 
 The search by step finds the messages that passed a step by its path (`GET /admin/messages?flow=…&step=…`,
 part 10); a renamed step is found under one path. A step that is not recorded (by the recording
@@ -1789,7 +1789,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `GET /admin/message-status-counts?from=…&to=…` | how many rows the list shows for `flow`, `key` and `step` are completed, failed, running and cancelled, with `since`: null when every number is exact, else the arrival of the oldest row counted |
 | `GET /admin/messages?key=…` | find messages by business key, each as `{id, flow}` |
 | `GET /admin/messages?flow=…&step=…` | find a flow's messages that passed the step of a path, newest first, each as `{id, flow}` |
-| `GET /admin/messages/{id}` | a message's steps with their times, each with its `path`, `labels` and `name` (part 4), and the lines their code logged; `flowTitle` and `packageTitle`, the titles of its flow and package as this node runs them, null when it runs no such flow; `connections`, each connection a step sent through by its name, its system's and its party's; `runs`, the flow as this node runs it now (its package version, commit, delivery and recording, each step's number, path, labels, name and recording) with the message's attempts recorded under that package version and commit, null when the flow is not deployed here; and `attemptsStartAt`: `arrival`, as every later attempt runs the message again from its arrival, or `split` for a child a split made, which its parent's later attempt makes again |
+| `GET /admin/messages/{id}` | a message's steps with their times, each with its `path` and `labels` (part 4), and the lines their code logged; `flowTitle` and `packageTitle`, the titles of its flow and package as this node runs them, null when it runs no such flow; `connections`, each connection a step sent through by its name, its system's and its party's; `runs`, the flow as this node runs it now (its package version, commit, delivery and recording, each step's number, path, labels and recording) with the message's attempts recorded under that package version and commit, null when the flow is not deployed here; and `attemptsStartAt`: `arrival`, as every later attempt runs the message again from its arrival, or `split` for a child a split made, which its parent's later attempt makes again |
 | `GET /admin/messages/{id}/steps/{n}/body` | the body after step `n` |
 | `GET /admin/messages/{id}/audit` | who retried, cancelled or viewed the body of a message, and how, newest first |
 | `GET /admin/audit?user=…&action=…&from=…&to=…` | the whole audit (administrator), newest first, 50 rows a page by default and 500 at most, narrowed by a user's name, an action and a time (`from` included, `to` left out) |

@@ -47,8 +47,8 @@ const DEMO: SystemList = {
           adapter: 'http',
           state: 'set',
           flows: [
-            { ...INVOICES, step: 'send' },
-            { ...FILES, step: 'partner' },
+            { ...INVOICES, path: 'k3f9x2', labels: [{ name: 'send', type: 'to' }] },
+            { ...FILES, path: 'm8q1ab/q81mzc', labels: [{ name: 'Partner delivery', type: 'process', process: 'deliver' }, { name: null, type: 'to' }] },
           ],
         },
       ],
@@ -61,7 +61,7 @@ const DEMO: SystemList = {
       instanceName: 'BILLING-DEV',
       connections: [
         { key: 'billing/archive', name: 'Archive', description: null, adapter: 'drop', state: 'stopped', flows: [] },
-        { key: 'billing/sftp', name: 'Outbox', description: null, adapter: 'sftp', state: 'set', flows: [{ ...FILES, step: 'from' }] },
+        { key: 'billing/sftp', name: 'Outbox', description: null, adapter: 'sftp', state: 'set', flows: [{ ...FILES, path: 'from', labels: null }] },
       ],
     },
     {
@@ -77,7 +77,7 @@ const DEMO: SystemList = {
           description: null,
           adapter: 'http',
           state: 'missing',
-          flows: [{ flow: { id: 'sales/customer-sync', title: 'Customers to the CRM' }, package: SALES_PACKAGE, step: 'send-customer' }],
+          flows: [{ flow: { id: 'sales/customer-sync', title: 'Customers to the CRM' }, package: SALES_PACKAGE, path: 'c7d2e1', labels: [{ name: 'send-customer', type: 'to' }] }],
         },
       ],
     },
@@ -102,7 +102,7 @@ const DEMO: SystemList = {
           description: null,
           adapter: 'ldap',
           state: 'missing',
-          flows: [{ flow: { id: 'sales/staff-sync', title: null }, package: { name: 'sales', title: null, repository: null }, step: 'send' }],
+          flows: [{ flow: { id: 'sales/staff-sync', title: null }, package: { name: 'sales', title: null, repository: null }, path: 'x1y2z3', labels: null }],
         },
       ],
     },
@@ -260,12 +260,12 @@ describe('the Systems screen', () => {
     render('systems', DEMO);
     await expect
       .element(rowIn('Systems', 'Not set in this environment'))
-      .toMatchTextContent(/^-\s*Not set in this environment\s*Not set\s*1\s*Used by Removed flow \(At step send\)$/);
+      .toMatchTextContent(/^-\s*Not set in this environment\s*Not set\s*1\s*Used by Removed flow \(At a step\)$/);
     await rowIn('Systems', 'Not set in this environment').getByRole('button', { name: 'Not set in this environment' }).click();
     await expect.element(heading('Not set in this environment')).toBeVisible();
     await expect
       .element(rowIn('Connections', 'Missing'))
-      .toMatchTextContent(/^Not set in this environment\s*An adapter this node does not have\s*Missing\s*Used by Removed flow \(At step send\)\s*Where used\s*Create$/);
+      .toMatchTextContent(/^Not set in this environment\s*An adapter this node does not have\s*Missing\s*Used by Removed flow \(At a step\)\s*Where used\s*Create$/);
     expectNoKey();
   });
 
@@ -326,13 +326,13 @@ describe('the Systems screen', () => {
     expectNoKey();
   });
 
-  test('opens where a connection is used as a table of the flows by their titles, with how each uses it', async () => {
+  test('opens where a connection is used as a table of the flows by their titles, with how each uses it, a step by its labels', async () => {
     render('systems', DEMO);
     await openSystem('ERP', 'ACME Corporation');
     await rowIn('Connections', 'Invoice API').getByRole('button', { name: 'Where used' }).click();
     await expect.element(heading('Where used: ERP (ACME Corporation) › Invoice API (2)')).toBeVisible();
     await expect.element(rowIn('Where used', 'Invoices to the partner')).toMatchTextContent(/^Demo integrations\s*Invoices to the partner\s*At step send$/);
-    await expect.element(rowIn('Where used', 'Invoice files')).toMatchTextContent(/^Demo integrations\s*Invoice files\s*At step partner$/);
+    await expect.element(rowIn('Where used', 'Invoice files')).toMatchTextContent(/^Demo integrations\s*Invoice files\s*At step Partner delivery › Send to an endpoint$/);
     expectNoKey();
   });
 
@@ -344,12 +344,12 @@ describe('the Systems screen', () => {
     await expect.element(rowIn('Where used', 'Invoice files')).toMatchTextContent(/^Demo integrations\s*Invoice files\s*Outbox\s*As the flow's sender$/);
   });
 
-  test('names a flow no longer deployed as removed where its use is listed', async () => {
+  test('names a flow no longer deployed as removed where its use is listed, and a step it keeps no labels for as a step', async () => {
     render('systems', DEMO);
     await openSystem('Not set in this environment');
     await page.getByRole('button', { name: 'Where used', exact: true }).first().click();
     await expect.element(heading('Where used: Not set in this environment (1)')).toBeVisible();
-    await expect.element(rowIn('Where used', 'Removed flow')).toMatchTextContent(/^-\s*Removed flow\s*Not set in this environment\s*At step send$/);
+    await expect.element(rowIn('Where used', 'Removed flow')).toMatchTextContent(/^-\s*Removed flow\s*Not set in this environment\s*At a step$/);
     expectNoKey();
   });
 
@@ -360,7 +360,7 @@ describe('the Systems screen', () => {
     const invoices = rowIn('Where used', 'Invoices to the partner');
     await expect.element(invoices).toMatchTextContent(/^Demo integrations\s*Invoices to the partner\s*At step send$/);
     await invoices.getByRole('button', { name: 'At step send', exact: true }).click();
-    await expect.element(page.getByText('The flow in demo-repository/flows/invoice-sync.yaml at send', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('The flow in demo-repository/flows/invoice-sync.yaml at k3f9x2', { exact: true })).toBeVisible();
     await page.getByRole('tab', { name: /^Where used/ }).click();
     await invoices.getByRole('button', { name: 'Demo integrations', exact: true }).click();
     await expect.element(page.getByText('The package in demo-repository', { exact: true })).toBeVisible();
@@ -461,7 +461,7 @@ describe('the Systems screen', () => {
     for (const header of ['Protistrana', 'Název', 'Název instance', 'Spojení', 'Popis'])
       await expect.element(page.getByRole('columnheader', { name: header, exact: true })).toBeVisible();
     await expect.element(rowIn('Systémy', 'CRM')).toMatchTextContent(/Nenastaveno/);
-    await expect.element(rowIn('Systémy', 'Toto prostředí ho nemá')).toMatchTextContent(/Používají ho: Odebraný tok \(V kroku send\)$/);
+    await expect.element(rowIn('Systémy', 'Toto prostředí ho nemá')).toMatchTextContent(/Používají ho: Odebraný tok \(V jednom z kroků\)$/);
     await rowIn('Systémy', 'BILLING-DEV').getByRole('button', { name: 'Billing', exact: true }).click();
     await expect.element(page.getByRole('heading', { level: 2, name: 'Spojení' })).toBeVisible();
     await expect.element(rowIn('Spojení', 'Outbox')).toMatchTextContent(/^Outbox\s*Soubory přes SFTP\s*/);
@@ -758,7 +758,7 @@ describe('naming on a system’s tab', () => {
     await page.getByRole('button', { name: 'Create', exact: true }).first().click();
     await opened(dialog());
     await expect.element(page.getByRole('dialog', { name: 'Create the system' })).toBeVisible();
-    await expect.element(dialog().getByText('Used by Removed flow (At step send)')).toBeVisible();
+    await expect.element(dialog().getByText('Used by Removed flow (At a step)')).toBeVisible();
     await dialog().getByLabelText('Name', { exact: true }).fill('People directory');
     await dialog().getByLabelText('Instance name', { exact: true }).fill('LDAP-DEV');
     await inDialog('Create').click();

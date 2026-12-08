@@ -67,6 +67,7 @@
   "systems.use": "Как используется",
   "systems.use.sender": "Как отправитель потока",
   "systems.use.step": "На шаге {step}",
+  "systems.use.unlabelled": "На одном из шагов",
   "systems.whereUsed": "Где используется",
   "systems.whereUsed.count": "Где используется: {name} ({count})",
   "systems.whereUsed.gone": "В среде этого больше нет",

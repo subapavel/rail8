@@ -5,6 +5,7 @@ import { ENGLISH, type ComponentTexts } from '../componentTexts';
 import { useText, type Texts } from '../language';
 import { ActionIcon, StateTag } from '../rows';
 import { ReadSpinner } from '../ReadSpinner';
+import { labelWords } from '../stepLabels';
 import type { ConnectionUse, SystemConnection, SystemList, SystemsApi } from './api';
 
 export { connectionName, systemName, systemTitle } from '../systemNames';
@@ -12,9 +13,15 @@ export { connectionName, systemName, systemTitle } from '../systemNames';
 /** The title of the flow of `use`, or that the node runs it no more. */
 export const flowTitle = ({ t }: Texts, use: ConnectionUse): string => use.flow.title ?? t('systems.flow.removed');
 
-/** How a flow uses a connection, in words: as its sender, or at its step. */
-export const usedAs = ({ t }: Texts, use: ConnectionUse): string =>
-  use.step === 'from' ? t('systems.use.sender') : t('systems.use.step', { step: use.step });
+/**
+ * How a flow uses a connection, in words: as its sender, or at its step by its labels, the calls it runs inside first; at
+ * a step, unnamed, when the node has no labels for it.
+ */
+export function usedAs(texts: Texts, use: ConnectionUse): string {
+  if (use.path === 'from') return texts.t('systems.use.sender');
+  if (use.labels === null || use.labels.length === 0) return texts.t('systems.use.unlabelled');
+  return texts.t('systems.use.step', { step: use.labels.map((label) => labelWords(texts, label)).join(' › ') });
+}
 
 /** Which flows use `connections` and how, as a sentence, for what the environment does not hold: `Used by Orders (At step send)`. */
 export const usedBy = (texts: Texts, connections: readonly SystemConnection[]): string =>

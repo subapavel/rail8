@@ -188,10 +188,10 @@ class QuickstartIT {
         int partnerStep = -1;
         for (Object s : timeline.getJsonArray("steps")) {
             JsonObject step = (JsonObject) s;
-            names.add(step.getString("name"));
-            if ("partner".equals(step.getString("name"))) partnerStep = step.getInteger("step");
+            names.add(step.getInteger("step") == 0 ? "arrival" : NodeIT.ownName(step));
+            if ("partner".equals(NodeIT.ownName(step))) partnerStep = step.getInteger("step");
         }
-        assertEquals(List.of("ingress", "validate", "extractKey", "route", "toPartner", "partner"), names, "the steps of invoice-sync: " + timeline.encode());
+        assertEquals(List.of("arrival", "validate", "extractKey", "route", "toPartner", "partner"), names, "the steps of invoice-sync: " + timeline.encode());
         HttpResponse<String> body = get(node.adminPort(), "/admin/messages/" + timeline.getString("id") + "/steps/" + partnerStep + "/body");
         assertEquals(200, body.statusCode(), body.body());
         assertEquals(answer.body(), body.body(), "the partner step recorded the echo's answer, the one the caller got");

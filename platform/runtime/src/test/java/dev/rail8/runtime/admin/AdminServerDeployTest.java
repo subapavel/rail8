@@ -654,14 +654,14 @@ class AdminServerDeployTest {
 
         JsonObject ends = new JsonObject().put("level", "ends").put("payload", "metadata-only");
         assertEquals(new JsonObject().put("packageVersion", "1.0.0").put("commit", commit).put("delivery", "sync").put("recording", ends)
-                .put("steps", new JsonArray().add(new JsonObject().put("step", 0).put("path", "").put("labels", null).put("name", "ingress").put("recording", ends))
-                        .add(new JsonObject().put("step", 1).put("path", "a00001").put("labels", chain("fill", "sheet")).put("name", "fill")
+                .put("steps", new JsonArray().add(new JsonObject().put("step", 0).put("path", "").put("labels", null).put("recording", ends))
+                        .add(new JsonObject().put("step", 1).put("path", "a00001").put("labels", chain("fill", "sheet"))
                                 .put("recording", new JsonObject().put("level", "all").put("payload", "metadata-only")))
-                        .add(new JsonObject().put("step", 2).put("path", "a00002").put("labels", chain("send", "to")).put("name", "send").put("recording", ends)))
+                        .add(new JsonObject().put("step", 2).put("path", "a00002").put("labels", chain("send", "to")).put("recording", ends)))
                 .put("attempts", new JsonArray().add(2)), m1.getJsonObject("runs"), "attempt 1 ran another commit: only attempt 2 ran the flow as it runs now");
         assertEquals("arrival", m1.getString("attemptsStartAt"), "a later attempt runs the message again from its arrival");
         assertEquals("split", get("/admin/messages/m-1.0").json().getString("attemptsStartAt"), "a split's child is made again by its parent's later attempt");
-        assertEquals(new JsonObject().put("step", 0).put("path", "").put("labels", null).put("name", "ingress")
+        assertEquals(new JsonObject().put("step", 0).put("path", "").put("labels", null)
                         .put("recording", new JsonObject().put("level", "all").put("payload", "keep")),
                 get("/admin/messages/m-2").json().getJsonObject("runs").getJsonArray("steps").getJsonObject(0), "an at-least-once flow records its arrival always, with its body");
         JsonObject gone = get("/admin/messages/m-9").json();
@@ -677,7 +677,7 @@ class AdminServerDeployTest {
         return new JsonArray().add(new JsonObject().put("name", name).put("type", type));
     }
 
-    /** The {@code path}, {@code name} and labels' names of each item of {@code steps}, one line each. */
+    /** The {@code path}, the labels' names and types, and the fields beside them of each item of {@code steps}, one line each. */
     static List<String> labelled(JsonArray steps) {
         List<String> lines = new ArrayList<>();
         for (int i = 0; i < steps.size(); i++) {
@@ -685,16 +685,16 @@ class AdminServerDeployTest {
             JsonArray labels = s.getJsonArray("labels");
             String names = labels == null ? "null" : labels.stream().map(l -> ((JsonObject) l).getString("name") + ":" + ((JsonObject) l).getString("type"))
                     .collect(Collectors.joining(",", "[", "]"));
-            lines.add("'" + s.getString("path") + "' " + s.getString("name") + " " + names);
+            lines.add("'" + s.getString("path") + "' " + names + (s.containsKey("name") ? " name" : ""));
         }
         return lines;
     }
 
     /**
-     * A recorded row and a parked message answer their step's {@code path}, its {@code labels} as the flow's document under the
-     * commit the row ran with holds them, and the interim {@code name} those labels join to: a row of an earlier commit keeps its
-     * step's label after the step is renamed and after it is deleted; a row whose commit has no document answers no labels and
-     * the name it holds; the arrival is {@code ingress}.
+     * A recorded row and a parked message answer their step's {@code path} and its {@code labels} as the flow's document under
+     * the commit the row ran with holds them, and no name besides: a row of an earlier commit keeps its step's label after the
+     * step is renamed and after it is deleted; a row whose commit has no document answers no labels and the path it holds; the
+     * arrival has no labels.
      */
     @Test
     void aRowKeepsItsStepsLabelAfterARenameAndAfterADeletion() throws Exception {
@@ -719,14 +719,14 @@ class AdminServerDeployTest {
         dlq.park(new Parked("m-1", "shop/orders", 1, "k3f9x2", "boom", Instant.parse("2026-01-01T00:01:00Z"), Headers.empty(), Props.empty(), Keys.empty(),
                 new Hash("sha256-64", 9), 3, BlobKey.body("m-1", 1), ranFirst)).await();
 
-        assertEquals(List.of("'' ingress null", "'k3f9x2' fill [fill:sheet]", "'a00001' send [send:to]"),
+        assertEquals(List.of("'' null", "'k3f9x2' [fill:sheet]", "'a00001' [send:to]"),
                 labelled(get("/admin/messages/m-1").json().getJsonArray("steps")),
                 "the first commit's rows keep the step's name after its rename and its deletion");
-        assertEquals(List.of("'a00001' send [send:to]"), labelled(get("/admin/messages/m-2").json().getJsonArray("steps")),
+        assertEquals(List.of("'a00001' [send:to]"), labelled(get("/admin/messages/m-2").json().getJsonArray("steps")),
                 "a row of the last commit reads the last commit's labels");
-        assertEquals(List.of("'ingress' ingress null", "'partner' partner null"), labelled(get("/admin/messages/m-old").json().getJsonArray("steps")),
-                "a row written before the paths, whose commit has no document, answers what it holds as its path and its name");
-        assertEquals(List.of("'k3f9x2' fill [fill:sheet]"), labelled(get("/admin/dlq").json().getJsonArray("items")),
+        assertEquals(List.of("'ingress' null", "'partner' null"), labelled(get("/admin/messages/m-old").json().getJsonArray("steps")),
+                "a row written before the paths, whose commit has no document, answers what it holds as its path");
+        assertEquals(List.of("'k3f9x2' [fill:sheet]"), labelled(get("/admin/dlq").json().getJsonArray("items")),
                 "a parked message names its step as the commit it ran with labelled it");
     }
 

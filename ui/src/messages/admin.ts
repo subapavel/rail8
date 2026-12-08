@@ -4,15 +4,23 @@ import type { Names, Phrase } from '../phrase';
 import { refusalOf, refusalText, type RefusalValues } from '../refusal';
 import { textsLoader } from '../phraseTexts';
 import { uiFetch } from '../session';
+import type { StepLabel } from '../stepLabels';
+
+export type { StepLabel };
 
 /** How a recorded step ended: it handed a message on, it handed nothing on, or it threw. */
 export type Outcome = 'OK' | 'FILTERED' | 'FAILED';
 
-/** One recorded step of one attempt of a message, as the node's admin API returns it. */
+/**
+ * One recorded step of one attempt of a message, as the node's admin API returns it: its number, its path, a handle no
+ * screen shows, and its labels, from the outermost call of a local process to the step, as the flow had them when the
+ * row was written; null when the node keeps none for it, as for the arrival.
+ */
 export interface StepRecord {
   step: number;
   attempt: number;
-  name: string;
+  path: string;
+  labels: StepLabel[] | null;
   outcome: Outcome;
   /** The error message of a step that failed, else null: English, with keys, as logs and the command line show it. */
   error: string | null;
@@ -37,7 +45,7 @@ export interface Recording {
 
 /**
  * The flow as the node runs it now: its package version, the commit it was deployed from (null when it was deployed from no
- * repository), its recording, each step with its number, name and the recording it runs under (step 0 is the arrival), and
+ * repository), its recording, each step with its number, path, labels and the recording it runs under (step 0 is the arrival), and
  * the message's attempts whose rows name this version and its commit, the attempts these settings ran; with no commit no
  * attempt is known to have run them, so `attempts` is empty.
  */
@@ -45,7 +53,7 @@ export interface Runs {
   packageVersion: string;
   commit: string | null;
   recording: Recording;
-  steps: { step: number; name: string; recording: Recording }[];
+  steps: { step: number; path: string; labels: StepLabel[] | null; recording: Recording }[];
   attempts: number[];
 }
 

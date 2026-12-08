@@ -910,7 +910,7 @@ class NodeIT {
             assertEquals("PT0.004S", cpu.getString("period"));
             Instant.parse(cpu.getString("since"));
             Map<Integer, String> steps = new java.util.TreeMap<>();
-            cpu.getJsonArray("items").forEach(i -> steps.put(((JsonObject) i).getInteger("step"), ((JsonObject) i).getString("name")));
+            cpu.getJsonArray("items").forEach(i -> steps.put(((JsonObject) i).getInteger("step"), ownName((JsonObject) i)));
             assertEquals(Map.of(1, "validate", 2, "extractKey", 3, "route", 4, "toPartner", 5, "partner"), steps, "every step of the flow: " + cpu);
             assertEquals(Set.of("samples", "attributed", "pending", "unattributed", "platform", "lost", "dropped"), cpu.getJsonObject("totals").fieldNames(), cpu.encode());
 
@@ -1033,7 +1033,7 @@ class NodeIT {
             Map<Integer, String> steps = new java.util.TreeMap<>();
             for (Object i : failed.getJsonArray("items")) {
                 JsonObject item = (JsonObject) i;
-                steps.put(item.getInteger("step"), item.getString("name"));
+                steps.put(item.getInteger("step"), ownName(item));
                 assertEquals(messages, item.getLong("executions"), "the last aggregate: " + failed);
             }
             assertEquals(Map.of(1, "validate", 2, "extractKey", 3, "route", 4, "toPartner", 5, "partner"), steps, "every step of the flow: " + failed);
@@ -1636,9 +1636,15 @@ class NodeIT {
         }
     }
 
-    /** Each row as {@code "<step> <name>"}. */
+    /** Each row as {@code "<step> <name>"}, the name of its own step from its labels. */
     static List<String> stepNames(JsonArray steps) {
-        return steps.stream().map(JsonObject.class::cast).map(s -> s.getInteger("step") + " " + s.getString("name")).toList();
+        return steps.stream().map(JsonObject.class::cast).map(s -> s.getInteger("step") + " " + ownName(s)).toList();
+    }
+
+    /** The name of the row's own step: the last of its {@code labels}, or null when it has none. */
+    static String ownName(JsonObject row) {
+        JsonArray labels = row.getJsonArray("labels");
+        return labels == null || labels.isEmpty() ? null : labels.getJsonObject(labels.size() - 1).getString("name");
     }
 
     /** The one message found by {@code invoiceId:4711}, once its six rows (ingress and five steps) are recorded. */
@@ -1778,7 +1784,7 @@ class NodeIT {
         assertEquals(parked, row.getString("id"), row.encode());
         assertEquals("demo/invoice-sync", row.getString("flow"), row.encode());
         assertEquals(1, row.getInteger("step"), "parked by its ingress, at step 1: " + row.encode());
-        assertEquals("validate", row.getString("name"), row.encode());
+        assertEquals("validate", ownName(row), row.encode());
         assertTrue(row.getString("error").contains("503"), "the row names the partner's 503: " + row.encode());
         assertEquals(1 + DEMO_RETRIES, partner.saw().size(), "the first try and " + DEMO_RETRIES + " retries, no more: " + partner.saw());
         assertTrue(partner.saw().stream().allMatch(s -> s.startsWith("503 /echo ")), "each answered 503: " + partner.saw());
@@ -1862,10 +1868,11 @@ class NodeIT {
         return steps;
     }
 
-    /** Each row as {@code "<attempt> <step> <name> <outcome>"}. */
+    /** Each row as {@code "<attempt> <step> <name> <outcome>"}: the arrival named {@code arrival}, a step by its labels. */
     static List<String> attemptRows(JsonArray steps) {
         return steps.stream().map(JsonObject.class::cast)
-                .map(s -> s.getValue("attempt") + " " + s.getInteger("step") + " " + s.getString("name") + " " + s.getString("outcome")).toList();
+                .map(s -> s.getValue("attempt") + " " + s.getInteger("step") + " " + (s.getInteger("step") == 0 ? "arrival" : ownName(s)) + " " + s.getString("outcome"))
+                .toList();
     }
 
     /** The demo's five steps of one worker run as {@link #attemptRows} names them: the partner step's outcome last. */
@@ -1903,7 +1910,7 @@ class NodeIT {
             assertEquals(List.of(id), partner.ids().stream().distinct().toList(), "fixture: every attempt under the message's id: " + partner.ids());
             assertEquals(new JsonArray(), dlqItems(admin), "fixture: not parked");
 
-            List<String> expected = new java.util.ArrayList<>(List.of("1 0 ingress OK"));
+            List<String> expected = new java.util.ArrayList<>(List.of("1 0 arrival OK"));
             expected.addAll(run(1, "FAILED"));
             expected.addAll(run(2, "FAILED"));
             expected.addAll(run(3, "OK"));
@@ -1931,7 +1938,7 @@ class NodeIT {
         try (HttpClient client = http()) {
             String parked = parkedWhilePartnerDown(client, partner);
             int admin = node.adminPort();
-            List<String> first = new java.util.ArrayList<>(List.of("1 0 ingress OK"));
+            List<String> first = new java.util.ArrayList<>(List.of("1 0 arrival OK"));
             first.addAll(run(1, "FAILED"));
             JsonArray before = stepsOnceThere(admin, parked, first.size());
             assertEquals(first, attemptRows(before), "fixture: attempt 1's rows: " + before.encode());

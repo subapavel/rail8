@@ -3,16 +3,20 @@ import { bundleLoader, type TextBundle } from '../componentTexts';
 import { currentLanguage, msg, textsIn, type Message } from '../language';
 import { ownRefusalText, refusalOf, refusalText } from '../refusal';
 import { uiFetch } from '../session';
+import type { StepLabel } from '../stepLabels';
 
 /**
  * A flow that can reach a connection: the flow by its id, a handle the screen never shows, and its title, null once the
  * node runs it no more; its package by its name, also a handle, its title, null likewise, and the repository it was
- * deployed from, the folder of its clone in the working folder, null for none; and its step, `from` for the flow's sender.
+ * deployed from, the folder of its clone in the working folder, null for none; and its step: its path, a handle the
+ * screen never shows, `from` for the flow's sender, and its labels as the flow the node runs has them, from the outermost
+ * call of a local process to the step, null when it has none for it.
  */
 export interface ConnectionUse {
   flow: { id: string; title: string | null };
   package: { name: string; title: string | null; repository: string | null };
-  step: string;
+  path: string;
+  labels: StepLabel[] | null;
 }
 
 /**

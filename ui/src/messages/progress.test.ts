@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { textsIn } from '../language';
-import type { Outcome, StepRecord } from './admin';
-import { account, byAttempt, duration, latestState, mediaWords, nanosBetween, type Row } from './progress';
+import type { Outcome, StepLabel, StepRecord } from './admin';
+import { account, byAttempt, duration, latestState, mediaWords, nanosBetween, stepWords, type Row } from './progress';
 
 function step(attempt: number, n: number, outcome: Outcome = 'OK', error: string | null = null): StepRecord {
   return {
     step: n,
     attempt,
-    name: `step-${n}`,
+    path: n === 0 ? '' : `a0000${n}`,
+    labels: n === 0 ? null : [{ name: `step-${n}`, type: 'xslt' }],
     outcome,
     error,
     startedAt: '2026-11-17T10:00:00Z',
@@ -71,10 +72,46 @@ describe('nanosBetween', () => {
   });
 });
 
+describe('stepWords', () => {
+  const en = textsIn('en');
+  const words = (n: number, labels: StepLabel[] | null) => stepWords(en, { step: n, labels });
+
+  it('names the arrival in words, whatever it holds', () => {
+    expect(words(0, null)).toBe('Arrival');
+  });
+
+  it('names a step by the name it had, a name with a slash as it is', () => {
+    expect(words(2, [{ name: 'Set headers', type: 'xslt' }])).toBe('Set headers');
+    expect(words(2, [{ name: 'XSLT A/B to Partner', type: 'xslt' }])).toBe('XSLT A/B to Partner');
+  });
+
+  it("names an unnamed step by its type's title, in the language shown", () => {
+    expect(words(2, [{ name: null, type: 'xslt' }])).toBe('XSLT transformation');
+    expect(words(2, [{ name: null, type: 'to' }])).toBe('Send to an endpoint');
+    expect(stepWords(textsIn('de'), { step: 2, labels: [{ name: null, type: 'xslt' }] })).not.toBe('XSLT transformation');
+  });
+
+  it('names the calls a step ran inside, outermost first, an unnamed call by its process', () => {
+    const chain: StepLabel[] = [
+      { name: null, type: 'process', process: 'enrich' },
+      { name: 'Customer data', type: 'process', process: 'customer' },
+      { name: null, type: 'xslt' },
+    ];
+    expect(words(3, chain)).toBe('XSLT transformation (in process enrich › Customer data)');
+  });
+
+  it('names a step the node keeps no labels for by its number', () => {
+    expect(words(3, null)).toBe('Step 3');
+  });
+});
+
 describe('account', () => {
   function at(attempt: number, n: number, name: string, startedAt: string, wallNanos: number): StepRecord {
-    return { ...step(attempt, n), name, startedAt, wallNanos };
+    return { ...step(attempt, n), labels: n === 0 ? null : [{ name, type: 'xslt' }], startedAt, wallNanos };
   }
+
+  /** A step's own name as these tests give it: the arrival as `ingress`. */
+  const named = (s: StepRecord) => s.labels?.at(-1)?.name ?? 'ingress';
 
   /** The nanoseconds the rows of an account show: every wall time, every wait and the time of the steps not recorded. */
   const shown = (rows: Row[]) => rows.reduce((sum, r) => sum + (r.kind === 'step' ? r.step.wallNanos : r.nanos), 0);
@@ -90,7 +127,7 @@ describe('account', () => {
     // 09:50:08.557800 + 4.3 ms - 09:50:08.535050
     expect(totalNanos).toBe(27_050_000);
     const rows = attempts[0]!.rows;
-    expect(rows.map((r) => (r.kind === 'step' ? r.step.name : r.kind === 'wait' ? `wait ${r.reason} ${r.nanos}` : 'unrecorded'))).toEqual([
+    expect(rows.map((r) => (r.kind === 'step' ? named(r.step) : r.kind === 'wait' ? `wait ${r.reason} ${r.nanos}` : 'unrecorded'))).toEqual([
       'ingress',
       'wait worker 19579000',
       'validate',

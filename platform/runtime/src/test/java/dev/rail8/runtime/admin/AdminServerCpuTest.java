@@ -194,8 +194,8 @@ class AdminServerCpuTest {
         assertEquals(new JsonObject("""
                 {"flow": "shop/orders", "sampling": "on", "period": "PT0.004S", "since": "2026-11-02T10:15:30.250Z",
                  "items": [
-                   {"step": 2, "path": "map", "labels": null, "name": "map", "executions": 1, "samples": 3, "cpuNanos": 12000000},
-                   {"step": 1, "path": "validate", "labels": null, "name": "validate", "executions": 2, "samples": 2, "cpuNanos": 8000000}],
+                   {"step": 2, "path": "map", "labels": null, "executions": 1, "samples": 3, "cpuNanos": 12000000},
+                   {"step": 1, "path": "validate", "labels": null, "executions": 2, "samples": 2, "cpuNanos": 8000000}],
                  "totals": {"samples": 7, "attributed": 6, "pending": 1, "unattributed": 0, "platform": 1, "lost": 7, "dropped": 0}}
                 """), a.json(), "map (12 ms) before validate (8 ms); shop/audit's row is not listed; the totals are the node's");
     }
@@ -219,8 +219,8 @@ class AdminServerCpuTest {
         assertEquals(new JsonObject("""
                 {"flow": "shop/orders", "sampling": "failed", "period": "PT0.004S", "since": "2026-11-02T10:15:30.250Z",
                  "items": [
-                   {"step": 2, "path": "map", "labels": null, "name": "map", "executions": 1, "samples": 3, "cpuNanos": 12000000},
-                   {"step": 1, "path": "validate", "labels": null, "name": "validate", "executions": 2, "samples": 2, "cpuNanos": 8000000}],
+                   {"step": 2, "path": "map", "labels": null, "executions": 1, "samples": 3, "cpuNanos": 12000000},
+                   {"step": 1, "path": "validate", "labels": null, "executions": 2, "samples": 2, "cpuNanos": 8000000}],
                  "totals": {"samples": 7, "attributed": 6, "pending": 1, "unattributed": 0, "platform": 1, "lost": 7, "dropped": 0}}
                 """), a.json(), "failed: the last aggregate as it was, only sampling says failed");
     }
