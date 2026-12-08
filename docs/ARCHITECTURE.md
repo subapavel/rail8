@@ -384,7 +384,7 @@ node that holds the body (see part 6).
   `RAIL8_CLICKHOUSE_USER`, `RAIL8_CLICKHOUSE_PASSWORD` and, for https, `RAIL8_CLICKHOUSE_SSL_ROOT_CERT`;
   `RAIL8_FEED_INTERVAL` (200 ms), `RAIL8_FEED_TIMEOUT` (30 s) and `RAIL8_FEED_LAG_WARN` (1 min) tune
   it. A stream that is behind (a full batch waits) ships at most `RAIL8_FEED_CATCH_UP` rows a second
-  (20,000), so a backlog after a ClickHouse outage drains beside the messages rather than ahead of
+  (10,000), so a backlog after a ClickHouse outage drains beside the messages rather than ahead of
   them; set it above the rows a second the node writes at its peak. It has its own pool of three connections. The node creates the tables in ClickHouse
   (`message_rows`, and the per-message `message_arrivals` and `message_attempts` its views fill, kept 31
   days). `/health` shows each stream under `feed` without turning 503; `GET /admin/feed` shows more.
