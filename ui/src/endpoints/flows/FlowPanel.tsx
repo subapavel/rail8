@@ -427,7 +427,8 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
             onInvalid={(bad) => edit?.invalid(key, bad)}
             {...(problem === undefined ? {} : { problem: problem.message })}
             {...(f.pick?.none === undefined ? {} : { note: f.pick.none })}
-            plain={f.pick === undefined || 'select'}
+            // a field that names an object chooses it from a list that grows
+            plain={(f.pick === undefined && f.reference === undefined) || 'select'}
           />
         );
       })}
