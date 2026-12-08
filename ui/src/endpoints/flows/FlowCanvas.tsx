@@ -71,7 +71,7 @@ const FrameNode = memo(function FrameNode({ data }: NodeProps<Frame>) {
         icon={folded ? <RightOutlined /> : <DownOutlined />} onClick={data.toggle} />
       <div>
         <div className="flow-boundary-title">
-          <Button type="text" size="small" aria-label={t('flows.inspector.label')} title={t('flows.inspector.label')} icon={<ApartmentOutlined />} onClick={data.inspect}>{title}</Button>
+          <Button type="text" size="small" aria-label={t('flows.inspector.label')} title={t('flows.inspector.label')} icon={<ApartmentOutlined />} onClick={data.inspect}><span className="flow-boundary-name" title={title}>{title}</span></Button>
           <span>{t('flows.canvas.steps', { count })}</span>
         </div>
         {description && <p title={description}>{description}</p>}
