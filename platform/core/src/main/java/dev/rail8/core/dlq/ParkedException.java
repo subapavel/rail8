@@ -12,8 +12,9 @@ public final class ParkedException extends RuntimeException {
 
     private final transient Parked parked;
 
-    public ParkedException(Parked parked, Throwable failure) {
-        super("message " + parked.messageId() + " parked at step " + parked.step() + " (" + parked.stepPath() + "): " + parked.error(), failure);
+    /** {@code parked}, the row written for {@code failure} of {@code step}: the step as people read it, its labels, number and type. */
+    public ParkedException(Parked parked, String step, Throwable failure) {
+        super("message " + parked.messageId() + " parked at " + step + ": " + parked.error(), failure);
         this.parked = Objects.requireNonNull(parked, "parked");
     }
 

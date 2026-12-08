@@ -74,8 +74,14 @@ class SimSelfTest {
     }
 
     @Test
-    void renumberedIngressFailsSnapshotPerStep() {
+    void renumberedIngressFailsAckedIsFinal() {
         Verdict v = firstFailing(new RenumberedIngress());
+        assertEquals(EnumSet.of(ACKED_IS_FINAL), v.failedChecks(), v::report);
+    }
+
+    @Test
+    void mispathedIngressFailsSnapshotPerStep() {
+        Verdict v = firstFailing(new MispathedIngress());
         assertEquals(EnumSet.of(SNAPSHOT_PER_STEP), v.failedChecks(), v::report);
     }
 
