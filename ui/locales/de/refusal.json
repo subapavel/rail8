@@ -99,6 +99,7 @@
   "refusal.not-set": "Die Verbindung {key} hat nichts in Kraft.",
   "refusal.not-utf-8": "Der Body der Anfrage ist nicht UTF-8.",
   "refusal.nothing-to-consent": "Der Entwurf von {key} braucht keine Zustimmung.",
+  "refusal.other-installation": "Der Knoten gehört zu einer anderen Installation.",
   "refusal.package-folder-unreadable": "Das Paket {package} kann nicht gelesen werden.",
   "refusal.package-invalid": "Das Paket {package} ist ungültig: {count, plural, one {# Problem} other {# Probleme}}.",
   "refusal.package-name-invalid": "Die package.yaml von {repository} auf {commit} nennt keinen gültigen Paketnamen: {name}.",

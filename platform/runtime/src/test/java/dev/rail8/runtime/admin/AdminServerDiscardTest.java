@@ -74,7 +74,7 @@ class AdminServerDiscardTest {
                 throw e.getCause();
             }
         });
-        admin = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.empty()), new InMemoryMessageStore(), new InMemoryDlq(), rt.blobs(),
+        admin = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.empty(), new AdminServer.Identity("test", "node-1")), new InMemoryMessageStore(), new InMemoryDlq(), rt.blobs(),
                 new AdminServer.HealthProbe(Map.of(), () -> 0L), Optional.empty(), queue, new Workers(), signals);
         port = admin.start(vertx).await(10, TimeUnit.SECONDS);
     }

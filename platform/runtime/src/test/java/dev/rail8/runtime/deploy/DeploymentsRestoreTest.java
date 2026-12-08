@@ -133,7 +133,7 @@ class DeploymentsRestoreTest {
 
         /** A node in {@code env} whose data directory is {@code <tmp>/<id>}. */
         Peer(String id, String env, DeploymentStore rows) {
-            this(id, tmp.resolve(id), Map.of("RAIL8_ENV", env), rows);
+            this(id, tmp.resolve(id), Map.of("RAIL8_ENV", env, "RAIL8_INSTALLATION", "test"), rows);
         }
 
         /**
@@ -145,6 +145,7 @@ class DeploymentsRestoreTest {
             this.data = data;
             Map<String, String> e = new HashMap<>();
             e.put("RAIL8_ENV", "dev");
+            e.put("RAIL8_INSTALLATION", "test");
             e.put("RAIL8_NODE_ID", id);
             e.put("RAIL8_DATA_DIR", data.toString());
             e.put("RAIL8_STOP_DEADLINE", STOP_DEADLINE.toString());
@@ -459,7 +460,7 @@ class DeploymentsRestoreTest {
         first.close();
         List<DeploymentRecord> saves = records.saves();
 
-        Peer second = new Peer("node-1b", first.data, Map.of("RAIL8_ENV", "prod", "RAIL8_GIT_BASE", GitRepos.UNSERVED, "RAIL8_GIT_REF", "refs/heads/main"),
+        Peer second = new Peer("node-1b", first.data, Map.of("RAIL8_ENV", "prod", "RAIL8_INSTALLATION", "test", "RAIL8_GIT_BASE", GitRepos.UNSERVED, "RAIL8_GIT_REF", "refs/heads/main"),
                 records);
         second.restore();
 

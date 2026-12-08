@@ -163,6 +163,7 @@ class NodeJournalIT {
     Map<String, String> env(String rail8Env) {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", rail8Env);
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", NODE_ID);
         env.put("RAIL8_ADMIN_PORT", "0");
         env.put("RAIL8_PEER_PORT", "0");   // any free port: test JVMs run side by side

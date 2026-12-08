@@ -104,6 +104,7 @@ class AdminServerBrowserGuardTest {
     void wire() {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-1");
         env.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
         repos = new GitRepos(tmp.resolve("repos"));
@@ -129,7 +130,7 @@ class AdminServerBrowserGuardTest {
 
     /** A server on loopback with {@code token} (empty: an open loopback server) over the recording stores and the deployments. */
     int serve(Optional<String> token) throws Exception {
-        AdminServer server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, token), messages, dlq, rt.blobs(),
+        AdminServer server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, token, new AdminServer.Identity("test", "node-1")), messages, dlq, rt.blobs(),
                 new AdminServer.HealthProbe(Map.of(), () -> 0L), Optional.of(deployments), queue, new InMemoryFailedMessages(rows), Optional.empty(),
                 new Workers(), WorkSignals.NONE);
         int port = server.start(vertx).await(10, TimeUnit.SECONDS);

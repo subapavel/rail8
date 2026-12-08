@@ -129,6 +129,7 @@ class PlannedStopTest {
     Deployments node(String id, Doors doors) {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", id);
         env.put("RAIL8_DATA_DIR", tmp.resolve(id).toString());
         env.put("RAIL8_STOP_DEADLINE", STOP_DEADLINE.toString());

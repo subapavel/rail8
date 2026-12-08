@@ -99,6 +99,7 @@
   "refusal.not-set": "The connection {key} has nothing in force.",
   "refusal.not-utf-8": "The request's body is not UTF-8.",
   "refusal.nothing-to-consent": "The draft of {key} needs no consent.",
+  "refusal.other-installation": "The node serves another installation.",
   "refusal.package-folder-unreadable": "Package {package} cannot be read.",
   "refusal.package-invalid": "Package {package} is invalid: {count, plural, one {# problem} other {# problems}}.",
   "refusal.package-name-invalid": "The package.yaml of {repository} at {commit} names no valid package name: {name}.",

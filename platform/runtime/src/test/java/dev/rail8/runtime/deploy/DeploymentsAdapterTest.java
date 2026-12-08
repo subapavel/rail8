@@ -54,7 +54,7 @@ class DeploymentsAdapterTest {
         vertx = Vertx.vertx();
         Map<String, Component> byScheme = Map.of(Doors.SCHEME, doors, "memory", adapter(memory), "hook", adapter(new PluginFixtures.Hook()));
         Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), byScheme);
-        Map<String, String> env = Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", "node-1", "RAIL8_DATA_DIR", tmp.resolve("node-1").toString(),
+        Map<String, String> env = Map.of("RAIL8_ENV", "dev", "RAIL8_INSTALLATION", "test", "RAIL8_NODE_ID", "node-1", "RAIL8_DATA_DIR", tmp.resolve("node-1").toString(),
                 "RAIL8_BLOB_DURABLE_MAX", "4096");
         deployments = new Deployments(dev.rail8.runtime.secret.MemorySecretStores.imported(NodeConfig.from(env), env, rt.clock(), rt.timer()), runtime,
                 byScheme, rt.clock(), rt.timer(), List.of(), List.of(), new InMemoryMessageStore(), new InMemoryDlq(), new InMemoryWorkQueue(rt.clock()),

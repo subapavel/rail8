@@ -150,6 +150,7 @@ class TargetLimitIT {
     Map<String, String> env() {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "ci");
+        env.put("RAIL8_INSTALLATION", "test");
         GitRepos.with(env);   // the test JVM's package repositories, which its deploys commit to
         env.put("RAIL8_NODE_ID", "node-1");
         env.put("RAIL8_ADMIN_PORT", "0");

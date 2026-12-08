@@ -98,6 +98,7 @@ class DeploymentsValidateTest {
     Map<String, String> env(String rail8Env) {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", rail8Env);
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", NODE);
         env.put("RAIL8_DATA_DIR", data.toString());
         // the demo's sftp-inbox keeps its password and host key as secret:// references (P2-06): a node that validates it has both set

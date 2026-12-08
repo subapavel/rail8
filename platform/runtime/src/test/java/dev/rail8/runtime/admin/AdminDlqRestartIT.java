@@ -162,6 +162,7 @@ class AdminDlqRestartIT {
         pool.query("truncate work, dlq, body_refs, journal_segments").execute().await();
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-b");
         env.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
         rt.withComponent(doors);
@@ -169,7 +170,7 @@ class AdminDlqRestartIT {
                 store, new InMemoryDlq(), new InMemoryWorkQueue(rt.clock()), () -> 0L);
         OnVirtualThread.call(() -> deployments.deploy("shop", shop().folderIn(tmp.resolve("folders"))));
         PgWorkQueue queue = new PgWorkQueue(pool, "node-b");
-        server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), store, new PgDlq(pool), rt.blobs(),
+        server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), store, new PgDlq(pool), rt.blobs(),
                 new AdminServer.HealthProbe(Map.of(), () -> 0L), Optional.of(deployments), queue, new PgFailedMessages(pool, queue), Optional.empty(), new Workers(),
                 WorkSignals.NONE);
         port = server.start(vertx).await(10, TimeUnit.SECONDS);

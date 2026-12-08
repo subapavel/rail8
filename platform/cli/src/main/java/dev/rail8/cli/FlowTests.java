@@ -131,7 +131,7 @@ final class FlowTests {
     static final Duration STEADY = Duration.ofMillis(1);
     /** The environment a test runs in: a node that loads mocks (not deployed). */
     private static final String ENV = "ci";
-    /** The node id of each case's node: a DNS label, named nowhere in the output. */
+    /** The node id of each case's node, and its installation's name: a DNS label, named nowhere in the output. */
     private static final String NODE_ID = "rail8-test";
     /** Behaviours the schema takes and this runner does not run yet. */
     private static final List<String> NOT_YET = List.of("recorded", "script");
@@ -486,7 +486,7 @@ final class FlowTests {
         IntSupplier sent = () -> sends(mocks.values(), standIns.values(), calls).size();
         Path data = Files.createTempDirectory("rail8-test-");
         try {
-            NodeConfig config = NodeConfig.from(Map.of("RAIL8_ENV", ENV, "RAIL8_NODE_ID", NODE_ID, "RAIL8_DATA_DIR", data.toString()))
+            NodeConfig config = NodeConfig.from(Map.of("RAIL8_ENV", ENV, "RAIL8_INSTALLATION", NODE_ID, "RAIL8_NODE_ID", NODE_ID, "RAIL8_DATA_DIR", data.toString()))
                     .withSecrets(Secrets.placeholder());   // no secret off the node: every reference resolves to the placeholder
             Deployments node = new Deployments(config, new Runtime(rt.clock(), timer, rt.ids(), rt.blobs(), rt.hasher(), components), components,
                     rt.clock(), timer, plugins.steps(), plugins.languages(), messages, dlq, queue, Meter.system(), environment());

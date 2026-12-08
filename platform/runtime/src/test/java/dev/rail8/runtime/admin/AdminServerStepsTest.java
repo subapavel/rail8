@@ -81,6 +81,7 @@ class AdminServerStepsTest {
     void wire() throws Exception {
         Map<String, String> e = new HashMap<>();
         e.put("RAIL8_ENV", "dev");
+        e.put("RAIL8_INSTALLATION", "test");
         e.put("RAIL8_NODE_ID", "node-1");
         e.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
         Doors doors = new Doors();
@@ -92,7 +93,7 @@ class AdminServerStepsTest {
                 queue, () -> 0L, new InMemoryDeploymentStore(), new SequentialIntake(messages, queue),
                 new OneNodeInputs(rt.clock()), new Targets(new Targets.Limit(3, Duration.ofMillis(750)), Map.of(), rt.timer()));
         Map<String, Supplier<Future<Health>>> checks = Map.of();
-        server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), messages, dlq, rt.blobs(),
+        server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), messages, dlq, rt.blobs(),
                 new AdminServer.HealthProbe(checks, () -> 0L), Optional.of(deployments), new InMemoryWorkQueue(rt.clock()), Optional.empty());
     }
 

@@ -427,7 +427,7 @@ public final class NodeBenchMain {
 
     /** {@code raw} as the node's {@code RAIL8_CPU_SAMPLING}: off, or a period the node takes; refused as the node refuses it. */
     static String cpuSampling(String raw) {
-        NodeConfig.from(Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", "node-bench", "RAIL8_CPU_SAMPLING", raw));
+        NodeConfig.from(Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", "node-bench", "RAIL8_INSTALLATION", "bench", "RAIL8_CPU_SAMPLING", raw));
         return raw;
     }
 

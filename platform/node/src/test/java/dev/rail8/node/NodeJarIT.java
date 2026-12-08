@@ -137,7 +137,7 @@ class NodeJarIT {
         byte[] storeKey = new byte[32];
         new SecureRandom().nextBytes(storeKey);
         return Map.ofEntries(
-                Map.entry("RAIL8_ENV", "ci"),
+                Map.entry("RAIL8_ENV", "ci"), Map.entry("RAIL8_INSTALLATION", "test"),
                 Map.entry("RAIL8_NODE_ID", "node-jar-it"),
                 Map.entry("RAIL8_ADMIN_PORT", String.valueOf(adminPort)),
                 Map.entry("RAIL8_PEER_PORT", "0"),   // any free port: test JVMs run side by side

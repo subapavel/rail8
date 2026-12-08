@@ -137,6 +137,7 @@ abstract class AdminAccessFixture {
     void serve() throws Exception {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-1");
         env.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
         repos = new GitRepos(tmp.resolve("repos"));
@@ -165,7 +166,7 @@ abstract class AdminAccessFixture {
     }
 
     private AdminServer server(Optional<String> token) {
-        return server(new AdminServer.Config("127.0.0.1", 0, token));
+        return server(new AdminServer.Config("127.0.0.1", 0, token, new AdminServer.Identity("test", "node-1")));
     }
 
     /** A server of {@code config} over the fixture's store, with every route of {@code /admin}; stopped after the test. */

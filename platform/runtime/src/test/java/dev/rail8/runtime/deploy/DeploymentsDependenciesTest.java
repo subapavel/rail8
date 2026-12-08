@@ -113,6 +113,7 @@ class DeploymentsDependenciesTest {
             this.data = data;
             Map<String, String> env = new HashMap<>();
             env.put("RAIL8_ENV", "dev");
+            env.put("RAIL8_INSTALLATION", "test");
             env.put("RAIL8_NODE_ID", id);
             env.put("RAIL8_DATA_DIR", data.toString());
             env.put("RAIL8_STOP_DEADLINE", "PT5S");

@@ -125,6 +125,7 @@ class RestoreIT {
     Map<String, String> env(String nodeId, Path dataDir) {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "ci");   // ci is no deployed environment: a file:// git base and plain-http partners are allowed
+        env.put("RAIL8_INSTALLATION", "test");
         GitRepos.with(env);
         env.put("RAIL8_NODE_ID", nodeId);
         env.put("RAIL8_ADMIN_PORT", "0");

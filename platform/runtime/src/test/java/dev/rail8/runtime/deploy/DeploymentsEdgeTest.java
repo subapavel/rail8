@@ -63,7 +63,7 @@ class DeploymentsEdgeTest {
     }
 
     Deployments deployments(Map<String, Component> components, List<StepFactory> steps) {
-        Map<String, String> env = Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", "node-1", "RAIL8_DATA_DIR", tmp.resolve("data").toString());
+        Map<String, String> env = Map.of("RAIL8_ENV", "dev", "RAIL8_INSTALLATION", "test", "RAIL8_NODE_ID", "node-1", "RAIL8_DATA_DIR", tmp.resolve("data").toString());
         Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), components);
         Deployments d = new Deployments(NodeConfig.from(env), runtime, components, rt.clock(), rt.timer(), steps, List.of(), new InMemoryMessageStore(), new InMemoryDlq(),
                 new InMemoryWorkQueue(rt.clock()), () -> 0L);

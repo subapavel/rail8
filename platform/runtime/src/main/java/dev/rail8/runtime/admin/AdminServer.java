@@ -269,6 +269,12 @@ import org.jspecify.annotations.Nullable;
  * {schemes, steps, languages, services:[{method, path}], command}}]}}, each list of {@code brings} sorted, {@code command} true
  * when it brings a command of the command line, and {@code items} empty without modules.
  *
+ * <p>Every answer of the port, a refusal and {@code /live} among them, carries {@code Rail8-Installation} (the installation's
+ * name), {@code Rail8-Node} (the node's name in the pool) and {@code Rail8-Admin-Contract} ({@link #ADMIN_CONTRACT}). A request
+ * that carries {@code Rail8-Installation} with another name, in any copy of the header, is 421 {@code {error, code:
+ * "other-installation"}} before anything else, its credential and its body unread, the login included; a request that names
+ * none is served as one that names this installation.
+ *
  * <p>Every {@code /admin/**} request goes in one order. First the browser guard: a request that carries an {@code Origin}
  * or a {@code Referer} header, or a {@code Sec-Fetch-Site} other than {@code none}, is 403 {@code {error, code: "browser"}}: what a browser sends,
  * never the CLI. Then {@code POST /admin/sessions}, the login, takes no credential; on a listener that refuses logins
@@ -331,6 +337,18 @@ public final class AdminServer {
 
     /** How long before its {@code notAfter} the listener's certificate is named in the {@code notices} of {@code /health}. */
     static final Duration CERTIFICATE_NOTICE = Duration.ofDays(14);
+
+    /**
+     * The number of the admin API's contract, on every answer as {@value #CONTRACT_HEADER}: raised when a route changes so that an
+     * older caller no longer fits. A node keeps answering the callers of the number before for one release.
+     */
+    public static final int ADMIN_CONTRACT = 1;
+    /** The header of the installation's name: on every answer, and on a request that names the installation it means. */
+    public static final String INSTALLATION_HEADER = "Rail8-Installation";
+    /** The header of the node's name in the pool, on every answer. */
+    public static final String NODE_HEADER = "Rail8-Node";
+    /** The header of {@link #ADMIN_CONTRACT}, on every answer. */
+    public static final String CONTRACT_HEADER = "Rail8-Admin-Contract";
 
     /** The header a caller of the bridge declares its name in, for the audit row; and its length at most. */
     static final String ACTOR = "X-Rail8-Actor";
@@ -398,10 +416,12 @@ public final class AdminServer {
      * @param token the bearer token, empty for none
      * @param tls the certificate the listener serves ({@code RAIL8_ADMIN_TLS_CERT} and {@code RAIL8_ADMIN_TLS_KEY}), empty for plain HTTP
      * @param tlsOff {@code RAIL8_ADMIN_TLS=off}: plain HTTP takes logins, sessions and named tokens on any bind
+     * @param identity the installation and the node every answer names
      */
-    public record Config(String host, int port, Optional<String> token, Optional<ServerCertificate> tls, boolean tlsOff) {
+    public record Config(String host, int port, Optional<String> token, Optional<ServerCertificate> tls, boolean tlsOff, Identity identity) {
         public Config {
             Objects.requireNonNull(host, "host");
+            Objects.requireNonNull(identity, "identity");
             token = token.filter(t -> !t.isBlank());
             Objects.requireNonNull(tls, "tls");
             if (token.isEmpty() && !loopback(host)) {
@@ -414,8 +434,8 @@ public final class AdminServer {
         }
 
         /** Plain HTTP, without {@code RAIL8_ADMIN_TLS=off}. */
-        public Config(String host, int port, Optional<String> token) {
-            this(host, port, token, Optional.empty(), false);
+        public Config(String host, int port, Optional<String> token, Identity identity) {
+            this(host, port, token, Optional.empty(), false, identity);
         }
 
         /** Whether the listener refuses logins, sessions and named tokens: plain HTTP on a host that is not a loopback literal, without off. */
@@ -426,7 +446,8 @@ public final class AdminServer {
         /** The token redacted: a log line never carries it. */
         @Override
         public String toString() {
-            return "Config[host=" + host + ", port=" + port + ", token=" + token.map(t -> "***") + ", tls=" + tls + ", tlsOff=" + tlsOff + "]";
+            return "Config[host=" + host + ", port=" + port + ", token=" + token.map(t -> "***") + ", tls=" + tls + ", tlsOff=" + tlsOff
+                    + ", identity=" + identity + "]";
         }
 
         private static boolean loopback(String host) {
@@ -434,6 +455,29 @@ public final class AdminServer {
                 return InetAddress.ofLiteral(host).isLoopbackAddress();
             } catch (IllegalArgumentException aHostName) {
                 return false;
+            }
+        }
+    }
+
+    /**
+     * Who answers on the admin port: every answer carries the installation as {@code Rail8-Installation}, the node as
+     * {@code Rail8-Node} and the admin contract's number as {@code Rail8-Admin-Contract}.
+     *
+     * @param installation the installation's name, {@code RAIL8_INSTALLATION}: lower-case letters, digits and dashes, a letter or a
+     *                     digit first, at most 63
+     * @param node the node's name in the pool, its node id
+     */
+    public record Identity(String installation, String node) {
+
+        /** The form of an installation's name. */
+        public static final Pattern INSTALLATION = Pattern.compile("[a-z0-9][a-z0-9-]{0,62}");
+
+        public Identity {
+            Objects.requireNonNull(installation, "installation");
+            Objects.requireNonNull(node, "node");
+            if (!INSTALLATION.matcher(installation).matches()) {
+                throw new IllegalArgumentException("the installation's name must be lower-case letters, digits and dashes, a letter or a digit first,"
+                        + " at most 63, was '" + installation + "'");
             }
         }
     }
@@ -869,13 +913,30 @@ public final class AdminServer {
             });
             router = routes;
             HttpServerOptions plain = new HttpServerOptions().setHost(config.host()).setPort(config.port());
-            return vertx.createHttpServer(config.tls().map(c -> c.secure(plain)).orElse(plain)).requestHandler(routes).listen()
+            return vertx.createHttpServer(config.tls().map(c -> c.secure(plain)).orElse(plain)).requestHandler(req -> identified(req, routes)).listen()
                     .map(listening -> server = listening);
         }
 
         @Override
         public Future<?> stop() {
             return server.close();
+        }
+
+        /**
+         * Names the installation, the node and the admin contract on the answer to {@code req}, then refuses a request that names
+         * another installation, 421 {@code other-installation} before its credential, its body or its path is read, or hands it to
+         * {@code routes}. A request that names this installation in each copy of the header, or names none, goes on.
+         */
+        private void identified(HttpServerRequest req, Router routes) {
+            Identity who = config.identity();
+            req.response().headers().set(INSTALLATION_HEADER, who.installation()).set(NODE_HEADER, who.node())
+                    .set(CONTRACT_HEADER, Integer.toString(ADMIN_CONTRACT));
+            if (req.headers().getAll(INSTALLATION_HEADER).stream().allMatch(who.installation()::equals)) {
+                routes.handle(req);
+            } else {
+                answer(req.response(), Json.of(421, error(RefusalCode.OTHER_INSTALLATION, "this node serves another installation, named in "
+                        + INSTALLATION_HEADER + " on this answer", Map.of())));
+            }
         }
 
         /**
@@ -2979,7 +3040,8 @@ public final class AdminServer {
     private record Bytes(MultiMap head, ReadStream<Buffer> bytes, JsonObject gone) implements Reply {
         @Override
         public Future<?> send(HttpServerResponse res) {
-            res.setStatusCode(200).headers().setAll(head);
+            head.names().forEach(name -> res.headers().set(name, head.getAll(name)));   // the headers set before stay
+            res.setStatusCode(200);
             return bytes.pipe().endOnFailure(false).to(res).onFailure(failed -> {
                 if (failed instanceof BlobNotFoundException && !res.headWritten()) {
                     Json.of(404, gone).send(res);

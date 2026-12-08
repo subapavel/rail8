@@ -86,7 +86,7 @@ class AdminServerWorkTest {
     // --- fixture
 
     void start() throws Exception {
-        AdminServer server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), new InMemoryMessageStore(), new InMemoryDlq(),
+        AdminServer server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), new InMemoryMessageStore(), new InMemoryDlq(),
                 rt.blobs(), new AdminServer.HealthProbe(Map.of(), () -> 0L), Optional.empty(), queue);
         port = server.start(vertx).await(10, TimeUnit.SECONDS);
         started.add(server);

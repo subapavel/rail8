@@ -84,7 +84,7 @@ class AdminServerServicesTest {
     @BeforeEach
     void start() throws Exception {
         List<AdminService> services = new AdminSamplePlugin(holds).services(PluginSettings.of(SAMPLE, Map.of()));
-        server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), new InMemoryMessageStore(), new InMemoryDlq(), rt.blobs(),
+        server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), new InMemoryMessageStore(), new InMemoryDlq(), rt.blobs(),
                 new AdminServer.HealthProbe(Map.of(), () -> 0L), new AdminServer.Modules(List.of(), Map.of(SAMPLE, services, OTHER, services), rt.clock()));
         port = server.start(vertx).await(10, TimeUnit.SECONDS);
     }
@@ -368,7 +368,7 @@ class AdminServerServicesTest {
         });
         server.stop().await(10, TimeUnit.SECONDS);
         List<AdminService> services = new AdminSamplePlugin(holds).services(PluginSettings.of(SAMPLE, Map.of()));
-        server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), new InMemoryMessageStore(), new InMemoryDlq(), rt.blobs(),
+        server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), new InMemoryMessageStore(), new InMemoryDlq(), rt.blobs(),
                 new AdminServer.HealthProbe(Map.of(), () -> 0L), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                 new Workers(), WorkSignals.NONE, new AdminServer.Modules(List.of(), Map.of(SAMPLE, services), rt.clock()), held);
         port = server.start(vertx).await(10, TimeUnit.SECONDS);

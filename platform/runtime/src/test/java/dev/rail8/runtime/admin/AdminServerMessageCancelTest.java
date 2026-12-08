@@ -103,6 +103,7 @@ class AdminServerMessageCancelTest {
     void wire() throws Exception {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "dev");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", "node-a");
         env.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
         rt.withComponent(doors);
@@ -112,7 +113,7 @@ class AdminServerMessageCancelTest {
         JsonArray steps = new JsonArray().add(new JsonObject().put("type", "wait").put("name", "wait"));
         shop.endpoint("orders-in", "in", new JsonObject().put("path", "/orders")).flow("orders", "1.0.0", "at-least-once", "orders-in", 65_536, steps);
         OnVirtualThread.call(() -> deployments.deploy("shop", shop.folderIn(tmp.resolve("folders"))));
-        admin = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.empty()), store, dlq, rt.blobs(), new AdminServer.HealthProbe(Map.of(), () -> 0L),
+        admin = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.empty(), new AdminServer.Identity("test", "node-1")), store, dlq, rt.blobs(), new AdminServer.HealthProbe(Map.of(), () -> 0L),
                 Optional.of(deployments), rows, new InMemoryFailedMessages(rows), Optional.empty(), new Workers(), (target, flow) -> announced.add(target + " " + flow));
         port = admin.start(vertx).await(10, TimeUnit.SECONDS);
     }

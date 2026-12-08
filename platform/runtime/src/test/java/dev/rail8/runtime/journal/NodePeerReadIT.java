@@ -88,6 +88,7 @@ class NodePeerReadIT {
     Map<String, String> env(String node) throws Exception {
         Map<String, String> env = new HashMap<>();
         env.put("RAIL8_ENV", "ci");
+        env.put("RAIL8_INSTALLATION", "test");
         env.put("RAIL8_NODE_ID", node);
         env.put("RAIL8_ADMIN_PORT", "0");
         env.put("RAIL8_DATA_DIR", Files.createDirectories(data.resolve(node)).toString());

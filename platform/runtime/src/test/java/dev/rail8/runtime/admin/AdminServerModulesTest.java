@@ -66,7 +66,7 @@ class AdminServerModulesTest {
     }
 
     int start(AdminServer.Modules modules) throws Exception {
-        server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), new InMemoryMessageStore(), new InMemoryDlq(), rt.blobs(),
+        server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), new InMemoryMessageStore(), new InMemoryDlq(), rt.blobs(),
                 new AdminServer.HealthProbe(Map.of(), () -> 0L), modules);
         return server.start(vertx).await(10, TimeUnit.SECONDS);
     }

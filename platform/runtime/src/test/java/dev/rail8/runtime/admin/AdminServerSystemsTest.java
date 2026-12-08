@@ -81,6 +81,7 @@ class AdminServerSystemsTest {
     void wire() {
         Map<String, String> e = new HashMap<>();
         e.put("RAIL8_ENV", "dev");
+        e.put("RAIL8_INSTALLATION", "test");
         e.put("RAIL8_NODE_ID", "node-1");
         e.put("RAIL8_DATA_DIR", tmp.resolve("data").toString());
         Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));
@@ -98,7 +99,7 @@ class AdminServerSystemsTest {
 
     int serve() throws Exception {
         Map<String, Supplier<Future<Health>>> checks = Map.of();
-        AdminServer server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN)), messages, dlq, rt.blobs(),
+        AdminServer server = new AdminServer(new AdminServer.Config("127.0.0.1", 0, Optional.of(TOKEN), new AdminServer.Identity("test", "node-1")), messages, dlq, rt.blobs(),
                 new AdminServer.HealthProbe(checks, () -> 0L), Optional.of(deployments), new InMemoryWorkQueue(rt.clock()), Optional.empty());
         int bound = server.start(vertx).await(10, TimeUnit.SECONDS);
         servers.add(server);
