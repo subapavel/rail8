@@ -160,4 +160,28 @@ class MigrateCommandTest {
         assertEquals(2, ran.exit(), ran.toString());
         assertEquals(List.of("kept.yaml"), List.copyOf(files(config).keySet()));
     }
+
+    @Test
+    void aConfigFolderInsideThePackageIsAUsageError() throws IOException {
+        Path pkg = pkg();
+        Map<String, String> before = files(pkg);
+
+        Ran ran = run("migrate", pkg.toString(), "--config", pkg.resolve("config").toString());
+
+        assertEquals(2, ran.exit(), ran.toString());
+        assertEquals(before, files(pkg), "the package is as it was");
+    }
+
+    @Test
+    void aMappedNameTheImportRefusesIsAProblem() throws IOException {
+        Path pkg = pkg();
+        Path config = work.resolve("config");
+        Path map = Files.writeString(work.resolve("systems.yaml"), "partner-domestic: { name: " + "x".repeat(101) + " }\n");
+
+        Ran ran = run("migrate", pkg.toString(), "--config", config.toString(), "--systems", map.toString());
+
+        assertEquals(1, ran.exit(), ran.toString());
+        assertTrue(ran.out().lines().anyMatch(l -> l.startsWith("problem: ") && l.contains("partner-domestic") && l.contains("100 characters")), ran.toString());
+        assertFalse(Files.exists(config), "no folder of import files");
+    }
 }

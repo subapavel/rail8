@@ -78,6 +78,9 @@ final class Migrate {
 
     /** The folder of the base values beside the environments' folders. */
     static final String BASE = "base";
+
+    /** The longest name of a system or a connection that the configuration's import takes. */
+    static final int NAME_MAX = 100;
     /** The round's interval of a sender whose adapter receives in rounds, when the flow gives no schedule. */
     private static final Map<String, Object> EVERY_10S = Map.of("every", "10s");
     private static final Pattern REFERENCE = Pattern.compile("secret://[a-z0-9][a-z0-9._-]*");
@@ -110,9 +113,11 @@ final class Migrate {
     record Use(String id, String adapter, Optional<String> system, String systemName, Optional<String> connection,
                Map<String, Object> settings, Optional<Object> maxReply, SortedMap<String, Map<String, Object>> values) {}
 
-    /** The folder of {@code --config}: it must not exist or be empty, and its parent must be a folder. */
+    /** The folder of {@code --config}: outside the package, and either new or empty. */
     static Path config(Cli.Options options) throws IOException {
         Path config = Path.of(options.value("--config").orElseThrow(() -> new Cli.Usage("migrate: --config names the folder for the configuration's import files")));
+        if (config.toAbsolutePath().normalize().startsWith(options.dir().toAbsolutePath().normalize()))
+            throw Cli.Usage.missing("migrate: the folder of --config is inside the package, and the configuration's import files belong outside it: " + config);
         if (Files.exists(config)) {
             if (!Files.isDirectory(config)) throw Cli.Usage.missing("migrate: --config names a file, not a folder: " + config);
             try (Stream<Path> held = Files.list(config)) {
@@ -166,6 +171,10 @@ final class Migrate {
             if (!(entry instanceof Map<?, ?> m) || !Set.of("key", "name").containsAll(m.keySet())
                     || m.values().stream().anyMatch(v -> !(v instanceof String))) {
                 problems.add("the map of systems names the endpoint '" + id + "' with something other than a key and a name, each a text");
+                return;
+            }
+            if (m.get("name") instanceof String name && (name.isBlank() || name.length() > NAME_MAX)) {
+                problems.add("the map of systems gives the endpoint '" + id + "' a name that is empty or longer than " + NAME_MAX + " characters");
                 return;
             }
             map.put(String.valueOf(id), new Mapped(Optional.ofNullable((String) m.get("key")), Optional.ofNullable((String) m.get("name"))));
