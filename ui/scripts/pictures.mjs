@@ -121,8 +121,8 @@ const quick = (text) => async (page) => {
 };
 /** Opens the first artifact Quick open finds by `text`. */
 const found = (text) => [quick(text), (page) => page.keyboard.press('Enter')];
-/** Opens the screen `name` from the breadcrumb of the shown tab. */
-const crumb = (name) => (page) => shown(page).getByRole('navigation', { name: 'Breadcrumb' }).getByText(name, { exact: true }).click();
+/** Opens the screen `name` from the header's breadcrumb, which is the shown tab's. */
+const crumb = (name) => (page) => page.getByRole('navigation', { name: 'Breadcrumb' }).getByText(name, { exact: true }).click();
 /** Opens the folder `name`, which is no package and which Packages does not list, from the breadcrumb of its mapping `mapping`. */
 const folder = (name, mapping) => [...found(mapping), crumb(name)];
 /** Opens the page again over a working folder that holds nothing. */
