@@ -17,6 +17,7 @@ import dev.rail8.api.StepConfig;
 import dev.rail8.api.StepFactory;
 import dev.rail8.api.StepResources;
 import dev.rail8.api.Timer;
+import dev.rail8.api.adapter.RetryCondition;
 import dev.rail8.api.plugin.ComponentContext;
 import dev.rail8.api.plugin.HttpIngress;
 import dev.rail8.components.http.HttpAdapter;
@@ -436,7 +437,9 @@ class PartnerFailureParkIT {
         int polled = node.pollDrivingRetries();
 
         assertParkedByTheIngress(node, id, polled);
-        assertTrue(node.http.failures.stream().allMatch(f -> String.valueOf(f.getMessage()).contains("Connection refused")),
+        assertTrue(node.http.failures.stream().allMatch(f -> f.getCause() instanceof RetryCondition.Met met
+                        && met.condition().equals("connection")
+                        && f.getCause().getCause() != null && String.valueOf(f.getCause().getCause().getMessage()).contains("Connection refused")),
                 "fixture: every send was refused at the connection: " + node.http.describe());
     }
 
