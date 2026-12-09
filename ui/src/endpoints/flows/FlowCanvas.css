@@ -25,6 +25,9 @@
 .flow-map .react-flow__handle { width: 5px; height: 5px; }
 .flow-map .react-flow__handle[data-handleid="side"],
 .flow-map .react-flow__handle[data-handleid="delivery"],
+.flow-map .react-flow__handle[data-handleid="delivery-before"],
+.flow-map .react-flow__handle[data-handleid="delivered"],
+.flow-join > .react-flow__handle,
 .flow-boundary:not(.folded) > .react-flow__handle,
 .flow-inner-frame > .react-flow__handle { opacity: 0; }
 .flow-boundary, .flow-inner-frame {
@@ -78,6 +81,7 @@
 /* the point an empty way's straight edge passes through: the wire, drawn on between its two handles */
 .flow-pass { position: relative; width: 100%; height: 100%; }
 .flow-pass::before { content: ''; position: absolute; top: 50%; left: 0; right: 0; border-top: 1.6px solid var(--flow-wire); transform: translateY(-50%); }
+.flow-join { width: 100%; height: 100%; border-radius: 50%; background: var(--flow-wire); }
 .flow-pass.vertical::before { top: 0; bottom: 0; left: 50%; right: auto; border-top: 0; border-left: 1.6px solid var(--flow-wire); transform: translateX(-50%); }
 .flow-station .flow-tile {
   pointer-events: auto;
@@ -152,6 +156,7 @@
 .flow-connection-actions .marked { border-color: var(--ant-color-primary); color: var(--ant-color-primary); }
 .flow-branch-label { position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); max-width: 152px; padding: 1px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--flow-paper); font-size: 10px; color: var(--ant-color-text-secondary); }
 .flow-connection-actions.vertical .flow-branch-label { left: calc(100% + 3px); bottom: 50%; transform: translateY(50%); }
+.flow-connection-actions.at-end:not(.vertical) .flow-branch-label { left: auto; right: 0; transform: none; max-width: 120px; }
 .flow-camera { padding: 3px; border: 1px solid var(--ant-color-border); border-radius: 7px; background: var(--ant-color-bg-container); box-shadow: var(--ant-box-shadow-tertiary); }
 .flow-camera .ant-space-compact { align-items: center; }
 .flow-camera .ant-space-compact > span { min-width: 34px; text-align: center; color: var(--ant-color-text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }

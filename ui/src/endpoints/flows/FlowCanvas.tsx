@@ -52,19 +52,27 @@ type Station = Node<{
 }, 'station'>;
 type Frame = Node<{
   title: string; description: string; count: number; folded: boolean; vertical: boolean; size: Size; minimum: Size;
+  /** How far from the frame's left edge its title and description may reach. */
+  heading?: number;
   toggle: () => void; inspect?: () => void; resize: (size: Size) => void;
   /** Reports the height a folded frame needs for its title and description. */
   fit: (height: number) => void;
 }, 'frame'>;
 type CanvasNode = Station | Frame;
 
-function Handles({ vertical, entry }: { vertical: boolean; entry?: Point }) {
+/**
+ * The handles of a node; a step's side line, to a process or where it ends a message, runs clear of its name (`named`):
+ * from below the name, or level with the step's lower edge when the name stands beside it.
+ */
+function Handles({ vertical, entry, named }: { vertical: boolean; entry?: Point; named?: boolean }) {
   return <>
     <Handle type="target" position={vertical ? Position.Top : Position.Left} isConnectable={false} />
     <Handle type="source" position={vertical ? Position.Bottom : Position.Right} isConnectable={false}
       style={entry && { left: entry.x, top: entry.y, transform: 'translate(-50%, -50%)' }} />
-    <Handle id="side" type="target" position={vertical ? Position.Left : Position.Top} isConnectable={false} />
-    <Handle id="side" type="source" position={vertical ? Position.Right : Position.Bottom} isConnectable={false} />
+    <Handle id="side" type="target" position={vertical ? Position.Left : Position.Top} isConnectable={false}
+      style={named && vertical ? { top: '100%' } : undefined} />
+    <Handle id="side" type="source" position={vertical ? Position.Right : Position.Bottom} isConnectable={false}
+      style={named ? vertical ? { top: '100%' } : { bottom: -CAPTION.horizontal } : undefined} />
   </>;
 }
 
@@ -84,7 +92,8 @@ const FrameNode = memo(function FrameNode({ data }: NodeProps<Frame>) {
   }, [folded, fit]);
   return <section className={`flow-boundary${folded ? ' folded' : ''}`} aria-label={t('flows.canvas.frame', { title })}>
     <Handles vertical={data.vertical} />
-    <header ref={header} className={['flow-boundary-header', 'nodrag', 'nopan'].join(' ')}>
+    <header ref={header} className={['flow-boundary-header', 'nodrag', 'nopan'].join(' ')}
+      style={data.heading === undefined ? undefined : { paddingRight: size.width - data.heading }}>
       <Button size="small" type="text" aria-label={t(folded ? 'flows.canvas.expand' : 'flows.canvas.collapse')} aria-expanded={!folded}
         icon={folded ? <RightOutlined /> : <DownOutlined />} onClick={data.toggle} />
       <div>
@@ -126,15 +135,21 @@ const StationNode = memo(function StationNode({ data }: NodeProps<Station>) {
     {change === 'added' && <PlusCircleOutlined className="added" title={t('flows.change.status', { status: 'added' })} />}
     {change === 'changed' && <EditOutlined className="changed" title={t('flows.change.status', { status: 'changed' })} />}
   </span>;
-  // the point an empty way's straight edge passes through: the wire drawn on through it, no tile
+  // the line of an empty way: the wire drawn on between its two handles, no tile; and the point the ways join at
   if (original.kind === 'pass') return <div className={`flow-pass${vertical ? ' vertical' : ''}`}><Handles vertical={vertical} /></div>;
+  if (original.kind === 'join') return <div className="flow-join"><Handles vertical={vertical} /></div>;
   if (item.role === 'group') return <div className="flow-inner-frame"><Handles vertical={vertical} entry={item.entry} />
     {original.kind === 'lane' ? <Button type="text" size="small" onClick={select}>{item.label}</Button> : <span>{item.label}</span>}
   </div>;
+  // a send's line to its receiver leaves straight across the line of the flow: after it from beyond the step's name,
+  // before it from the step's other side; a receiver before the frame takes the line on its far side
+  const sends = !system && (original.type === 'to' || original.kind === 'destination');
   return <div className={`flow-station ${vertical ? 'vertical' : ''}`}>
-    <Handles vertical={vertical} />
-    {!system && (original.type === 'to' || original.kind === 'destination') && <Handle id="delivery" type="source"
-      position={vertical ? Position.Bottom : Position.Right} style={vertical ? { left: '74%' } : { top: '74%' }} isConnectable={false} />}
+    <Handles vertical={vertical} named={!system} />
+    {sends && <Handle id="delivery" type="source" position={vertical ? Position.Right : Position.Bottom}
+      style={vertical ? { right: -CAPTION.vertical } : { bottom: -CAPTION.horizontal }} isConnectable={false} />}
+    {sends && <Handle id="delivery-before" type="source" position={vertical ? Position.Left : Position.Top} isConnectable={false} />}
+    {item.role === 'receiver' && <Handle id="delivered" type="target" position={vertical ? Position.Right : Position.Bottom} isConnectable={false} />}
     {system ? <Button className={`flow-participant ${item.role}`} onClick={data.selectLine ?? select} aria-label={t('flows.canvas.inspect', { label: item.label })} aria-pressed={active}>
       <span>{item.role === 'sender' ? <ImportOutlined /> : <ApiOutlined />}{t(item.role === 'sender' ? 'flows.canvas.sender' : 'flows.canvas.receiver')}</span>
       <strong title={item.label}>{item.label}</strong>
@@ -165,7 +180,7 @@ function LineLabel({ line, edge, place }: { line: NonNullable<Action['data']>['l
   const error = problems.some(p => !p.warning);
   const waits = edge.waits === undefined ? undefined : t(edge.waits ? 'flows.view.waits' : 'flows.view.handsOver');
   const marked = problems.length === 0 ? [] : [error ? 'error' : 'warning'];
-  return <Button size="small" className={['flow-line-label', 'nodrag', 'nopan', ...marked].join(' ')}
+  return <Button size="small" className={['flow-line-label', 'nodrag', 'nopan', ...marked].join(' ')} data-edge={edge.id}
     style={{ transform: place }} aria-pressed={active}
     aria-label={t(node.kind === 'from' ? 'flows.canvas.line.sender' : 'flows.canvas.line.receiver', { adapter })}
     title={[adapter, waits].filter(Boolean).join('\n')} onClick={select}>
@@ -183,12 +198,10 @@ const ActionEdge = memo(function ActionEdge(props: EdgeProps<Action>) {
   // The shared turn toward the participants lies beyond the frame, clear of the steps.
   // The reply of a send that waits for one runs back beside it, the same path moved by `shift` across each of its
   // segments, so that it starts at the step and ends at the system's box.
-  const delivery = (shift: number) => {
-    const outside = edge.deliverySide! + 36;
-    return vertical
-      ? `M${sourceX + shift},${sourceY} V${sourceY + 42 - shift} H${outside + shift} V${targetY - shift} H${targetX}`
-      : `M${sourceX},${sourceY + shift} H${sourceX + 42 - shift} V${outside + shift} H${targetX - shift} V${targetY}`;
-  };
+  const outside = edge.deliverySide === undefined ? 0 : edge.deliverySide + (edge.deliveryBefore ? -36 : 36);
+  const delivery = (shift: number) => vertical
+    ? `M${sourceX},${sourceY + shift} H${outside} V${targetY + shift} H${targetX}`
+    : `M${sourceX + shift},${sourceY} V${outside} H${targetX + shift} V${targetY}`;
   let [path, x, y] = getBezierPath(props);
   const across = vertical ? { x: REPLY_GAP, y: 0 } : { x: 0, y: REPLY_GAP };
   let reply = edge.waits ? getBezierPath({ ...props, sourceX: sourceX + across.x, sourceY: sourceY + across.y, targetX: targetX + across.x, targetY: targetY + across.y })[0] : undefined;
@@ -200,12 +213,17 @@ const ActionEdge = memo(function ActionEdge(props: EdgeProps<Action>) {
   if (edge.deliverySide !== undefined) {
     path = delivery(0);
     if (edge.waits) reply = delivery(REPLY_GAP);
-    x = vertical ? (edge.deliverySide + 36 + targetX) / 2 : targetX;
-    y = vertical ? targetY : (edge.deliverySide + 36 + targetY) / 2;
+    x = vertical ? (outside + targetX) / 2 : targetX;
+    y = vertical ? targetY : (outside + targetY) / 2;
     labelAt = vertical
-      ? `translate(-50%, -50%) translate(${edge.deliverySide + 36}px, ${(sourceY + 42 + targetY) / 2}px)`
-      : `translate(0, -100%) translate(${targetX + 6}px, ${targetY - 14}px)`;
+      ? `translate(${edge.deliveryBefore ? '-100%' : '0'}, -100%) translate(${targetX + (edge.deliveryBefore ? -14 : 14)}px, ${targetY - 6}px)`
+      : `translate(0, ${edge.deliveryBefore ? '0' : '-100%'}) translate(${targetX + 6}px, ${targetY + (edge.deliveryBefore ? 14 : -14)}px)`;
   }
+  // a way's label and buttons stand at the end of its line, in the way's own row, clear of the other ways leaving the router
+  const atEnd = edge.kind === 'choice';
+  const actionsAt = atEnd
+    ? vertical ? `translate(-50%, -100%) translate(${targetX}px, ${targetY - 8}px)` : `translate(-100%, -50%) translate(${targetX - 8}px, ${targetY}px)`
+    : `translate(-50%, -50%) translate(${x}px, ${y}px)`;
   const actionLabel = t('flows.canvas.actions', { label: target.label });
   const markerTitle = t(starts && ends ? 'flows.canvas.marked.both' : starts ? 'flows.canvas.marked.start' : 'flows.canvas.marked.end', { label: target.label });
   const items: MenuProps['items'] = [
@@ -221,8 +239,8 @@ const ActionEdge = memo(function ActionEdge(props: EdgeProps<Action>) {
     {reply !== undefined && <BaseEdge className="flow-reply" path={reply} markerStart={props.markerStart} />}
     <EdgeLabelRenderer>
       {line && <LineLabel line={line} edge={edge} place={labelAt} />}
-      <div className={`flow-connection-actions nodrag nopan${vertical ? ' vertical' : ''}`}
-        style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>
+      <div className={['flow-connection-actions', 'nodrag', 'nopan', ...(vertical ? ['vertical'] : []), ...(atEnd ? ['at-end'] : [])].join(' ')} data-edge={props.id}
+        style={{ transform: actionsAt }}>
         {edge.label && <span className="flow-branch-label" title={edge.label}>{edge.label}</span>}
         {insert && edge.insertAt && <Button size="small" shape="circle" aria-label={t('flows.canvas.addAt', { place })}
           title={t('flows.canvas.insert')} icon={<PlusOutlined />} onClick={insert} />}
@@ -241,6 +259,8 @@ const edgeTypes = { action: ActionEdge };
 const arrow = { type: MarkerType.ArrowClosed, width: 13, height: 13, color: 'var(--flow-wire)' };
 /** How far beside the line to a receiver its reply runs back. */
 const REPLY_GAP = 7;
+/** How far beyond a step a send's line to its receiver starts, past the step's name: below it, or right of it when vertical. */
+const CAPTION = { horizontal: 40, vertical: 118 };
 const dashes: Partial<Record<FlowEdge['kind'], string>> = { process: '6 4', ends: '2 4' };
 
 function Camera({ fit, manual }: { fit: () => void; manual: () => void }) {
@@ -310,7 +330,7 @@ export function FlowCanvas({ view, selected, onSelect, onSelectLine, onInsert, o
     const steps = view.nodes.filter(n => n.kind === 'step');
     const owner = new Map(view.problems.map(p => [p, steps.reduce<FlowNode | undefined>((inner, n) =>
       holds(n, p) && (inner === undefined || n.path.length > inner.path.length) ? n : inner, undefined)]));
-    return new Map(view.nodes.map(n => [n.id, n.kind === 'lane' || n.kind === 'group' || n.kind === 'end' || n.kind === 'pass' ? [] :
+    return new Map(view.nodes.map(n => [n.id, n.kind === 'lane' || n.kind === 'group' || n.kind === 'end' || n.kind === 'pass' || n.kind === 'join' ? [] :
       view.problems.filter(p => holds(n, p) && (n.kind !== 'step' || owner.get(p) === n) && !onLine(n, p)
         && !(n.kind === 'step' && p.path.length > n.path.length + 1 && p.path[n.path.length] === 'endpoints'))]));
   }, [view]);
@@ -320,6 +340,7 @@ export function FlowCanvas({ view, selected, onSelect, onSelectLine, onInsert, o
       id: item.id, type: 'frame', position: { x: 0, y: 0 }, width: item.width, height: item.height, draggable: false, zIndex: 0,
       data: { title: title ?? flowTitle(view.settings?.values.title) ?? t('flows.untitled'), description: description ?? String(view.settings?.values.description ?? ''),
         count: view.nodes.filter(n => n.kind === 'step').length, size: item, minimum: graph.minimum, vertical, folded,
+        ...(item.heading === undefined ? {} : { heading: item.heading }),
         toggle: () => { manual.current = false; setFoldedAt(folded ? null : inspectSequence); }, inspect: onFlowSelect,
         resize: ({ width, height }) => { manual.current = true; setSizes(old => ({ ...old, [axis]: { width, height } })); },
         fit: setFoldedHeight,
@@ -367,9 +388,10 @@ export function FlowCanvas({ view, selected, onSelect, onSelectLine, onInsert, o
         ...previous, structure, [boundary]: previous?.[boundary] === edge.id ? undefined : edge.id,
       })) : undefined;
       return {
-        id: edge.id, source: edge.source, target: edge.target, type: 'action', ...(original?.kind === 'pass' ? {} : { markerEnd: arrow }), ...(edge.waits ? { markerStart: arrow } : {}), zIndex: 1,
-        sourceHandle: edge.deliverySide !== undefined ? 'delivery' : side ? 'side' : undefined,
-        targetHandle: side || edge.deliverySide !== undefined ? 'side' : undefined,
+        id: edge.id, source: edge.source, target: edge.target, type: 'action',
+        ...(original?.kind === 'pass' || original?.kind === 'join' ? {} : { markerEnd: arrow }), ...(edge.waits ? { markerStart: arrow } : {}), zIndex: 1,
+        sourceHandle: edge.deliverySide !== undefined ? edge.deliveryBefore ? 'delivery-before' : 'delivery' : side ? 'side' : undefined,
+        targetHandle: edge.deliveryBefore ? 'delivered' : side || edge.deliverySide !== undefined ? 'side' : undefined,
         style: { strokeDasharray: dashes[edge.kind] },
         data: { edge, target, vertical, insert, ...(insert && at ? { place: insertPlace(view, at, texts) } : {}), remove,
           starts: start?.id === edge.id, ends: end?.id === edge.id, mark,

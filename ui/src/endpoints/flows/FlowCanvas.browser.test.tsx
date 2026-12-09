@@ -1,6 +1,6 @@
 import { ReactFlowProvider } from '@xyflow/react';
 import { createRoot } from 'react-dom/client';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { Rail8Theme } from '../../theme';
 import { FlowCanvas } from './FlowCanvas';
@@ -9,6 +9,7 @@ import { view } from './view';
 import { chooseLanguage, textsIn } from '../../language';
 import { opened } from '../../motion-test';
 import { HTTP_RETRY_ON } from '../fake/forms';
+import { BY_CURRENCY, BY_PARTNER, BY_REGION } from '../../../scripts/pictures/flows';
 
 const en = textsIn('en');
 
@@ -459,14 +460,82 @@ steps:
     const station = (name: string) => [...host.querySelectorAll('.flow-station')].find(s => s.textContent?.includes(name))!;
     expect(station('Local partner').querySelector('.flow-station-marks .error, .flow-station-marks .warning')).not.toBeNull();
     expect(station('By currency').querySelector('.flow-station-marks .error, .flow-station-marks .warning')).toBeNull();
-    // the line through the empty way has its arrow at its end only, not where it passes the point
-    const into = [...host.querySelectorAll('.react-flow__edge')].filter(e => e.getAttribute('data-id')?.endsWith('#pass'));
-    expect(into.length).toBe(1);
-    expect(into[0]!.querySelector('[marker-end]')).toBeNull();
+    // the ways meet at one point, and only the line from it to the next step has an arrow
+    expect(host.querySelectorAll('.flow-join').length).toBe(1);
+    const into = (end: string) => [...host.querySelectorAll('.react-flow__edge')].filter(e => e.getAttribute('data-id')?.endsWith(end));
+    expect(into('#pass').length).toBe(1);
+    expect(into('#join').length).toBe(2);
+    for (const line of [...into('#pass'), ...into('#join')]) expect(line.querySelector('[marker-end]')).toBeNull();
+    expect(into('->/steps/1')[0]!.querySelector('[marker-end]')).not.toBeNull();
     await page.getByRole('button', { name: 'Add a step: First step of the branch Otherwise', exact: true }).click();
     expect(insert).toHaveBeenCalledWith(['steps', 0, 'otherwise', 'steps', 0]);
   } finally {
     root.unmount();
     host.remove();
+  }
+});
+
+describe('the picture of a router with ways', () => {
+  const context = { endpoints: [], flows: [], steps: [{ type: 'mapping', configSchema: {} }] };
+  // what a reader reads on the canvas: the tiles, their names, the systems, the ways' labels, the buttons on the lines and
+  // the flow's title and description
+  const read = '.flow-tile, .flow-caption, .flow-participant, .flow-branch-label, .flow-connection-actions .ant-btn, .flow-line-label, '
+    + '.flow-boundary-title > *, .flow-boundary-header p';
+  // the box of what an element shows: the description's text, not the whole line it may take
+  const shown = (el: Element) => {
+    const box = el.getBoundingClientRect();
+    if (el.tagName !== 'P') return box;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const text = range.getBoundingClientRect();
+    return new DOMRect(box.left, box.top, Math.min(box.right, text.right) - box.left, box.height);
+  };
+  const name = (el: Element) => `${el.className.toString().split(' ')[0]} "${el.getAttribute('aria-label') ?? el.textContent ?? ''}"`;
+
+  for (const [title, text] of [['By currency', BY_CURRENCY], ['By region', BY_REGION], ['By size', BY_PARTNER]] as const) {
+    for (const direction of ['horizontal', 'vertical'] as const) {
+      it(`lays nothing a reader reads over anything else: ${title}, ${direction}`, async () => {
+        const host = document.createElement('div');
+        Object.assign(host.style, { width: '1400px', height: '900px' });
+        document.body.append(host);
+        const root = createRoot(host);
+        try {
+          root.render(<ReactFlowProvider><FlowCanvas view={view(text, context, en)} selected={null} onSelect={vi.fn()} onInsert={vi.fn()} direction={direction} /></ReactFlowProvider>);
+          await expect.element(page.getByRole('button', { name: `Inspect ${title}` })).toBeVisible();
+          const boxes = [...host.querySelectorAll(read)].map(el => ({ el, box: shown(el) })).filter(({ box }) => box.width > 0 && box.height > 0);
+          const over: string[] = [];
+          boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => {
+            const wide = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+            const high = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+            if (wide > 0.5 && high > 0.5) over.push(`${name(a.el)} over ${name(b.el)}`);
+          }));
+          // the lines, as points every 3 px on the screen; a line may touch only its own label and buttons
+          const lines = [...host.querySelectorAll('.react-flow__edge')].flatMap(g => [...g.querySelectorAll<SVGPathElement>('path.react-flow__edge-path')].map(path => {
+            const screen = path.getScreenCTM()!;
+            const length = path.getTotalLength();
+            const points = Array.from({ length: Math.floor(length / 3) + 1 }, (_, i) => new DOMPoint(path.getPointAtLength(i * 3).x, path.getPointAtLength(i * 3).y).matrixTransform(screen));
+            return { id: g.getAttribute('data-id') ?? '', points };
+          }));
+          const inside = (p: DOMPoint, box: DOMRect, margin: number) => p.x > box.left + margin && p.x < box.right - margin && p.y > box.top + margin && p.y < box.bottom - margin;
+          for (const line of lines) {
+            for (const { el, box } of boxes) {
+              if (el.closest('[data-edge]')?.getAttribute('data-edge') === line.id) continue;
+              if (line.points.some(p => inside(p, box, 2))) over.push(`the line ${line.id} through ${name(el)}`);
+            }
+          }
+          // two lines cross, but never run together: away from where they start and end, no stretch of one lies on the other
+          const near = (p: DOMPoint, q: DOMPoint, d: number) => Math.abs(p.x - q.x) < d && Math.abs(p.y - q.y) < d;
+          lines.forEach((a, i) => lines.slice(i + 1).forEach(b => {
+            const ends = [a.points[0]!, a.points.at(-1)!, b.points[0]!, b.points.at(-1)!];
+            const shared = a.points.filter(p => !ends.some(e => near(p, e, 40)) && b.points.some(q => near(p, q, 1.5)));
+            if (shared.length >= 3) over.push(`the line ${a.id} along ${b.id}`);
+          }));
+          expect(over).toEqual([]);
+        } finally {
+          root.unmount();
+          host.remove();
+        }
+      });
+    }
   }
 });
