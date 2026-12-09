@@ -294,12 +294,15 @@ class DeploymentsHeldInputTest {
                 .flow(flow, version, "sync", "hook", 4096, PackageDraft.toPartner())));
     }
 
-    /** Lets the barriers and claims due now run, then one tick period; waits until each open node ticked once more. */
+    /**
+     * Lets the barriers and claims due now run, then one tick period; waits until each open node ticked once more. A generation
+     * that starts claiming has its node tick at once, so that tick may be the one.
+     */
     void tick(Node... of) {
-        rt.clock().advance(Duration.ZERO);
-        rt.clock().advance(Duration.ZERO);
         int[] before = new int[of.length];
         for (int i = 0; i < of.length; i++) before[i] = of[i].inputs.ticks.size();
+        rt.clock().advance(Duration.ZERO);
+        rt.clock().advance(Duration.ZERO);
         rt.clock().advance(Deployments.HOLDING_TICK);
         for (int i = 0; i < of.length; i++) {
             int k = i;
@@ -322,16 +325,27 @@ class DeploymentsHeldInputTest {
         return !t.isEmpty() && t.getLast().startsWith("claims [" + PLACE + "]");
     }
 
-    /** Whether the last tick of {@code n} granted it the place. */
-    static boolean granted(Node n) {
-        List<String> t = n.inputs.ticks;
-        return !t.isEmpty() && t.getLast().endsWith("granted [" + PLACE + "]");
+    /**
+     * Whether a tick of {@code n} from now on granted it the place. A generation that starts claiming has its node tick at once,
+     * so ticks of the period may follow that grant, leaving the place it holds out.
+     */
+    static BooleanSupplier granted(Node n) {
+        int from = n.inputs.ticks.size();
+        return () -> {
+            List<String> t = List.copyOf(n.inputs.ticks);
+            return t.subList(Math.min(from, t.size()), t.size()).stream().anyMatch(tick -> tick.endsWith("granted [" + PLACE + "]"));
+        };
     }
 
-    /** Ticks until {@code n} runs one live consumer of {@code flow}: once a tick granted it the place, waits for that consumer. */
+    /**
+     * Ticks until {@code n} runs one live consumer of {@code flow}: once a tick granted it the place, or the grant of a tick before
+     * this call built that consumer, waits for that consumer.
+     */
     Doors.Door runs(Node n, String flow, Node... ticking) {
-        tickUntil(() -> granted(n), ticking);
-        assertTrue(granted(n), n.id + " was granted the place: " + n.inputs.ticks);
+        BooleanSupplier granted = granted(n);
+        BooleanSupplier done = () -> granted.getAsBoolean() || n.live(flow).size() == 1;
+        tickUntil(done, ticking);
+        assertTrue(done.getAsBoolean(), n.id + " was granted the place: " + n.inputs.ticks);
         until(() -> n.live(flow).size() == 1, n.id + " runs one consumer of " + flow + ": " + n.doors.events());
         return n.live(flow).getFirst();
     }
@@ -346,7 +360,9 @@ class DeploymentsHeldInputTest {
 
     /** Ticks until a tick grants one of {@code a} and {@code b} the place and it runs {@code flow}; then, at each of a few more ticks, still only that one. */
     void onlyOneRunsAgain(Node a, Node b, String flow) {
-        tickUntil(() -> granted(a) || granted(b), a, b);
+        BooleanSupplier grantedA = granted(a);
+        BooleanSupplier grantedB = granted(b);
+        tickUntil(() -> grantedA.getAsBoolean() || grantedB.getAsBoolean(), a, b);
         until(() -> a.live(flow).size() + b.live(flow).size() == 1, "one node runs " + flow + " again: a " + a.inputs.ticks + " " + a.doors.events()
                 + ", b " + b.inputs.ticks + " " + b.doors.events());
         for (int i = 0; i < 5; i++) {
@@ -422,8 +438,9 @@ class DeploymentsHeldInputTest {
         Promise<Void> late = Promise.promise();
         a.inputs.holdNextClaim.set(late);
         a.deploy(shop("1.0.0", "feed"));
-        tickUntil(() -> granted(a), a);
-        assertTrue(granted(a), "the store granted the place: " + a.inputs.ticks);
+        BooleanSupplier granted = granted(a);
+        tickUntil(granted, a);
+        assertTrue(granted.getAsBoolean(), "the store granted the place: " + a.inputs.ticks);
 
         a.nanos.addAndGet(NODE_LEASE.dividedBy(2).toNanos());
         late.complete();
@@ -461,7 +478,7 @@ class DeploymentsHeldInputTest {
         Node b = new Node("node-b");
         Doors.Gate hung = a.doors.holdStartOf("shop/feed");
         a.deploy(shop("1.0.0", "feed"));
-        tickUntil(() -> granted(a), a);
+        tickUntil(granted(a), a);
         until(() -> !a.built("shop/feed").isEmpty(), "a was granted the place and calls the start: " + a.inputs.ticks);
         Doors.Door stuck = a.built("shop/feed").getFirst();
         b.deploy(shop("1.0.0", "feed"));
