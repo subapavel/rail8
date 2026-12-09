@@ -77,17 +77,34 @@ class StepChainsTest {
     }
 
     @Test
-    void theDocumentOfAFlowWithWaysHasAChainForEachStepAndAFlowWithoutWaysTheSameAsBefore() {
+    void theDocumentOfAFlowWithWaysHasAChainForEachStepAndEachWayAndAFlowWithoutWaysTheSameAsBefore() {
         JsonObject router = new JsonObject().put("name", "R").put("type", "route");
         JsonObject xslt = new JsonObject().putNull("name").put("type", "xslt");
+        JsonObject unnamed = new JsonObject().putNull("name").put("way", "when").put("when", "cur = 'x' and 1");
+        JsonObject domestic = new JsonObject().put("name", "Domestic").put("way", "when");
+        JsonObject otherwise = new JsonObject().putNull("name").put("way", "otherwise");
         assertEquals(new JsonObject()
                 .put("a00001", new JsonArray().add(xslt))
                 .put("c00001/b00001", new JsonArray().add(new JsonObject().putNull("name").put("type", "process").put("process", "p")).add(new JsonObject().put("name", "Map").put("type", "xslt")))
                 .put("r00001", new JsonArray().add(router))
-                .put("a00002", new JsonArray().add(router).add(new JsonObject().putNull("name").put("way", "when").put("when", "cur = 'x' and 1")).add(xslt))
-                .put("a00003", new JsonArray().add(router).add(new JsonObject().put("name", "Domestic").put("way", "when")).add(xslt))
-                .put("a00004", new JsonArray().add(router).add(new JsonObject().putNull("name").put("way", "otherwise")).add(xslt)),
-                StepLabels.of(WAYS, "c1").labels());
+                .put("w00001", new JsonArray().add(router).add(unnamed))
+                .put("a00002", new JsonArray().add(router).add(unnamed).add(xslt))
+                .put("w00002", new JsonArray().add(router).add(domestic))
+                .put("a00003", new JsonArray().add(router).add(domestic).add(xslt))
+                .put("w00003", new JsonArray().add(router).add(otherwise))
+                .put("a00004", new JsonArray().add(router).add(otherwise).add(xslt)),
+                StepLabels.of(WAYS, "c1").labels(), "each way's path names the router and the way: the chain its decision's row is read by");
+
+        FlowDefinition called = flow(List.of(step("c00001", "process", "process", "p"), step("c00002", "process", "name", "Again", "process", "p")),
+                Map.of("p", Map.of("steps", List.of(step("r00001", "route", "routes", List.of(Map.of("id", "w00001", "name", "A", "when", "x", "steps", List.of())))))));
+        JsonObject route = new JsonObject().putNull("name").put("type", "route");
+        JsonObject a = new JsonObject().put("name", "A").put("way", "when");
+        assertEquals(new JsonObject()
+                .put("c00001/r00001", new JsonArray().add(new JsonObject().putNull("name").put("type", "process").put("process", "p")).add(route))
+                .put("c00001/w00001", new JsonArray().add(new JsonObject().putNull("name").put("type", "process").put("process", "p")).add(route).add(a))
+                .put("c00002/r00001", new JsonArray().add(new JsonObject().put("name", "Again").put("type", "process").put("process", "p")).add(route))
+                .put("c00002/w00001", new JsonArray().add(new JsonObject().put("name", "Again").put("type", "process").put("process", "p")).add(route).add(a)),
+                StepLabels.of(called, "c1").labels(), "a router in a process called twice: a way path under each call");
 
         FlowDefinition plain = flow(List.of(step("a00001", "xslt", "name", "Map", "stylesheet", "x.xsl"), step("c00001", "process", "process", "p")),
                 Map.of("p", Map.of("steps", List.of(step("b00001", "to", "endpoint", "out")))));

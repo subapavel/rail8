@@ -31,6 +31,7 @@ class SequentialIntakeContractTest extends IntakeContract {
         InMemoryMessageStore store = new InMemoryMessageStore();
         InMemoryWorkQueue queue = new InMemoryWorkQueue(rt.clock());
         Workers workers = new Workers();
+        dev.rail8.core.dlq.InMemoryDlq dlq = new dev.rail8.core.dlq.InMemoryDlq();
         SequentialIntake intake = new SequentialIntake(store, queue, workers, "node-1");   // P2-16a: the node's registry and id
         return new World() {
             @Override public Intake intake() { return intake; }
@@ -50,6 +51,10 @@ class SequentialIntakeContractTest extends IntakeContract {
             @Override public MessageStore messages() { return store; }
 
             @Override public WorkQueue queue() { return queue; }
+
+            @Override public dev.rail8.core.dlq.Dlq dlq() { return dlq; }
+
+            @Override public void advance(java.time.Duration by) { rt.clock().advance(by); }
 
             @Override public String node() { return "node-1"; }
 

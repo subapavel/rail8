@@ -6,6 +6,8 @@ import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
+
 /**
  * A step's labels on the admin API's wire: its chain, from the outermost call of a local process to the step. Each element is
  * {@code {"name": <name or null>, "type": <step type>}}, and a call's element also has {@code "process": <key>}. A way of a
@@ -21,8 +23,13 @@ public final class StepChains {
 
     /** {@code step}'s chain. */
     public static JsonArray of(StepConfig step) {
+        return of(step.labels());
+    }
+
+    /** The chain of {@code labels}, from the outermost call: a step's, or a router's way's ({@link FlowDefinition.Way#labels()}). */
+    public static JsonArray of(List<StepConfig.Label> labels) {
         JsonArray chain = new JsonArray();
-        for (StepConfig.Label label : step.labels()) {
+        for (StepConfig.Label label : labels) {
             JsonObject element = new JsonObject().put("name", label.name().orElse(null));
             if (FlowDefinition.WHEN.equals(label.type()) || FlowDefinition.OTHERWISE.equals(label.type())) {
                 element.put("way", label.type());

@@ -2,6 +2,7 @@ package dev.rail8.core.record;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 
 import static dev.rail8.core.record.RecordingPolicy.Level;
@@ -44,5 +45,18 @@ class RecordingPolicyTest {
         assertTrue(errors.records(2, false, Outcome.FAILED));
         assertFalse(off.records(0, false, Outcome.OK) || off.records(2, false, Outcome.FAILED) || off.records(3, true, Outcome.OK));
         assertTrue(all.keepsBody() && !new RecordingPolicy(Level.ALL, Payload.METADATA_ONLY).keepsBody());
+    }
+
+    @Test
+    void aDecisionIsRecordedAtAllAndAtEndsAtErrorsOnlyWhenItFailsAndNeverAtOff() {
+        for (Level level : List.of(Level.ALL, Level.ENDS)) {
+            RecordingPolicy p = new RecordingPolicy(level, Payload.KEEP);
+            assertTrue(p.recordsDecision(Outcome.OK) && p.recordsDecision(Outcome.FAILED), level + ": which way a message took is always said");
+        }
+        RecordingPolicy errors = new RecordingPolicy(Level.ERRORS, Payload.KEEP);
+        assertTrue(errors.recordsDecision(Outcome.FAILED));
+        assertFalse(errors.recordsDecision(Outcome.OK));
+        RecordingPolicy off = new RecordingPolicy(Level.OFF, Payload.KEEP);
+        assertFalse(off.recordsDecision(Outcome.OK) || off.recordsDecision(Outcome.FAILED));
     }
 }

@@ -21,14 +21,19 @@ import io.vertx.sqlclient.Tuple;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * P2-08a (D-082): runtime's {@code PgIntake} — body, record and item in one Postgres transaction — passes the intake contract
@@ -93,6 +98,7 @@ class PgIntakeContractIT extends IntakeContract {
         dev.rail8.runtime.journal.Journal opened = journal.journal();
         Pool reader = pool;
         PgMessageStore store = messages;
+        PgDlq dlq = new PgDlq(pool);
         return new World() {
             @Override public Intake intake() { return intake; }
 
@@ -127,6 +133,8 @@ class PgIntakeContractIT extends IntakeContract {
 
             @Override public WorkQueue queue() { return queue; }
 
+            @Override public dev.rail8.core.dlq.Dlq dlq() { return dlq; }
+
             @Override public String node() { return "node-1"; }
 
             @Override public Optional<String> leaseHolder(String messageId) {
@@ -141,5 +149,40 @@ class PgIntakeContractIT extends IntakeContract {
                 throw new AssertionError("no item of " + messageId);
             }
         };
+    }
+
+    /**
+     * At {@code ends} a message through a router has two rows after its arrival, the decision and the way's last step: the
+     * message list reads the way's last step as its last row (its duration runs to that step's end), and retention keeps the
+     * message whole while that row is newer than the cutoff, the router's row with it.
+     */
+    @Test
+    void theMessageListAndRetentionReadTheWaysLastStepAsTheLastRow() {
+        runThrough(wayFlow("ends", CURRENCY), arriveIn("m-list", "CZK"));
+        List<Snapshot> recorded = world.recorded("m-list");
+        assertEquals(List.of(0, 2, 6), recorded.stream().map(Snapshot::step).toList(), "the arrival, the decision and the way's last step");
+        Snapshot last = recorded.getLast();
+
+        PgMessageList.Listed listed = new PgMessageList(pool, rows).list(new PgMessageList.Query(AT.minusSeconds(60), AT.plusSeconds(60), Optional.of(FLOW),
+                Optional.empty(), Optional.empty(), Optional.empty()), Optional.empty(), 10).await().items().getFirst();
+        assertEquals(Duration.between(AT, last.startedAt()).plusNanos(last.wallNanos()).toNanos(), listed.durationNanos(), "to the end of " + last.stepPath());
+        assertEquals(Duration.ofMillis(3).toNanos(), listed.durationNanos(), "three writes of 1 ms on the way and after it");
+
+        Instant now = AT.plus(Duration.ofDays(8));
+        Instant cutoff = now.minus(Duration.ofDays(7));
+        Retention retention = new Retention(pool, java.time.Clock.fixed(now, java.time.ZoneOffset.UTC), dev.rail8.testkit.FakeRuntime.create().withClockAt(now).timer(),
+                new Retention.Config(Duration.ofDays(7), Duration.ofHours(1), 1000));
+        age("m-list", "step <> 6", cutoff.minus(Duration.ofDays(1)));
+        age("m-list", "step = 6", cutoff.plusSeconds(60));
+        retention.runOnce().await();
+        assertEquals(3, world.recorded("m-list").size(), "the way's last row is newer than the cutoff: the message stays whole");
+        age("m-list", "step = 6", cutoff.minusSeconds(60));
+        retention.runOnce().await();
+        assertEquals(0, world.recorded("m-list").size(), "every row older: the message goes, its router's row with it");
+    }
+
+    /** The rows of message {@code id} that {@code where} picks, written at {@code at} for retention. */
+    private void age(String id, String where, Instant at) {
+        pool.preparedQuery("update messages set created_at = $2 where id = $1 and " + where).execute(Tuple.of(id, at.atOffset(java.time.ZoneOffset.UTC))).await();
     }
 }

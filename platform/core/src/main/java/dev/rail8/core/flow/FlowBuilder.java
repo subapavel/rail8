@@ -645,7 +645,7 @@ public final class FlowBuilder {
                 boolean last = shape == null ? step.index() == lastIndex : lasts.contains(step.index());
                 RecordingPolicy policy = RecordingPolicy.from(step.config().get("recording"), flow.recording());
                 if (recorder != null) stage = ways == null ? recorder.wrap(stage, step, last, policy, stepVersions(flow, step))
-                        : recorder.wrap(stage, step, last, policy, stepVersions(flow, step), Router::taken);
+                        : recorder.wrap(stage, step, policy, stepVersions(flow, step), Router::taken);
                 if (parker != null) stage = parker.wrap(stage, step);
                 stages.add(stepEvents ? StepEvent.marked(stage, flow.id(), step) : stage);   // outermost: a step's CPU time includes its wrappers
             }

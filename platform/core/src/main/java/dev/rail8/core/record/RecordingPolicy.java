@@ -61,6 +61,19 @@ public record RecordingPolicy(Level level, Payload payload) {
         };
     }
 
+    /**
+     * Whether the decision of a router with branches leaves a snapshot: at {@code all} and at {@code ends} always, since after
+     * its way joins the rest of the flow nothing else says which way the message took; at {@code errors} only when it fails;
+     * never at {@code off}.
+     */
+    public boolean recordsDecision(Snapshot.Outcome outcome) {
+        return switch (level) {
+            case ALL, ENDS -> true;
+            case ERRORS -> outcome == Snapshot.Outcome.FAILED;
+            case OFF -> false;
+        };
+    }
+
     /** Whether the snapshot carries the body's key (else hash and size only). */
     public boolean keepsBody() { return payload == Payload.KEEP; }
 }

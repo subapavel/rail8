@@ -1447,7 +1447,8 @@ public final class AdminServer {
     /**
      * The flow {@code running} as this node runs it now, for the message whose rows are {@code timeline}: its package version,
      * commit (null: deployed with no origin), delivery and recording, each step with its number, name and the recording it runs
-     * under — the arrival as step 0, recorded always and with its body by an at-least-once flow, and a step's own {@code recording} over the flow's —
+     * under — the arrival as step 0, recorded always and with its body by an at-least-once flow, and a step's own {@code recording} over the flow's —,
+     * a router with branches also with {@code ways}, each way's {@code path} and {@code labels} in order, the {@code otherwise} last,
      * and {@code attempts}: the message's recorded attempts whose rows name this package version and this commit, the attempts
      * these settings ran. A flow deployed with no origin names no commit, and no attempt is known to have run it.
      */
@@ -1458,8 +1459,15 @@ public final class AdminServer {
         RecordingPolicy arrival = "at-least-once".equals(f.delivery()) ? RecordingPolicy.DEFAULT : flowRecording;
         JsonArray steps = new JsonArray().add(labelled(new JsonObject().put("step", 0), Recorder.INGRESS, null).put("recording", recording(arrival)));
         for (StepConfig step : def.steps()) {
-            steps.add(labelled(new JsonObject().put("step", step.index()), step.path(), StepChains.of(step))
-                    .put("recording", recording(RecordingPolicy.from(step.config().get("recording"), flowRecording))));
+            JsonObject entry = labelled(new JsonObject().put("step", step.index()), step.path(), StepChains.of(step))
+                    .put("recording", recording(RecordingPolicy.from(step.config().get("recording"), flowRecording)));
+            List<FlowDefinition.Way> ways = def.ways().get(step.index());
+            if (ways != null) {
+                JsonArray wayEntries = new JsonArray();
+                for (FlowDefinition.Way way : ways) wayEntries.add(new JsonObject().put("path", way.path()).put("labels", StepChains.of(way.labels())));
+                entry.put("ways", wayEntries);
+            }
+            steps.add(entry);
         }
         String version = f.pkg() + "@" + f.packageVersion();
         SortedSet<Integer> attempts = new TreeSet<>();
