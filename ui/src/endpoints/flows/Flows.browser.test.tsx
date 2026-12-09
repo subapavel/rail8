@@ -1255,17 +1255,20 @@ describe('Turning a route into branches', () => {
     await nodeOf('Route').click();
     await button('Turn into branches').click();
     await expect.element(page.getByRole('table', { name: 'Branches' })).toBeVisible();
-    await expect.element(canvas().getByText('Otherwise', { exact: true }).first()).toBeVisible();
     await expect.element(nodeOf('partner')).not.toBeInTheDocument();
-    await expect.element(nodeOf('Send to an endpoint').nth(1)).toBeVisible();
+    // each branch and its send carry the value its rule set
+    for (const name of ['domestic', 'foreign']) {
+      await expect.element(canvas().getByTitle(name, { exact: true })).toBeVisible();
+      await expect.element(button(`Inspect ${name}`)).toBeVisible();
+    }
     await button('Save').click();
     expect(givenIds(lastSave(flows), invoice)).toBe(
       invoice
         .replace('    prop: PARTNER\n', '')
         .replace(
           "        set: domestic\n    otherwise: foreign\n",
-          "        id: new\n        steps:\n          - type: to\n            id: new\n            endpoint: partner-domestic\n" +
-            '    otherwise:\n      id: new\n      steps:\n        - type: to\n          id: new\n          endpoint: partner-foreign\n',
+          "        name: domestic\n        id: new\n        steps:\n          - type: to\n            id: new\n            name: domestic\n            endpoint: partner-domestic\n" +
+            '    otherwise:\n      name: foreign\n      id: new\n      steps:\n        - type: to\n          id: new\n          name: foreign\n          endpoint: partner-foreign\n',
         )
         .replace('  - type: to\n    id: a00003\n    name: partner\n    byProp: PARTNER\n    endpoints:\n      domestic: partner-domestic\n      foreign: partner-foreign\n', ''),
     );
@@ -1284,7 +1287,7 @@ describe('Turning a route into branches', () => {
     await nodeOf('Route').click();
     await expect.element(button('Turn into branches')).toBeDisabled();
     await button('Turn into branches').hover();
-    await expect.element(page.getByRole('tooltip').filter({ hasText: 'No send by PARTNER follows this route directly' })).toBeVisible();
+    await expect.element(page.getByRole('tooltip').filter({ hasText: 'This needs the step right after this route to be the send whose receiver its rules choose, and here it is not' })).toBeVisible();
     // no other step offers it
     await nodeOf('validate').click();
     await expect.element(button('Turn into branches')).not.toBeInTheDocument();
