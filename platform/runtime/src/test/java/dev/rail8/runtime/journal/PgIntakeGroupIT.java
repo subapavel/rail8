@@ -478,9 +478,14 @@ class PgIntakeGroupIT {
 
     /** {@code id}'s save under partition {@code partition} whose exclusive input answers {@code holds}, called on a virtual thread. */
     Future<String> callHeld(String id, String partition, BooleanSupplier holds) throws Exception {
+        return callHeld(id, partition, undecided(), holds);
+    }
+
+    /** {@link #callHeld(String, String, BooleanSupplier)} with its answer decided once {@code abandoned} completes. */
+    Future<String> callHeld(String id, String partition, Future<?> abandoned, BooleanSupplier holds) throws Exception {
         return OnVirtualThread.join(OnVirtualThread.start(() -> {
             Envelope e = arrive(id);
-            return intake.save(e, JournalWorld.ingress(e), FLOW, partition, true, undecided(), holds);
+            return intake.save(e, JournalWorld.ingress(e), FLOW, partition, true, abandoned, holds);
         }));
     }
 
@@ -499,35 +504,56 @@ class PgIntakeGroupIT {
     }
 
     /**
-     * The round after a group rolled back at its last check runs on the same connection, passed on directly: no connect between
-     * the rounds, and the backend that committed the plug inserts the others' rows.
+     * The round after a group rolled back at its last check keeps the group's connection: a newer group waiting for a commit place
+     * meanwhile gets that connection only once the round committed. One place is held by a dropped session whose end the case
+     * gates, so the group and the newer one share the other, which a plug held first.
      */
     @Test
-    void theNextRoundRunsOnTheSameBackend() throws Exception {
-        open(group(64, 1), 2);
+    void theNextRoundKeepsItsConnectionBeforeANewerGroupWaitingForOne() throws Exception {
+        open(group(64, 2), 2);
         logTransactions();
+        Promise<Void> terminating = Promise.promise();
         List<String> events = new java.util.concurrent.CopyOnWriteArrayList<>();
-        intake = new PgIntake(counted, logging(committing(), events), a.blobs, a.messages, a.queue, timer, group(64, 1));
-        sql("create table pidlog(id text not null, pid int not null)");
-        sql("create function log_pid() returns trigger language plpgsql as $$ begin insert into pidlog values (new.id, pg_backend_pid()); return null; end $$");
-        sql("create trigger log_pid after insert on work for each row execute function log_pid()");
-        Plug plug = plug("m-plug");
-        Future<String> first = call("m-1", undecided());
-        Future<String> fenced = callHeld("m-fenced", "K-1", () -> false);
-        Future<String> last = call("m-3", undecided());
+        intake = new PgIntake(terminationsWaiting(counted, terminating.future()), logging(committing(), events), a.blobs, a.messages,
+                a.queue, timer, group(64, 2));
+        sql("create function stage() returns trigger language plpgsql as $$ begin "
+                + "if new.id = 'm-0' then raise exception 'refused by the test'; end if; "
+                + "if new.id = 'm-3' then perform pg_advisory_xact_lock_shared(4343); end if; return new; end $$");
+        sql("create trigger stage before insert on work for each row execute function stage()");
+        SqlConnection gate = db.pool().getConnection().await();
+        closing.add(() -> gate.close().await());
+        gate.query("select pg_advisory_lock(4343)").execute().await();
+        try {
+            PgWire.ErrorReply drop = wire.errorReplyTo(PgWire.query("ROLLBACK"), "08006", "a ROLLBACK reply lost, by the test");
+            failedWith(call(arrive("m-0"), "K-0", undecided()), "m-0", "refused by the test");   // its session dropped: one place held
+            drop.awaitDone();
+            Plug plug = plug("m-plug", "K-9");   // the other place
+            Future<String> first = call("m-1", undecided());
+            Future<String> fenced = callHeld("m-fenced", "K-1", () -> false);
+            Future<String> last = call("m-3", undecided());
+            clock.advance(WINDOW);   // the group takes the second slot and waits for a place
+            unplug(plug);   // the plug's connection goes to the group, which waits at m-3's item
+            SegmentSweepIT.until(() -> lockWaiters() == 1, () -> "the group waits at m-3's item");
+            Future<String> newer = call(arrive("m-newer"), "K-2", undecided());
+            clock.advance(WINDOW);   // the newer group takes the first slot and waits for a place
+            SegmentSweepIT.until(() -> waiting() == 1, () -> "the newer group waits for a place");
+            int mark = wire.mark();
+            gate.query("select pg_advisory_unlock(4343)").execute().await();
 
-        int mark = wire.mark();
-        unplug(plug);
-        saved(first, "m-1");
-        saved(last, "m-3");
-        busy(fenced);
-        assertEquals(txOf("m-1"), txOf("m-3"), "the others committed together");
-        assertEquals(List.of("connect 1"), events, "one connection for the plug and both rounds: no connect between the rounds");
-        assertEquals(1, new java.util.HashSet<>(connsOf(mark, "BEGIN")).size(), "both rounds' BEGINs on one relayed connection: " + wire.since(mark));
-        List<Integer> pids = new ArrayList<>();
-        for (Row r : db.pool().query("select pid from pidlog order by id").execute().await()) pids.add(r.getInteger(0));
-        assertEquals(3, pids.size(), "the plug's, m-1's and m-3's items committed: " + pids);
-        assertEquals(1, new java.util.HashSet<>(pids).size(), "one backend inserted them all: " + pids);
+            saved(first, "m-1");
+            saved(last, "m-3");
+            busy(fenced);
+            saved(newer, "m-newer");
+            assertEquals(txOf("m-1"), txOf("m-3"), "the others committed together");
+            long roundsLast = count(db.pool(), "select max(n) from txlog where id in ('m-1', 'm-3')");
+            long newerFirst = count(db.pool(), "select min(n) from txlog where id = 'm-newer'");
+            assertTrue(roundsLast < newerFirst, "the next round's rows before the newer group's: " + roundsLast + " < " + newerFirst);
+            assertEquals(1, new java.util.HashSet<>(connsOf(mark, "BEGIN")).size(), "the round, then the newer group, on one connection: "
+                    + wire.since(mark));
+            assertEquals(2, events.stream().filter(e -> e.startsWith("connect")).count(), "no connect after the group's: " + events);
+        } finally {
+            terminating.tryComplete();
+        }
     }
 
     /**
@@ -815,6 +841,82 @@ class PgIntakeGroupIT {
         } finally {
             terminating.tryComplete();
         }
+    }
+
+    /**
+     * A member decided while the next round waits for a commit place is left out of that round when it starts: the round runs the
+     * others alone, in one transaction, and the decided member fails as abandoned without being asked or run again.
+     */
+    @Test
+    void aMemberDecidedWhileTheNextRoundWaitsForAPlaceIsNotRun() throws Exception {
+        open(group(64, 1), 2);
+        logTransactions();
+        Promise<Void> terminating = Promise.promise();
+        intake = new PgIntake(terminationsWaiting(counted, terminating.future()), committing(), a.blobs, a.messages, a.queue,
+                timer, group(64, 1));
+        try {
+            Plug plug = plug("m-plug");
+            Promise<Void> answer = Promise.promise();
+            Future<String> decided = call("m-1", answer.future());
+            Future<String> fenced = callHeld("m-fenced", "K-1", () -> false);
+            Future<String> last = call("m-3", undecided());
+            PgWire.ErrorReply rollback = wire.errorReplyTo(PgWire.query("ROLLBACK"), "08006", "a ROLLBACK reply lost, by the test");
+            int mark = wire.mark();
+            unplug(plug);
+            rollback.awaitDone();
+            busy(fenced);
+            SegmentSweepIT.until(() -> waiting() == 1, () -> "the next round waits for the one place");
+            answer.complete();
+            terminating.complete();
+
+            saved(last, "m-3");
+            failedWith(decided, "m-1", "abandoned");
+            nothingOf("m-1");
+            stillLocal("m-1");
+            assertEquals(2, sent(mark, "BEGIN"), "the group and the round of m-3 alone: " + wire.since(mark));
+            assertEquals(1, sent(mark, "COMMIT"), wire.since(mark).toString());
+            assertEquals(2, intake.groupStats().reruns(), "m-1 and m-3 were the next round's");
+            assertEquals(List.of(), List.copyOf(intake.openSaves()), "no save left open");
+        } finally {
+            terminating.tryComplete();
+        }
+    }
+
+    /**
+     * A member of an exclusive input decided while its group's transaction is open fails abandoned at the last check without being
+     * asked whether its input still holds its place; the others save together. Staged by m-3's item insert waiting on a lock.
+     */
+    @Test
+    void aDecidedMemberIsNotAskedWhetherItsInputHolds() throws Exception {
+        open(group(64, 1), 2);
+        logTransactions();
+        sql("create function hold_m3() returns trigger language plpgsql as $$ begin "
+                + "if new.id = 'm-3' then perform pg_advisory_xact_lock_shared(4343); end if; return new; end $$");
+        sql("create trigger hold_m3 before insert on work for each row execute function hold_m3()");
+        SqlConnection gate = db.pool().getConnection().await();
+        closing.add(() -> gate.close().await());
+        gate.query("select pg_advisory_lock(4343)").execute().await();
+        Plug plug = plug("m-plug");
+        Promise<Void> answer = Promise.promise();
+        AtomicInteger asked = new AtomicInteger();
+        Future<String> before = call("m-1", undecided());
+        Future<String> decided = callHeld("m-2", "K-1", answer.future(), () -> {
+            asked.incrementAndGet();
+            return true;
+        });
+        Future<String> after = call("m-3", undecided());
+
+        unplug(plug);
+        SegmentSweepIT.until(() -> lockWaiters() == 1, () -> "the group waits at m-3's item");
+        answer.complete();   // decided while the group's transaction is open
+        gate.query("select pg_advisory_unlock(4343)").execute().await();
+
+        saved(before, "m-1");
+        saved(after, "m-3");
+        failedWith(decided, "m-2", "abandoned");
+        nothingOf("m-2");
+        assertEquals(0, asked.get(), "a decided member is not asked whether its input holds");
+        assertEquals(txOf("m-1"), txOf("m-3"), "the others committed together");
     }
 
     /** The intake's rounds and groups waiting for a commit place now. */
