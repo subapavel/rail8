@@ -105,7 +105,9 @@ import java.util.concurrent.TimeoutException;
  * re-opens it — with the envelope's headers (hop-by-hop ones aside), among them its message id as {@code x-message-id}. It is
  * cut at the message's deadline on the node's {@link Timer} — the request reset — and a {@code timeoutMs} expiry fails as a
  * cut does, a retryable {@link NackException}: it covers the wait for a connection as well as the answer, so a send can time
- * out before its request was written. A 2xx response is the reply ({@link Dispatch#reply}: its body the next step's,
+ * out before its request was written. The wait for a pooled connection is bounded by {@code timeoutMs} and by the cut only, so
+ * a deadline that grows meanwhile (a renewed fence) keeps the send waiting, and a wait that reaches the deadline is cut, not
+ * timed out. A 2xx response is the reply ({@link Dispatch#reply}: its body the next step's,
  * with the response headers and the {@link #STATUS} prop), 503 and 429 fail with a retryable {@link NackException}, any other
  * non-2xx with {@link HttpStatusException}. Either failure names the status and the connection only; the response body is
  * read to its end and dropped. A connection that is refused, reset or closed before the answer, or whose host is unknown,
@@ -116,8 +118,8 @@ import java.util.concurrent.TimeoutException;
  * {@code status}, which takes the status codes from 100 to 599; by default all three, {@code status} with
  * {@code 429,500-599}. Every non-2xx answer meets {@code status} with its code ({@link HttpStatusException}, which a 503 or
  * 429 Nack carries as its cause); a {@code timeoutMs} or connect-timeout expiry meets {@code timeout}; a refused, reset or
- * closed connection, or an unknown host, meets {@code connection}. The cut at the message's deadline meets none: it is the
- * run's own time limit.
+ * closed connection, or an unknown host, meets {@code connection}. The cut at the message's deadline meets none, also when
+ * the send still waited for a connection: it is the run's own time limit.
  *
  * @since 0.5
  */
@@ -444,8 +446,8 @@ public final class HttpAdapter implements Receives, Sends {
 
         /**
          * One send, bounded by the message's deadline: a path refused fails it before the deadline is read; no time left — no
-         * request, a retryable Nack; else the request's connect timeout is the earlier of what is left and {@code timeoutMs}, and
-         * a timer at what is left re-reads the deadline: time left again (it grew), it is re-armed; none, the send is cut — the
+         * request, a retryable Nack; else the request's connect timeout, which bounds the wait for a pooled connection, is
+         * {@code timeoutMs}, and a timer at what is left re-reads the deadline: time left again (it grew), it is re-armed; none, the send is cut — the
          * request reset (one not yet obtained is reset unsent), no reply stored once the cut fires while the reply is still
          * streaming (a reply already received whole may still be stored: a race), the send failed with the same retryable Nack
          * as a {@code timeoutMs} one. A timer that refuses the cut fails the send with its own exception, nothing sent. The timer
@@ -468,8 +470,7 @@ public final class HttpAdapter implements Receives, Sends {
             } catch (RuntimeException refused) {   // the timer refused it: a refusal is a failed future, nothing sent
                 return Future.failedFuture(refused);
             }
-            long leftMs = Math.max(1, (left.toNanos() + 999_999) / 1_000_000);   // rounded up: Vert.x reads 0 as no connect timeout
-            options.setConnectTimeout(Math.min(leftMs, timeoutMs)).setIdleTimeout(timeoutMs);
+            options.setConnectTimeout(timeoutMs).setIdleTimeout(timeoutMs);
             Future<Envelope> sent = request(out, options, message, cut).recover(failure -> Future.failedFuture(classified(failure)));
             return cut.watch(sent);
         }
