@@ -30,7 +30,9 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static dev.rail8.components.http.HttpAdapterTest.soon;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -38,7 +40,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Beside {@link HttpAdapterTest}: the http connection's own bounds. A {@code timeoutMs} expiry is the same retryable
  * {@link NackException} as a cut send, whether the deadline is far or near; a send with no time left sends no request; a send
  * cut while it still waits for a pooled connection is reset unsent when the connection comes — the partner never sees it; a
- * timer that refuses the cut fails the send and sends nothing; a re-read that fires after its send settled (its cancel came
+ * send waits for a pooled connection while its live deadline leaves time, however little it had when it started, and one
+ * whose wait reaches its deadline is cut, meeting no retry condition; a timer that refuses the cut fails the send and sends nothing; a re-read that fires after its send settled (its cancel came
  * too late) arms no other; a send is cut on Vert.x timers as on the fake one.
  */
 @Timeout(60)
@@ -159,6 +162,59 @@ class HttpConnectionDeadlineTest {
             rt.clock().advance(Duration.ofSeconds(5));
             NackException cut = assertInstanceOf(NackException.class, failureOf(waiting), "cut at its deadline while it waited");
             assertTrue(cut.retryable(), cut.toString());
+
+            open.get("first").setStatusCode(202).end();   // the connection frees: the cut request gets it, and is reset unsent
+            first.await(10, TimeUnit.SECONDS);
+            Future<Envelope> third = p.send(tagged("third"), 4096);
+            assertTrue(soon(() -> open.containsKey("third")), "the next send goes out: " + tags);
+            open.get("third").setStatusCode(202).end();
+            third.await(10, TimeUnit.SECONDS);
+            assertEquals(List.of("first", "third"), tags, "the cut send never reached the partner");
+        } finally {
+            p.close().await();
+        }
+    }
+
+    @Test
+    void aSendWaitingForAConnectionWaitsWhileItsDeadlineLeavesTime() throws Exception {
+        Parts.Connection p = connection(Map.of("poolSize", 1));
+        try {
+            Future<Envelope> first = p.send(tagged("first"), 4096);
+            assertTrue(soon(() -> open.containsKey("first")), "fixture: the first send holds the pool's one connection: " + tags);
+            AtomicReference<Instant> until = new AtomicReference<>(rt.clock().instant().plusMillis(1));
+            Future<Envelope> waiting = p.send(tagged("second"), null, 4096, () -> Duration.between(rt.clock().instant(), until.get()));
+            until.set(rt.clock().instant().plusSeconds(60));   // its deadline grows, as a renewed fence's does
+            vertx.timer(100, TimeUnit.MILLISECONDS).await();   // real time well past the millisecond the send had when it started
+            assertFalse(waiting.isComplete(), "still waiting for the connection, its deadline a minute away: " + waiting.cause());
+
+            open.get("first").setStatusCode(202).end();   // the connection frees: the waiting send gets it
+            first.await(10, TimeUnit.SECONDS);
+            assertTrue(soon(() -> open.containsKey("second")), "the waiting send goes out: " + tags);
+            open.get("second").setStatusCode(202).end();
+            waiting.await(10, TimeUnit.SECONDS);
+            assertEquals(List.of("first", "second"), tags);
+        } finally {
+            p.close().await();
+        }
+    }
+
+    @Test
+    void aSendWhoseWaitForAConnectionReachesItsDeadlineIsCutAndMeetsNoRetryCondition() throws Exception {
+        dev.rail8.api.Timer late = (delay, task) -> {   // a Vert.x timer that fires 100 ms late, as one may on a busy node
+            long id = vertx.setTimer(Math.max(1, delay.toMillis()) + 100, fired -> task.run());
+            return () -> vertx.cancelTimer(id);
+        };
+        Parts onLateTimers = new Parts(vertx, rt.blobs(), rt.ids(), late, HttpIngress.NONE);
+        Parts.Connection p = onLateTimers.connection(Map.of("url", partner(), "poolSize", 1));
+        try {
+            Future<Envelope> first = p.send(tagged("first"), 4096);
+            assertTrue(soon(() -> open.containsKey("first")), "fixture: the first send holds the pool's one connection: " + tags);
+            Instant until = Instant.now().plusMillis(150);   // the real clock: Vert.x timers run on it
+            Throwable failure = failureOf(p.send(tagged("second"), null, 4096, () -> Duration.between(Instant.now(), until)));
+            NackException cut = assertInstanceOf(NackException.class, failure, "cut at its deadline while it waited for a connection");
+            assertTrue(cut.retryable(), cut.toString());
+            assertEquals("request-cut", cut.phrase().code(), "the cut at the deadline, not a timeout: " + cut);
+            assertNull(HttpRetryConditionsTest.met(cut), "it meets no retry condition");
 
             open.get("first").setStatusCode(202).end();   // the connection frees: the cut request gets it, and is reset unsent
             first.await(10, TimeUnit.SECONDS);
