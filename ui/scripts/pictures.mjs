@@ -420,6 +420,7 @@ const SCENES = {
   'message-way-ended': [visit('in'), menu('Messages'), fill('Message id', 'm-7f32'), press('Open'), timeline],
   'message-way-nested': [visit('in'), menu('Messages'), fill('Message id', 'm-7f31'), press('Open'), timeline],
   'message-way-twins': [visit('in'), menu('Messages'), fill('Message id', 'm-7f30'), press('Open'), timeline],
+  'message-way-unknown': [visit('in'), menu('Messages'), fill('Message id', 'm-7f2e'), press('Open'), timeline],
   'message-before-ways': [visit('in'), menu('Messages'), fill('Message id', 'm-7f2f'), press('Open'), timeline],
   'quick-open': [quick('order')],
   'quick-open-cs': [speak('Čeština'), quick('order')],
