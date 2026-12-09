@@ -233,9 +233,9 @@ function usePhraseContext(api: AdminApi, timeline: Timeline | null): PhraseConte
 function ranSteps(texts: Texts, { attempt, rows }: Account['attempts'][number], runs: Timeline['runs']): RouteStep[] {
   return rows.flatMap((row): RouteStep[] => {
     if (row.kind === 'step') return row.step.step === 0 ? [] : [{ name: stepWords(texts, row.step), failed: row.step.outcome === 'FAILED' }];
-    if (row.kind === 'untaken') return [];
     if (row.kind === 'unknownWay') return [{ name: wayWords(texts, row) }];
-    const steps = row.kind === 'unrecorded' ? row.steps : row.then;
+    // the steps of the ways not taken did not run
+    const steps = row.kind === 'unrecorded' ? row.steps : row.kind === 'wait' ? row.then : undefined;
     if (steps === undefined) return [];
     const names = stepNames(texts, runs, attempt, steps);
     if (names !== null) return names.map((name) => ({ name }));
