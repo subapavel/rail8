@@ -638,11 +638,11 @@ What a router with branches refuses, when a flow loads or `rail8 validate` runs:
 - No way, or more than 64, and a way that has no `id` or has one that another step or way has.
 - Ways and local processes lie inside each other at most 8 deep: the limit on processes counts both.
 - A condition that is not valid for the router's `language`: the error names it by "router › way".
-- A flow that sets `partitionBy` with an `extractKey` step inside a way. The key is read from every message as it
+- An at-least-once flow that sets `partitionBy` with an `extractKey` step inside a way. The key is read from every message as it
   arrived, and not every message takes the way.
 - A step that reads the whole body, when a body can exceed the store's tree limit, unless a `split` stands on every path
   to it. After a router, a `split` counts only when one stood before it or one stands in every way.
-- A plugin step type named `when`, `otherwise` or `end`, which name a router's ways and the step that ends a message.
+- A plugin step type named `when`, `otherwise` or `end`: the first two name a router's ways, and `end` is kept back for a step that will end a message, which is not built yet.
 
 An empty way is `steps: []` and goes straight on to the step after the router. With no condition holding and no
 `otherwise`, the message fails at the router.
