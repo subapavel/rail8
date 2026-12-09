@@ -120,7 +120,7 @@
   "messages.unrecorded.steps": "{count, plural, =1 {Step {steps} not recorded} other {Steps {steps} not recorded}}",
   "messages.unrecorded.why": "The flow's recording settings leave out the steps marked not recorded.",
   "messages.unrecorded.whyLevel": "The flow's recording, which records {level, select, all {every step} ends {its arrival, its last step and the steps that fail or filter} errors {only the steps that fail} other {nothing}}, leaves out the steps marked not recorded.",
-  "messages.untaken": "{count, plural, =1 {Step {steps}} other {Steps {steps}}} not on this message's way ({ways})",
+  "messages.untaken": "{count, plural, =1 {Step {steps}} other {Steps {steps}}}: {branches, plural, =1 {branch} other {branches}} {ways}, not taken by this message",
   "messages.wait.between": "Between steps",
   "messages.wait.retry": "Waiting to retry",
   "messages.wait.worker": "Saved, waiting for a worker",

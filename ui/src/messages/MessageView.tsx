@@ -12,7 +12,7 @@ import { RoutePicture, type RouteStep } from '../RoutePicture';
 import { Allowed, useMay } from '../SessionGate';
 import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Outcome, type Payload, type StepRecord, type Timeline } from './admin';
 import { account, byAttempt, connectionWords, duration, flowTitled, latestState, mediaWords, ownStepWords, processOf, processWords, stepWords, type Account, type Row, type WaitReason } from './progress';
-import { numbersWords, spanWords, stepNames, StepTimeline, unrecordedWords, wayWords } from './StepTimeline';
+import { numbersWords, OwnStepName, spanWords, stepNames, StepTimeline, unrecordedWords, wayWords } from './StepTimeline';
 
 export interface MessageViewProps {
   api: AdminApi;
@@ -371,7 +371,7 @@ function StepName({ step, connections, through = false }: { step: StepRecord; co
   const texts = useText();
   const connection = through ? step.versions?.connection : undefined;
   const below = [processWords(texts, step), connection === undefined ? null : connectionWords(texts, connections?.[connection])].filter((line) => line !== null);
-  const name = ownStepWords(texts, step);
+  const name = <OwnStepName step={step} />;
   if (below.length === 0) return name;
   return (
     <Flex vertical>

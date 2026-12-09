@@ -233,6 +233,18 @@ const throughRouter: Timeline = {
   ],
 };
 
+/** A condition too long for one line, of a branch of the router of step 1 that has no name. */
+const condition = "/Invoice/Lines/Line[@currency != /Invoice/Header/@currency and @amount > 0]/@currency = 'EUR'";
+const byCondition = { path: 'w2', labels: [router, { name: null, way: 'when' as const, when: condition }], first: 4, end: 6 };
+
+/** m-15 with its second branch unnamed, named by its condition: the decision is recorded under it. */
+const throughCondition: Timeline = {
+  ...throughRouter,
+  id: 'm-16',
+  runs: { ...throughRouter.runs!, steps: throughRouter.runs!.steps.map((s) => (s.step === 1 ? { ...s, ways: [domestic('w1', 2, 4), byCondition, s.ways![2]!] } : s)) },
+  steps: throughRouter.steps.map((s) => (s.step === 1 ? { ...s, labels: byCondition.labels } : s)),
+};
+
 /** m-1's audit, newest first: a view of a payload by a session, a retry by a token, and on the next page a row from before users. */
 const audited: Audited[] = [
   { id: 9, at: '2026-11-17T10:05:00Z', action: 'message.body.view', actor: 'anna', via: 'session', credential: '0123456789abcdef', detail: { step: 1, remote: '10.0.0.7' } },
@@ -274,7 +286,7 @@ const timedOut: Timeline = {
 /** An admin API over the two messages above, listed newest first a page at a time; every call can be replaced in a test. */
 function fakeApi(overrides: Partial<AdminApi> = {}): AdminApi {
   const byId = new Map(
-    [failedTwice, delivered, waited, throughConnection, throughOthers, ends, errorsOnly, known, otherVersion, noCommit, allLevel, timedOut, inProcesses, byLabels, throughRouter].map((t) => [t.id, t]),
+    [failedTwice, delivered, waited, throughConnection, throughOthers, ends, errorsOnly, known, otherVersion, noCommit, allLevel, timedOut, inProcesses, byLabels, throughRouter, throughCondition].map((t) => [t.id, t]),
   );
   return {
     list: vi.fn(async (_query: ListQuery, after?: string) =>
@@ -1104,7 +1116,7 @@ describe('Messages', () => {
     expect(await route('m-5', 1)).toEqual(['Steps 1–2 not recorded', 'send']);
   });
 
-  test("names a router's row by the router and the way it took, and the steps of the ways not taken as not on its way, never as not recorded", async () => {
+  test("names a router's row by the router and the branch it took, and the steps of the branches not taken as such, never as not recorded", async () => {
     render(fakeApi());
     await page.getByRole('textbox', { name: 'Message id' }).fill('m-15');
     await page.getByRole('button', { name: 'Open', exact: true }).click();
@@ -1115,12 +1127,17 @@ describe('Messages', () => {
       'Step 0: the arrival, at 0 ns',
       'Saved, waiting for a worker: starts at 0 ns, takes 1.0 ms',
       'Step 1 By currency › Domestic, OK: starts at 1.0 ms, takes 2.5 ms',
-      "Steps 2–3 not on this message's way (Domestic)",
+      'Steps 2–3: branch Domestic, not taken by this message',
       'Steps 4–5 not recorded (map abroad and send abroad), between step 1 and step 6: 6.5 ms',
       'Step 6 archive, OK: starts at 10.0 ms, takes 2.5 ms',
     ]);
     const table = panel.getByRole('table', { name: 'Steps of attempt 1' });
-    await expect.element(table.getByText("Steps 2–3 not on this message's way (Domestic)")).toBeVisible();
+    await expect.element(table.getByText('Steps 2–3: branch Domestic, not taken by this message')).toBeVisible();
+    // the steps of a branch not taken have no bar: their words take the room they need, never cut
+    const untaken = timeline.getByRole('listitem', { name: 'Steps 2–3: branch Domestic, not taken by this message' }).element();
+    const words = untaken.querySelector<HTMLElement>('.rail8-timeline-name > span')!;
+    expect(words.textContent).toBe('Steps 2–3: branch Domestic, not taken by this message');
+    expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth);
     await expect.element(table.getByText('By currency › Domestic')).toBeVisible();
     // the route draws what ran: the ways not taken are not on it
     expect(panel.getByRole('list', { name: 'Route of attempt 1' }).getByRole('listitem').elements().map((e) => e.textContent)).toEqual([
@@ -1131,6 +1148,24 @@ describe('Messages', () => {
     ]);
     const text = panel.element().textContent ?? '';
     for (const wrong of ['2–3 not recorded', '2–5', 'map home', 'w1', 'w2']) expect(text).not.toContain(wrong);
+  });
+
+  test("cuts the condition that names a router's branch to its room in the timeline and the table, and gives it whole when pointed at", async () => {
+    render(fakeApi());
+    await page.getByRole('textbox', { name: 'Message id' }).fill('m-16');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: 'm-16' });
+    const timeline = panel.getByRole('list', { name: 'Timeline of attempt 1' });
+    await expect.element(timeline.getByRole('listitem', { name: `Step 1 By currency › ${condition}, OK: starts at 1.0 ms, takes 2.5 ms` })).toBeVisible();
+    const table = panel.getByRole('table', { name: 'Steps of attempt 1' });
+    await expect.element(table).toBeVisible();
+    const cut = [timeline.element(), table.element()].map((e) => e.querySelector<HTMLElement>('.rail8-condition'));
+    for (const e of cut) {
+      expect(e?.textContent).toBe(condition);
+      expect(e?.title).toBe(condition);
+      expect(getComputedStyle(e!).textOverflow).toBe('ellipsis');
+      expect(e!.scrollWidth).toBeGreaterThan(e!.clientWidth);
+    }
   });
 
   test('names a step of a process the flow calls by its own name and the process, outermost first, never as call/step', async () => {

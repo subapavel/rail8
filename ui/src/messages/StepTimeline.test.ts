@@ -19,11 +19,11 @@ describe('the words of rows that are not steps', () => {
     expect(unrecordedWords(en, row)).toBe('Steps 1 and 4 not recorded, between step 0 and step 5: 2.0 ms');
   });
 
-  it('names the ways not taken, and the router whose way taken is not recorded', () => {
+  it('names the branches not taken, and the router whose branch taken is not recorded', () => {
     expect(wayWords(en, { kind: 'untaken', steps: [5, 6, 7, 8], ways: [way('EU'), way(null, 'otherwise')], at: 0 })).toBe(
-      "Steps 5–8 not on this message's way (EU and Otherwise)",
+      "Steps 5–8: branches EU and Otherwise, not taken by this message",
     );
-    expect(wayWords(en, { kind: 'untaken', steps: [3], ways: [way('Domestic')], at: 0 })).toBe("Step 3 not on this message's way (Domestic)");
+    expect(wayWords(en, { kind: 'untaken', steps: [3], ways: [way('Domestic')], at: 0 })).toBe('Step 3: branch Domestic, not taken by this message');
     expect(wayWords(en, { kind: 'unknownWay', steps: [2, 3, 4, 5], router: { step: 1, labels: [router] }, at: 0 })).toBe(
       'Steps 2–5: not recorded which branch of By currency this message took',
     );
