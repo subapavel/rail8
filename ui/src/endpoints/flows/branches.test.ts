@@ -109,12 +109,39 @@ describe('turn into branches', () => {
         `${head}# the invoices of one day\nsteps:\n`,
         '  # where it goes\n',
         `  - type: route\n    id: r00001 # the decision\n    name: By currency\n    routes:\n`,
-        "      # Czech crowns\n      - when: /Invoice/Currency = 'CZK'\n        id: baaaaa\n        steps:\n          - type: to\n            id: caaaaa\n            endpoint: partner-domestic\n",
-        "      - when: '/Invoice/Currency = ''EUR''' # euro\n        id: daaaaa\n        steps:\n          - type: to\n            id: eaaaaa\n            endpoint: partner-foreign\n",
-        '    otherwise: # the rest\n      id: faaaaa\n      steps:\n        - type: to\n          id: gaaaaa\n          endpoint: partner-foreign\n',
+        "      # Czech crowns\n      - when: /Invoice/Currency = 'CZK'\n        name: domestic\n        id: baaaaa\n        steps:\n          - type: to\n            id: caaaaa\n            name: domestic\n            endpoint: partner-domestic\n",
+        "      - when: '/Invoice/Currency = ''EUR''' # euro\n        name: foreign\n        id: daaaaa\n        steps:\n          - type: to\n            id: eaaaaa\n            name: foreign\n            endpoint: partner-foreign\n",
+        '    otherwise: # the rest\n      name: foreign\n      id: faaaaa\n      steps:\n        - type: to\n          id: gaaaaa\n          endpoint: partner-foreign\n',
         '\n  - type: to # last\n    id: a00003\n    endpoint: audit\n',
       ].join(''),
     );
+  });
+
+  it('names each branch after the value its rule set, and its send after it where no other step has that name', () => {
+    const named = '  - type: to\n    id: a00003\n    name: domestic\n    endpoint: audit\n';
+    const text = `${head}steps:\n${route()}${send}${named}`;
+    const after = turned(text, ['steps', 0]);
+    const router = (parse(after) as { steps: { routes: { name?: string; steps: { name?: string }[] }[]; otherwise: { name?: string; steps: { name?: string }[] } }[] }).steps[0]!;
+    expect([...router.routes, router.otherwise].map((w) => [w.name, w.steps[0]!.name])).toEqual([
+      ['domestic', undefined],
+      ['foreign', 'foreign'],
+      ['foreign', undefined],
+    ]);
+    expect(view(after, context, en).problems).toEqual(view(text, context, en).problems);
+  });
+
+  it('gives a new send the name of the send it replaces, which goes', () => {
+    const after = parse(turned(`${head}steps:\n${route()}${send.replace('name: Partner', 'name: domestic')}`, ['steps', 0])) as { steps: { routes: { steps: { name?: string }[] }[] }[] };
+    expect(after.steps[0]!.routes[0]!.steps[0]!.name).toBe('domestic');
+  });
+
+  it('names no branch and no send after a value that is no name', () => {
+    const long = 'x'.repeat(101);
+    const text = `${head}steps:\n${route().replace('set: domestic', `set: ${long}`)}${send.replace('domestic: partner-domestic', `${long}: partner-domestic`)}`;
+    const after = parse(turned(text, ['steps', 0])) as { steps: { routes: { name?: string; steps: { name?: string }[] }[] }[] };
+    expect(after.steps[0]!.routes[0]!.name).toBeUndefined();
+    expect(after.steps[0]!.routes[0]!.steps[0]!.name).toBeUndefined();
+    expect(after.steps[0]!.routes[1]!.name).toBe('foreign');
   });
 
   it('removes the retry of the route, which a router with branches refuses', () => {
@@ -145,7 +172,7 @@ describe('turn into branches', () => {
   it('says why in the language shown', () => {
     const text = `${head}steps:\n${route()}`;
     const cs = textsIn('cs');
-    expect(branchesOffer(view(text, context, cs), parse(text) as Record<string, unknown>, ['steps', 0], cs)).toEqual({ why: cs.t('flows.turn.noSend', { prop: 'partner' }) });
-    expect(cs.t('flows.turn.noSend', { prop: 'partner' })).not.toBe(en.t('flows.turn.noSend', { prop: 'partner' }));
+    expect(branchesOffer(view(text, context, cs), parse(text) as Record<string, unknown>, ['steps', 0], cs)).toEqual({ why: cs.t('flows.turn.noSend') });
+    expect(cs.t('flows.turn.noSend')).not.toBe(en.t('flows.turn.noSend'));
   });
 });
