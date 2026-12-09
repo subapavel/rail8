@@ -3,6 +3,7 @@ import { yamlFindings, type Lock } from './flowYaml';
 import { currentLanguage, textsIn, type Values } from '../../language';
 import { BUILT_IN, type StepType } from './steps';
 import type { Path } from './types';
+import { holdsWays } from './ways';
 
 /**
  * A change to a file: an operation of JSON Patch on a path into the file's value. `add` sets a member of a mapping, or
@@ -188,8 +189,7 @@ export function stepLists(value: unknown, types: Readonly<Record<string, StepTyp
     if (!Array.isArray(items) || path.length > MAX_PATH) return;
     found.push(path);
     items.forEach((item, i) => {
-      const type = isRecord(item) && typeof item.type === 'string' ? types[item.type] : undefined;
-      for (const pattern of type?.stepLists ?? []) for (const inner of matching(item, pattern, [])) walk([...path, i, ...inner], at(item, inner));
+      if (isRecord(item)) for (const inner of listsInside(item, types)) walk([...path, i, ...inner], at(item, inner));
     });
   };
   if (isRecord(value.processes)) {
@@ -197,6 +197,16 @@ export function stepLists(value: unknown, types: Readonly<Record<string, StepTyp
   }
   walk(['steps'], value.steps);
   return found;
+}
+
+/**
+ * The paths of the lists of steps inside the step `item`, relative to it, as its type among `types` gives them in its
+ * `stepLists`; a route holds them only in its form with ways, a route without a prop.
+ */
+export function listsInside(item: Record<string, unknown>, types: Readonly<Record<string, StepType>>): Path[] {
+  const type = typeof item.type === 'string' ? types[item.type] : undefined;
+  if (item.type === 'route' && !holdsWays(item)) return [];
+  return (type?.stepLists ?? []).flatMap((pattern) => matching(item, pattern, []));
 }
 
 /** The paths inside `value` that `pattern` matches, below `here`, where `*` is any key or index. */

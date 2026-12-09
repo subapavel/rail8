@@ -121,7 +121,8 @@ export interface FlowProblem {
 /** A node of the picture. Its id is its path as a JSON Pointer, with a suffix for a node drawn beside that path. */
 export interface FlowNode {
   id: string;
-  kind: 'from' | 'step' | 'destination' | 'flow' | 'end' | 'lane' | 'group';
+  /** `pass` is the point the straight edge of an empty way of a route passes through, in that way's column. */
+  kind: 'from' | 'step' | 'destination' | 'flow' | 'end' | 'pass' | 'lane' | 'group';
   path: Path;
   /** At most 8 of the paths its runs have in a message's history, the ids of its calls and its own: 'k3f9x2'; 'm8q1ab/q81mzc'. */
   runsAs: string[];

@@ -424,3 +424,49 @@ steps:
     host.remove();
   }
 });
+
+it('draws the fork of a router with ways: each way named on its edge, an empty way a line with an insert point and no tile', async () => {
+  const host = document.createElement('div');
+  Object.assign(host.style, { width: '1000px', height: '700px' });
+  document.body.append(host);
+  const root = createRoot(host);
+  const flow = view(`schemaVersion: 1
+kind: flow
+title: Invoices
+id: invoices
+from: { endpoint: invoices-in }
+steps:
+  - type: route
+    id: r00001
+    name: By currency
+    routes:
+      - id: w00001
+        name: Domestic
+        when: /a
+        steps:
+          - { type: to, id: a00001, name: Local partner, endpoint: domestic }
+    otherwise: { id: w00002, steps: [] }
+  - { type: to, id: a00002, name: Archive, endpoint: archive }
+`, { endpoints: [], steps: [], flows: [] }, en);
+  const insert = vi.fn();
+  try {
+    root.render(<ReactFlowProvider><FlowCanvas view={flow} selected={null} onSelect={vi.fn()} onInsert={insert} /></ReactFlowProvider>);
+    await expect.element(page.getByRole('button', { name: 'Inspect Local partner' })).toBeVisible();
+    for (const label of ['Domestic', 'Otherwise']) await expect.element(page.getByText(label, { exact: true })).toBeVisible();
+    expect(host.querySelectorAll('.flow-tile').length).toBe(3);
+    expect(host.querySelector('.flow-pass')).not.toBeNull();
+    // the unknown endpoint of the step in a way marks that step, not the router
+    const station = (name: string) => [...host.querySelectorAll('.flow-station')].find(s => s.textContent?.includes(name))!;
+    expect(station('Local partner').querySelector('.flow-station-marks .error, .flow-station-marks .warning')).not.toBeNull();
+    expect(station('By currency').querySelector('.flow-station-marks .error, .flow-station-marks .warning')).toBeNull();
+    // the line through the empty way has its arrow at its end only, not where it passes the point
+    const into = [...host.querySelectorAll('.react-flow__edge')].filter(e => e.getAttribute('data-id')?.endsWith('#pass'));
+    expect(into.length).toBe(1);
+    expect(into[0]!.querySelector('[marker-end]')).toBeNull();
+    await page.getByRole('button', { name: 'Add a step: First step of the branch Otherwise', exact: true }).click();
+    expect(insert).toHaveBeenCalledWith(['steps', 0, 'otherwise', 'steps', 0]);
+  } finally {
+    root.unmount();
+    host.remove();
+  }
+});

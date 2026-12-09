@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { edit, EditRefused } from './edit';
-import { addEntry, addProcess, addRow, callable, callOf, deleteProcess, insertPlace, moveRow, moveToList, removeRow, renameEntry, renameProcess, repairIds, stepListsOf } from './ops';
+import { addEntry, addProcess, addRow, addStep, callable, callOf, deleteProcess, insertPlace, moveRow, moveToList, removeRow, renameEntry, renameProcess, repairIds, stepListsOf } from './ops';
 import type { FlowContext } from './types';
 import { view } from './view';
 import { textsIn } from '../../language';
@@ -206,5 +206,21 @@ describe('where a new step goes', () => {
     expect(insertPlace(drawn, ['steps', 5], en)).toBe('After the step hand-over');
     expect(insertPlace(drawn, ['processes', 'lines', 'steps', 0], en)).toBe('First step of the process lines');
     expect(insertPlace(drawn, ['processes', 'lines', 'steps', 1], en)).toBe('After the step Split');
+  });
+
+  const routed = view(
+    'schemaVersion: 1\nkind: flow\ntitle: X\nid: x\nfrom: { endpoint: http-in }\nsteps:\n  - type: route\n    id: r00001\n    routes:\n      - { id: w00001, name: Domestic, when: /a, steps: [{ type: to, id: a00001, name: partner, endpoint: partner-domestic }] }\n    otherwise: { id: w00002, steps: [] }\n',
+    context,
+    en,
+  );
+
+  it('is said as the first step of a branch by the branch, or by the name of the step before it in the branch', () => {
+    expect(insertPlace(routed, ['steps', 0, 'routes', 0, 'steps', 0], en)).toBe('First step of the branch Domestic');
+    expect(insertPlace(routed, ['steps', 0, 'routes', 0, 'steps', 1], en)).toBe('After the step partner');
+    expect(insertPlace(routed, ['steps', 0, 'otherwise', 'steps', 0], en)).toBe('First step of the branch Otherwise');
+  });
+
+  it('gives a step added in a branch a new id, as in the flow', () => {
+    expect(addStep(routed, ['steps', 0, 'otherwise', 'steps', 0], 'xslt', {}, [], fixed)).toEqual([{ op: 'add', path: ['steps', 0, 'otherwise', 'steps', 0], value: { type: 'xslt', id: 'naaaaa' } }]);
   });
 });

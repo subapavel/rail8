@@ -8,6 +8,7 @@
   "flows.add.creatingEndpoint": "Creating the endpoint {name}",
   "flows.add.first": "First step of the flow",
   "flows.add.firstOf": "First step of the process {name}",
+  "flows.add.firstOfWay": "First step of the branch {name}",
   "flows.add.flows": "Flows to call",
   "flows.add.notCreated": "The endpoint {name} was not created: {reason}",
   "flows.add.served": "Served by the node",

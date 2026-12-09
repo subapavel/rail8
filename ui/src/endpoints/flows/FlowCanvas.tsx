@@ -126,6 +126,8 @@ const StationNode = memo(function StationNode({ data }: NodeProps<Station>) {
     {change === 'added' && <PlusCircleOutlined className="added" title={t('flows.change.status', { status: 'added' })} />}
     {change === 'changed' && <EditOutlined className="changed" title={t('flows.change.status', { status: 'changed' })} />}
   </span>;
+  // the point an empty way's straight edge passes through: the wire drawn on through it, no tile
+  if (original.kind === 'pass') return <div className={`flow-pass${vertical ? ' vertical' : ''}`}><Handles vertical={vertical} /></div>;
   if (item.role === 'group') return <div className="flow-inner-frame"><Handles vertical={vertical} entry={item.entry} />
     {original.kind === 'lane' ? <Button type="text" size="small" onClick={select}>{item.label}</Button> : <span>{item.label}</span>}
   </div>;
@@ -301,9 +303,17 @@ export function FlowCanvas({ view, selected, onSelect, onSelectLine, onInsert, o
   const searched = inspectTarget ? byId.get(inspectTarget) : undefined;
   const activeId = clicked?.path === selected && clicked?.sequence === inspectSequence ? clicked.id
     : searched?.original && selectionOf(searched.original) === selected ? searched.id : selected;
-  // a node's problems, but those of its adapter, which mark its line
-  const problemsById = useMemo(() => new Map(view.nodes.map(n => [n.id, n.kind === 'lane' || n.kind === 'group' || n.kind === 'end' ? [] :
-    view.problems.filter(p => n.path.every((s, i) => p.path[i] === s) && !onLine(n, p) && !(n.kind === 'step' && p.path.length > n.path.length + 1 && p.path[n.path.length] === 'endpoints'))])), [view]);
+  // a node's problems, but those of its adapter, which mark its line, and those of a step drawn inside it, such as a
+  // step in a way of a router, which mark that step
+  const problemsById = useMemo(() => {
+    const holds = (n: FlowNode, p: FlowProblem) => n.path.every((s, i) => p.path[i] === s);
+    const steps = view.nodes.filter(n => n.kind === 'step');
+    const owner = new Map(view.problems.map(p => [p, steps.reduce<FlowNode | undefined>((inner, n) =>
+      holds(n, p) && (inner === undefined || n.path.length > inner.path.length) ? n : inner, undefined)]));
+    return new Map(view.nodes.map(n => [n.id, n.kind === 'lane' || n.kind === 'group' || n.kind === 'end' || n.kind === 'pass' ? [] :
+      view.problems.filter(p => holds(n, p) && (n.kind !== 'step' || owner.get(p) === n) && !onLine(n, p)
+        && !(n.kind === 'step' && p.path.length > n.path.length + 1 && p.path[n.path.length] === 'endpoints'))]));
+  }, [view]);
   const positions = moved?.structure === structure ? moved.positions[axis] : undefined;
   const automaticNodes = useMemo<CanvasNode[]>(() => graph.nodes.map(item => {
     if (item.role === 'frame') return {
@@ -357,7 +367,7 @@ export function FlowCanvas({ view, selected, onSelect, onSelectLine, onInsert, o
         ...previous, structure, [boundary]: previous?.[boundary] === edge.id ? undefined : edge.id,
       })) : undefined;
       return {
-        id: edge.id, source: edge.source, target: edge.target, type: 'action', markerEnd: arrow, ...(edge.waits ? { markerStart: arrow } : {}), zIndex: 1,
+        id: edge.id, source: edge.source, target: edge.target, type: 'action', ...(original?.kind === 'pass' ? {} : { markerEnd: arrow }), ...(edge.waits ? { markerStart: arrow } : {}), zIndex: 1,
         sourceHandle: edge.deliverySide !== undefined ? 'delivery' : side ? 'side' : undefined,
         targetHandle: side || edge.deliverySide !== undefined ? 'side' : undefined,
         style: { strokeDasharray: dashes[edge.kind] },

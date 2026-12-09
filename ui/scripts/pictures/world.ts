@@ -1,7 +1,7 @@
 import type { PackagesApi } from '../../src/packages/api';
 import { fakeStateOf, type Seed } from '../../src/packages/contract/seed';
 import { fakePackagesApi } from '../../src/packages/fake';
-import { INVOICE_OUT } from './flows';
+import { BY_CURRENCY, BY_REGION, INVOICE_OUT } from './flows';
 
 /** The time the pictures are taken at: every age on the screens is told against it. */
 export const NOW = new Date('2026-11-23T10:00:00Z');
@@ -83,6 +83,8 @@ const SEED: Seed = {
         ),
         'flows/orders.yaml': ORDERS,
         'flows/orders.xsl': XSL,
+        'flows/invoices-by-currency.yaml': BY_CURRENCY,
+        'flows/invoices-by-region.yaml': BY_REGION,
         'schemas/order.xsd': '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"/>\n',
         'endpoints/orders-in.yaml': endpoint('orders-in', 'http', 'in', '/orders'),
         'endpoints/invoice-files.yaml': endpoint('invoice-files', 'sftp', 'in', '/inbox'),
