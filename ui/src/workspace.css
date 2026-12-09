@@ -279,7 +279,7 @@ body {
   grid-column: 1 / 3;
   white-space: normal;
 }
-/* a router's name and the condition that names its way, which shrinks to the room left and at most 16em, cut at its end;
+/* a router's name and the condition that names its branch, which shrinks to the room left and at most 16em, cut at its end;
    its title gives it whole */
 .rail8-named {
   display: inline-flex;

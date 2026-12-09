@@ -123,6 +123,7 @@ const end = (page) => page.evaluate(() => window.endSession());
 const message = (id) => (page) => shown(page).getByRole('table', { name: 'Messages' }).getByRole('button', { name: id, exact: true }).click();
 /** Scrolls the shown message's timeline to the top of the page. */
 const timeline = (page) => shown(page).getByRole('region', { name: 'Timeline', exact: true }).evaluate((region) => region.scrollIntoView({ block: 'start' }));
+/** Scrolls the shown message's table of the steps of attempt 1 to the top of the page. */
 const stepsTable = (page) => shown(page).getByRole('table', { name: 'Steps of attempt 1', exact: true }).evaluate((table) => table.scrollIntoView({ block: 'start' }));
 /** The tree of the artifacts of the shown tab. */
 const tree = (page) => shown(page).getByRole('table', { name: 'Artifacts' });
