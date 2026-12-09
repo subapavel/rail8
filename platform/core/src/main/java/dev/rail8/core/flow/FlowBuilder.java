@@ -1081,7 +1081,7 @@ public final class FlowBuilder {
         private final To to;
         private final Promise<Envelope> out = Promise.promise();
         private Timer.Cancellable armed;   // guarded by this: the re-read pending, the latest one scheduled
-        private volatile boolean leftNoTime;   // set by the send's deadline, read when the send settles
+        private volatile boolean leftNoTime;   // set by the send's deadline, read by the gate before the send and when it settles
 
         FencedWait(Fence fence, Timer timer, String messageId, To to) {
             this.fence = fence;

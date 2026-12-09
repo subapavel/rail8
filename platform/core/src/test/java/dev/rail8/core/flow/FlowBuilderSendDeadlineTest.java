@@ -433,6 +433,28 @@ class FlowBuilderSendDeadlineTest {
     }
 
     @Test
+    void aSendCutWhenTheMessageAndTheFenceBothLeftNoTimeIsAFailedAttempt() throws Exception {
+        World w = new World(16);
+        ClockFence fence = new ClockFence(w.rt.clock(), T0.plusSeconds(600));
+        Timer late = (delay, task) -> () -> true;   // the run's time limit never fires: the producer cuts at its deadline instead
+        FlowBuilder b = w.builder(fence).runs(new Runs(w.rt.clock(), late, LEASE));
+        FlowDefinition def = flow("at-least-once", "5s", List.of(PROBE, TO));
+        w.accept(b.delivery(def, NO_FILES));
+        FlowWorker worker = w.worker(b, def);
+
+        worker.poll();
+        DeadlinePartner.Call call = w.awaitCall(1);
+        w.rt.clock().set(T0.plusSeconds(5));
+        fence.renewTo(T0.plusSeconds(4));   // the fence ran out a second before the message's deadline did
+        assertTrue(!call.remaining().isPositive(), "neither the message nor the fence leaves time: " + call.remaining());
+        fence.renewTo(T0.plusSeconds(600));
+        call.fail(new NackException("deadline passed: the send was cut", true));
+        until(() -> w.backoffs.get() == 1 || !w.seen.isEmpty(), () -> "the send's step failed or armed its retry");
+        assertEquals(List.of(), w.seen, "not fenced: the message's own deadline had passed too");
+        assertEquals(1, w.backoffs.get(), "a failed attempt: its retry backoff armed");
+    }
+
+    @Test
     void aSendWhoseFenceRunsOutBetweenTheGateAndTheDeadlineIsNotStarted() throws Exception {
         World w = new World(16);
         ClockFence fence = new ClockFence(w.rt.clock(), T0.plusSeconds(600));
