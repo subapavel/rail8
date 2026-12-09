@@ -37,8 +37,8 @@ for (const [name, labels] of Object.entries({
   'map eu': [...WAYS.eu!, { name: 'Map to the EU format', type: 'xslt' }],
   'send eu': [...WAYS.eu!, { name: 'Send to the EU hub', type: 'to' }],
   review: [...WAYS.other!, { name: 'Send for review', type: 'to' }],
-  'map slovak': [...WAYS.domestic2!, { name: 'Map to the Slovak format', type: 'xslt' }],
-  'send slovak': [...WAYS.domestic2!, { name: 'Send to the Slovak ERP', type: 'to' }],
+  'map regional': [...WAYS.domestic2!, { name: 'Map to the regional format', type: 'xslt' }],
+  'send regional': [...WAYS.domestic2!, { name: 'Send to the regional ERP', type: 'to' }],
   customer: [...WAYS.domestic!, BY_CUSTOMER],
   priority: [...WAYS.key!, { name: 'Send to the priority queue', type: 'to' }],
   standard: [...WAYS.standard!, { name: 'Send to the standard queue', type: 'to' }],
@@ -247,11 +247,11 @@ const nested: Timeline = {
   ],
 };
 
-/** An order of the flow whose router has two ways named Domestic, the second for Slovak orders, which it took; recorded at the level ends. */
+/** An order of the flow whose router has two ways named Domestic, the second for regional orders, which it took; recorded at the level ends. */
 const twins: Timeline = {
   ...domestic,
   id: 'm-7f30',
-  runs: routedNow('ends', [1], { domestic: ['map domestic', 'send domestic'], domestic2: ['map slovak', 'send slovak'], other: ['review'] }),
+  runs: routedNow('ends', [1], { domestic: ['map domestic', 'send domestic'], domestic2: ['map regional', 'send regional'], other: ['review'] }),
   steps: [routed(0, 'ingress', 0), decided('domestic2', 4), routed(8, 'archive', 19)],
 };
 
