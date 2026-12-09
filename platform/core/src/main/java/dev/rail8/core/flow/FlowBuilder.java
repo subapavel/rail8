@@ -142,7 +142,7 @@ import java.util.stream.Collectors;
  * the router; a failure in the way is that step's own. A flow with ways is composed into one stage by {@link Ways#compose};
  * a step of it is last when its continuation is the end of the run, and the whole-body check follows the paths: after a
  * router a split counts when one stood before it or one stands on every way. A flow without ways is built as above, one
- * stage per step. The step types {@link #KEPT} are kept, so no factory may register one.
+ * stage per step. No factory may register a type of {@link #BUILT_INS} or {@link #KEPT}.
  *
  * @since 0.1
  */

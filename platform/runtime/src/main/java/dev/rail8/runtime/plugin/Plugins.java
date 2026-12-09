@@ -88,8 +88,8 @@ import java.util.stream.Stream;
  *
  * <p>A module or plugin adds and never replaces: a scheme, step type or expression language that is already another's is
  * refused, naming both owners, and so are a built-in step type ({@link FlowBuilder#BUILT_INS}), a step type the platform keeps
- * ({@link FlowBuilder#KEPT}), the scheme {@code mock}, and
- * the schemes {@code rail8} and {@code step} and every scheme that starts {@code rail8.} or {@code step.}, under which the
+ * ({@link FlowBuilder#KEPT}), the scheme {@code mock}, and the schemes {@code rail8} and {@code step} and every scheme that
+ * starts {@code rail8.} or {@code step.}, under which the
  * platform's own texts and the steps' are keyed. So are a call that throws — a component's {@code forms()} is called once
  * as it is built, so forms that cannot be built are one —, a null scheme, step type, language or {@code forms()}, a component
  * whose out direction reaches no connection unless it is one of the platform's internal adapters ({@link #INTERNAL}), so a flow
