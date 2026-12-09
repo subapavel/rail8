@@ -256,13 +256,9 @@ final class Migrate {
                         + ", which a flow of schemaVersion 2 cannot do yet");
     }
 
-    /** The {@code to} steps of {@code flow}, its processes' included, in order. */
+    /** The {@code to} steps of {@code flow}, its processes' and its ways' included, in order. */
     private static List<JsonObject> sendSteps(JsonObject flow) {
-        List<JsonObject> steps = new ArrayList<>();
-        Stream.concat(Stream.of(flow.getJsonArray("steps", new JsonArray())),
-                        flow.getJsonObject("processes", new JsonObject()).stream().map(p -> ((JsonObject) p.getValue()).getJsonArray("steps", new JsonArray())))
-                .forEach(list -> list.stream().map(JsonObject.class::cast).filter(s -> "to".equals(s.getString("type"))).forEach(steps::add));
-        return steps;
+        return Package.writtenSteps(flow).stream().map(Package.WrittenStep::entry).filter(s -> "to".equals(s.getValue("type"))).toList();
     }
 
     /** Splits every endpoint {@code flow} names, once each. */
@@ -403,56 +399,72 @@ final class Migrate {
                     .forEach(k -> problems.add(path + ": from." + k + " is not moved: a sender of schemaVersion 2 takes adapter, connection, settings and schedule"));
             edits.mapping((MappingNode) from, entries);
         }
-        for (Node steps : stepLists(root)) {
-            for (Node step : ((SequenceNode) steps).getValue()) {
-                MappingNode m = (MappingNode) step;
-                if (!(value(m, "type") instanceof ScalarNode t) || !t.getValue().equals("to")) continue;
-                for (NodeTuple tuple : m.getValue()) {
-                    if (!((ScalarNode) tuple.getKeyNode()).getValue().equals("endpoint")) continue;
-                    String id = ((ScalarNode) tuple.getValueNode()).getValue();
-                    Use receiver = uses.get(id);
-                    if (receiver == null) problems.add(path + ": a step names the endpoint '" + id + "', which cannot be moved");
-                    else edits.tuple(m, tuple, use(receiver, true));
-                }
+        for (MappingNode m : entries(root)) {
+            if (!(value(m, "type") instanceof ScalarNode t) || !t.getValue().equals("to")) continue;
+            for (NodeTuple tuple : m.getValue()) {
+                if (!((ScalarNode) tuple.getKeyNode()).getValue().equals("endpoint")) continue;
+                String id = ((ScalarNode) tuple.getValueNode()).getValue();
+                Use receiver = uses.get(id);
+                if (receiver == null) problems.add(path + ": a step names the endpoint '" + id + "', which cannot be moved");
+                else edits.tuple(m, tuple, use(receiver, true));
             }
         }
         return edits.apply();
     }
 
     /**
-     * {@code text}, a flow file's, with an id from {@link StepIds#fresh} drawn from {@code source} after the {@code type} of each step
-     * of its lists that has none, unique in the file; every other line kept. The same text when every step has an id.
+     * {@code text}, a flow file's, with an id from {@link StepIds#fresh} drawn from {@code source} for each step and way of its
+     * lists that has none ({@link #entries}, in that order), after its {@code type} or else first, unique in the file; every other
+     * line kept. The same text when every step and way has an id.
      */
     static String withIds(String text, IntUnaryOperator source) {
         MappingNode root = (MappingNode) new Yaml().compose(new StringReader(text));
+        List<MappingNode> entries = entries(root);
         Set<String> taken = new TreeSet<>();
-        for (Node steps : stepLists(root)) {
-            for (Node step : ((SequenceNode) steps).getValue()) {
-                if (step instanceof MappingNode m && value(m, "id") instanceof ScalarNode id) taken.add(id.getValue());
-            }
+        for (MappingNode m : entries) {
+            if (value(m, "id") instanceof ScalarNode id) taken.add(id.getValue());
         }
         Edits edits = new Edits(text);
-        for (Node steps : stepLists(root)) {
-            for (Node step : ((SequenceNode) steps).getValue()) {
-                if (!(step instanceof MappingNode m) || value(m, "id") != null) continue;
-                String id = StepIds.fresh(taken, source);
-                taken.add(id);
-                edits.id(m, id);
-            }
+        for (MappingNode m : entries) {
+            if (value(m, "id") != null) continue;
+            String id = StepIds.fresh(taken, source);
+            taken.add(id);
+            edits.id(m, id);
         }
         return edits.apply();
     }
 
-    /** The sequences of steps of {@code root}: its {@code steps} and each process's. */
-    private static List<Node> stepLists(MappingNode root) {
-        List<Node> lists = new ArrayList<>();
-        if (value(root, "steps") instanceof SequenceNode s) lists.add(s);
+    /**
+     * The entries of {@code root} that carry an id: the steps of its {@code steps}, then of each process, in file order, each router
+     * with branches (a {@code route} without {@code prop}) followed by its ways in turn, its {@code routes} and then its
+     * {@code otherwise}, each way followed by its own steps the same way down. An entry that is not a mapping is left out.
+     */
+    private static List<MappingNode> entries(MappingNode root) {
+        List<MappingNode> entries = new ArrayList<>();
+        entries(value(root, "steps"), entries);
         if (value(root, "processes") instanceof MappingNode processes) {
             for (NodeTuple p : processes.getValue()) {
-                if (p.getValueNode() instanceof MappingNode process && value(process, "steps") instanceof SequenceNode s) lists.add(s);
+                if (p.getValueNode() instanceof MappingNode process) entries(value(process, "steps"), entries);
             }
         }
-        return lists;
+        return entries;
+    }
+
+    private static void entries(Node steps, List<MappingNode> entries) {
+        if (!(steps instanceof SequenceNode list)) return;
+        for (Node step : list.getValue()) {
+            if (!(step instanceof MappingNode m)) continue;
+            entries.add(m);
+            if (!(value(m, "type") instanceof ScalarNode t) || !t.getValue().equals("route") || value(m, "prop") != null) continue;
+            List<Node> ways = new ArrayList<>();
+            if (value(m, "routes") instanceof SequenceNode routes) ways.addAll(routes.getValue());
+            if (value(m, "otherwise") instanceof MappingNode otherwise) ways.add(otherwise);
+            for (Node way : ways) {
+                if (!(way instanceof MappingNode w)) continue;
+                entries.add(w);
+                entries(value(w, "steps"), entries);
+            }
+        }
     }
 
     /** What a sender ({@code send} false) or a send step names in place of the endpoint of {@code use}. */

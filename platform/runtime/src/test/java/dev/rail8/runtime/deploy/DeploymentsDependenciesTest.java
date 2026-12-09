@@ -475,6 +475,27 @@ class DeploymentsDependenciesTest {
         assertEquals(Optional.empty(), node.listed("invoice"));
     }
 
+    /** A stylesheet missing from common 1.2.0, named by a step in a way of a router with branches: 422 naming that step. */
+    @Test
+    void aMissingDependencyFileNamedInsideAWayIs422NamingTheStep() throws Exception {
+        Node node = new Node("node-1");
+        Committed common = committed(common("1.2.0", "UBL 1.2.0"));
+        node.deploy(common);
+        PackageDraft invoice = user("invoice", "1.0.0", "common:xslt/to-ubl.xsl", common.draft());
+        JsonObject flow = invoice.flowDoc("to-ubl");
+        JsonArray way = new JsonArray()
+                .add(new JsonObject().put("type", "xslt").put("id", "a00001").put("name", "map").put("stylesheet", "common:xslt/missing.xsl"))
+                .add(new JsonObject().put("type", "to").put("id", "a00002").put("name", "send").put("endpoint", "partner"));
+        flow.put("steps", new JsonArray().add(new JsonObject().put("type", "route").put("id", "r00001").put("name", "pick")
+                .put("routes", new JsonArray().add(new JsonObject().put("id", "w00001").put("when", "true()").put("steps", way)))));
+
+        DeployRefusedException missing = node.refused(invoice);
+
+        assertTrue(missing.problems().stream().anyMatch(l -> l.contains("flow 'to-ubl' step 'map' stylesheet 'common:xslt/missing.xsl'")
+                && l.endsWith("does not exist in common@1.2.0")), missing.problems().toString());
+        assertEquals(Optional.empty(), node.listed("invoice"));
+    }
+
     /** common 1.2.1 with 1.2.0's stylesheets byte for byte: invoice 1.0.1 locking it swaps nothing and pins 1.2.1; a bump to new bytes swaps. */
     @Test
     void aLockBumpWithIdenticalBytesSwapsNothing() throws Exception {

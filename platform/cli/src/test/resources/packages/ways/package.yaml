@@ -1,0 +1,8 @@
+# `rail8 test` of a flow whose router with branches holds a mapping, a stylesheet and sends in its ways.
+schemaVersion: 1
+kind: package
+title: Ways
+name: ways
+version: 0.1.0
+description: An order flow that maps or styles an order by its id and sends it through the connection of that way.
+dependencies: []
