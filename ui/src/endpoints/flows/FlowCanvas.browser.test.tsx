@@ -6,6 +6,7 @@ import { Rail8Theme } from '../../theme';
 import { FlowCanvas } from './FlowCanvas';
 import { stepIcon } from './stepIcons';
 import { view } from './view';
+import { canvasGraph } from './canvasGraph';
 import { chooseLanguage, textsIn } from '../../language';
 import { opened } from '../../motion-test';
 import { HTTP_RETRY_ON } from '../fake/forms';
@@ -492,7 +493,32 @@ describe('the picture of a router with ways', () => {
   };
   const name = (el: Element) => `${el.className.toString().split(' ')[0]} "${el.getAttribute('aria-label') ?? el.textContent ?? ''}"`;
 
-  for (const [title, text] of [['By currency', BY_CURRENCY], ['By region', BY_REGION], ['By size', BY_PARTNER]] as const) {
+  const flow = (steps: string) => `schemaVersion: 1\nkind: flow\ntitle: Orders\nid: orders\nfrom: { endpoint: orders-in }\ndelivery: { mode: sync }\nsteps:\n${steps}`;
+  // a send in every way, the middle one on the router's line
+  const everyWay = flow(`  - type: route
+    id: r00001
+    name: By kind
+    routes:
+      - { id: w00001, name: A, when: /a, steps: [{ type: to, id: a00001, name: to a, endpoint: pa }] }
+      - { id: w00002, name: B, when: /b, steps: [{ type: to, id: a00002, name: to b, endpoint: pb }] }
+    otherwise: { id: w00003, steps: [{ type: to, id: a00003, name: to c, endpoint: pc }] }
+  - { type: log, id: a00004, name: after }
+`);
+  // two sends one after the other, closer than their receivers are wide
+  const twoSends = flow(`  - { type: log, id: a00004, name: first }
+  - { type: to, id: a00001, name: to a, endpoint: pa }
+  - { type: to, id: a00002, name: to b, endpoint: pb }
+  - { type: log, id: a00005, name: after }
+`);
+  const straight = flow(`  - { type: log, id: a00001, name: first }
+  - { type: log, id: a00002, name: second }
+  - { type: log, id: a00003, name: third }
+  - { type: log, id: a00004, name: fourth }
+`);
+  // each picture by its name, and a step whose tile shows once it is drawn
+  for (const [title, text, step] of [['By currency', BY_CURRENCY, 'By currency'], ['By region', BY_REGION, 'By region'],
+    ['By size', BY_PARTNER, 'By size'], ['a send in every way', everyWay, 'By kind'], ['two sends', twoSends, 'first'],
+    ['a straight line', straight, 'first']] as const) {
     for (const direction of ['horizontal', 'vertical'] as const) {
       it(`lays nothing a reader reads over anything else: ${title}, ${direction}`, async () => {
         const host = document.createElement('div');
@@ -500,8 +526,12 @@ describe('the picture of a router with ways', () => {
         document.body.append(host);
         const root = createRoot(host);
         try {
-          root.render(<ReactFlowProvider><FlowCanvas view={view(text, context, en)} selected={null} onSelect={vi.fn()} onInsert={vi.fn()} direction={direction} /></ReactFlowProvider>);
-          await expect.element(page.getByRole('button', { name: `Inspect ${title}` })).toBeVisible();
+          const drawn = view(text, context, en);
+          root.render(<ReactFlowProvider><FlowCanvas view={drawn} selected={null} onSelect={vi.fn()} onInsert={vi.fn()} direction={direction} /></ReactFlowProvider>);
+          await expect.element(page.getByRole('button', { name: `Inspect ${step}` })).toBeVisible();
+          // the lines come once the nodes are measured: wait for all of them
+          const edges = canvasGraph(drawn, direction === 'vertical', false).edges.length;
+          await expect.poll(() => host.querySelectorAll('.react-flow__edge').length).toBe(edges);
           const boxes = [...host.querySelectorAll(read)].map(el => ({ el, box: shown(el) })).filter(({ box }) => box.width > 0 && box.height > 0);
           const over: string[] = [];
           boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => {
@@ -509,6 +539,9 @@ describe('the picture of a router with ways', () => {
             const high = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
             if (wide > 0.5 && high > 0.5) over.push(`${name(a.el)} over ${name(b.el)}`);
           }));
+          // the flow's title shows in full
+          const named = host.querySelector('.flow-boundary-name')!;
+          expect(named.scrollWidth, 'the title is cut').toBeLessThanOrEqual(named.clientWidth);
           // the lines, as points every 3 px on the screen; a line may touch only its own label and buttons
           const lines = [...host.querySelectorAll('.react-flow__edge')].flatMap(g => [...g.querySelectorAll<SVGPathElement>('path.react-flow__edge-path')].map(path => {
             const screen = path.getScreenCTM()!;

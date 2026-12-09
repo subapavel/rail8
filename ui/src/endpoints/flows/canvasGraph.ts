@@ -6,6 +6,12 @@ const SYSTEM = { width: 154, height: 76 };
 const GAP = 80;
 /** The thickness of an empty way's line and the size of the point the ways of a router join at. */
 const POINT = 16;
+/** The room a frame's title and its count of steps take from the frame's left edge. */
+const TITLE = 280;
+/** The width of a step's name under its tile, drawn across. */
+const CAPTION = 116;
+/** How far beside the line to a receiver its reply runs back. */
+export const REPLY_GAP = 7;
 
 export interface Size { width: number; height: number }
 export interface Point { x: number; y: number }
@@ -33,6 +39,8 @@ export interface CanvasEdge extends FlowEdge {
   deliverySide?: number;
   /** On such a delivery: true when its receiver lies before the frame, above it or, when vertical, left of it. */
   deliveryBefore?: true;
+  /** On such a delivery: where along the flow it crosses the rows between its send and the frame's edge. */
+  deliveryAt?: number;
   /** The sender or the send whose adapter this line between the flow and a system is. */
   line?: FlowNode;
   /** On the line to a receiver: true when the send waits for its partner and goes on with the reply, false when it hands the message over. */
@@ -144,7 +152,11 @@ export function canvasGraph(view: FlowView, vertical: boolean, folded: boolean, 
   }
   const roots = children.get(FLOW_FRAME) ?? [];
   const { left, top, right, bottom } = roots.length ? bounds(roots) : { left: 0, top: 0, right: 0, bottom: 0 };
-  const minimum = { width: Math.max(292, right - left + 54), height: Math.max(206, bottom - top + 103) };
+  const firstEdge = sender && view.edges.find(e => e.source === sender.id);
+  const first = firstEdge && inside.find(n => n.id === firstEdge.target);
+  // drawn downwards, the sender's line enters the frame through its top: the frame is wide enough for its title beside it
+  const titled = vertical && first ? 2 * (TITLE + 16 - (first.x + TILE / 2 - left)) + right - left : 0;
+  const minimum = { width: Math.max(292, right - left + 54, titled), height: Math.max(206, bottom - top + 103) };
   const width = folded ? 304 : Math.max(size?.width ?? 0, minimum.width);
   const height = folded ? size?.height ?? 82 : Math.max(size?.height ?? 0, minimum.height);
   for (const item of inside) {
@@ -158,8 +170,6 @@ export function canvasGraph(view: FlowView, vertical: boolean, folded: boolean, 
   const edges: CanvasEdge[] = folded ? [] : view.edges.filter(e => e.kind !== 'calls' && !(terminal.size && e.target === '/steps#end'))
     .map(e => (e.source === sender?.id ? { ...e, ...senderLine } : e));
   if (!folded) edges.push(...processEntries);
-  const firstEdge = sender && view.edges.find(e => e.source === sender.id);
-  const first = firstEdge && inside.find(n => n.id === firstEdge.target);
   const centre = !folded && first ? vertical ? first.x + TILE / 2 : first.y + TILE / 2 : (vertical ? width : height) / 2;
   if (sender) {
     nodes.push({
@@ -173,10 +183,11 @@ export function canvasGraph(view: FlowView, vertical: boolean, folded: boolean, 
     if (vertical && !folded) frame.heading = centre - 16;
   }
   // A send in the middle of the flow has its receiver beyond the frame straight across from it, before the frame when
-  // it stands before the line of the first step (above it, or left of it when vertical), else after it, so that its
-  // line crosses the rows between and runs along none; the frame's title stops short of a line that crosses it. The final
-  // sends' receivers stand after the end of the frame, each across from its send, in the order of their rows; a folded
-  // flow centres them on its line.
+  // it stands before the line of the first step (above it, or left of it when vertical), else after it. Its line crosses
+  // the rows between where nothing stands there: no step or its name, no button on a line, no way's label and, above a
+  // frame drawn across, not its title; the receiver stands there, clear of the receivers before it.
+  // The frame's title stops short of a line that crosses it. The final sends' receivers stand after the end of the frame,
+  // each across from its send, in the order of their rows; a folded flow centres them on its line.
   const stations = new Map(inside.map(n => [n.id, n]));
   const middle = (n: CanvasItem) => vertical ? { along: n.y + n.height / 2, across: n.x + n.width / 2 } : { along: n.x + n.width / 2, across: n.y + n.height / 2 };
   const box = vertical ? { along: SYSTEM.height, across: SYSTEM.width } : { along: SYSTEM.width, across: SYSTEM.height };
@@ -185,6 +196,37 @@ export function canvasGraph(view: FlowView, vertical: boolean, folded: boolean, 
     const next = middle(stations.get(b.source)!);
     return terminal.has(a.source) && terminal.has(b.source) ? first.across - next.across : first.along - next.along;
   });
+  const lengthOf = (n: CanvasItem) => vertical ? n.height : n.width;
+  type Taken = { lo: number; hi: number; across: number };
+  const taken: Taken[] = [];
+  for (const n of inside) {
+    if (n.role !== 'station' || n.original?.kind === 'pass') continue;
+    const at = middle(n);
+    const half = n.original?.kind === 'join' ? POINT / 2 : vertical ? TILE / 2 : CAPTION / 2;
+    taken.push({ lo: at.along - half - 4, hi: at.along + half + 4, across: at.across });
+  }
+  for (const e of edges) {
+    const from = stations.get(e.source);
+    const to = stations.get(e.target);
+    if (!from || !to) continue;
+    const start = middle(to).along - lengthOf(to) / 2;
+    if (e.kind === 'choice') taken.push({ lo: start - 128 - 4, hi: start + 4, across: middle(to).across });
+    else {
+      const half = (middle(from).along + lengthOf(from) / 2 + start) / 2;
+      taken.push({ lo: half - 16, hi: half + 16, across: (middle(from).across + middle(to).across) / 2 });
+    }
+  }
+  const crossing = (at: { along: number; across: number }, before: boolean, from: number): number => {
+    const between = taken.filter(t => before ? t.across < at.across - 1 : t.across > at.across + 1)
+      .concat(before && !vertical ? [{ lo: -Infinity, hi: TITLE + 16, across: 0 }] : [])
+      .sort((a, b) => a.lo - b.lo);
+    // drawn downwards, a line after the flow leaves from the step's lower corner, below the name beside it
+    let along = Math.max(at.along + (vertical && !before ? TILE / 2 : 0), from);
+    // the reply runs beside the line: further along the flow where the line runs down, or runs left when drawn downwards
+    const further = vertical === before;
+    for (const t of between) if (along > t.lo - (further ? REPLY_GAP : 0) && along < t.hi + (further ? 0 : REPLY_GAP)) along = t.hi + (further ? 0 : REPLY_GAP);
+    return along;
+  };
   const reached = { before: -Infinity, after: -Infinity, end: -Infinity };
   let straightIndex = 0;
   const set = (item: CanvasItem, along: number, across: number) => {
@@ -196,12 +238,13 @@ export function canvasGraph(view: FlowView, vertical: boolean, folded: boolean, 
     const intermediate = !folded && !end;
     const at = middle(stations.get(source)!);
     const before = intermediate && at.across < centre - 1;
+    let through: number | undefined;
     if (intermediate) {
       const side = before ? 'before' : 'after';
-      const along = Math.max(reached[side] + 24, at.along - box.along / 2);
-      set(item, along, before ? -GAP - box.across : (vertical ? width : height) + GAP);
-      reached[side] = along + box.along;
-      if (before && !vertical) frame.heading = Math.min(frame.heading ?? Infinity, at.along - 16);
+      through = crossing(at, before, reached[side] + 24 + box.along / 2);
+      set(item, through - box.along / 2, before ? -GAP - box.across : (vertical ? width : height) + GAP);
+      reached[side] = through + box.along / 2;
+      if (before && !vertical) frame.heading = Math.min(frame.heading ?? Infinity, through - 16);
     } else if (folded) {
       const offset = (straightIndex++ - (receivers.length - 1) / 2) * (box.across + 24);
       set(item, (vertical ? height : width) + GAP, centre + offset - box.across / 2);
@@ -214,7 +257,7 @@ export function canvasGraph(view: FlowView, vertical: boolean, folded: boolean, 
     const sending = byId.get(source)!;
     edges.push({ id: `${source}->${item.id}#external`, source: folded ? FLOW_FRAME : source, target: item.id, kind: 'calls',
       ...(sending.line === undefined ? {} : { line: sending }), waits: sending.handsOver !== true,
-      ...(intermediate ? { deliverySide: before ? 0 : vertical ? width : height, ...(before ? { deliveryBefore: true as const } : {}) } : {}),
+      ...(through === undefined ? {} : { deliverySide: before ? 0 : vertical ? width : height, deliveryAt: through, ...(before ? { deliveryBefore: true as const } : {}) }),
       ...(!folded && end ? { label: endLabel, insertAt: end.insertAt } : {}),
     });
   });

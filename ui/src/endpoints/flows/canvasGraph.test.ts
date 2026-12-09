@@ -254,12 +254,44 @@ ${ways}${after}`, { endpoints: [], flows: [], steps: [] }, en);
         expect(delivery(send)).toMatchObject({ deliverySide: vertical ? frame.width : frame.height });
         expect(delivery(send).deliveryBefore).toBeUndefined();
       }
-      // straight across from the send
-      for (const send of ['/steps/0/routes/0/steps/0', '/steps/0/routes/1/steps/0', '/steps/1']) expect(along(byId.get(`receiver:${send}`)!)).toBe(along(byId.get(send)!));
+      // each receiver stands where its line crosses out of the frame: straight across from the send where nothing stands
+      // between (drawn downwards, level with the step's lower edge, below the name beside it)
+      for (const send of ['/steps/0/routes/0/steps/0', '/steps/0/routes/1/steps/0', '/steps/1']) expect(along(byId.get(`receiver:${send}`)!)).toBe(delivery(send).deliveryAt);
+      for (const send of ['/steps/0/routes/1/steps/0', '/steps/1']) expect(delivery(send).deliveryAt).toBe(along(byId.get(send)!) + (vertical ? TILE / 2 : 0));
       // the frame's title and description stop short of the line that crosses its top: drawn downwards, the sender's
-      // line into the first step, else the line to the receiver above the frame
-      const crossing = byId.get(vertical ? '/steps/0' : '/steps/0/routes/0/steps/0')!;
-      expect(frame.heading).toBeLessThan(centre(crossing).x - 8);
+      // line into the first step, else the line to the receiver above the frame, which keeps clear of the title
+      const crossing = vertical ? centre(byId.get('/steps/0')!).x : delivery('/steps/0/routes/0/steps/0').deliveryAt!;
+      expect(frame.heading).toBeLessThan(crossing - 8);
+      // room for the title and its count of steps
+      expect(frame.heading).toBeGreaterThanOrEqual(280);
+    });
+
+    it(`crosses the other rows where no step, name or button stands, and leaves room between the receivers (${vertical ? 'vertical' : 'horizontal'})`, () => {
+      const every = `${domestic}      - { id: w00002, name: Foreign, when: /b, steps: [{ type: to, id: a00002, endpoint: foreign }] }\n`
+        + '    otherwise: { id: w00003, steps: [{ type: to, id: a00003, endpoint: other }] }\n';
+      const graph = canvasGraph(routed(every, '  - { type: log, id: a00004 }\n'), vertical, false);
+      const byId = new Map(graph.nodes.map(n => [n.id, n]));
+      const along = (n: CanvasItem) => vertical ? centre(n).y : centre(n).x;
+      const at = (send: string) => graph.edges.find(e => e.source === send && e.target === `receiver:${send}`)!.deliveryAt!;
+      // the middle way's line passes the otherwise's step, clear of its tile and name
+      const other = byId.get('/steps/0/otherwise/steps/0')!;
+      expect(Math.abs(at('/steps/0/routes/1/steps/0') - along(other))).toBeGreaterThan(vertical ? TILE / 2 : 58);
+      // the receivers on one side keep apart
+      const receivers = ['/steps/0/routes/1/steps/0', '/steps/0/otherwise/steps/0'].map(send => byId.get(`receiver:${send}`)!);
+      const [first, next] = receivers.sort((a, b) => along(a) - along(b));
+      expect(vertical ? next!.y - first!.y - first!.height : next!.x - first!.x - first!.width).toBeGreaterThanOrEqual(24);
+    });
+
+    it(`crosses the other rows clear of the buttons on their lines (${vertical ? 'vertical' : 'horizontal'})`, () => {
+      const longer = '      - { id: w00002, name: B, when: /b, steps: [{ type: log, id: b00001 }, { type: to, id: a00002, endpoint: b }] }\n'
+        + '    otherwise: { id: w00003, steps: [{ type: log, id: c00001 }, { type: log, id: c00002 }, { type: log, id: c00003 }] }\n';
+      const graph = canvasGraph(routed(domestic + longer, '  - { type: log, id: a00004 }\n'), vertical, false);
+      const byId = new Map(graph.nodes.map(n => [n.id, n]));
+      const along = (n: CanvasItem) => vertical ? { start: n.y, end: n.y + n.height } : { start: n.x, end: n.x + n.width };
+      const at = graph.edges.find(e => e.source === '/steps/0/routes/1/steps/1' && e.target === 'receiver:/steps/0/routes/1/steps/1')!.deliveryAt!;
+      // the line passes the otherwise's second step, and the button half way to its third
+      const button = (along(byId.get('/steps/0/otherwise/steps/1')!).end + along(byId.get('/steps/0/otherwise/steps/2')!).start) / 2;
+      expect(Math.abs(at - button)).toBeGreaterThan(12);
     });
 
     it(`puts the receivers of the final sends of a router last in the flow after the frame, each across from its send (${vertical ? 'vertical' : 'horizontal'})`, () => {

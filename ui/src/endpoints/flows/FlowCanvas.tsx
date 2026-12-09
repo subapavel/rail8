@@ -11,7 +11,7 @@ import '@xyflow/react/dist/style.css';
 import { Button, Dropdown, Space, type MenuProps } from 'antd';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useText } from '../../language';
-import { canvasGraph, canvasStructure, FLOW_FRAME, TILE, type CanvasEdge, type CanvasItem, type Point, type Size } from './canvasGraph';
+import { canvasGraph, canvasStructure, FLOW_FRAME, REPLY_GAP, TILE, type CanvasEdge, type CanvasItem, type Point, type Size } from './canvasGraph';
 import { simulationRange, type SimulationRange } from './simulationRange';
 import type { FlowEdge, FlowNode, FlowProblem, FlowView, Path } from './types';
 import { insertPlace } from './ops';
@@ -72,7 +72,7 @@ function Handles({ vertical, entry, named }: { vertical: boolean; entry?: Point;
     <Handle id="side" type="target" position={vertical ? Position.Left : Position.Top} isConnectable={false}
       style={named && vertical ? { top: '100%' } : undefined} />
     <Handle id="side" type="source" position={vertical ? Position.Right : Position.Bottom} isConnectable={false}
-      style={named ? vertical ? { top: '100%' } : { bottom: -CAPTION.horizontal } : undefined} />
+      style={named ? vertical ? { top: '100%' } : { bottom: -CAPTION } : undefined} />
   </>;
 }
 
@@ -141,13 +141,14 @@ const StationNode = memo(function StationNode({ data }: NodeProps<Station>) {
   if (item.role === 'group') return <div className="flow-inner-frame"><Handles vertical={vertical} entry={item.entry} />
     {original.kind === 'lane' ? <Button type="text" size="small" onClick={select}>{item.label}</Button> : <span>{item.label}</span>}
   </div>;
-  // a send's line to its receiver leaves straight across the line of the flow: after it from beyond the step's name,
-  // before it from the step's other side; a receiver before the frame takes the line on its far side
+  // a send's line to its receiver leaves straight across the line of the flow: after it clear of the step's name, from
+  // below the name, or from the step's lower corner when the name stands beside it; before it from the step's other
+  // side; a receiver before the frame takes the line on its far side
   const sends = !system && (original.type === 'to' || original.kind === 'destination');
   return <div className={`flow-station ${vertical ? 'vertical' : ''}`}>
     <Handles vertical={vertical} named={!system} />
     {sends && <Handle id="delivery" type="source" position={vertical ? Position.Right : Position.Bottom}
-      style={vertical ? { right: -CAPTION.vertical } : { bottom: -CAPTION.horizontal }} isConnectable={false} />}
+      style={vertical ? { top: '100%' } : { bottom: -CAPTION }} isConnectable={false} />}
     {sends && <Handle id="delivery-before" type="source" position={vertical ? Position.Left : Position.Top} isConnectable={false} />}
     {item.role === 'receiver' && <Handle id="delivered" type="target" position={vertical ? Position.Right : Position.Bottom} isConnectable={false} />}
     {system ? <Button className={`flow-participant ${item.role}`} onClick={data.selectLine ?? select} aria-label={t('flows.canvas.inspect', { label: item.label })} aria-pressed={active}>
@@ -190,18 +191,37 @@ function LineLabel({ line, edge, place }: { line: NonNullable<Action['data']>['l
   </Button>;
 }
 
+/**
+ * A line of straight segments at right angles, moved `shift` to the same side of each segment: the corners of the line
+ * without the repeated ones and those that turn nowhere, each moved off both its segments.
+ */
+function beside(corners: Point[], shift: number): Point[] {
+  const kept = corners.filter((p, i) => i === 0 || p.x !== corners[i - 1]!.x || p.y !== corners[i - 1]!.y)
+    .filter((p, i, all) => i === 0 || i === all.length - 1 || (all[i - 1]!.x === p.x) !== (p.x === all[i + 1]!.x));
+  const side = (a: Point, b: Point) => ({ x: Math.sign(b.y - a.y), y: -Math.sign(b.x - a.x) });
+  return kept.map((p, i) => {
+    const into = i > 0 ? side(kept[i - 1]!, p) : { x: 0, y: 0 };
+    const out = i < kept.length - 1 ? side(p, kept[i + 1]!) : { x: 0, y: 0 };
+    return { x: p.x + shift * (into.x + out.x), y: p.y + shift * (into.y + out.y) };
+  });
+}
+
 const ActionEdge = memo(function ActionEdge(props: EdgeProps<Action>) {
   const { t } = useText();
   const { edge, target, starts, ends, mark, insert, place, remove, vertical, line } = props.data!;
   const { sourceX, sourceY, targetX, targetY } = props;
-  // Leave the station along its line, then turn through the gap between columns.
-  // The shared turn toward the participants lies beyond the frame, clear of the steps.
-  // The reply of a send that waits for one runs back beside it, the same path moved by `shift` across each of its
-  // segments, so that it starts at the step and ends at the system's box.
+  // A line to a receiver beyond the frame leaves the step clear of its name and of its marks, turns once in the step's own
+  // row to where it crosses the other rows (`deliveryAt`), and runs straight out to the receiver standing there. The reply
+  // of a send that waits for one runs back beside it, on the same side of every segment, so the two never meet.
   const outside = edge.deliverySide === undefined ? 0 : edge.deliverySide + (edge.deliveryBefore ? -36 : 36);
-  const delivery = (shift: number) => vertical
-    ? `M${sourceX},${sourceY + shift} H${outside} V${targetY + shift} H${targetX}`
-    : `M${sourceX + shift},${sourceY} V${outside} H${targetX + shift} V${targetY}`;
+  const delivery = (shift: number) => {
+    const away = edge.deliveryBefore ? -16 : 0;
+    const at = edge.deliveryAt ?? (vertical ? sourceY : sourceX);
+    const corners = vertical
+      ? [{ x: sourceX, y: sourceY }, { x: sourceX + away, y: sourceY }, { x: sourceX + away, y: at }, { x: outside, y: at }, { x: outside, y: targetY }, { x: targetX, y: targetY }]
+      : [{ x: sourceX, y: sourceY }, { x: sourceX, y: sourceY + away }, { x: at, y: sourceY + away }, { x: at, y: outside }, { x: targetX, y: outside }, { x: targetX, y: targetY }];
+    return beside(corners, shift).map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
+  };
   let [path, x, y] = getBezierPath(props);
   const across = vertical ? { x: REPLY_GAP, y: 0 } : { x: 0, y: REPLY_GAP };
   let reply = edge.waits ? getBezierPath({ ...props, sourceX: sourceX + across.x, sourceY: sourceY + across.y, targetX: targetX + across.x, targetY: targetY + across.y })[0] : undefined;
@@ -257,10 +277,8 @@ const ActionEdge = memo(function ActionEdge(props: EdgeProps<Action>) {
 const nodeTypes = { station: StationNode, frame: FrameNode };
 const edgeTypes = { action: ActionEdge };
 const arrow = { type: MarkerType.ArrowClosed, width: 13, height: 13, color: 'var(--flow-wire)' };
-/** How far beside the line to a receiver its reply runs back. */
-const REPLY_GAP = 7;
-/** How far beyond a step a send's line to its receiver starts, past the step's name: below it, or right of it when vertical. */
-const CAPTION = { horizontal: 40, vertical: 118 };
+/** How far below a step its name ends, drawn across. */
+const CAPTION = 40;
 const dashes: Partial<Record<FlowEdge['kind'], string>> = { process: '6 4', ends: '2 4' };
 
 function Camera({ fit, manual }: { fit: () => void; manual: () => void }) {
