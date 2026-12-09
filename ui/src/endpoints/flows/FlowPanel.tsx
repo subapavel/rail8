@@ -247,7 +247,7 @@ function WaysTable({
     return [
       ...(i > 0 ? [{ key: 'up', icon: 'up' as const, label: t('flows.panel.up'), rare: true, run: () => void edit?.change(moveRow(at, i, i - 1)) }] : []),
       ...(i < routes.length - 1 ? [{ key: 'down', icon: 'down' as const, label: t('flows.panel.down'), rare: true, run: () => void edit?.change(moveRow(at, i, i + 1)) }] : []),
-      { key: 'duplicate', icon: 'duplicate', label: t('flows.panel.duplicate'), rare: true, run: () => void edit?.change(() => copyWay(edit.ids, row.path, row.way)) },
+      { key: 'duplicate', icon: 'duplicate', label: t('flows.panel.duplicate'), rare: true, run: () => void edit?.change(() => copyWay(edit.ids, values, row.path, row.way)) },
       remove,
     ];
   };

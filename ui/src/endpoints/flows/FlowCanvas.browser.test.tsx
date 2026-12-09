@@ -541,7 +541,7 @@ ${['a', 'b'].map((w, i) => `      - id: w0000${i + 1}\n        name: ${w.toUpper
     name: after
 `);
   const added = edit(blockWays, ...addWay(view(blockWays, context, en).ids!, ['steps', 0], routerOf(blockWays)));
-  const copied = edit(added, ...copyWay(view(added, context, en).ids!, ['steps', 0, 'routes', 0], (routerOf(added).routes as unknown[])[0]));
+  const copied = edit(added, ...copyWay(view(added, context, en).ids!, routerOf(added), ['steps', 0, 'routes', 0], (routerOf(added).routes as unknown[])[0]));
   const moved = edit(copied, ...moveRow(['steps', 0, 'routes'], 3, 0));
   const removed = edit(moved, ...removeWay(routerOf(moved), ['steps', 0, 'routes', 2]), ...removeWay(routerOf(moved), ['steps', 0, 'otherwise']));
   const intoBranch = edit(blockWays, ...moveToList(view(blockWays, context, en), ['steps', 1], ['steps', 0, 'routes', 1, 'steps']));

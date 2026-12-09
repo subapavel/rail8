@@ -288,6 +288,7 @@ describe('the ways of a router, edited', () => {
     expect(added).toContain('      - id: w00002\n        when: /b\n        steps: []\n      - id: naaaaa\n        when: ""\n        steps: []\n    otherwise:\n');
     const full = { ...router, routes: Array.from({ length: 64 }, (_, i) => ({ id: `w${String(i).padStart(5, '0')}`, when: '/a', steps: [] })) };
     expect(refusal(() => addWay(ids, ['steps', 0], full, sequence()))).toBe('A router holds at most 64 branches');
+    expect(refusal(() => copyWay(ids, full, ['steps', 0, 'routes', 0], full.routes[0], sequence()))).toBe('A router holds at most 64 branches');
     const { otherwise, ...bare } = router;
     expect(otherwise).toBeDefined();
     expect(addOtherwise(ids, ['steps', 0], bare, sequence())).toEqual([{ op: 'add', path: ['steps', 0, 'otherwise'], value: { id: 'naaaaa', steps: [] } }]);
@@ -316,7 +317,7 @@ describe('the ways of a router, edited', () => {
 
   it('copies a way, or a router, right after it with new ids for it, its ways and every step in them', () => {
     const way = (router.routes as unknown[])[0];
-    const ops = copyWay(ids, ['steps', 0, 'routes', 0], way, sequence());
+    const ops = copyWay(ids, router, ['steps', 0, 'routes', 0], way, sequence());
     expect(ops).toEqual([
       { op: 'copy', from: ['steps', 0, 'routes', 0], path: ['steps', 0, 'routes', 1] },
       { op: 'add', path: ['steps', 0, 'routes', 1, 'id'], value: 'naaaaa' },
@@ -368,6 +369,9 @@ describe('the ways of a router, edited', () => {
   it('says where a step goes in a way without a name or a condition by its number, and after a router', () => {
     const fresh = view(edit(text, ...addWay(ids, ['steps', 0], router, sequence())), context, en);
     expect(insertPlace(fresh, ['steps', 0, 'routes', 2, 'steps', 0], en)).toBe('First step of branch 3, which has no condition yet');
+    // a condition of spaces is none
+    const spaced = view(edit(text, { op: 'replace', path: ['steps', 0, 'routes', 1, 'when'], value: '  ' }), context, en);
+    expect(insertPlace(spaced, ['steps', 0, 'routes', 1, 'steps', 0], en)).toBe('First step of branch 2, which has no condition yet');
     expect(insertPlace(routed, ['steps', 1], en)).toBe('After the step By currency');
   });
 });
