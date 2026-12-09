@@ -1,0 +1,22 @@
+name: Maven cache of one job
+description: >
+  Restores and saves the Maven repository and the wrapper's Maven under a key of its own for the job that calls it.
+  The cache of actions/setup-java has one key for every job of a repository (the hash of the pom files), and a
+  cache that was found under its exact key is never saved again; a short job that ran first therefore left a cache
+  without the plugins a longer job needs, and the longer job fetched them from Maven Central on every run.
+  Here each job saves its own, complete after a green run, and starts from the job's cache of the earlier poms.
+inputs:
+  job:
+    description: Names the cache; one value per job that runs different Maven commands.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.m2/repository
+          ~/.m2/wrapper
+        key: maven-${{ inputs.job }}-${{ runner.os }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+        restore-keys: |
+          maven-${{ inputs.job }}-${{ runner.os }}-
