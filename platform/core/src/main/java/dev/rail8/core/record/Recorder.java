@@ -96,7 +96,19 @@ public final class Recorder {
      * step sends through. A name the recorder's versions hold keeps the recorder's value.
      */
     public Stage wrap(Stage stage, StepConfig step, boolean last, RecordingPolicy policy, Map<String, String> stepVersions) {
+        Objects.requireNonNull(step, "step");
+        String path = step.path();
+        return wrap(stage, step, last, policy, stepVersions, () -> path);
+    }
+
+    /**
+     * {@code stage} recorded as {@link #wrap(Stage, StepConfig, boolean, RecordingPolicy, Map)} does, its {@code ok} row under the
+     * path {@code okPath} gives when the stage hands on: a router with branches records its decision under the path of the way it
+     * took. Its {@code failed} and {@code filtered} rows stay under the step's own path.
+     */
+    public Stage wrap(Stage stage, StepConfig step, boolean last, RecordingPolicy policy, Map<String, String> stepVersions, Supplier<String> okPath) {
         Objects.requireNonNull(stage, "stage");
+        Objects.requireNonNull(okPath, "okPath");
         Map<String, String> named = new HashMap<>(stepVersions);
         named.putAll(versions);
         Map<String, String> rowVersions = Map.copyOf(named);
@@ -115,7 +127,7 @@ public final class Recorder {
                 result = lines.during(() -> stage.apply(e, out -> {
                     if (!handedOn[0]) {
                         handedOn[0] = true;
-                        if (policy.records(step.index(), last, Snapshot.Outcome.OK)) record(out, step, path, Snapshot.Outcome.OK, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
+                        if (policy.records(step.index(), last, Snapshot.Outcome.OK)) record(out, step, okPath.get(), Snapshot.Outcome.OK, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
                         else lines.seal();
                     }
                     return rest.apply(out);
