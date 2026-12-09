@@ -897,7 +897,7 @@ public final class NodeBenchMain {
 
     /**
      * One measured window: the latency samples, the failures — {@code refused} (503, the flow's admission) apart from
-     * {@code errors} (any other status, a request that failed), {@code firstFailure} the first error's text — and its length.
+     * {@code errors} (any other status, a request that failed), {@code firstFailure} the first error's text, else the first refusal's — and its length.
      */
     record Window(LatencyStats latency, int refused, int errors, long elapsedNanos, String firstFailure) {
         /** What was not answered as expected: the refusals and the errors. */
@@ -1384,7 +1384,7 @@ public final class NodeBenchMain {
          * {@code count} POSTs of the body to 127.0.0.1:{@code port}{@code path} from {@code concurrency} virtual threads, each
          * sending its share one after the other; latency = request to the answer's last byte. An answer other than
          * {@code status} is a refusal when it is 503 (the flow's admission), else an error, as is a request that failed; the
-         * first error's text is kept.
+         * first error's text is kept, else the first refusal's.
          */
         Window load(int port, String path, int count, int status) {
             return load(port, path, count, status, o.concurrency());
@@ -1397,6 +1397,7 @@ public final class NodeBenchMain {
             AtomicInteger refused = new AtomicInteger();
             AtomicInteger errors = new AtomicInteger();
             AtomicReference<String> first = new AtomicReference<>();
+            AtomicReference<String> firstRefused = new AtomicReference<>();
             long started = System.nanoTime();
             try (ExecutorService senders = Executors.newVirtualThreadPerTaskExecutor()) {
                 for (int c = 0; c < concurrency; c++) {
@@ -1408,6 +1409,7 @@ public final class NodeBenchMain {
                             if (outcome.status() == status) continue;
                             if (outcome.status() == 503) {
                                 refused.incrementAndGet();
+                                firstRefused.compareAndSet(null, outcome.text());
                             } else {
                                 errors.incrementAndGet();
                                 first.compareAndSet(null, outcome.text());
@@ -1416,7 +1418,8 @@ public final class NodeBenchMain {
                     });
                 }
             }
-            return new Window(latency, refused.get(), errors.get(), System.nanoTime() - started, first.get());
+            String firstFailure = first.get() != null ? first.get() : firstRefused.get();
+            return new Window(latency, refused.get(), errors.get(), System.nanoTime() - started, firstFailure);
         }
 
         /** One request's status and its text; status 0 for a request that failed. */
