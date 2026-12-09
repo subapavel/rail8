@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { textsIn } from '../language';
 import type { Outcome, StepLabel, StepRecord } from './admin';
 import { account, byAttempt, duration, latestState, mediaWords, nanosBetween, stepWords, type Row } from './progress';
+import { labelWords } from '../stepLabels';
 
 function step(attempt: number, n: number, outcome: Outcome = 'OK', error: string | null = null): StepRecord {
   return {
@@ -98,6 +99,19 @@ describe('stepWords', () => {
       { name: null, type: 'xslt' },
     ];
     expect(words(3, chain)).toBe('XSLT transformation (in process enrich › Customer data)');
+  });
+
+  it('names a way by its name, else its condition, else Otherwise', () => {
+    expect(labelWords(en, { name: 'Domestic', way: 'when', when: 'cur = 1' })).toBe('Domestic');
+    expect(labelWords(en, { name: null, way: 'when', when: "cur = 'CZK'" })).toBe("cur = 'CZK'");
+    expect(labelWords(en, { name: null, way: 'otherwise' })).toBe('Otherwise');
+  });
+
+  it('counts only the calls of processes as where a step ran, never a router or its way', () => {
+    const router: StepLabel = { name: 'By currency', type: 'route' };
+    const way: StepLabel = { name: null, way: 'when', when: "cur = 'CZK'" };
+    expect(words(4, [{ name: null, type: 'process', process: 'enrich' }, router, way, { name: null, type: 'xslt' }])).toBe('XSLT transformation (in process enrich)');
+    expect(words(4, [router, way, { name: null, type: 'xslt' }])).toBe('XSLT transformation');
   });
 
   it('names a step the node keeps no labels for by its number', () => {

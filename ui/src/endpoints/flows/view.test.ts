@@ -10,6 +10,7 @@ import { BUILT_IN, type StepType } from './steps';
 import type { FlowContext, FlowView, Path, StepField, ValueField } from './types';
 import type { RetryCondition } from '../api';
 import { MAX_NODES, onLine, pointer, problemPlace, view } from './view';
+import { cutCondition } from './ways';
 import { textsIn } from '../../language';
 import { DIRECT_FORMS, HTTP_FORMS, NAMES, SFTP_FORMS } from '../fake/forms';
 
@@ -438,8 +439,9 @@ describe('view of a file it cannot draw', () => {
 
 describe('the rules of names and processes, shared with the node', () => {
   const file = join(repo, 'platform', 'core', 'src', 'test', 'resources', 'dev', 'rail8', 'core', 'flow', 'flow-rule-cases.json');
-  const { cases } = JSON.parse(readFileSync(file, 'utf8')) as {
-    cases: { name: string; steps: unknown[]; processes?: Record<string, unknown>; problems: { path: (string | number)[]; message: string }[] }[];
+  const { cases, cuts } = JSON.parse(readFileSync(file, 'utf8')) as {
+    cases: { name: string; steps: unknown[]; processes?: Record<string, unknown>; problems: { path: (string | number)[]; message: string }[]; run?: string[] }[];
+    cuts: { name: string; condition: string; cut: string }[];
   };
   const context: FlowContext = {
     endpoints: [{ id: 'in', path: 'p/endpoints/in.yaml', scheme: 'http', direction: 'in' }],
@@ -452,6 +454,18 @@ describe('the rules of names and processes, shared with the node', () => {
     const order = (p: { path: readonly (string | number)[] }) => pointer(p.path);
     const found = view(text, context, en).problems.filter((p) => p.warning !== true);
     expect([...found].sort((a, b) => order(a).localeCompare(order(b)))).toEqual([...problems].sort((a, b) => order(a).localeCompare(order(b))));
+  });
+
+  it('leaves to the node the numbering, paths and labels of steps in ways, and only those', () => {
+    expect(cases.filter((c) => c.run !== undefined).map((c) => c.name)).toEqual([
+      'the steps of ways are numbered depth first, and a way adds no element to a path',
+      'a process in a way runs at its place, and a router in a process called twice has a path for each call',
+      'a router nests in a way',
+    ]);
+  });
+
+  it.each(cuts)('cuts a condition: $name', ({ condition, cut }) => {
+    expect(cutCondition(condition)).toBe(cut);
   });
 });
 

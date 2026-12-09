@@ -53,15 +53,18 @@ export function duration({ intl }: Texts, nanos: number): string {
 export type Labelled = Pick<StepRecord, 'step' | 'labels'>;
 
 /**
- * A step's words in their parts: its own, and those of the calls of the processes it ran inside, outermost first. Step 0,
- * the arrival, is named in words; a step the node keeps no labels for, or whose labels give no words, by its number.
+ * A step's words in their parts: its own, and those of the calls of the processes it ran inside, outermost first; a router
+ * and its way that the step stands in are no calls. Step 0, the arrival, is named in words; a step the node keeps no labels
+ * for, or whose labels give no words, by its number.
  */
 function stepParts(texts: Texts, { step, labels }: Labelled): { own: string; calls: string[] } {
   if (step === 0) return { own: texts.t('messages.step.arrival'), calls: [] };
-  const words = (labels ?? []).map((label) => labelWords(texts, label));
+  const all = labels ?? [];
+  const own = all.length === 0 ? null : labelWords(texts, all.at(-1)!);
+  const calls = all.slice(0, -1).flatMap((label) => ('type' in label && label.type === 'process' ? [labelWords(texts, label)] : []));
   return {
-    own: words.at(-1) ?? texts.t('messages.step.numbered', { step }),
-    calls: words.slice(0, -1).filter((call) => call !== null),
+    own: own ?? texts.t('messages.step.numbered', { step }),
+    calls: calls.filter((call) => call !== null),
   };
 }
 

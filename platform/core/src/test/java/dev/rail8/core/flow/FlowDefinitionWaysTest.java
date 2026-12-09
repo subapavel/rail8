@@ -86,7 +86,7 @@ class FlowDefinitionWaysTest {
                 "2 r00001 By currency",
                 "3 a00003 By currency › Domestic › xslt",
                 "4 a00004 By currency › Domestic › to",
-                "5 a00005 By currency › when › to",
+                "5 a00005 By currency › /Invoice/Currency != 'CZK' › to",
                 "6 a00006 By currency › Other › xslt",
                 "7 a00007 to"), run(f));
         assertEquals(Map.of(), f.steps().get(1).config(), "a router with ways holds no nested lists in its config");
@@ -98,12 +98,36 @@ class FlowDefinitionWaysTest {
         assertEquals(Optional.of("/Invoice/Currency = 'CZK'"), ways.get(0).when());
         assertEquals(Optional.empty(), ways.get(2).when(), "the otherwise has no condition");
         assertEquals(new StepConfig.Label(Optional.of("Domestic"), "when", Optional.empty()), ways.get(0).labels().getLast());
-        assertEquals(new StepConfig.Label(Optional.empty(), "when", Optional.empty()), ways.get(1).labels().getLast());
+        assertEquals(new StepConfig.Label(Optional.empty(), "when", Optional.of("/Invoice/Currency != 'CZK'")), ways.get(1).labels().getLast(),
+                "an unnamed way's label holds its cut condition, the text that names it");
         assertEquals(new StepConfig.Label(Optional.of("Other"), "otherwise", Optional.empty()), ways.get(2).labels().getLast());
         assertEquals(List.of("By currency", "Domestic"), ways.get(0).labels().stream().map(StepConfig.Label::text).toList(), "a way's chain is calls › router › way");
         assertEquals(Optional.empty(), ways.get(0).cut(), "a named way needs no cut condition");
         assertEquals(Optional.of("/Invoice/Currency != 'CZK'"), ways.get(1).cut());
         assertEquals(Optional.empty(), ways.get(2).cut(), "the otherwise has none");
+        assertEquals("By currency//Invoice/Currency != 'CZK'/to", f.steps().get(4).name(), "the step's name, its labels' texts joined by /");
+    }
+
+    @Test
+    void anUnnamedOtherwiseIsCalledOtherwiseAndANamedWayByItsName() {
+        FlowDefinition f = FlowDefinition.from(flow(List.of(router("r00001", "R", List.of(way("w00001", "Domestic", "/a", step("a00001", "xslt", "stylesheet", "x.xsl"))),
+                way("w00002", null, null, step("a00002", "xslt", "stylesheet", "y.xsl")))), null));
+        assertEquals(List.of("1 r00001 R", "2 a00001 R › Domestic › xslt", "3 a00002 R › Otherwise › xslt"), run(f));
+        assertEquals(new StepConfig.Label(Optional.of("Domestic"), "when", Optional.empty()), f.ways().get(1).get(0).labels().getLast(), "a named way: nothing else");
+        assertEquals(new StepConfig.Label(Optional.empty(), "otherwise", Optional.of("Otherwise")), f.ways().get(1).get(1).labels().getLast());
+        assertEquals("R/Otherwise/xslt", f.steps().get(2).name());
+        for (StepConfig s : FlowDefinition.from(FlowDefinitionTest.demo()).steps()) {
+            assertEquals(List.of(new StepConfig.Label(s.labels().getLast().name(), s.type(), Optional.empty())), s.labels(), "a flow without ways: labels as before");
+        }
+    }
+
+    @Test
+    void aRefusalInAWayNamesTheRouterAndTheWay() {
+        assertTrue(refusal(List.of(router("r00001", "R", List.of(way("w00001", null, "cur = 'x'", Map.of("type", "xslt", "stylesheet", "x.xsl"))), null)))
+                .startsWith("steps[0].routes[0].steps[0] ('R › cur = 'x' › xslt') has no id"));
+        assertTrue(refusal(List.of(router("r00001", "R", List.of(way("W00001", null, "/a")), null))).startsWith("steps[0].routes[0].id 'W00001' ('R › /a')"));
+        assertTrue(refusal(List.of(router("r00001", "R", List.of(way("w00001", null, "/a")), way("w00002", null, null, Map.of("type", "xslt", "stylesheet", "x.xsl")))))
+                .startsWith("steps[0].otherwise.steps[0] ('R › Otherwise › xslt') has no id"));
     }
 
     @Test
@@ -112,7 +136,8 @@ class FlowDefinitionWaysTest {
         FlowDefinition f = FlowDefinition.from(flow(List.of(router("r00001", null, List.of(way("w00001", null, when)), null)), null));
         String cut = f.ways().get(1).getFirst().cut().orElseThrow();
         assertEquals(100, cut.codePointCount(0, cut.length()));
-        assertTrue(when.startsWith(cut));
+        assertTrue(cut.endsWith("…") && when.startsWith(cut.substring(0, cut.length() - 1)), cut);
+        assertEquals(Optional.of(cut), f.ways().get(1).getFirst().labels().getLast().process(), "the label holds the same cut");
         assertEquals(when, f.ways().get(1).getFirst().when().orElseThrow(), "the condition itself is whole");
     }
 

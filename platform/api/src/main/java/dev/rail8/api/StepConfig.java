@@ -33,8 +33,11 @@ public record StepConfig(int index, String type, String path, List<Label> labels
 
     /**
      * What people read for one entry of a step's chain: the {@code name} the flow file gives it, if any, its {@code type}, and,
-     * for a call of a local process, the {@code process} it calls.
+     * for a call of a local process, the {@code process} it calls; for an unnamed way of a router, the text that names it.
      *
+     * @param name the name the flow file gives the entry, if any
+     * @param type the step's type; for a way of a router, {@code when} or {@code otherwise}
+     * @param process for a call of a local process, the process it calls; for an unnamed way of a router, the text that names it
      * @since 0.1
      */
     public record Label(Optional<String> name, String type, Optional<String> process) {
@@ -45,7 +48,10 @@ public record StepConfig(int index, String type, String path, List<Label> labels
             Objects.requireNonNull(process, "process");
         }
 
-        /** The label's text where no other is at hand: its name, else the process a call calls, else its type. */
+        /**
+         * The label's text where no other is at hand: its name, else the process a call calls or the text that names an unnamed
+         * way, else its type.
+         */
         public String text() {
             return name.orElseGet(() -> process.orElse(type));
         }

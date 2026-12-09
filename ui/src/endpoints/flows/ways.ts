@@ -33,3 +33,16 @@ export function waysOf(step: Record<string, unknown>, at: Path): Way[] {
   if (isRecord(step.otherwise)) ways.push({ path: [...at, 'otherwise'], value: step.otherwise, conditioned: false });
   return ways;
 }
+
+/** The most code points of a cut condition, its `…` counted. */
+const MAX_CUT = 100;
+
+/**
+ * `condition` as it names a way without a name: each run of spaces, tabs, carriage returns and line feeds becomes one space
+ * and the ends are trimmed; a result longer than 100 code points becomes its first 99 code points followed by `…`, which never
+ * splits a surrogate pair.
+ */
+export function cutCondition(condition: string): string {
+  const points = Array.from(condition.replace(/[ \t\r\n]+/g, ' ').replace(/^ | $/g, ''));
+  return points.length <= MAX_CUT ? points.join('') : `${points.slice(0, MAX_CUT - 1).join('')}…`;
+}
