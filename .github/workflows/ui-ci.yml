@@ -47,7 +47,9 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-          cache: maven
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: ui-ci-stack
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc

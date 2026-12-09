@@ -50,8 +50,9 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-          cache: maven
-          cache-dependency-path: 'mapping/**/pom.xml'
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: mapping-ci-backend
       - name: Maven mirror
         run: |
           mkdir -p ~/.m2

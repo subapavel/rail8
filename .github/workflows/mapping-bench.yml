@@ -26,8 +26,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
-          cache-dependency-path: 'mapping/**/pom.xml'
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: mapping-bench-jmh
       - name: Maven mirror
         run: |
           mkdir -p ~/.m2
