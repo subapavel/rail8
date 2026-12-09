@@ -567,7 +567,11 @@ function renderWriting(start: 'partners' | 'systems', { me = WRITER, after = DEM
       const found = named(kind, key);
       return { etag: `e${++reads}`, name: found?.name ?? null, description: found?.description ?? null };
     },
-    createPartner: (party) => write('create', 'party', '', party),
+    createPartner: async (party) => {
+      // The node's create routes take a description only as text: one of null is a 400.
+      if ('description' in party && typeof party.description !== 'string') throw refusal(400, 'invalid', 'description must be text');
+      await write('create', 'party', '', party);
+    },
     name: (kind, key, naming) => write('name', kind, key, naming),
     saveSystem: (key, draft) => write('save', 'system', key, draft),
     saveConnection: (key, draft) => write('save', 'connection', key, draft),
@@ -609,6 +613,19 @@ describe('naming on the Partners screen', () => {
     expect(writes).toEqual([['create', 'party', '', { name: 'Umbrella', description: 'Our new partner' }]]);
     await expect.element(dialog()).not.toBeInTheDocument();
     expectNoKey();
+  });
+
+  test('creates a partner with no description, leaving the description out of what it sends', async () => {
+    const after = { ...DEMO, parties: [...DEMO.parties, { key: 'umbrella-corp', name: 'Umbrella', description: null }] };
+    const writes = renderWriting('partners', { after });
+    await page.getByRole('button', { name: 'New party' }).click();
+    await opened(dialog());
+    await dialog().getByLabelText('Name', { exact: true }).fill('Umbrella');
+    await dialog().getByLabelText('Description', { exact: true }).fill('   ');
+    await inDialog('Create').click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(writes).toEqual([['create', 'party', '', { name: 'Umbrella' }]]);
+    await expect.element(rowIn('Parties', 'Umbrella')).toBeVisible();
   });
 
   test('renames a partner and takes its description away, from the name and description it reads', async () => {

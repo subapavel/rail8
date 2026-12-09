@@ -86,13 +86,13 @@ describe('the writes of the systems, partners and connections', () => {
 
   it('creates a partner, names an object, and saves one the environment lacks with its name', async () => {
     const written = node(json(200, { key: 'x', etag: 'e2' }));
-    await written.api.createPartner({ name: 'ACME', description: null });
+    await written.api.createPartner({ name: 'ACME' });
     await written.api.name('system', 'acme/erp', { expect: 'e1', name: 'ERP', description: null, party: null });
     await written.api.name('connection', 'acme/erp/rest', { expect: 'e1', name: 'REST', description: 'Its API' });
     await written.api.saveSystem('crm', { expect: 'none', name: 'CRM', instanceName: 'CRM-DEV', party: 'acme' });
     await written.api.saveConnection('crm/api', { expect: 'none', name: 'CRM API', adapter: 'http' });
     expect(written.calls).toEqual([
-      { url: '/admin/config/parties/-/create', method: 'POST', body: { name: 'ACME', description: null } },
+      { url: '/admin/config/parties/-/create', method: 'POST', body: { name: 'ACME' } },
       { url: '/admin/config/systems/acme/erp/-/name', method: 'POST', body: { expect: 'e1', name: 'ERP', description: null, party: null } },
       { url: '/admin/config/connections/acme/erp/rest/-/name', method: 'POST', body: { expect: 'e1', name: 'REST', description: 'Its API' } },
       { url: '/admin/config/systems/crm/-/save', method: 'POST', body: { expect: 'none', name: 'CRM', instanceName: 'CRM-DEV', party: 'acme' } },
@@ -107,7 +107,7 @@ describe('the writes of the systems, partners and connections', () => {
     expect(error).toMatchObject({ status: 412, code: 'changed' });
     expect((error as SystemsError).message).not.toContain('acme/erp');
     const unknown = node(json(409, { error: 'the store of acme/erp is busy', code: 'busy-now', values: { key: 'acme/erp' } }));
-    const other = await unknown.api.createPartner({ name: 'ACME', description: null }).catch((e: unknown) => e);
+    const other = await unknown.api.createPartner({ name: 'ACME' }).catch((e: unknown) => e);
     expect((other as SystemsError).message).not.toContain('acme/erp');
   });
 });

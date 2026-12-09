@@ -105,8 +105,8 @@ export interface SystemsApi {
   texts(scheme: string, language: string): Promise<TextBundle | null>;
   /** The object `key` of `kind` as a write needs it; one the environment lacks has a name of null and the etag a write that creates it states. */
   read(kind: NamedKind, key: string): Promise<NamedObject>;
-  /** Creates a party; the node makes its key from its name. */
-  createPartner(party: { name: string; description: string | null }): Promise<void>;
+  /** Creates a party; the node makes its key from its name. A party with no description leaves it out: the node takes it only as text. */
+  createPartner(party: { name: string; description?: string }): Promise<void>;
   /** Renames, describes, and for a system moves, the object `key` of `kind`. */
   name(kind: NamedKind, key: string, naming: Naming): Promise<void>;
   /**
