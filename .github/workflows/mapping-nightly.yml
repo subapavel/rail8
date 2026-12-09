@@ -36,8 +36,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
-          cache-dependency-path: 'mapping/**/pom.xml'
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: mapping-nightly-mutation
       - name: Maven mirror
         run: |
           mkdir -p ~/.m2
@@ -90,8 +91,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
-          cache-dependency-path: 'mapping/**/pom.xml'
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: mapping-nightly-coverage
       - name: Maven mirror
         run: |
           mkdir -p ~/.m2
@@ -130,8 +132,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
-          cache-dependency-path: 'mapping/**/pom.xml'
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: mapping-nightly-windows
       - name: Maven mirror
         shell: bash
         run: |

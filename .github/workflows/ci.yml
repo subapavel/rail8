@@ -97,7 +97,9 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-          cache: maven
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: ci-postgres-floor
       - name: Verify on Postgres 17.11
         run: ./mvnw -B -ntp verify -Pit -Djacoco.skip=true -Drail8.engines.skipTests -Drail8.it.postgres=postgres:17.11
 
@@ -112,7 +114,9 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-          cache: maven
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: ci-coverage
       # The floors of platform/pom.xml (90 % for api and core, 75 % elsewhere) fail this job when missed.
       - name: Verify with the coverage floors
         run: ./mvnw -B -ntp verify -Pit -Pcoverage -Drail8.engines.skipTests
@@ -204,7 +208,9 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-          cache: maven
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: ci-fork-kill
       # Each reactor is checked even when an earlier one has a finding. The platform's is checked from the root, with the
       # engines built in the same build and their tests left to the engines' own checks below.
       - name: The platform's unit test JVMs
@@ -233,7 +239,9 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-          cache: maven
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: ci-bench
       - name: Start native Postgres 17
         # native Postgres from the PGDG packages, deliberately not pinned to PostgresImage: its version is recorded with
         # the numbers in bench/RESULTS.md; the bench ITs in the build job run on the pinned image. 17 is the oldest the node
@@ -271,7 +279,9 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-          cache: maven
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: ci-mutation
       # Scoped to api + core: -DskipTests would make pitest-maven skip silently, so tests are compiled
       # the normal way; the ≥ 80 % threshold (platform/pom.xml) fails the job below the floor.
       - name: PIT on api and core

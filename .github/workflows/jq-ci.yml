@@ -34,8 +34,9 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-          cache: maven
-          cache-dependency-path: 'jq/**/pom.xml'
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: jq-ci-build
       - name: Maven mirror
         shell: bash
         run: |
