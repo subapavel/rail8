@@ -166,7 +166,7 @@ final class HeldConsumer implements Consumer, Claimer {
                 return Future.failedFuture(taken ? new IllegalStateException("flow '" + flow + "': its input was stopped as it started")
                         : still(node, place, places.of(place).orElse(null)));
             }
-            long first = asks;
+            long first = ++asks;   // supersedes an ask an opening that found it before this made
             next = timer.schedule(Duration.ZERO, () -> ask(first));
         }
         return Future.succeededFuture();

@@ -69,6 +69,8 @@ class RoundsConsumerTest {
     /** What the barrier answers next; every ask counted. */
     final AtomicReference<Future<Optional<Duration>>> barrier = new AtomicReference<>(Future.succeededFuture(Optional.of(Duration.ZERO)));
     final AtomicInteger asked = new AtomicInteger();
+    /** The thread of each ask, which asks the barrier. */
+    final List<Thread> askers = new CopyOnWriteArrayList<>();
     final List<LogRecord> logged = new CopyOnWriteArrayList<>();
     final Logger logger = Logger.getLogger(RoundsConsumer.class.getName());
     final Handler handler = new Handler() {
@@ -173,6 +175,7 @@ class RoundsConsumerTest {
     RoundsConsumer generation(Timer timer) {
         return new RoundsConsumer(FLOW, NODE, PLACE, "r1", EVERY, places, () -> {
             asked.incrementAndGet();
+            askers.add(Thread.currentThread());
             return barrier.get();
         }, open -> part,
                 fence::get, Duration.ofSeconds(30), PERIOD, timer, t -> new IllegalStateException("scrubbed: " + t.getMessage()));
@@ -211,6 +214,22 @@ class RoundsConsumerTest {
         assertEquals(0, timer.pending(), "no limit or watch is left armed");
         assertTrue(at(Level.INFO).stream().anyMatch(m -> m.contains("shop/feed") && m.contains(PLACE) && m.contains("found 2")),
                 "a round that found something is logged at INFO, naming the flow and the place: " + at(Level.INFO));
+    }
+
+    @Test
+    void anAnswerInFlightWhenTheFlowOpensIsSupersededAndLeavesOneNextAsk() {
+        Promise<Optional<Duration>> answer = Promise.promise();
+        barrier.set(answer.future());
+        RoundsConsumer g = generation(timer);
+        assertTrue(g.start().succeeded());
+        clock.advance(Duration.ZERO);
+        until(() -> asked.get() == 1, "the first ask waits for its answer");
+        g.opened();
+        until(() -> asked.get() == 2, "asked again at once");
+        answer.complete(Optional.empty());
+        askers.forEach(t -> until(() -> t.getState() == Thread.State.TERMINATED, "an ask ended"));
+        assertEquals(1, timer.pending(), "one next ask: the answer of the ask the opening superseded schedules nothing");
+        assertEquals(PERIOD, timer.nextDelay());
     }
 
     @Test
