@@ -6,7 +6,10 @@ import { Rail8Theme } from '../../theme';
 import { FlowCanvas } from './FlowCanvas';
 import { stepIcon } from './stepIcons';
 import { view } from './view';
-import { canvasGraph } from './canvasGraph';
+import { edit } from './edit';
+import { addStep, addWay, copyWay, moveRow, moveToList, removeWay } from './ops';
+import { parse } from 'yaml';
+import { canvasGraph, JOIN_STRAIGHT } from './canvasGraph';
 import { chooseLanguage, textsIn } from '../../language';
 import { opened } from '../../motion-test';
 import { HTTP_RETRY_ON } from '../fake/forms';
@@ -515,10 +518,39 @@ describe('the picture of a router with ways', () => {
   - { type: log, id: a00003, name: third }
   - { type: log, id: a00004, name: fourth }
 `);
+  // the flows the editor's changes of ways leave: a router from the palette last in its list, and one in the middle with a
+  // step in its first branch; branches added, copied, moved and removed; a step moved into a branch
+  const routerOf = (text: string) => (parse(text) as { steps: Record<string, unknown>[] }).steps[0]!;
+  const lastRouter = edit(straight, ...addStep(view(straight, context, en), ['steps', 4], 'route'));
+  const midRouter = edit(straight, ...addStep(view(straight, context, en), ['steps', 1], 'route'));
+  const stepInBranch = edit(midRouter, ...addStep(view(midRouter, context, en), ['steps', 1, 'routes', 0, 'steps', 0], 'log'));
+  // a send in every way, written over lines, as the editor changes them
+  const blockWays = flow(`  - type: route
+    id: r00001
+    name: By kind
+    routes:
+${['a', 'b'].map((w, i) => `      - id: w0000${i + 1}\n        name: ${w.toUpperCase()}\n        when: /${w}\n        steps:\n          - type: to\n            id: a0000${i + 1}\n            name: to ${w}\n            endpoint: p${w}\n`).join('')}    otherwise:
+      id: w00003
+      steps:
+        - type: to
+          id: a00003
+          name: to c
+          endpoint: pc
+  - type: log
+    id: a00004
+    name: after
+`);
+  const added = edit(blockWays, ...addWay(view(blockWays, context, en).ids!, ['steps', 0], routerOf(blockWays)));
+  const copied = edit(added, ...copyWay(view(added, context, en).ids!, ['steps', 0, 'routes', 0], (routerOf(added).routes as unknown[])[0]));
+  const moved = edit(copied, ...moveRow(['steps', 0, 'routes'], 3, 0));
+  const removed = edit(moved, ...removeWay(routerOf(moved), ['steps', 0, 'routes', 2]), ...removeWay(routerOf(moved), ['steps', 0, 'otherwise']));
+  const intoBranch = edit(blockWays, ...moveToList(view(blockWays, context, en), ['steps', 1], ['steps', 0, 'routes', 1, 'steps']));
   // each picture by its name, and a step whose tile shows once it is drawn
   for (const [title, text, step] of [['By currency', BY_CURRENCY, 'By currency'], ['By region', BY_REGION, 'By region'],
     ['By size', BY_PARTNER, 'By size'], ['a send in every way', everyWay, 'By kind'], ['two sends', twoSends, 'first'],
-    ['a straight line', straight, 'first']] as const) {
+    ['a straight line', straight, 'first'], ['a router added last', lastRouter, 'Route'], ['a router added in the middle', midRouter, 'Route'],
+    ['a step added to an empty branch', stepInBranch, 'log'], ['a branch added', added, 'By kind'], ['a branch copied', copied, 'By kind'],
+    ['a branch moved', moved, 'By kind'], ['branches removed', removed, 'By kind'], ['a step moved into a branch', intoBranch, 'after']] as const) {
     for (const direction of ['horizontal', 'vertical'] as const) {
       it(`lays nothing a reader reads over anything else: ${title}, ${direction}`, async () => {
         const host = document.createElement('div');
@@ -563,6 +595,18 @@ describe('the picture of a router with ways', () => {
             const shared = a.points.filter(p => !ends.some(e => near(p, e, 40)) && b.points.some(q => near(p, q, 1.5)));
             if (shared.length >= 3) over.push(`the line ${a.id} along ${b.id}`);
           }));
+          // a way's line from its router runs level into the way's row, and its line to where the ways join runs level out of
+          // it, the stretch its buttons stand on
+          const kinds = new Map(canvasGraph(drawn, direction === 'vertical', false).edges.map(e => [e.id, e.kind]));
+          const across = (p: DOMPoint) => (direction === 'vertical' ? p.x : p.y);
+          for (const g of host.querySelectorAll('.react-flow__edge')) {
+            const kind = kinds.get(g.getAttribute('data-id') ?? '');
+            if (kind !== 'choice' && kind !== 'join') continue;
+            const path = g.querySelector<SVGPathElement>('path.react-flow__edge-path')!;
+            const length = path.getTotalLength();
+            const run = Array.from({ length: 9 }, (_, i) => path.getPointAtLength(kind === 'join' ? (i * JOIN_STRAIGHT) / 8 : length - (i * JOIN_STRAIGHT) / 8));
+            if (run.some(p => Math.abs(across(p) - across(run[0]!)) > 0.5)) over.push(`the line ${g.getAttribute('data-id')} turns in its way's row`);
+          }
           expect(over).toEqual([]);
         } finally {
           root.unmount();

@@ -16,7 +16,7 @@ import { FlowsError, type FlowsApi, type StoredFlow } from './api';
 import { canvasGraph } from './canvasGraph';
 import { edit, EditRefused, follow, type Op } from './edit';
 import { readFlow } from './flowYaml';
-import { addProcess, addStep, callable, insertPlace, callOf, callsOf, deleteProcess, deleteStep, moveStep, moveToList, namedCall, renameProcess, repairIds, stepListsOf } from './ops';
+import { addProcess, addStep, callable, insertPlace, callOf, callsOf, copyStep, deleteProcess, deleteStep, listName, moveStep, moveToList, namedCall, renameProcess, repairIds, stepListsOf } from './ops';
 import type { SimulationRange } from './simulationRange';
 import { BUILT_IN, NAMED_TO } from './steps';
 import type { FlowIngress, FlowNode, FlowProblem, Path, ServedSteps, ServedSystems } from './types';
@@ -358,13 +358,16 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
   // the editor does not change the send
   const sendOf = (n: FlowNode) => picture.nodes.find((s) => s.kind === 'step' && s.id === pointer(n.path.slice(0, -2)));
   const destination = node !== null && node.kind === 'destination' && node.locked === undefined && sendOf(node)?.locked === undefined ? node : null;
+  // the line of a send chosen, by its receiver: the send goes; never the sender's line
+  const lineSend = lineChosen && node.kind === 'step' && node.locked === undefined ? node : null;
   const remove = () => {
+    if (lineSend !== null) return removeStep(lineSend);
     if (destination === null) return removeStep(step);
     const send = destination.path.slice(0, -2);
     const entries = picture.nodes.filter((n) => n.kind === 'destination' && n.path.length === destination.path.length && send.every((s, i) => n.path[i] === s));
     change(deleteStep(entries.length > 1 ? destination.path : send));
   };
-  const removable = destination !== null || (step !== null && step.locked === undefined);
+  const removable = lineSend !== null || destination !== null || (step !== null && step.locked === undefined);
   const add = (type: string) => {
     const at = adding;
     setAdding(null);
@@ -409,7 +412,13 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
   };
   const flowsCalled = callable(file.context, path);
   const lane = node !== null && node.kind === 'lane' ? node : null;
-  const lists = step === null ? [] : stepListsOf(picture).filter((l) => pointer(l) !== pointer(step.path.slice(0, -1)));
+  // the lists the chosen step can move to: neither its own nor one inside it, the steps of its own ways
+  const lists = step === null ? [] : stepListsOf(picture).filter((l) => pointer(l) !== pointer(step.path.slice(0, -1)) && !step.path.every((part, i) => l[i] === part));
+  const duplicate = () => {
+    if (step === null || step.locked !== undefined) return;
+    const ops = copyStep(picture.ids ?? new Set(), step.path, step.form?.values ?? {});
+    if (change(ops)) inspect([...step.path.slice(0, -1), index + 1]);
+  };
   const createProcess = () => {
     if (newProcess === null) return;
     const name = newProcess.name;
@@ -450,7 +459,9 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
           remove,
           up: index > 0,
           down: index >= 0 && index < length - 1,
-          lists: lists.map((l) => ({ path: l, label: l.length === 1 ? t('flows.list.ownSteps') : t('flows.list.process', { name: String(l[1]) }) })),
+          duplicate,
+          ids: picture.ids ?? new Set(),
+          lists: lists.map((l) => ({ path: l, label: listName(picture, l, texts) })),
           moveTo: (list) => {
             if (step !== null) change(moveToList(picture, step.path, list));
           },

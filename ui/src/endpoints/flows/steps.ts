@@ -103,6 +103,25 @@ export const BUILT_IN: Readonly<Record<string, StepType>> = {
   },
 };
 
+/**
+ * The form of a route without a prop, whose ways run steps: its language, and its ways by name and condition. The
+ * steps of each way are edited in the picture, and its ways are judged by the rules of ways.
+ */
+export const WAYS_ROUTE: StepType = {
+  fields: [
+    language,
+    {
+      ...field('routes', msg('flows.field.ways'), 'text', msg('flows.help.ways'), { required: true }),
+      type: 'list',
+      item: [
+        field('name', msg('flows.field.way.name'), 'text', msg('flows.help.way.name')),
+        field('when', msg('flows.field.route.when'), 'text', msg('flows.help.way.when'), { required: true }),
+      ],
+    },
+  ],
+  stepLists: BUILT_IN.route!.stepLists!,
+};
+
 /** An adapter's name, as the flow schema writes it. */
 export const ADAPTER = '[a-z][a-z0-9+.-]{0,31}';
 /** A connection key of two or three segments, as the flow schema writes it. */

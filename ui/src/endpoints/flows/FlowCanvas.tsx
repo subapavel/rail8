@@ -11,7 +11,7 @@ import '@xyflow/react/dist/style.css';
 import { Button, Dropdown, Space, type MenuProps } from 'antd';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useText } from '../../language';
-import { canvasGraph, canvasStructure, FLOW_FRAME, REPLY_GAP, TILE, type CanvasEdge, type CanvasItem, type Point, type Size } from './canvasGraph';
+import { canvasGraph, canvasStructure, FLOW_FRAME, JOIN_CLEAR, JOIN_STRAIGHT, REPLY_GAP, TILE, type CanvasEdge, type CanvasItem, type Point, type Size } from './canvasGraph';
 import { simulationRange, type SimulationRange } from './simulationRange';
 import type { FlowEdge, FlowNode, FlowProblem, FlowView, Path } from './types';
 import { insertPlace } from './ops';
@@ -223,6 +223,16 @@ const ActionEdge = memo(function ActionEdge(props: EdgeProps<Action>) {
     return beside(corners, shift).map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
   };
   let [path, x, y] = getBezierPath(props);
+  // a way's line from the router turns into the way's row first and runs straight in it to the way; its line to where the
+  // ways join runs straight in its row first, then turns to meet the others: the turns lie apart from the buttons
+  const atStart = edge.kind === 'join';
+  if (atStart) {
+    const turn = vertical ? { x: sourceX, y: sourceY + JOIN_STRAIGHT } : { x: sourceX + JOIN_STRAIGHT, y: sourceY };
+    path = `M${sourceX},${sourceY} L${turn.x},${turn.y} ${getBezierPath({ ...props, sourceX: turn.x, sourceY: turn.y })[0].replace(/^M/, 'L')}`;
+  } else if (edge.kind === 'choice') {
+    const turn = vertical ? { x: targetX, y: targetY - JOIN_STRAIGHT } : { x: targetX - JOIN_STRAIGHT, y: targetY };
+    path = `${getBezierPath({ ...props, targetX: turn.x, targetY: turn.y })[0]} L${targetX},${targetY}`;
+  }
   const across = vertical ? { x: REPLY_GAP, y: 0 } : { x: 0, y: REPLY_GAP };
   let reply = edge.waits ? getBezierPath({ ...props, sourceX: sourceX + across.x, sourceY: sourceY + across.y, targetX: targetX + across.x, targetY: targetY + across.y })[0] : undefined;
   // The adapter's name sits at the system's end of its line, clear of the buttons on the line and of its reply.
@@ -239,11 +249,15 @@ const ActionEdge = memo(function ActionEdge(props: EdgeProps<Action>) {
       ? `translate(${edge.deliveryBefore ? '-100%' : '0'}, -100%) translate(${targetX + (edge.deliveryBefore ? -14 : 14)}px, ${targetY - 6}px)`
       : `translate(0, ${edge.deliveryBefore ? '0' : '-100%'}) translate(${targetX + 6}px, ${targetY + (edge.deliveryBefore ? 14 : -14)}px)`;
   }
-  // a way's label and buttons stand at the end of its line, in the way's own row, clear of the other ways leaving the router
+  // a way's label and buttons stand at the end of its line, in the way's own row, clear of the other ways leaving the router;
+  // the buttons of a way's line to where the ways join stand on its straight start, past the room a line to a receiver
+  // crosses it in, clear of the other ways meeting there
   const atEnd = edge.kind === 'choice';
   const actionsAt = atEnd
     ? vertical ? `translate(-50%, -100%) translate(${targetX}px, ${targetY - 8}px)` : `translate(-100%, -50%) translate(${targetX - 8}px, ${targetY}px)`
-    : `translate(-50%, -50%) translate(${x}px, ${y}px)`;
+    : atStart
+      ? vertical ? `translate(-50%, 0) translate(${sourceX}px, ${sourceY + JOIN_CLEAR}px)` : `translate(0, -50%) translate(${sourceX + JOIN_CLEAR}px, ${sourceY}px)`
+      : `translate(-50%, -50%) translate(${x}px, ${y}px)`;
   const actionLabel = t('flows.canvas.actions', { label: target.label });
   const markerTitle = t(starts && ends ? 'flows.canvas.marked.both' : starts ? 'flows.canvas.marked.start' : 'flows.canvas.marked.end', { label: target.label });
   const items: MenuProps['items'] = [

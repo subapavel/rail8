@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { edit, EditRefused } from './edit';
-import { addEntry, addProcess, addRow, addStep, callable, callOf, deleteProcess, insertPlace, moveRow, moveToList, removeRow, renameEntry, renameProcess, repairIds, stepListsOf } from './ops';
+import { addEntry, addOtherwise, addProcess, addRow, addStep, addWay, callable, callOf, copyStep, copyWay, deleteProcess, insertPlace, listName, moveRow, moveToList, removeRow, removeWay, renameEntry, renameProcess, repairIds, stepListsOf, stepsHeld } from './ops';
 import type { FlowContext } from './types';
 import { view } from './view';
 import { textsIn } from '../../language';
@@ -222,5 +222,152 @@ describe('where a new step goes', () => {
 
   it('gives a step added in a branch a new id, as in the flow', () => {
     expect(addStep(routed, ['steps', 0, 'otherwise', 'steps', 0], 'xslt', {}, [], fixed)).toEqual([{ op: 'add', path: ['steps', 0, 'otherwise', 'steps', 0], value: { type: 'xslt', id: 'naaaaa' } }]);
+  });
+});
+
+describe('the ways of a router, edited', () => {
+  /** The draws of the ids naaaaa, naaaab, naaaac and on. */
+  const sequence = () => {
+    let call = 0;
+    return (bound: number) => {
+      const i = call++;
+      return i % 6 === 5 ? Math.floor(i / 6) : bound === 26 ? 13 : 0;
+    };
+  };
+  const head = 'schemaVersion: 1\nkind: flow\ntitle: Ways\nid: ways\nfrom: { endpoint: http-in }\nsteps:\n';
+  const text = `${head}  - type: route
+    id: r00001
+    name: By currency
+    routes:
+      - id: w00001
+        name: Domestic
+        when: /a
+        steps:
+          - type: to
+            id: a00001
+            endpoint: partner-domestic
+          - type: route
+            id: r00002
+            routes:
+              - id: w00004
+                when: /c
+                steps:
+                  - type: to
+                    id: a00003
+                    endpoint: partner-foreign
+      - id: w00002
+        when: /b
+        steps: []
+    otherwise:
+      id: w00003
+      steps: []
+  - type: to
+    id: a00002
+    endpoint: partner-domestic
+`;
+  const routed = view(text, context, en);
+  const value = parse(text) as { steps: Record<string, unknown>[] };
+  const router = value.steps[0]!;
+  const ids = routed.ids ?? new Set<string>();
+
+  it('adds a router from the palette with one way whose condition is still to be written, and an otherwise, each with no steps and an id of its own', () => {
+    const ops = addStep(routed, ['steps', 2], 'route', {}, [], sequence());
+    expect(ops).toEqual([
+      { op: 'add', path: ['steps', 2], value: { type: 'route', id: 'naaaaa', routes: [{ id: 'naaaab', when: '', steps: [] }], otherwise: { id: 'naaaac', steps: [] } } },
+    ]);
+    const added = edit(text, ...ops);
+    expect(added.endsWith('  - type: route\n    id: naaaaa\n    routes:\n      - id: naaaab\n        when: ""\n        steps: []\n    otherwise:\n      id: naaaac\n      steps: []\n')).toBe(true);
+    const drawn = view(added, context, en);
+    expect(drawn.problems.filter((p) => p.path[1] === 2).map((p) => [p.path, p.message])).toEqual([[['steps', 2, 'routes', 0, 'when'], 'A way needs its when: the condition under which a message takes it']]);
+    expect(drawn.nodes.find((n) => n.id === '/steps/2')?.locked).toBeUndefined();
+  });
+
+  it('adds a way at the end of the routes, with a new id, an empty condition and no steps, and an otherwise when there is none', () => {
+    expect(addWay(ids, ['steps', 0], router, sequence())).toEqual([{ op: 'add', path: ['steps', 0, 'routes', 2], value: { id: 'naaaaa', when: '', steps: [] } }]);
+    const added = edit(text, ...addWay(ids, ['steps', 0], router, sequence()));
+    expect(added).toContain('      - id: w00002\n        when: /b\n        steps: []\n      - id: naaaaa\n        when: ""\n        steps: []\n    otherwise:\n');
+    const full = { ...router, routes: Array.from({ length: 64 }, (_, i) => ({ id: `w${String(i).padStart(5, '0')}`, when: '/a', steps: [] })) };
+    expect(refusal(() => addWay(ids, ['steps', 0], full, sequence()))).toBe('A router holds at most 64 branches');
+    const { otherwise, ...bare } = router;
+    expect(otherwise).toBeDefined();
+    expect(addOtherwise(ids, ['steps', 0], bare, sequence())).toEqual([{ op: 'add', path: ['steps', 0, 'otherwise'], value: { id: 'naaaaa', steps: [] } }]);
+    expect(refusal(() => addOtherwise(ids, ['steps', 0], router, sequence()))).toBe('The router has its otherwise already');
+  });
+
+  it('removes a way with its steps and the otherwise, but never the last way with a condition', () => {
+    expect(removeWay(router, ['steps', 0, 'routes', 0])).toEqual([{ op: 'remove', path: ['steps', 0, 'routes', 0] }]);
+    const removed = edit(text, ...removeWay(router, ['steps', 0, 'routes', 0]));
+    expect(removed).not.toContain('a00003');
+    expect(edit(text, ...removeWay(router, ['steps', 0, 'otherwise']))).not.toContain('otherwise');
+    const one = { ...router, routes: [(router.routes as unknown[])[1]] };
+    expect(refusal(() => removeWay(one, ['steps', 0, 'routes', 0]))).toBe('A router keeps at least one branch with a condition: remove the router instead');
+  });
+
+  it('counts the steps a way, or a router, takes with it', () => {
+    expect(stepsHeld((router.routes as unknown[])[0])).toBe(3);
+    expect(stepsHeld((router.routes as unknown[])[1])).toBe(0);
+    expect(stepsHeld(router)).toBe(3);
+  });
+
+  it('moves a way among the routes', () => {
+    const moved = edit(text, ...moveRow(['steps', 0, 'routes'], 1, 0));
+    expect((parse(moved).steps[0].routes as { id: string }[]).map((r) => r.id)).toEqual(['w00002', 'w00001']);
+  });
+
+  it('copies a way, or a router, right after it with new ids for it, its ways and every step in them', () => {
+    const way = (router.routes as unknown[])[0];
+    const ops = copyWay(ids, ['steps', 0, 'routes', 0], way, sequence());
+    expect(ops).toEqual([
+      { op: 'copy', from: ['steps', 0, 'routes', 0], path: ['steps', 0, 'routes', 1] },
+      { op: 'add', path: ['steps', 0, 'routes', 1, 'id'], value: 'naaaaa' },
+      { op: 'add', path: ['steps', 0, 'routes', 1, 'steps', 0, 'id'], value: 'naaaab' },
+      { op: 'add', path: ['steps', 0, 'routes', 1, 'steps', 1, 'id'], value: 'naaaac' },
+      { op: 'add', path: ['steps', 0, 'routes', 1, 'steps', 1, 'routes', 0, 'id'], value: 'naaaad' },
+      { op: 'add', path: ['steps', 0, 'routes', 1, 'steps', 1, 'routes', 0, 'steps', 0, 'id'], value: 'naaaae' },
+    ]);
+    const copied = edit(text, ...ops);
+    expect(view(copied, context, en).problems.filter((p) => p.message.includes('id'))).toEqual([]);
+    const step = copyStep(ids, ['steps', 0], router, sequence());
+    expect(step[0]).toEqual({ op: 'copy', from: ['steps', 0], path: ['steps', 1] });
+    expect(step.slice(1).map((op) => (op as { path: readonly unknown[] }).path.join('.'))).toEqual([
+      'steps.1.id',
+      'steps.1.routes.0.id',
+      'steps.1.routes.0.steps.0.id',
+      'steps.1.routes.0.steps.1.id',
+      'steps.1.routes.0.steps.1.routes.0.id',
+      'steps.1.routes.0.steps.1.routes.0.steps.0.id',
+      'steps.1.routes.1.id',
+      'steps.1.otherwise.id',
+    ]);
+    const twice = edit(text, ...step);
+    const drawn = view(twice, context, en);
+    expect(drawn.problems.filter((p) => p.message.includes('id'))).toEqual([]);
+    expect(drawn.ids?.size).toBe(ids.size + step.length - 1);
+  });
+
+  it('lists the ways as lists a step can move to, by the way and its router, and moves a step there keeping its id', () => {
+    expect(stepListsOf(routed)).toEqual([
+      ['steps'],
+      ['steps', 0, 'routes', 0, 'steps'],
+      ['steps', 0, 'routes', 0, 'steps', 1, 'routes', 0, 'steps'],
+      ['steps', 0, 'routes', 1, 'steps'],
+      ['steps', 0, 'otherwise', 'steps'],
+    ]);
+    expect(stepListsOf(routed).map((l) => listName(routed, l, en))).toEqual([
+      'the flow’s steps',
+      'branch Domestic of By currency',
+      'branch /c of Route',
+      'branch /b of By currency',
+      'branch Otherwise of By currency',
+    ]);
+    const ops = moveToList(routed, ['steps', 1], ['steps', 0, 'routes', 1, 'steps']);
+    expect(ops).toEqual([{ op: 'move', from: ['steps', 1], path: ['steps', 0, 'routes', 1, 'steps', 0] }]);
+    expect(parse(edit(text, ...ops)).steps[0].routes[1].steps).toEqual([{ type: 'to', id: 'a00002', endpoint: 'partner-domestic' }]);
+  });
+
+  it('says where a step goes in a way without a name or a condition by its number, and after a router', () => {
+    const fresh = view(edit(text, ...addWay(ids, ['steps', 0], router, sequence())), context, en);
+    expect(insertPlace(fresh, ['steps', 0, 'routes', 2, 'steps', 0], en)).toBe('First step of branch 3, which has no condition yet');
+    expect(insertPlace(routed, ['steps', 1], en)).toBe('After the step By currency');
   });
 });

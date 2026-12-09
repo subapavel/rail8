@@ -2,7 +2,7 @@ import { isSeq } from 'yaml';
 import { listsInside } from './edit';
 import { readFlow, yamlFindings } from './flowYaml';
 import { layout, type Block } from './layout';
-import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, GROUPS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, stepTabFields, UNDESCRIBED, type StepType } from './steps';
+import { BUILT_IN, WAYS_ROUTE, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, GROUPS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, stepTabFields, UNDESCRIBED, type StepType } from './steps';
 import { stepKind } from '../../stepLabels';
 import { idsOf, isStepId } from './stepIds';
 import { cutCondition, holdsWays, MAX_NESTING, MAX_WAYS, waysOf, type Way } from './ways';
@@ -33,9 +33,9 @@ const SIZE = {
   end: { width: 120, height: 32 },
   pass: { width: 120, height: 32 },
   join: { width: 16, height: 16 },
-  // the room between a router and the columns of its ways, for the ways' labels and insert points, and between the
-  // columns and the point they join at, for the ways' lines to reach it clear of the steps' names
-  room: 48,
+  // the room between a router and the columns of its ways, and between the columns and the point they join at: each way's
+  // line runs straight in its row for its label and buttons, and turns apart from them
+  room: 128,
 } as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -72,8 +72,6 @@ interface StepList {
 /** The keys a way of a route takes, and those its `otherwise` takes. */
 const WAY_KEYS = new Set(['id', 'name', 'when', 'steps']);
 const OTHERWISE_KEYS = new Set(['id', 'name', 'steps']);
-/** The fields of a route that only its form with a `prop` has; the rules of ways judge `routes` and `otherwise` in the other. */
-const OF_THE_PROP_FORM = new Set(['prop', 'routes', 'otherwise']);
 
 /**
  * A step entry as the rules of names and calls see it: `label` is what people read, its own name, else the process it
@@ -619,7 +617,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     if (entry.value === null || entry.type === undefined) return undefined;
     const values = entry.value;
     problems.push(...checkStepTab(texts, values, entry.path));
-    const builtIn = types[entry.type];
+    const builtIn = entry.type === 'route' && holdsWays(values) ? WAYS_ROUTE : types[entry.type];
     if (builtIn !== undefined) {
       const fields = builtIn.fields.map((f) => withChoices(f, outEndpoints, processNames));
       const settings = settingsOf(fields, builtIn.rules);
@@ -629,7 +627,8 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         const ruled = entry.type === 'route' ? problems.filter((p) => within(p.path, entry.path)).map((p) => p.path) : [];
         problems.push(...checkStep(texts, settings, values, entry.path, false, builtIn.check).filter((p) => !ruled.some((at) => within(p.path, at))));
       } else {
-        problems.push(...checkFields(texts, settings.fields.filter((f) => !OF_THE_PROP_FORM.has(f.name)), values, entry.path));
+        // the rules of ways judge the routes and the otherwise of a route with ways
+        problems.push(...checkFields(texts, settings.fields.filter((f) => f.name !== 'routes'), values, entry.path));
       }
       const retry = entry.type === 'to' ? retryOf(values, entry.path) : undefined;
       const retrying = retry === undefined ? {} : { retry };
@@ -689,10 +688,15 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     }
   };
 
-  /** What names the way `value` of a route on its edge: its name, else its condition cut, else the words for an otherwise. */
-  const wayLabel = (value: Record<string, unknown>, conditioned: boolean) => {
+  /**
+   * What names the way `value` at `at` of a route on its edge: its name, else its condition cut, else, for a way with
+   * no condition yet, its number, else the words for an otherwise.
+   */
+  const wayLabel = (value: Record<string, unknown>, at: Path, conditioned: boolean) => {
     if (typeof value.name === 'string' && value.name !== '') return value.name;
-    return conditioned ? cutCondition(typeof value.when === 'string' ? value.when : '') : t('flows.field.route.otherwise');
+    if (!conditioned) return t('flows.field.route.otherwise');
+    const when = typeof value.when === 'string' ? value.when.trim() : '';
+    return when === '' ? t('flows.view.way.number', { number: (at.at(-1) as number) + 1 }) : cutCondition(when);
   };
 
   /**
@@ -738,7 +742,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         const open: Exit[] = [];
         for (const way of waysOf(value, path)) {
           if (!isRecord(way.value)) continue;
-          const label = wayLabel(way.value, way.conditioned);
+          const label = wayLabel(way.value, way.path, way.conditioned);
           const at = [...way.path, 'steps'];
           const steps = lists.find((l) => samePath(l.path, at));
           if (steps === undefined || steps.items.length === 0) {
@@ -1035,7 +1039,8 @@ function withChoices(field: StepField, endpoints: string[], processes: string[])
 /**
  * The label of each choice of the `to` at `index` of `list`, by its value: the value, and what makes it taken when the
  * file makes that certain. Walking back in its list, the first `route` that sets its prop must have an `otherwise`, and
- * no step between them may be a process call or a step of a module or plugin. Then a value the route sets that no entry
+ * no step between them may be a process call, a route with ways, whose steps may set the prop, or a step of a module or
+ * plugin. Then a value the route sets that no entry
  * covers is a problem, and an entry it never sets is never taken.
  */
 function choiceLabels({ t }: Texts, list: StepList, index: number, to: Record<string, unknown>, problems: FlowProblem[]): Map<string, string> {
@@ -1044,7 +1049,7 @@ function choiceLabels({ t }: Texts, list: StepList, index: number, to: Record<st
   let route: Record<string, unknown> | undefined;
   for (let i = index - 1; i >= 0; i--) {
     const step = list.items[i];
-    if (!isRecord(step) || typeof step.type !== 'string' || step.type === 'process' || !(step.type in BUILT_IN)) return labels;
+    if (!isRecord(step) || typeof step.type !== 'string' || step.type === 'process' || !(step.type in BUILT_IN) || holdsWays(step)) return labels;
     if (step.type === 'route' && step.prop === to.byProp) {
       if (typeof step.otherwise === 'string') route = step;
       break;

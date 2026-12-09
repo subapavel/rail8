@@ -10,6 +10,13 @@ const POINT = 16;
 const TITLE = 280;
 /** The width of a step's name under its tile, drawn across. */
 const CAPTION = 116;
+/**
+ * A way's line to where the ways join runs straight in the way's row this far before it turns to meet the others: first
+ * room for a line to a receiver to cross it, `JOIN_CLEAR`, then its buttons. A way's line from its router runs straight
+ * as far into the way's row.
+ */
+export const JOIN_STRAIGHT = 88;
+export const JOIN_CLEAR = 24;
 /** How far beside the line to a receiver its reply runs back. */
 export const REPLY_GAP = 7;
 
@@ -211,7 +218,11 @@ export function canvasGraph(view: FlowView, vertical: boolean, folded: boolean, 
     if (!from || !to) continue;
     const start = middle(to).along - lengthOf(to) / 2;
     if (e.kind === 'choice') taken.push({ lo: start - 128 - 4, hi: start + 4, across: middle(to).across });
-    else {
+    else if (e.kind === 'join') {
+      // a way's line to where the ways join has its buttons on its straight start, in the way's row, then turns to the point
+      const end = middle(from).along + lengthOf(from) / 2;
+      taken.push({ lo: end + JOIN_CLEAR, hi: middle(to).along, across: middle(from).across });
+    } else {
       const half = (middle(from).along + lengthOf(from) / 2 + start) / 2;
       taken.push({ lo: half - 16, hi: half + 16, across: (middle(from).across + middle(to).across) / 2 });
     }

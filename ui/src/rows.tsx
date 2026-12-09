@@ -8,6 +8,7 @@ import {
   CloseCircleOutlined,
   CloudDownloadOutlined,
   CloudSyncOutlined,
+  CopyOutlined,
   DeleteOutlined,
   DisconnectOutlined,
   DownloadOutlined,
@@ -87,6 +88,7 @@ const ACTION_ICONS = {
   show: EyeOutlined,
   up: ArrowUpOutlined,
   down: ArrowDownOutlined,
+  duplicate: CopyOutlined,
 } satisfies Record<string, ComponentType<{ 'aria-hidden'?: boolean }>>;
 
 /** The name of an action that has an icon. */

@@ -162,6 +162,10 @@ const secrets = [visit('secrets'), menu('Secrets')];
 const studio = found('order-id-copy');
 /** Opens the flow orders of the package orders. */
 const orders = [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('orders')];
+/** Opens the flow whose router sends each invoice by its currency. */
+const byCurrency = [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-currency')];
+/** The table of the branches of the router the properties show. */
+const branches = (page) => page.getByRole('table', { name: 'Branches', exact: true });
 /** Opens the flow of the credit notes, with a mapping step and a jq script step, of the package orders. */
 const creditNotes = [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('credit-note-out')];
 /** Opens the endpoint `name` of the package orders. */
@@ -374,6 +378,21 @@ const SCENES = {
   'flow-ways': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-currency')],
   'flow-ways-ends': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-region')],
   'flow-ways-three': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-partner')],
+  'flow-palette': [...byCurrency, press('Edit'), press('Add a step: After the step validate'), hover((page) => page.getByRole('menuitem', { name: /^route/ }))],
+  'flow-way-add': [...byCurrency, press('Edit'), press('Inspect By currency'), hover((page) => page.getByRole('button', { name: 'Add branch', exact: true }))],
+  'flow-way-added': [...byCurrency, press('Edit'), press('Inspect By currency'), press('Add branch')],
+  'flow-way-step-inserted': [...byCurrency, press('Edit'), press('Add a step: First step of the branch Otherwise'), (page) => page.getByRole('menuitem', { name: /^filter/ }).click()],
+  'flow-way-move': [...byCurrency, press('Edit'), press('Inspect By currency'), async (page) => {
+    await branches(page).getByRole('row').nth(2).getByRole('button', { name: 'More actions', exact: true }).click();
+    await page.locator('.ant-dropdown:not(.ant-dropdown-hidden)').waitFor();
+  }, hover((page) => page.getByRole('menuitem', { name: 'Move up', exact: true }))],
+  'flow-way-remove': [...byCurrency, press('Edit'), press('Inspect By currency'), async (page) => {
+    await branches(page).getByRole('row').nth(1).getByRole('button', { name: 'Remove', exact: true }).click();
+    await page.getByRole('tooltip').filter({ hasText: 'Remove branch 1' }).waitFor();
+  }],
+  'flow-receiver-line-remove': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Edit'), press('Receiver adapter HTTP'),
+    hover((page) => page.getByRole('button', { name: 'Delete selected', exact: true }))],
+  'flow-receiver-line-removed': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Edit'), press('Receiver adapter HTTP'), press('Delete selected')],
   'flow-de': [...orders, speak('Deutsch')],
   'flow-cs': [...orders, speak('Čeština')],
   'flow-ru': [...orders, speak('Русский')],

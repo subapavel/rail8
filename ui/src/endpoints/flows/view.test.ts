@@ -635,6 +635,35 @@ describe('a route with ways', () => {
     expect(pass!.y + pass!.height).toBe(at('/steps/0/routes/0/steps/1').y + at('/steps/0/routes/0/steps/1').height);
   });
 
+  it('gives a router with ways a form of its own: its language, and its ways by name and condition, never a prop or what a rule sets', () => {
+    const drawn = view(forked, demo, en);
+    const form = drawn.nodes.find((n) => n.id === '/steps/0')?.form;
+    expect(form?.settings.fields.map((f) => f.name)).toEqual(['language', 'routes']);
+    const routes = form?.settings.fields.find((f) => f.name === 'routes');
+    expect(routes?.type === 'list' ? routes.item.map((f) => [f.name, f.required]) : undefined).toEqual([['name', false], ['when', true]]);
+    expect(drawn.problems).toEqual([]);
+  });
+
+  it('names a way with neither a name nor a condition by its number, and its empty condition is a problem at its place', () => {
+    const fresh = view(`${head}steps:\n  - type: route\n    id: r00001\n    routes:\n      - id: w00001\n        when: ""\n        steps: []\n      - { id: w00002, name: Named, when: "", steps: [] }\n    otherwise:\n      id: w00003\n      steps: []\n`, demo, en);
+    expect(fresh.edges.filter((e) => e.source === '/steps/0').map((e) => e.label)).toEqual(['Branch 1', 'Named', 'Otherwise']);
+    expect(fresh.nodes.find((n) => n.id === '/steps/0/routes/0/steps#pass')?.label).toBe('Branch 1');
+    expect(fresh.problems.map((p) => p.path)).toEqual([
+      ['steps', 0, 'routes', 0, 'when'],
+      ['steps', 0, 'routes', 1, 'when'],
+    ]);
+  });
+
+  it('labels the choices of a send by a prop only from a route right before it: a router with ways between them may set the prop in a way', () => {
+    const send = '  - type: to\n    id: a00009\n    byProp: P\n    endpoints: { x: partner-domestic, z: partner-foreign }\n';
+    const ruled = `${head}steps:\n  - type: route\n    id: r00001\n    prop: P\n    routes:\n      - { when: /a, set: x }\n    otherwise: y\n`;
+    const plain = view(`${ruled}${send}`, demo, en);
+    expect(plain.edges.filter((e) => e.source === '/steps/1').map((e) => e.label)).toEqual(['x · when /a', 'z · never taken']);
+    const between = view(`${ruled}  - type: route\n    id: r00002\n    routes:\n      - { id: w00001, when: /b, steps: [] }\n${send}`, demo, en);
+    expect(between.edges.filter((e) => e.source === '/steps/2').map((e) => e.label)).toEqual(['x', 'z']);
+    expect(between.problems.filter((p) => p.message.includes('route'))).toEqual([]);
+  });
+
   it('draws a route with a prop as before: one node with its rules, and no list of steps inside it', () => {
     const drawn = view(`${head}steps:\n  - type: route\n    id: r00001\n    prop: P\n    routes:\n      - { when: /a, set: x, steps: [{ type: to, id: a00001, endpoint: partner-domestic }] }\n    otherwise: y\n`, demo, en);
     expect(drawn.nodes.filter((n) => n.kind === 'step').map((n) => [n.id, n.detail, n.rows])).toEqual([['/steps/0', 'sets P', ['/a → x', 'otherwise → y']]]);
