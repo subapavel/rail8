@@ -161,7 +161,8 @@ class AdminServerDeployTest {
         e.put("RAIL8_GIT_BASE", env.equals("prod") ? GitRepos.UNSERVED : repos.base().toString());
         if (env.equals("prod")) e.put("RAIL8_GIT_REF", "refs/heads/main");
         Runtime runtime = new Runtime(rt.clock(), rt.timer(), rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, doors));
-        Deployments d = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), rt.timer(), List.of(new OptionSchemaSteps.Sheet()), List.of(), messages, dlq,
+        Deployments d = new Deployments(NodeConfig.from(e), runtime, Map.of(Doors.SCHEME, doors), rt.clock(), rt.timer(), List.of(new OptionSchemaSteps.Sheet()),
+                List.of(new dev.rail8.runtime.plugin.fixture.PluginFixtures.Language("conditions")), messages, dlq,
                 new InMemoryWorkQueue(rt.clock()), () -> 0L);
         made.add(d);
         return d;
@@ -673,6 +674,39 @@ class AdminServerDeployTest {
                 "a flow not deployed here has no title: " + gone);
     }
 
+    /**
+     * A router with branches in {@code runs}: its step gives {@code ways}, each way's path and labels, so a reader knows which
+     * numbers belong to which way; a step that is no such router gives none. The router's row, written under the path of the way
+     * it took, is read by that way's labels from the step labels document of its commit.
+     */
+    @Test
+    void aMessageThroughARouterIsNamedByTheWayItTookAndRunsGivesTheRoutersWays() throws Exception {
+        PackageDraft p = shop();
+        JsonObject router = new JsonObject().put("type", "route").put("id", "r00001").put("name", "By currency").put("language", "conditions").put("routes", new JsonArray()
+                        .add(new JsonObject().put("id", "w00001").put("name", "Domestic").put("when", "/Invoice/Currency = 'CZK'").put("steps", new JsonArray()))
+                        .add(new JsonObject().put("id", "w00002").put("when", "/Invoice/Currency = 'EUR'").put("steps", new JsonArray())))
+                .put("otherwise", new JsonObject().put("id", "w00003").put("steps", new JsonArray()));
+        p.flowDoc("orders").put("steps", new JsonArray().add(router).addAll(PackageDraft.toPartner()));
+        String commit = repos.commit(p);
+        assertJson(200, post(port, "", body("shop", commit, "none")), "fixture: shop deploys");
+        messages.record(row("m-way", "shop/orders", 1, "w00001", 1, Map.of("package", "shop@1.0.0", "commit", commit), Props.empty())).await();
+
+        JsonObject m = get("/admin/messages/m-way").json();
+
+        JsonObject named = new JsonObject().put("name", "By currency").put("type", "route");
+        JsonArray domestic = new JsonArray().add(named).add(new JsonObject().put("name", "Domestic").put("way", "when"));
+        assertEquals(domestic, m.getJsonArray("steps").getJsonObject(0).getJsonArray("labels"), "the decision's row reads as the router and the way it took");
+        JsonArray steps = m.getJsonObject("runs").getJsonArray("steps");
+        assertEquals(new JsonArray()
+                        .add(new JsonObject().put("path", "w00001").put("labels", domestic))
+                        .add(new JsonObject().put("path", "w00002").put("labels", new JsonArray().add(named)
+                                .add(new JsonObject().putNull("name").put("way", "when").put("when", "/Invoice/Currency = 'EUR'"))))
+                        .add(new JsonObject().put("path", "w00003").put("labels", new JsonArray().add(named).add(new JsonObject().putNull("name").put("way", "otherwise")))),
+                steps.getJsonObject(1).getJsonArray("ways"), "the router's ways in order, the otherwise last");
+        assertTrue(steps.stream().map(JsonObject.class::cast).filter(s -> s.getInteger("step") != 1).noneMatch(s -> s.containsKey("ways")),
+                "only the router gives ways: " + steps);
+    }
+
     /** The labels of a step outside any process: its {@code name} and {@code type}. */
     static JsonArray chain(String name, String type) {
         return new JsonArray().add(new JsonObject().put("name", name).put("type", type));
@@ -811,7 +845,7 @@ class AdminServerDeployTest {
     void aRefusalInAnUnnamedWayIs422WithTheWayNamedByItsCondition() throws Exception {
         PackageDraft p = shop();
         JsonObject way = new JsonObject().put("id", "r00001").put("when", "/Invoice/Currency\n   = 'CZK'").put("steps", new JsonArray());
-        JsonObject router = new JsonObject().put("type", "route").put("id", "r00001").put("name", "By currency").put("routes", new JsonArray().add(way));
+        JsonObject router = new JsonObject().put("type", "route").put("id", "r00001").put("name", "By currency").put("language", "conditions").put("routes", new JsonArray().add(way));
         p.flowDoc("orders").put("steps", new JsonArray().add(router).addAll(PackageDraft.toPartner()));
 
         Answer refused = deploy(p);

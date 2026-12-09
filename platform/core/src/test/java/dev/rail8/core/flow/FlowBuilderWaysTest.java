@@ -274,6 +274,18 @@ class FlowBuilderWaysTest {
         builder().build(flow("sync", steps), NO_FILES).apply(all);
         assertEquals(List.of("1 w00001 OK", "2 a00001 OK"), rows(all));
 
+        FlowDefinition ends = flow("sync", List.of(router("r00001", "R", List.of(way("w00001", "A", "cur=CZK", mark("a00001"))), null), mark("a00002")), null,
+                Map.of("recording", Map.of("level", "ends")));
+        Envelope atEnds = message("CZK");
+        builder().build(ends, NO_FILES).apply(atEnds);
+        assertEquals(List.of("1 w00001 OK", "3 a00002 OK"), rows(atEnds), "at ends the decision is recorded: after the join it alone says which way was taken");
+
+        Map<String, Object> lowered = router("r00001", "R", List.of(way("w00001", "A", "cur=CZK", mark("a00001"))), null);
+        lowered.put("recording", Map.of("level", "errors"));
+        Envelope own = message("CZK");
+        builder().build(flow("sync", List.of(lowered, mark("a00002")), null, Map.of("recording", Map.of("level", "ends"))), NO_FILES).apply(own);
+        assertEquals(List.of("3 a00002 OK"), rows(own), "the router's own recording lowers it");
+
         FlowDefinition errors = flow("sync", steps, null, Map.of("recording", Map.of("level", "errors")));
         Envelope ok = message("CZK");
         builder().build(errors, NO_FILES).apply(ok);
@@ -317,16 +329,21 @@ class FlowBuilderWaysTest {
         Pipeline p = builder().build(flow("sync", steps, null, ends), NO_FILES);
         Envelope czk = message("CZK");
         p.apply(czk);
-        assertEquals(List.of("4 a00003 OK"), rows(czk));
+        assertEquals(List.of("2 w00001 OK", "4 a00003 OK"), rows(czk), "the decision, then the way's last step as the end");
         Envelope usd = message("USD");
         p.apply(usd);
-        assertEquals(List.of("5 a00004 OK"), rows(usd));
+        assertEquals(List.of("2 w00002 OK", "5 a00004 OK"), rows(usd));
 
         List<Map<String, Object>> after = new ArrayList<>(steps);
         after.add(mark("a00005"));
         Envelope joined = message("CZK");
         builder().build(flow("sync", after, null, ends), NO_FILES).apply(joined);
-        assertEquals(List.of("6 a00005 OK"), rows(joined), "a way that joins does not end the run");
+        assertEquals(List.of("2 w00001 OK", "6 a00005 OK"), rows(joined), "a way that joins does not end the run");
+
+        Envelope empty = message("EUR");
+        builder().build(flow("sync", List.of(mark("a00001"), router("r00001", "R", List.of(way("w00001", "A", "cur=CZK", mark("a00002")), way("w00002", "B", "cur=EUR")), null)),
+                null, ends), NO_FILES).apply(empty);
+        assertEquals(List.of("2 w00002 OK"), rows(empty), "an empty way of a router last in the flow: the decision is the run's last row");
     }
 
     @Test

@@ -106,6 +106,12 @@ public abstract class IntakeContract {
         /** The queue the intake enqueues into: the case's worker claims and settles there. */
         WorkQueue queue();
 
+        /** Moves the queue's own clock on by {@code by}, where the queue keeps time on a fake clock; Postgres keeps its own. */
+        default void advance(Duration by) {}
+
+        /** The DLQ the case's worker parks an unkeyed message in. */
+        dev.rail8.core.dlq.Dlq dlq();
+
         /** The node the intake leases its hand-offs to: its worker id (D-101). */
         String node();
 
@@ -361,5 +367,206 @@ public abstract class IntakeContract {
             worker.stop();
             hold.release.countDown();
         }
+    }
+
+    // --- a router with branches: its message saved by the intake and run by the flow's worker over the intake's stores
+
+    /** How often the condition {@code again} of {@link #conditions} was evaluated. */
+    final AtomicInteger evaluated = new AtomicInteger();
+
+    /** Conditions of language {@code h}: {@code name=value} holds when the message's header {@code name} is {@code value}; {@code again} from its second evaluation on. */
+    final dev.rail8.api.Expressions conditions = new dev.rail8.api.Expressions() {
+        @Override public String language() { return "h"; }
+        @Override public java.util.function.Predicate<Envelope> predicate(String expression, StepResources resources) {
+            if (expression.equals("again")) return e -> evaluated.getAndIncrement() > 0;
+            int eq = expression.indexOf('=');
+            return e -> expression.substring(eq + 1).equals(e.headers().get(expression.substring(0, eq)));
+        }
+        @Override public java.util.function.Function<Envelope, Optional<String>> value(String expression, StepResources resources) { return e -> e.header(expression); }
+        @Override public dev.rail8.api.BodyKind bodyKind() { return dev.rail8.api.BodyKind.STREAM; }
+    };
+
+    /** A step of {@code type} that runs {@code stage}. */
+    static StepFactory stepType(String type, Stage stage) {
+        return new StepFactory() {
+            @Override public String type() { return type; }
+            @Override public String configSchema() { return "{}"; }
+            @Override public Stage create(StepConfig step, StepResources resources) { return stage; }
+        };
+    }
+
+    /**
+     * Steps {@code pass} (hands the message on), {@code write} (takes 1 ms on {@code clock} and writes a body of its own under
+     * the key of its number) and {@code boom} (fails).
+     */
+    List<StepFactory> wayStepTypes(dev.rail8.testkit.FakeClock clock) {
+        return List.of(stepType("pass", Stage.of(e -> e)),
+                stepType("write", Stage.of(e -> {
+                    clock.advance(Duration.ofMillis(1));
+                    return e.next(world.bodies().write(e.nextKey(), Buffer.buffer("at " + (e.step() + 1)), FLOW_MAX).await());
+                })),
+                stepType("boom", Stage.of(e -> { throw new IllegalStateException("boom"); })));
+    }
+
+    static Map<String, Object> wayStep(String id, String type) {
+        Map<String, Object> s = new java.util.LinkedHashMap<>();
+        s.put("type", type);
+        s.put("id", id);
+        return s;
+    }
+
+    static Map<String, Object> way(String id, String name, String when, Object... steps) {
+        Map<String, Object> w = new java.util.LinkedHashMap<>();
+        w.put("id", id);
+        w.put("name", name);
+        if (when != null) w.put("when", when);
+        w.put("steps", List.of(steps));
+        return w;
+    }
+
+    /** A router {@code R} in language {@code h} with {@code ways} and {@code otherwise} (null: none). */
+    static Map<String, Object> router(List<?> ways, Map<String, Object> otherwise) {
+        Map<String, Object> r = wayStep("r00001", "route");
+        r.put("name", "R");
+        r.put("language", "h");
+        r.put("routes", ways);
+        if (otherwise != null) r.put("otherwise", otherwise);
+        return r;
+    }
+
+    /** An at-least-once flow {@link #FLOW} of {@code steps}, recorded at {@code level}. */
+    static FlowDefinition wayFlow(String level, List<?> steps) {
+        Map<String, Object> doc = new HashMap<>();
+        doc.put("schemaVersion", 1);
+        doc.put("kind", "flow");
+        doc.put("id", FLOW);
+        doc.put("version", "0.1.0");
+        doc.put("from", Map.of("endpoint", "in"));
+        doc.put("delivery", Map.of("mode", "at-least-once", "timeout", "1h"));
+        doc.put("limits", Map.of("maxBodyBytes", FLOW_MAX, "maxInFlight", 2));
+        doc.put("recording", Map.of("level", level));
+        doc.put("steps", steps);
+        return FlowDefinition.from(doc);
+    }
+
+    /**
+     * pass a00001, router R with way A (cur=CZK: write a00002, write a00003), way B (cur=EUR, empty) and otherwise O (boom
+     * b00001), then write a00004: numbered a00001 1, R 2, a00002 3, a00003 4, b00001 5, a00004 6.
+     */
+    static final List<Map<String, Object>> CURRENCY = List.of(wayStep("a00001", "pass"),
+            router(List.of(way("w00001", "A", "cur=CZK", wayStep("a00002", "write"), wayStep("a00003", "write")), way("w00002", "B", "cur=EUR")),
+                    way("w00003", "O", null, wayStep("b00001", "boom"))),
+            wayStep("a00004", "write"));
+
+    /** The rows of {@code id}, each as {@code <attempt> <step> <path> <outcome>}, in the store's order. */
+    List<String> rowsOf(String id) {
+        return world.recorded(id).stream().map(s -> s.attempt() + " " + s.step() + " " + s.stepPath() + " " + s.outcome()).toList();
+    }
+
+    /** A message {@code id} of {@link #FLOW} with the header {@code cur} set to {@code currency}, its body written in the world's body store. */
+    Envelope arriveIn(String id, String currency) {
+        Envelope e = arrive(id, bytes(100, 8));
+        return Envelope.ingress(id, FLOW, e.headers().with("cur", currency), e.body());
+    }
+
+    /**
+     * {@code messages} saved without a key and run by {@code flow}'s worker on the node, each until its item is settled, on a
+     * fake clock that starts at the arrival's {@link #AT}. A failed run is retried once, 1 s later, then parked: while the worker
+     * runs nothing the clock is moved on 1 s, at most every 100 ms, so its retry wake and reconciliation fire; its lease of
+     * 10 min does not run out while it does.
+     */
+    void runThrough(FlowDefinition flow, Envelope... messages) {
+        FakeRuntime rt = FakeRuntime.create().withClockAt(AT);
+        dev.rail8.api.Runtime runtime = new dev.rail8.api.Runtime(rt.clock(), rt.timer(), rt.ids(), world.bodies(), rt.hasher(), Map.of());
+        FlowWorker worker = new FlowBuilder(runtime, wayStepTypes(rt.clock()), List.of(conditions), Map.of())
+                .recording(world.messages(), dev.rail8.core.record.Meter.system()).queue(world.queue()).dlq(world.dlq()).workers(world.workers())
+                .retries(new dev.rail8.core.flow.RetryPolicy(1, Duration.ofSeconds(1), Duration.ofSeconds(1), 1.0))
+                .worker(flow, java.nio.file.Path.of(""), world.node(), new WorkerPolicy(Duration.ofMinutes(10), Duration.ofSeconds(1)));
+        try {
+            worker.start();
+            for (Envelope e : messages) assertTrue(save(e, null, Promise.promise().future()).succeeded(), "saved " + e.id());
+            long[] moved = {System.nanoTime()};
+            until(() -> {
+                if (worker.unsettled() == 0 && System.nanoTime() - moved[0] > TimeUnit.MILLISECONDS.toNanos(100)) {
+                    rt.clock().advance(Duration.ofSeconds(1));
+                    world.advance(Duration.ofSeconds(1));
+                    moved[0] = System.nanoTime();
+                }
+                return worker.unsettled() == 0 && world.queued().isEmpty();
+            }, () -> "every item settled; queued " + world.queued());
+        } finally {
+            worker.stop();
+        }
+    }
+
+    /**
+     * A router with branches writes one row, under the path of the way it took, at its own number; each step of the way and
+     * the step after the router are recorded at their numbers, and a step writes its body under the key of its own number.
+     */
+    @Test
+    void aRouterRecordsOneRowUnderTheWayItTookAndEachBodyUnderItsStepsNumber() {
+        runThrough(wayFlow("all", CURRENCY), arriveIn("m-czk", "CZK"), arriveIn("m-eur", "EUR"));
+
+        assertEquals(List.of("1 0  OK", "1 1 a00001 OK", "1 2 w00001 OK", "1 3 a00002 OK", "1 4 a00003 OK", "1 6 a00004 OK"), rowsOf("m-czk"));
+        assertEquals(List.of("1 0  OK", "1 1 a00001 OK", "1 2 w00002 OK", "1 6 a00004 OK"), rowsOf("m-eur"), "an empty way goes on after the router");
+        for (Snapshot row : world.recorded("m-czk")) {
+            if (row.step() >= 3) assertEquals(row.step(), row.bodyKey().orElseThrow().step(), "the body of " + row.stepPath());
+        }
+    }
+
+    /**
+     * A failure in a way is that step's own row; the router's row stays one, ok, in each attempt. The worker parks the message
+     * once, from its arrival, with that step's failure.
+     */
+    @Test
+    void aFailureInAWayIsParkedOnceAtItsStepAndTheRoutersRowStaysOneOk() {
+        runThrough(wayFlow("all", CURRENCY), arriveIn("m-usd", "USD"));
+
+        assertEquals(List.of("1 0  OK", "1 1 a00001 OK", "1 2 w00003 OK", "1 5 b00001 FAILED", "2 1 a00001 OK", "2 2 w00003 OK", "2 5 b00001 FAILED"),
+                rowsOf("m-usd"), "each attempt: one router row, ok, and the failed step's own row");
+        dev.rail8.core.dlq.Parked parked = settled(world.dlq().get("m-usd")).result().orElseThrow();
+        assertTrue(parked.error().contains("boom"), "parked with the failure of the step that failed: " + parked.error());
+        assertEquals(1, settled(world.dlq().list(Optional.empty(), 10)).result().items().size(), "parked once");
+    }
+
+    /**
+     * At {@code ends} a router's decision is recorded beside the arrival and the last step, so the history says which way the
+     * message took; the way's last step stays the message's last row. A router last in the flow whose taken way is empty
+     * ends the run at its decision.
+     */
+    @Test
+    void atEndsTheDecisionIsRecordedAndTheWaysLastStepIsTheLastRow() {
+        runThrough(wayFlow("ends", CURRENCY), arriveIn("m-ends", "CZK"));
+        assertEquals(List.of("1 0  OK", "1 2 w00001 OK", "1 6 a00004 OK"), rowsOf("m-ends"));
+
+        List<Map<String, Object>> last = List.of(wayStep("a00001", "pass"),
+                router(List.of(way("w00001", "A", "cur=CZK", wayStep("a00002", "write")), way("w00002", "B", "cur=EUR")), null));
+        runThrough(wayFlow("ends", last), arriveIn("m-last-czk", "CZK"), arriveIn("m-last-eur", "EUR"));
+        assertEquals(List.of("1 0  OK", "1 2 w00001 OK", "1 3 a00002 OK"), rowsOf("m-last-czk"), "the way's last step ends the run");
+        assertEquals(List.of("1 0  OK", "1 2 w00002 OK"), rowsOf("m-last-eur"), "an empty way of a router last in the flow: the decision is the last row");
+    }
+
+    /** A decision is recorded at {@code errors} only when it fails, and never at {@code off}; the router's own {@code recording} lowers it. */
+    @Test
+    void aDecisionIsRecordedAtErrorsOnlyWhenItFailsAndNeverAtOff() {
+        List<Map<String, Object>> noOtherwise = List.of(router(List.of(way("w00001", "A", "cur=CZK", wayStep("a00001", "pass"))), null));
+        runThrough(wayFlow("errors", noOtherwise), arriveIn("m-errors-ok", "CZK"), arriveIn("m-errors-failed", "USD"));
+        assertEquals(List.of("1 0  OK"), rowsOf("m-errors-ok"), "an at-least-once flow records its arrival always, and no decision that went well at errors");
+        assertEquals(List.of("1 0  OK", "1 1 r00001 FAILED", "2 1 r00001 FAILED"), rowsOf("m-errors-failed"), "a failed decision under the router's own path");
+
+        runThrough(wayFlow("off", noOtherwise), arriveIn("m-off", "USD"));
+        assertEquals(List.of("1 0  OK"), rowsOf("m-off"), "no decision at off, not even a failed one");
+
+        Map<String, Object> lowered = router(List.of(way("w00001", "A", "cur=CZK", wayStep("a00001", "pass"))), null);
+        lowered.put("recording", Map.of("level", "errors"));
+        runThrough(wayFlow("ends", List.of(lowered)), arriveIn("m-lowered", "CZK"));
+        assertEquals(List.of("1 0  OK", "1 2 a00001 OK"), rowsOf("m-lowered"), "the router's own recording lowers its decision");
+    }
+
+    /** An attempt that fails at the router and one that takes a way are two attempts of one step, under two paths. */
+    @Test
+    void anAttemptFailingAtTheRouterAndOneTakingAWayAreTwoAttemptsOfOneStep() {
+        runThrough(wayFlow("all", List.of(router(List.of(way("w00001", "A", "again", wayStep("a00001", "pass"))), null))), arriveIn("m-retried", "CZK"));
+        assertEquals(List.of("1 0  OK", "1 1 r00001 FAILED", "2 1 w00001 OK", "2 2 a00001 OK"), rowsOf("m-retried"));
     }
 }

@@ -306,7 +306,7 @@ Postgres 17 or newer: it bounds a transaction of the `inputs` table with `transa
 | `users`, `role_assignments`, `sessions`, `tokens`, `devices`, `token_ceiling`, `login_limits`, `admin_bridge` | the users of the admin API with their roles and who granted each, their sessions, named tokens and browsers' device credentials (by fingerprint), the longest a token lives, the failed logins of each name and device, and whether the shared token still works (part 10) |
 | `bodies` | old bodies stored in the database; read only, kept as a fallback |
 | `config_store`, `config_objects`, `config_history` | the configuration of the environment (`docs/ENVIRONMENT-CONFIGURATION.md`): each connection's values and each system's instance name, as a draft, the version in force bound under the secret store's key, the secret administrator's consent and a connection's stop, with the history of each object; every node reads it whole at its start, then on each notice on `rail8_config` and every 5 s, and keeps what it read as an immutable snapshot |
-| `step_labels` | one document per flow and commit a deploy ran: each step's path with its labels, from the outermost call to the step, each one's name (or null), type and, for a call, the process it calls. A row of history reads its step's labels from the document of its flow under the commit it ran with, so it keeps them after the step is renamed or deleted. A deploy writes its flows' documents in the transaction that saves its record and marks the package's other documents retired; a rollback brings an earlier one back as it was written; a deploy of a package that has no commit writes its documents under the empty commit, replacing what they held; a delete retires the package's documents |
+| `step_labels` | one document per flow and commit a deploy ran: each step's path with its labels, from the outermost call to the step, each one's name (or null), type and, for a call, the process it calls; and each way of a router with branches under its own path, its labels ending in the way, `{name, way: when \| otherwise}` with the way's condition cut as `when` when it has no name. A row of history reads its step's labels from the document of its flow under the commit it ran with, so it keeps them after the step is renamed or deleted. A deploy writes its flows' documents in the transaction that saves its record and marks the package's other documents retired; a rollback brings an earlier one back as it was written; a deploy of a package that has no commit writes its documents under the empty commit, replacing what they held; a delete retires the package's documents |
 | `deployment_connection_uses` | the connections a deployment's flows use, a retiring flow's until its drain ends; empty until a deploy writes them |
 | `deployment_systems` | nothing reads or writes it: a system is an object of the environment, never of a package |
 
@@ -557,6 +557,44 @@ shows those steps, numbered in the order they run and named after the call: `1 e
 were written at the call: a `filter` ends the message, a `route` sets its prop for the rest of the
 flow, a `split` runs the rest of the flow once per part, and an `extractKey` may set the key that
 `partitionBy` reads. `retryable` and `recording` belong to each inner step.
+
+### Routers with branches
+
+A `route` without `prop` is a router with branches: up to 64 ways, each with an id, an optional name,
+a condition and its own steps, and an optional `otherwise` without a condition.
+
+```yaml
+- type: route
+  id: r00001
+  name: By currency
+  routes:
+    - id: w00001
+      name: Domestic
+      when: "/Invoice/Currency = 'CZK'"
+      steps:
+        - { type: xslt, id: a00003, stylesheet: maps/domestic.xsl }
+        - { type: to, id: a00004, endpoint: erp }
+  otherwise: { id: w00002, steps: [] }
+```
+
+The message takes the first way whose condition holds, else the `otherwise`; with neither it fails at
+the router. A way that runs off its last step goes on with the step after the router, or, when the
+router is last in its list, wherever that list goes on (the end of the run, or the step after the call
+of a process). An empty way goes straight on. A `route` with `prop` is unchanged.
+
+Steps are numbered depth first: the router, the steps of each way in order, the `otherwise`'s, then the
+step after the router, so a run's numbers rise with gaps over the ways not taken. A way adds nothing to
+a step's path, and a step's labels read calls › router › way › step; an unnamed way is named by its
+condition cut to 100 characters, an unnamed `otherwise` by "Otherwise".
+
+The router writes one row at its own number. A decision is written `ok` under the path of the way it
+took, its time covering the conditions only, so "messages that took Domestic" is the search by step
+for that way's path; a failed decision is written `failed` under the router's own path. Every way's
+path has its labels in the step labels document, so the row reads "By currency › Domestic". A failure
+inside a way is that step's own row, recorded and parked at that step; the router's row stays one.
+A step is the last when nothing can follow it, so the last step of a way that ends the run is a last
+step; a router never is. The flow as the node runs it (`runs` in `GET /admin/messages/{id}`) gives a
+router's ways with their paths and labels, so the numbers of each way can be told apart.
 
 - A `process` step takes only `type`, `id`, `name` and `process`.
 - A process may call another process. A process that calls itself, directly or through others, is
@@ -1683,8 +1721,10 @@ public web page.
 
 Each flow sets `recording: {level, payload}`, and a step may override it:
 
-- `level`: `all` (every step), `ends` (arrival, the last step and every step that did not end well),
-  `errors`, or `off`.
+- `level`: `all` (every step), `ends` (arrival, the last step, the decision of a router with
+  branches and every step that did not end well), `errors`, or `off`. A router's decision is
+  recorded at `all` and `ends`, since after its way joins nothing else says which way the message
+  took; at `errors` only when it fails; never at `off`; the router's own `recording` can lower it.
 - `payload`: `keep` (the body after each recorded step) or `metadata-only`.
 
 An `at-least-once` flow always records the arrival with its body, because a retry starts from it. A
@@ -1800,7 +1840,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `GET /admin/message-status-counts?from=…&to=…` | how many rows the list shows for `flow`, `key` and `step` are completed, failed, running and cancelled, with `since`: null when every number is exact, else the arrival of the oldest row counted |
 | `GET /admin/messages?key=…` | find messages by business key, each as `{id, flow}` |
 | `GET /admin/messages?flow=…&step=…` | find a flow's messages that passed the step of a path, newest first, each as `{id, flow}` |
-| `GET /admin/messages/{id}` | a message's steps with their times, each with its `path` and `labels` (part 4), and the lines their code logged; `flowTitle` and `packageTitle`, the titles of its flow and package as this node runs them, null when it runs no such flow; `connections`, each connection a step sent through by its name, its system's and its party's; `runs`, the flow as this node runs it now (its package version, commit, delivery and recording, each step's number, path, labels and recording) with the message's attempts recorded under that package version and commit, null when the flow is not deployed here; and `attemptsStartAt`: `arrival`, as every later attempt runs the message again from its arrival, or `split` for a child a split made, which its parent's later attempt makes again |
+| `GET /admin/messages/{id}` | a message's steps with their times, each with its `path` and `labels` (part 4), and the lines their code logged; `flowTitle` and `packageTitle`, the titles of its flow and package as this node runs them, null when it runs no such flow; `connections`, each connection a step sent through by its name, its system's and its party's; `runs`, the flow as this node runs it now (its package version, commit, delivery and recording, each step's number, path, labels and recording, and for a router with branches its `ways`, each with its path and labels) with the message's attempts recorded under that package version and commit, null when the flow is not deployed here; and `attemptsStartAt`: `arrival`, as every later attempt runs the message again from its arrival, or `split` for a child a split made, which its parent's later attempt makes again |
 | `GET /admin/messages/{id}/steps/{n}/body` | the body after step `n` |
 | `GET /admin/messages/{id}/audit` | who retried, cancelled or viewed the body of a message, and how, newest first |
 | `GET /admin/audit?user=…&action=…&from=…&to=…` | the whole audit (administrator), newest first, 50 rows a page by default and 500 at most, narrowed by a user's name, an action and a time (`from` included, `to` left out) |

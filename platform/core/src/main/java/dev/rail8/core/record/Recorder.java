@@ -98,15 +98,19 @@ public final class Recorder {
     public Stage wrap(Stage stage, StepConfig step, boolean last, RecordingPolicy policy, Map<String, String> stepVersions) {
         Objects.requireNonNull(step, "step");
         String path = step.path();
-        return wrap(stage, step, last, policy, stepVersions, () -> path);
+        return wrap(stage, step, last, policy, stepVersions, () -> path, false);
     }
 
     /**
-     * {@code stage} recorded as {@link #wrap(Stage, StepConfig, boolean, RecordingPolicy, Map)} does, its {@code ok} row under the
-     * path {@code okPath} gives when the stage hands on: a router with branches records its decision under the path of the way it
-     * took. Its {@code failed} and {@code filtered} rows stay under the step's own path.
+     * {@code stage}, the decision of a router with branches, recorded as {@link #wrap(Stage, StepConfig, boolean, RecordingPolicy, Map)}
+     * records a step but by the rule of a decision ({@link RecordingPolicy#recordsDecision}), its {@code ok} row under the path
+     * {@code okPath} gives when the stage hands on: the path of the way it took. Its {@code failed} row stays under the step's own path.
      */
-    public Stage wrap(Stage stage, StepConfig step, boolean last, RecordingPolicy policy, Map<String, String> stepVersions, Supplier<String> okPath) {
+    public Stage wrap(Stage stage, StepConfig step, RecordingPolicy policy, Map<String, String> stepVersions, Supplier<String> okPath) {
+        return wrap(stage, step, false, policy, stepVersions, okPath, true);
+    }
+
+    private Stage wrap(Stage stage, StepConfig step, boolean last, RecordingPolicy policy, Map<String, String> stepVersions, Supplier<String> okPath, boolean decision) {
         Objects.requireNonNull(stage, "stage");
         Objects.requireNonNull(okPath, "okPath");
         Map<String, String> named = new HashMap<>(stepVersions);
@@ -127,13 +131,13 @@ public final class Recorder {
                 result = lines.during(() -> stage.apply(e, out -> {
                     if (!handedOn[0]) {
                         handedOn[0] = true;
-                        if (policy.records(step.index(), last, Snapshot.Outcome.OK)) record(out, step, okPath.get(), Snapshot.Outcome.OK, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
+                        if (records(policy, decision, step.index(), last, Snapshot.Outcome.OK)) record(out, step, okPath.get(), Snapshot.Outcome.OK, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
                         else lines.seal();
                     }
                     return rest.apply(out);
                 }));
             } catch (Throwable failure) {   // checked ones too (an interrupted await throws InterruptedException undeclared) and Errors: recorded, then rethrown unchanged
-                if (!handedOn[0] && policy.records(step.index(), last, Snapshot.Outcome.FAILED)) {
+                if (!handedOn[0] && records(policy, decision, step.index(), last, Snapshot.Outcome.FAILED)) {
                     try {
                         record(e, step, path, Snapshot.Outcome.FAILED, failure.toString(), Phrases.recorded(failure), started, cpu0, policy, lines.kept(scrubber), rowVersions);
                     } catch (Throwable recordingFailure) {   // the step's failure is what leaves, whatever recording did; a throwable cannot suppress itself
@@ -148,11 +152,16 @@ public final class Recorder {
                 }
                 throw failure;
             }
-            if (!handedOn[0] && policy.records(step.index(), last, Snapshot.Outcome.FILTERED)) {
+            if (!handedOn[0] && records(policy, decision, step.index(), last, Snapshot.Outcome.FILTERED)) {
                 record(result, step, path, Snapshot.Outcome.FILTERED, null, Map.of(), started, cpu0, policy, lines.kept(scrubber), rowVersions);
             }
             return result;
         };
+    }
+
+    /** Whether a row of {@code outcome} is recorded: by the rule of a decision when {@code decision}, else by the step's. */
+    private static boolean records(RecordingPolicy policy, boolean decision, int step, boolean last, Snapshot.Outcome outcome) {
+        return decision ? policy.recordsDecision(outcome) : policy.records(step, last, outcome);
     }
 
     private void record(Envelope e, StepConfig step, String path, Snapshot.Outcome outcome, String error, Map<String, Object> phrase, Instant started, long cpu0,
