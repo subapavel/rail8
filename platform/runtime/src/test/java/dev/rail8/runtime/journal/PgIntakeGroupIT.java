@@ -70,8 +70,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The intake's group commit — saves waiting while a group is in flight share one transaction on one connection, in the save's
- * turns (BEGIN awaited, the rows, the abandoned check, COMMIT alone). A failed group answers nothing from its transaction and re-runs
- * each surviving member alone; a refused COMMIT fails every member; a lost COMMIT keeps every member open until its xid's
+ * turns (BEGIN awaited, the rows, the abandoned check, COMMIT alone). A failed group answers nothing from its transaction; one
+ * whose statement failed re-runs each surviving member alone, one rolled back at the last check for members decided or no longer
+ * held re-runs the others together; a refused COMMIT fails every member; a lost COMMIT keeps every member open until its xid's
  * {@code pg_xact_status} is known; a decided member is dropped at take and after the connection (nothing sent for it), a
  * member decided before the check rolls the group back; a full backlog fails Overloaded.
  *
@@ -84,7 +85,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>The API assumed (CORE-6b packet, test-author): {@code record NodeConfig.IntakeGroup(int max, long bytes, Duration window, int
  * concurrency)}; {@code new PgIntake(Pool, TieredBlobStore, PgMessageStore, PgWorkQueue, dev.rail8.api.Timer, IntakeGroup)};
  * {@code PgIntake.groupStats()} answering a record with {@code groups()}, {@code members()}, {@code bytes()}, {@code reruns()} —
- * totals since the intake was built, a group of one counted as a group, {@code reruns} the members re-run alone after their
+ * totals since the intake was built, a group of one counted as a group, {@code reruns} the members run again after their
  * group failed. A full backlog's {@link OverloadedException} names the capacity {@code max × concurrency × 16}.
  */
 @Timeout(180)
@@ -389,11 +390,11 @@ class PgIntakeGroupIT {
 
     /**
      * A member whose exclusive input lost its place is refused at the group's last check, just before COMMIT: the group rolls
-     * back, that member fails with BUSY and never runs again, nothing of it saved and its body still local; the others save,
-     * each in a transaction of its own.
+     * back, that member fails with BUSY and never runs again, nothing of it saved and its body still local; the others save
+     * together, in one transaction of their own.
      */
     @Test
-    void aMemberWhoseInputLostItsPlaceIsRefusedAtTheLastCheckAndTheOthersSaveAlone() throws Exception {
+    void aMemberWhoseInputLostItsPlaceIsRefusedAtTheLastCheckAndTheOthersSaveTogether() throws Exception {
         open(group(64, 1), 2);
         logTransactions();
         Plug plug = plug("m-plug");
@@ -424,10 +425,53 @@ class PgIntakeGroupIT {
         stillLocal("m-fenced");
         savedWhole("m-1");
         savedWhole("m-3");
-        assertEquals(2, asked.get(), "asked at the group's last check and again when the group failed, which runs it never again");
-        assertEquals(2, intake.groupStats().reruns(), "the two others re-ran alone");
-        assertEquals(3, sent(mark, "BEGIN"), "the group, then the two others alone: " + wire.since(mark));
-        assertEquals(2, sent(mark, "COMMIT"), "only the others' own transactions commit: " + wire.since(mark));
+        assertEquals(1, asked.get(), "asked once, at the group's last check: its refusal there is final");
+        assertEquals(txOf("m-1"), txOf("m-3"), "the two others committed together");
+        assertEquals(2, intake.groupStats().reruns(), "the two others ran again");
+        assertEquals(2, sent(mark, "BEGIN"), "the group, then the two others as one: " + wire.since(mark));
+        assertEquals(1, sent(mark, "COMMIT"), "only the others' one transaction commits: " + wire.since(mark));
+        assertEquals(List.of(), List.copyOf(intake.openSaves()), "no save left open");
+    }
+
+    /**
+     * The others of a group rolled back at its last check run again as one group, and when that group too finds a member whose
+     * input lost its place, the rest run again once more, together: each round refuses at least one member, and only the last
+     * one commits.
+     */
+    @Test
+    void theOthersRunAgainTogetherUntilARoundFindsEveryMemberHeld() throws Exception {
+        open(group(64, 1), 2);
+        logTransactions();
+        Plug plug = plug("m-plug");
+        AtomicInteger askedB = new AtomicInteger();
+        BooleanSupplier lostFirst = () -> false;
+        BooleanSupplier lostSecond = () -> askedB.incrementAndGet() == 1;   // held at the first check, lost by the second
+        Future<String> first = call("m-1", undecided());
+        Future<String> fencedA = OnVirtualThread.join(OnVirtualThread.start(() -> {
+            Envelope e = arrive("m-fenced-a");
+            return intake.save(e, JournalWorld.ingress(e), FLOW, "K-1", true, undecided(), lostFirst);
+        }));
+        Future<String> fencedB = OnVirtualThread.join(OnVirtualThread.start(() -> {
+            Envelope e = arrive("m-fenced-b");
+            return intake.save(e, JournalWorld.ingress(e), FLOW, "K-1", true, undecided(), lostSecond);
+        }));
+        Future<String> last = call("m-4", undecided());
+
+        int mark = wire.mark();
+        unplug(plug);
+        saved(first, "m-1");
+        saved(last, "m-4");
+        for (Future<String> fenced : List.of(fencedA, fencedB)) {
+            assertTrue(settled(fenced).failed(), "a fenced member fails");
+            assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, fenced.cause(), fenced.cause().toString()).reason());
+        }
+        nothingOf("m-fenced-a");
+        nothingOf("m-fenced-b");
+        assertEquals(txOf("m-1"), txOf("m-4"), "the two held members committed together");
+        assertEquals(2, askedB.get(), "the second fenced member asked at each of the two checks it reached");
+        assertEquals(3 + 2, intake.groupStats().reruns(), "three ran again after the first round, two after the second");
+        assertEquals(3, sent(mark, "BEGIN"), "the group and two rounds of the rest: " + wire.since(mark));
+        assertEquals(1, sent(mark, "COMMIT"), "only the last round commits: " + wire.since(mark));
         assertEquals(List.of(), List.copyOf(intake.openSaves()), "no save left open");
     }
 
@@ -1311,11 +1355,11 @@ class PgIntakeGroupIT {
 
     /**
      * A member decided after its rows were sent and before the abandoned check rolls the group back: it fails abandoned, nothing
-     * of it commits though its item was inserted; every other member re-runs alone and saves in a transaction of its own. Staged
-     * by an advisory lock the third member's item insert waits on.
+     * of it commits though its item was inserted; the other members run again together and save in one transaction of their own.
+     * Staged by an advisory lock the third member's item insert waits on.
      */
     @Test
-    void aMemberAbandonedAtTheCheckRollsTheGroupBackAndTheRestSaveAlone() throws Exception {
+    void aMemberAbandonedAtTheCheckRollsTheGroupBackAndTheRestSaveTogether() throws Exception {
         open(group(64, 1), 2);
         logTransactions();
         sql("create sequence m2_items");
@@ -1346,9 +1390,9 @@ class PgIntakeGroupIT {
         stillLocal("m-2");
         savedWhole("m-1");
         savedWhole("m-3");
-        assertNotEquals(txOf("m-1"), txOf("m-3"), "each of the rest re-ran in a transaction of its own");
-        assertEquals(2, intake.groupStats().reruns(), "the two undecided members re-ran alone, the decided one did not");
-        assertEquals(2, sent(mark, "COMMIT"), "the group never commits, the two re-runs do: " + wire.since(mark));
+        assertEquals(txOf("m-1"), txOf("m-3"), "the rest ran again in one transaction");
+        assertEquals(2, intake.groupStats().reruns(), "the two undecided members ran again, the decided one did not");
+        assertEquals(1, sent(mark, "COMMIT"), "the group never commits, the rest's one transaction does: " + wire.since(mark));
     }
 
     /** Members of one partition keep their call order in the group's one transaction: the items' seq follows the calls. */
