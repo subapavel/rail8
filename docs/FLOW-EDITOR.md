@@ -31,8 +31,9 @@ a step is drawn and edited, and what its coming changes.
   the YAML forms and edits listed under "What `edit` supports"; any other edit is refused, with the
   reason, and nothing changes.
 - A step type or a setting the editor does not know is kept, byte for byte, through every edit and save.
-- A step's name is optional. The editor shows a step's default name (its type; for a `process` call, the
-  process) but never writes it.
+- A step's name is optional, and a step is told apart by its `id`, which the editor writes when it makes the
+  step and never changes. Without a name the editor shows the step's default (the title of its type; for a
+  `process` call, the process) and never writes it.
 - A file changed by hand opens as it is, and a file the editor saves reads as a person would have
   written it.
 - The UI edits files in the working folder and never the running node. An edited package is deployed as
@@ -137,10 +138,10 @@ interface FlowNode {
   id: string;           // path as a JSON Pointer, with a suffix for a node drawn beside it: '/steps/2', '/steps/4#calls'
   kind: 'from' | 'step' | 'destination' | 'flow' | 'end' | 'lane' | 'group';
   path: Path;           // what it is drawn for: ['steps', 2], ['steps', 3, 'endpoints', 'domestic'], ['from']
-  runsAs: string[];     // at most 8 of the names its runs have in a message's history: 'validate'; 'enrich/map'
-  runs: number;         // how many names it runs under, counted without listing them
+  runsAs: string[];     // at most 8 of the paths its runs have in a message's history, ids joined by '/': 'k3f9x2'; 'm8q1ab/q81mzc'
+  runs: number;         // how many paths it runs under, counted without listing them
   type?: string;
-  label: string;        // the step's name, else its default name
+  label: string;        // the step's name, else its default name (the process a call calls, else its type)
   defaultName: boolean; // true when label is the default: shown dimmed, never written
   detail?: string;      // 'flows/invoice.xsd', 'partner-domestic · http', 'calls flow order-partner'
   rows?: string[];      // a route's rules, at most 8
@@ -369,7 +370,7 @@ preview and markers are local to the open editor. Preparing an input does not ex
 - **`split`.** An `each` edge into a frame around the rest of its list, titled "each part of <xpath>".
   A split inside a process also frames the rest of each list that calls that process.
 - **`process` call.** A node with a dashed `process` edge to its process's lane. A step in a lane lists
-  in `runsAs` up to 8 of the names it runs under, one per call (`enrich/map`), and in `runs` how many
+  in `runsAs` up to 8 of the paths it runs under, one per call (`m8q1ab/q81mzc`), and in `runs` how many
   there are. Calls are counted to 8 levels, the deepest the node allows; a loop is not followed.
 - **The end of a list.** The flow's own list ends the run. A process returns to its caller. When the
   flow finishes by sending to a receiver, the last connection goes directly to that receiver and
@@ -443,8 +444,8 @@ The description of a step comes from one of these sources:
 
 Every step also has the tab "Step":
 
-- `name`, with its default name as the placeholder. An empty name removes the key, and a rename warns
-  that the message history keeps the old name on older rows.
+- `name`, with its default name as the placeholder. An empty name removes the key. A rename loses
+  nothing: a row of the message history keeps the name its step had when the row was written.
 - `retryable`, `recording.level` and `recording.payload`, for every type but `process`, which takes
   none of them.
 
@@ -488,8 +489,10 @@ at once on the canvas and in the form. An edit can break a rule far from the ste
 moved into a process may call that process. `view` finds the problems of every rule an edit in the
 editor can break, as it meets them while it draws:
 
-- **Names.** A name is unique in its list, at most 64 characters long, and never `ingress`; default
-  names that clash are found too.
+- **Names.** A name is at most 100 characters long, has no space at either end and no control or format
+  character. Two steps of a flow may share a name: each is marked with a warning, never a refusal.
+- **Ids.** Every step has an `id` of the form the node takes, and no two steps or ways of the file share
+  one; a step without an id is a problem, and Edit gives it one.
 - **References.** A step names an endpoint of the package and a process of the flow. A `direct`
   endpoint's address is one that a flow serves.
 - **Processes.** No process calls itself, and calls nest at most 8 deep.

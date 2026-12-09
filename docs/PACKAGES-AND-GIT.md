@@ -439,7 +439,7 @@ count. When the values are equal and the bytes are not, the change reads "Only c
 - *What it reports:*
   - a step added, removed or moved (out of order among its matched neighbours, found by the longest common subsequence
     of names);
-  - a renamed step, as one removed and one added: the message history keeps the old name too;
+  - a renamed step, as one removed and one added, because the comparison matches steps by name and not by id;
   - every changed setting of a matched step, leaf by leaf, as `key.path: before → after`, each value on one line of at
     most 200 characters, with `secret://` names as written;
   - the flow's own settings (`from`, `delivery`, `recording`, `limits`, `partitionBy` and the rest), the same way.

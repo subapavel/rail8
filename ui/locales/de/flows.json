@@ -303,7 +303,7 @@
   "flows.panel.rowActions": "Zeilenaktionen",
   "flows.panel.tabs": "Einstellungen des Schritts",
   "flows.panel.uncalled": "Kein Schritt dieses Flows ruft den Prozess auf.",
-  "flows.panel.unnamed": "{count, plural, one {Ein Aufruf ohne Namen heißt wie der Prozess} other {# Aufrufe ohne Namen heißen wie der Prozess}}: Eine Umbenennung ändert die Namen, unter denen seine Schritte laufen, und der Nachrichtenverlauf behält {name} in den zuvor geschriebenen Zeilen.",
+  "flows.panel.unnamed": "{count, plural, one {Ein Aufruf ohne Namen wird durch den aufgerufenen Prozess angezeigt} other {# Aufrufe ohne Namen werden durch den aufgerufenen Prozess angezeigt}}: Eine Umbenennung ändert, als was sie angezeigt werden, und der Nachrichtenverlauf behält {name} in den zuvor geschriebenen Zeilen.",
   "flows.panel.up": "Nach oben",
   "flows.pick.adapter.in.none": "Der Knoten hat keinen Adapter, der Nachrichten empfängt: Fügen Sie dem Knoten zuerst ein Modul mit einem hinzu.",
   "flows.pick.adapter.out.none": "Der Knoten hat keinen Adapter, der Nachrichten sendet: Fügen Sie dem Knoten zuerst ein Modul mit einem hinzu.",

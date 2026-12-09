@@ -368,8 +368,8 @@ Above the list, the time range (the last 15 minutes, hour, 24 hours or 7 days), 
 as they are chosen; a key name and value narrow it with **Search**, which also reads the list again up to now. Just above the list, a strip counts the messages the list shows by
 status: the invoice is counted under Completed, and Failed shows 0. Choosing a count shows only the messages in that status;
 choosing it again shows them all. Type `invoiceId` and `4711` and Search: only the invoice is left. Open it by its
-id: its timeline lists the steps `ingress`, `validate`, `extractKey`, `route`, `toPartner` and `partner`, and each step
-shows the payload it recorded. The same through the admin API:
+id: its timeline lists the arrival and the steps `validate`, Extract a key, Route, `toPartner` and `partner` (a step with no
+name in its flow file is shown by the title of its type), and each step shows the payload it recorded. The same through the admin API:
 
 ```sh
 auth="Authorization: Bearer $RAIL8_TOKEN"   # the account deploy, with the operator and message-bodies roles given in First run
@@ -396,7 +396,7 @@ curl -i -X POST --data-binary @examples/demo/fixtures/sample-invoice.xml -H 'Con
 ```
 
 In **Messages** choose the flow `demo/invoice-async`: the invoice is its top row, Completed once the worker has sent it to the
-partner. Its timeline lists `ingress`, `validate`, `extractKey`, `route`, `toPartner` and `partner`.
+partner. Its timeline lists the arrival and the steps `validate`, Extract a key, Route, `toPartner` and `partner`.
 
 The flow `demo/sftp-invoice` takes a file dropped in the inbox of the stack's SFTP server (user `demo`, password `demo`). Drop one:
 
@@ -406,7 +406,7 @@ docker compose cp examples/demo/fixtures/inbox/invoice-4711.xml sftp:/home/demo/
 
 The flow reads the inbox every 10 seconds (its `from.schedule`), so within about ten seconds the file is gone from the inbox
 (`docker compose exec sftp ls /home/demo/inbox` lists nothing) and **Messages**, with the flow `demo/sftp-invoice` chosen, shows
-the invoice as its top row, Completed, with its steps `ingress`, `validate`, `extractKey`, `toPartner` and `partner`. The
+the invoice as its top row, Completed, with its steps the arrival, `validate`, Extract a key, `toPartner` and `partner`. The
 host key of the SFTP server is generated when the stack first starts and the node pins its fingerprint; the password is the
 demo's, or `RAIL8_SFTP_PASSWORD` when it is exported before the first `up`.
 
@@ -421,8 +421,9 @@ curl -X POST --data-binary @examples/demo/fixtures/sample-order.json -H 'Content
 The reply is the party's echo of what it was sent: `{"orderId":42,"customer":"Acme Corp","total":50}`. In the UI's
 **Messages** the order is the top row of the flow `demo/order-partner`, the flow it called, and the row below it is the
 order of `demo/order-jq`. Choose the flow `demo/order-jq` and open the message:
-its timeline lists the steps `ingress`, `pick` and `partner`, and the payload `pick` recorded is that JSON. The same
-through the admin API: `curl -H "$auth" 'localhost:8081/admin/messages?flow=demo/order-jq&step=pick'` gives its `<id>`.
+its timeline lists the arrival and the steps `pick` and `partner`, and the payload `pick` recorded is that JSON. The same
+through the admin API, which finds a step by its `id` in the flow file, not by its name (`pick` is `a00001` in
+`flows/order-jq.yaml`): `curl -H "$auth" 'localhost:8081/admin/messages?flow=demo/order-jq&step=a00001'` gives its `<id>`.
 
 ## Change a mapping and see it
 
@@ -457,8 +458,8 @@ The node's data port, 8080, checks no caller yet: whoever reaches it can send to
    **Commit and deploy**. The dialog checks the commit on the node and shows that it swaps `demo/greet`; choose
    **Deploy**, then **Close** once it says that the node runs the new commit.
 4. Send the same request again. The reply now ends `<Text>Hi, Ann</Text></Greeting>`. In **Messages** choose the flow
-   `demo/greet`: the newest row is this message. Open it by its id: its steps are `ingress`, `greeting` and
-   `extractKey`, which keys it `name` `Ann`, and the payload after `greeting`, which its size in the step's row or the Payloads card
+   `demo/greet`: the newest row is this message. Open it by its id: its steps are the arrival, `greeting` and
+   Extract a key, which keys it `name` `Ann`, and the payload after `greeting`, which its size in the step's row or the Payloads card
    opens, is the greeting with `Hi, Ann`.
 
 A working copy of the demo in `~/rail8-workspace/demo` made before this flow came, or before its files moved into the

@@ -303,7 +303,7 @@
   "flows.panel.rowActions": "Row actions",
   "flows.panel.tabs": "Step settings",
   "flows.panel.uncalled": "No step of this flow calls the process.",
-  "flows.panel.unnamed": "{count, plural, one {A call without a name is named after the process} other {# calls without a name are named after the process}}: a rename changes the names its steps run under, and the message history keeps {name} on the rows written before.",
+  "flows.panel.unnamed": "{count, plural, one {A call without a name is shown by the process it calls} other {# calls without a name are shown by the process they call}}: a rename changes what they are shown as, and the message history keeps {name} on the rows written before.",
   "flows.panel.up": "Move up",
   "flows.pick.adapter.in.none": "The node has no adapter that receives messages: add a module with one to the node first.",
   "flows.pick.adapter.out.none": "The node has no adapter that sends messages: add a module with one to the node first.",
