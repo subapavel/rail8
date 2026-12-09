@@ -229,6 +229,7 @@ class MigrateCommandTest {
                 ran.out().lines().filter(l -> l.startsWith("warning: ")).toList(), "one line for each flow order calls, by a prop or not: " + ran);
         Ran tested = run("test", pkg.toString());
         assertEquals(1, tested.exit(), "what the warning says: " + tested);
+        assertFalse(tested.out().contains("deploy refused"), "every case deploys; order's test mocks the sends of check and archive by their endpoints: " + tested);
     }
 
     @Test
