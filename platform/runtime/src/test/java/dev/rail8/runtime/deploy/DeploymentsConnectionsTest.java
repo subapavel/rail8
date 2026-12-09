@@ -1,13 +1,13 @@
 package dev.rail8.runtime.deploy;
 
 import dev.rail8.api.Ack;
-import dev.rail8.api.NackException;
 import dev.rail8.api.Component;
 import dev.rail8.api.Consumer;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Health;
 import dev.rail8.api.Inbound;
+import dev.rail8.api.NackException;
 import dev.rail8.api.Outbound;
 import dev.rail8.api.Producer;
 import dev.rail8.api.Runtime;
@@ -19,26 +19,27 @@ import dev.rail8.core.admission.Targets;
 import dev.rail8.core.cache.InMemoryCache;
 import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.dlq.Parked;
-import dev.rail8.core.record.Page;
 import dev.rail8.core.flow.SequentialIntake;
 import dev.rail8.core.flow.WorkSignals;
 import dev.rail8.core.flow.Workers;
 import dev.rail8.core.node.Inputs;
 import dev.rail8.core.record.InMemoryMessageStore;
+import dev.rail8.core.record.Page;
 import dev.rail8.runtime.config.Actor;
 import dev.rail8.runtime.config.Change;
 import dev.rail8.runtime.config.ConfigRefusal;
 import dev.rail8.runtime.config.ConfigStore;
 import dev.rail8.runtime.config.ConnectionState;
+import dev.rail8.runtime.config.InMemoryEnvironment;
 import dev.rail8.runtime.config.MemoryConfigStores;
 import dev.rail8.runtime.config.Ref;
-import dev.rail8.runtime.config.InMemoryEnvironment;
 import dev.rail8.runtime.deploy.DeploymentStore.ConnectionUse;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.runtime.secret.MemorySecretStores;
 import dev.rail8.runtime.secret.SecretStore;
+import dev.rail8.steps.xslt.SaxonXml;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
 import io.vertx.core.buffer.Buffer;
@@ -133,7 +134,7 @@ class DeploymentsConnectionsTest {
         queue = new CountingQueue(rt.clock());
         dlq = new InMemoryDlq();
         workers = new Workers();
-        deployments = new Deployments(config, runtime, components, rt.clock(), rt.timer(), List.of(), List.of(), messages, dlq, queue,
+        deployments = new Deployments(config, runtime, components, rt.clock(), rt.timer(), List.of(), new SaxonXml().languages(), messages, dlq, queue,
                 () -> 0L, records, new SequentialIntake(messages, queue, workers, "node-1"), inputs,
                 new Targets(config.targets().defaults(), config.targets().overrides(), rt.timer()), () -> true, workers, WorkSignals.NONE,
                 new InMemoryCache(rt.clock(), InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES), 0, env, () -> 0L);
@@ -834,6 +835,39 @@ class DeploymentsConnectionsTest {
             rt.clock().advance(Duration.ZERO);
             return doors.doors().size() == count && deployments.flows().getFirst().state() == DeployedFlow.State.RUNNING;
         }, "the restart");
+    }
+
+    /**
+     * A send that stands only in a way of a router with branches reaches its connection as any send does: the deploy checks the
+     * connection and the secret it names, refusing while the secret is not set, then records the use under the step's id and
+     * hands the secret to the producer live.
+     */
+    @Test
+    void aConnectionAndItsSecretNamedOnlyInAWayAreCheckedAndUsed() throws Exception {
+        node();
+        serving();
+        env.connection("acme/erp/rest", new ConnectionState.Values(Doors.SCHEME, 2, Map.of("url", "rec://rest", "token", "secret://rest-token"),
+                Optional.empty()));
+        PackageDraft shop = shop();
+        JsonObject flow = new JsonObject(new String(shop.files().get("flows/orders.yaml"), java.nio.charset.StandardCharsets.UTF_8));
+        JsonArray send = flow.getJsonArray("steps");
+        flow.put("steps", new JsonArray().add(new JsonObject().put("type", "route").put("id", "r00001").put("name", "pick")
+                .put("routes", new JsonArray().add(new JsonObject().put("id", "w00001").put("when", "true()").put("steps", send)))));
+        PackageDraft routed = shop.file("flows/orders.yaml", flow.encodePrettily());
+
+        DeployRefusedException refused = refused(routed);
+
+        assertEquals(1, refused.problems().size(), refused.problems().toString());
+        assertTrue(refused.problems().getFirst().contains("connection 'acme/erp/rest'") && refused.problems().getFirst().contains("'secret://rest-token' is not set"),
+                refused.problems().toString());
+        MemorySecretStores.createValue(store, "rest-token", "t-1");
+        deploy(routed);
+        assertEquals(List.of(new ConnectionUse("shop", "shop/orders", "from", "acme/erp/inbox", Doors.SCHEME, "in", false, Optional.empty()),
+                new ConnectionUse("shop", "shop/orders", "a00001", "acme/erp/rest", Doors.SCHEME, "out", false, Optional.empty())),
+                within(pool.connectionUses(), "uses"));
+        accept("shop/orders");
+        Object token = doors.producerConfigs("acme/erp/rest").getFirst().options().get("token");
+        assertEquals("t-1", token instanceof Secret s ? s.value() : token, "the send in the way gets the secret");
     }
 
     /** A secret a connection names is read as a live handle: set once the deploy refused, the deploy goes through. */
