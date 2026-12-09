@@ -159,6 +159,27 @@ public final class PluginFixtures {
         @Override public List<StepFactory> steps() { return List.of(new Step("route")); }
     }
 
+    /** A plugin that brings a step type {@code when}, the type in the label of a router's way. */
+    public static final class WayStepType implements Plugin {
+        @Override public String name() { return "way-step"; }
+        @Override public String api() { return API; }
+        @Override public List<StepFactory> steps() { return List.of(new Step("when")); }
+    }
+
+    /** A plugin that brings a step type {@code otherwise}, the type in the label of a router's otherwise. */
+    public static final class OtherwiseStepType implements Plugin {
+        @Override public String name() { return "otherwise-step"; }
+        @Override public String api() { return API; }
+        @Override public List<StepFactory> steps() { return List.of(new Step("otherwise")); }
+    }
+
+    /** A plugin that brings a step type {@code end}, the platform's step that ends a message where it stands. */
+    public static final class EndStepType implements Plugin {
+        @Override public String name() { return "end-step"; }
+        @Override public String api() { return API; }
+        @Override public List<StepFactory> steps() { return List.of(new Step("end")); }
+    }
+
     /** A plugin that brings the shipped language {@code xpath}. */
     public static final class ShippedLanguage implements Plugin {
         @Override public String name() { return "shipped-language"; }

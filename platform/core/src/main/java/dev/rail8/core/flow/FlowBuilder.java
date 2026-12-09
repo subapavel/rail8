@@ -142,7 +142,7 @@ import java.util.stream.Collectors;
  * the router; a failure in the way is that step's own. A flow with ways is composed into one stage by {@link Ways#compose};
  * a step of it is last when its continuation is the end of the run, and the whole-body check follows the paths: after a
  * router a split counts when one stood before it or one stands on every way. A flow without ways is built as above, one
- * stage per step. The step types {@link #WAY_TYPES} name ways, so no factory may register one.
+ * stage per step. The step types {@link #KEPT} are kept, so no factory may register one.
  *
  * @since 0.1
  */
@@ -157,8 +157,13 @@ public final class FlowBuilder {
      */
     public static final Set<String> BUILT_INS = Set.of("to", "route", "filter", "extractKey", "validate", "split", FlowDefinition.PROCESS);
 
-    /** The types that name a router's ways in their labels, so no {@link StepFactory} may register one of them. */
-    public static final Set<String> WAY_TYPES = Set.of(FlowDefinition.WHEN, FlowDefinition.OTHERWISE);
+    /**
+     * The step types besides {@link #BUILT_INS} that no {@link StepFactory} may register, each with why: {@value FlowDefinition#WHEN}
+     * and {@value FlowDefinition#OTHERWISE} name a router's ways in the labels, and {@value FlowDefinition#END} is the
+     * platform's step that ends a message where it stands.
+     */
+    public static final Map<String, String> KEPT = Map.of(FlowDefinition.WHEN, "names a router's ways", FlowDefinition.OTHERWISE, "names a router's ways",
+            FlowDefinition.END, "is the platform's: it ends a message where it stands");
 
     /** The fence of an unfenced run: always open. */
     private static final BooleanSupplier OPEN = () -> true;
@@ -199,7 +204,7 @@ public final class FlowBuilder {
         this.runtime = Objects.requireNonNull(runtime, "runtime");
         for (StepFactory f : factories) {
             if (BUILT_INS.contains(f.type())) throw new IllegalArgumentException("a step factory for type '" + f.type() + "', which is built in");
-            if (WAY_TYPES.contains(f.type())) throw new IllegalArgumentException("a step factory for type '" + f.type() + "', which names a router's ways");
+            if (KEPT.containsKey(f.type())) throw new IllegalArgumentException("a step factory for type '" + f.type() + "', which " + KEPT.get(f.type()));
             if (this.factories.putIfAbsent(f.type(), f) != null) throw new IllegalArgumentException("two step factories for type '" + f.type() + "'");
         }
         for (Expressions l : languages) {

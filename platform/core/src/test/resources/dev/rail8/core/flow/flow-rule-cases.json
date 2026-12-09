@@ -1016,6 +1016,93 @@
    ]
   },
   {
+   "name": "the language of a route with ways that is no text",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "name": "By currency",
+     "language": 5,
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "steps": []
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "language"
+     ],
+     "message": "must be text"
+    }
+   ]
+  },
+  {
+   "name": "the language of a route with ways that is empty",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "name": "By currency",
+     "language": "",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "steps": []
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "language"
+     ],
+     "message": "must not be empty"
+    }
+   ]
+  },
+  {
+   "name": "a route with ways names its language, or takes the default",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "name": "By currency",
+     "language": "xpath",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "steps": []
+      }
+     ]
+    },
+    {
+     "type": "route",
+     "id": "r00002",
+     "name": "By currency",
+     "routes": [
+      {
+       "id": "w00002",
+       "when": "/b",
+       "steps": []
+      }
+     ]
+    }
+   ],
+   "problems": []
+  },
+  {
    "name": "a route with no way",
    "steps": [
     {

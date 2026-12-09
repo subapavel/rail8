@@ -66,6 +66,8 @@ interface StepList {
 /** The keys a way of a route takes, and those its `otherwise` takes. */
 const WAY_KEYS = new Set(['id', 'name', 'when', 'steps']);
 const OTHERWISE_KEYS = new Set(['id', 'name', 'steps']);
+/** The fields of a route that only its form with a `prop` has; the rules of ways judge `routes` and `otherwise` in the other. */
+const OF_THE_PROP_FORM = new Set(['prop', 'routes', 'otherwise']);
 
 /**
  * A step entry as the rules of names and calls see it: `label` is what people read, its own name, else the process it
@@ -619,10 +621,12 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       const fields = builtIn.fields.map((f) => withChoices(f, outEndpoints, processNames));
       const settings = settingsOf(fields, builtIn.rules);
       // a process call's keys are judged by the rules of calls above; a route's ways by the rules of ways, and its routes
-      // and otherwise once those find no problem in them
+      // and otherwise once those find no problem in them; a route with ways has its own keys besides its ways judged
       if (entry.type !== 'route' || !holdsWays(values)) {
         const ruled = entry.type === 'route' ? problems.filter((p) => within(p.path, entry.path)).map((p) => p.path) : [];
         problems.push(...checkStep(texts, settings, values, entry.path, false, builtIn.check).filter((p) => !ruled.some((at) => within(p.path, at))));
+      } else {
+        problems.push(...checkFields(texts, settings.fields.filter((f) => !OF_THE_PROP_FORM.has(f.name)), values, entry.path));
       }
       const retry = entry.type === 'to' ? retryOf(values, entry.path) : undefined;
       const retrying = retry === undefined ? {} : { retry };
