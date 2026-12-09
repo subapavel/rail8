@@ -379,6 +379,7 @@ const SCENES = {
   'flow-ways-ends': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-region')],
   'flow-ways-three': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-partner')],
   'flow-palette': [...byCurrency, press('Edit'), press('Add a step: After the step validate'), hover((page) => page.getByRole('menuitem', { name: /^route/ }))],
+  'flow-palette-added': [...byCurrency, press('Edit'), press('Add a step: After the step validate'), (page) => page.getByRole('menuitem', { name: /^route/ }).click()],
   'flow-way-add': [...byCurrency, press('Edit'), press('Inspect By currency'), hover((page) => page.getByRole('button', { name: 'Add branch', exact: true }))],
   'flow-way-added': [...byCurrency, press('Edit'), press('Inspect By currency'), press('Add branch')],
   'flow-way-step-inserted': [...byCurrency, press('Edit'), press('Add a step: First step of the branch Otherwise'), (page) => page.getByRole('menuitem', { name: /^filter/ }).click()],
