@@ -25,9 +25,10 @@ import java.util.function.UnaryOperator;
  *
  * <p>{@link #start} takes the place in the node's {@link Places} and completes at once: a partner or a store down never fails a
  * deploy. It fails only while another consumer of this node still has the place ({@link StillHeld}): one being stopped, or one
- * whose start never settled. From then on, every {@code period} on the timer, it asks {@code barrier} whether the flow's new
- * generation may start ({@link Inputs#barrier}: the deploy that made it committed, and no older generation of the flow still holds
- * its place); once it may, after the wait the barrier answered, the place is claimed at the node's ticks. When a tick grants it,
+ * whose start never settled. From then on, every {@code period} on the timer, and at once when its flow opens ({@link #opened}),
+ * it asks {@code barrier} whether the flow's new generation may start ({@link Inputs#barrier}: the deploy that made it committed,
+ * and no older generation of the flow still holds its place); once it may, after the wait the barrier answered, the place is
+ * claimed at the node's ticks, the first of them sent at once. When a tick grants it,
  * on a virtual thread of its own: the node's fence is read (closed: the holding is released and the place claimed again at the
  * next period); the inner consumer is built from {@code build}, given its gate ({@link InputGate}, when it gates its own
  * messages), and started on a virtual thread of its own, its start bounded by {@code bound}.
@@ -71,6 +72,9 @@ final class HeldConsumer implements Consumer, Claimer {
 
         /** The consumer of {@code place} claims it again after its round's release: the node's queue arms the attempt for its next round. */
         void claimsAgain(String place);
+
+        /** The consumer of {@code place} starts claiming it: the node's queue ticks at once, not at the next tick of its period. */
+        void claims(String place);
     }
 
 
@@ -110,6 +114,10 @@ final class HeldConsumer implements Consumer, Claimer {
     /** The inner's start, once called. */
     private Future<Void> started;
     private Timer.Cancellable next = () -> false;
+    /** Whether the generation still asks its barrier: no answer has cleared it yet. */
+    private boolean asking = true;
+    /** The latest ask armed; an ask, or its answer, that is not the latest does nothing. */
+    private long asks;
     /** Completes once the holding is released or was never taken; what stop() returns after the inner's stop. */
     private final Promise<Void> left = Promise.promise();
 
@@ -158,7 +166,8 @@ final class HeldConsumer implements Consumer, Claimer {
                 return Future.failedFuture(taken ? new IllegalStateException("flow '" + flow + "': its input was stopped as it started")
                         : still(node, place, places.of(place).orElse(null)));
             }
-            next = timer.schedule(Duration.ZERO, this::ask);
+            long first = asks;
+            next = timer.schedule(Duration.ZERO, () -> ask(first));
         }
         return Future.succeededFuture();
     }
@@ -195,31 +204,49 @@ final class HeldConsumer implements Consumer, Claimer {
         throw new IllegalStateException("flow '" + flow + "': input '" + place + "' is held by one lasting connection, not in rounds");
     }
 
-    /** The timer's task while barred: the barrier asked on a virtual thread, never on the timer's thread. */
-    private void ask() {
+    /** Its flow opened: while barred, it asks its barrier again at once rather than at its next ask. Never blocks. */
+    @Override public void opened() {
+        long now;
         synchronized (this) {
-            if (stopping || state != State.BARRED) return;
+            if (stopping || state != State.BARRED || !asking) return;
+            next.cancel();
+            now = ++asks;
+        }
+        ask(now);
+    }
+
+    /** The ask {@code token} while barred: the barrier asked on a virtual thread, never on the timer's thread. */
+    private void ask(long token) {
+        synchronized (this) {
+            if (stopping || state != State.BARRED || token != asks) return;
         }
         Thread.ofVirtual().name("rail8-input-" + flow).start(() -> {
             Future<Optional<Duration>> answer = Future.future(p -> barrier.get().onComplete(p));
             answer.otherwiseEmpty().await();
             synchronized (this) {
-                if (stopping || state != State.BARRED) return;
+                if (stopping || state != State.BARRED || token != asks) return;
                 if (answer.failed() || answer.result().isEmpty()) {
                     if (answer.failed()) LOG.log(System.Logger.Level.DEBUG, "flow '" + flow + "': the start barrier of its input could not be read: "
                             + scrubbed.apply(answer.cause()));
-                    next = timer.schedule(period, this::ask);
+                    next = timer.schedule(period, () -> ask(token));
                     return;
                 }
-                next = timer.schedule(answer.result().get(), this::claim);   // an older generation's fence may be open until then
+                asking = false;
+                next = timer.schedule(answer.result().get(), this::cleared);   // an older generation's fence may be open until then
             }
         });
     }
 
-    /** The barrier cleared and its wait passed: the node's ticks claim the place from now on. */
-    private synchronized void claim() {
-        if (stopping || state != State.BARRED) return;
+    /** The barrier cleared and its wait passed: the node's ticks claim the place from now on, the first of them at once. */
+    private void cleared() {
+        if (claim()) places.claims(place);
+    }
+
+    /** The node's ticks claim the place from now on; answers whether they do. */
+    private synchronized boolean claim() {
+        if (stopping || state != State.BARRED) return false;
         state = State.CLAIMING;
+        return true;
     }
 
     /**

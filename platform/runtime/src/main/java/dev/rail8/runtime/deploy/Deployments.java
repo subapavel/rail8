@@ -755,6 +755,11 @@ public final class Deployments {
         }
 
         @Override
+        public void claims(String place) {
+            queue().tickNow();
+        }
+
+        @Override
         public List<Inputs.Claim> claims() {
             return held.entrySet().stream().filter(e -> e.getValue().claiming())
                     .map(e -> new Inputs.Claim(e.getKey(), e.getValue().revision(), e.getValue().mode(), e.getValue().schedule())).toList();
@@ -4180,13 +4185,15 @@ public final class Deployments {
 
     /**
      * Opens {@code f}, a flow or a drain the install that holds {@code opening} brought, once its record is written: its gate
-     * opens — its worker's fence, its entry, its input — its workers are woken to claim what waits, and a consumer that starts at
+     * opens — its worker's fence, its entry, its input — its workers are woken to claim what waits, the generation of its
+     * exclusive input asks its start barrier again at once rather than a period later ({@link Claimer#opened}), and a consumer that starts at
      * the opening ({@link #startsAtOpening}) starts, once its start barrier is clear, tried again while it fails. Returns that
      * start, which fails as the start does, or a completed future when nothing starts now. Never throws: a wake that throws is a
      * WARNING, and the worker's next tick claims.
      */
     private Future<Void> opened(Flow f, Opening opening) {
         opening.open(f.id());
+        if (f.place() != null) places.of(f.place()).ifPresent(Claimer::opened);
         if (f.worker() != null) {
             try {
                 workers.wake(f.id());

@@ -32,7 +32,7 @@ import java.util.function.LongSupplier;
  * starts or stops. Each tick asks the {@link Claimant} which places it runs, leaves out those it holds, and hands each holding
  * granted to {@link Claimant#granted}: at once when its grant answered no wait, else once that wait has passed on the timer,
  * counted from the answer (a forced handoff: the old holder's fence may still be open until then). A tick that fails logs one
- * WARNING until a tick succeeds again.
+ * WARNING until a tick succeeds again. {@link #tickNow} sends one more tick at once.
  *
  * <p>A place in {@code ROUNDS} is claimed by every tick while it is not held, and granted only when its round is due. A tick's
  * answer of when a round not granted is due arms one attempt per place on the timer: a tick sent once that wait has passed, never
@@ -189,6 +189,14 @@ public final class Holdings implements AutoCloseable {
         Duration passed = Duration.ofNanos(nanos.getAsLong() - a.at());
         Duration left = wait(a.due()).minus(passed);
         arm(place, left.isNegative() ? Duration.ZERO : left);
+    }
+
+    /**
+     * Sends a tick at once, unless one waits already: a claimant that starts claiming a place is tried without waiting for the
+     * next tick of the period. The ticks of the period go on as before.
+     */
+    public void tickNow() {
+        attempt();
     }
 
     /**

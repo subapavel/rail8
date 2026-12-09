@@ -24,9 +24,10 @@ import java.util.function.UnaryOperator;
  *
  * <p>{@link #start} takes the place in the node's {@link HeldConsumer.Places} and completes at once; it fails only while another
  * consumer of this node still has the place ({@link HeldConsumer.StillHeld}). Every {@code period} it asks {@code barrier}
- * whether the generation may start ({@link Inputs#barrier}); once it may, after the wait answered, it builds the part from
- * {@code build} and starts it (a part in rounds opens nothing), bounded by {@code bound}, and from then on the node's ticks claim
- * the place. A build or start that fails, or does not settle in time, fails {@link #broken}.
+ * whether the generation may start ({@link Inputs#barrier}), and at once when its flow opens ({@link #opened}); once it may, after
+ * the wait answered, it builds the part from {@code build} and starts it (a part in rounds opens nothing), bounded by
+ * {@code bound}, and from then on the node's ticks claim the place, the first of them sent at once. A build or start that fails,
+ * or does not settle in time, fails {@link #broken}.
  *
  * <p>A tick grants the place when a round is due ({@link #granted(Inputs.Holding, Inputs.Round)}). On a virtual thread of its
  * own the round then runs:
@@ -94,6 +95,10 @@ final class RoundsConsumer implements Consumer, Claimer {
     /** Whether the running round returned: a stall timer firing after it logs nothing. */
     private boolean returned;
     private Timer.Cancellable next = () -> false;
+    /** Whether the generation still asks its barrier: no answer has cleared it yet. */
+    private boolean asking = true;
+    /** The latest ask armed; an ask, or its answer, that is not the latest does nothing. */
+    private long asks;
     private Timer.Cancellable limit = () -> false;
     private Timer.Cancellable watch = () -> false;
     private Timer.Cancellable stall = () -> false;
@@ -147,7 +152,8 @@ final class RoundsConsumer implements Consumer, Claimer {
                 return Future.failedFuture(taken ? new IllegalStateException("flow '" + flow + "': its input was stopped as it started")
                         : HeldConsumer.still(node, place, places.of(place).orElse(null)));
             }
-            next = timer.schedule(Duration.ZERO, this::ask);
+            long first = asks;
+            next = timer.schedule(Duration.ZERO, () -> ask(first));
         }
         return Future.succeededFuture();
     }
@@ -182,22 +188,34 @@ final class RoundsConsumer implements Consumer, Claimer {
         throw new IllegalStateException("flow '" + flow + "': input '" + place + "' works in rounds; a grant with no round is not used");
     }
 
-    /** The timer's task while barred: the barrier asked on a virtual thread, never on the timer's thread. */
-    private void ask() {
+    /** Its flow opened: while barred, it asks its barrier again at once rather than at its next ask. Never blocks. */
+    @Override public void opened() {
+        long now;
         synchronized (this) {
-            if (stopping || state != State.BARRED) return;
+            if (stopping || state != State.BARRED || !asking) return;
+            next.cancel();
+            now = ++asks;
+        }
+        ask(now);
+    }
+
+    /** The ask {@code token} while barred: the barrier asked on a virtual thread, never on the timer's thread. */
+    private void ask(long token) {
+        synchronized (this) {
+            if (stopping || state != State.BARRED || token != asks) return;
         }
         Thread.ofVirtual().name("rail8-input-" + flow).start(() -> {
             Future<Optional<Duration>> answer = Future.future(p -> barrier.get().onComplete(p));
             answer.otherwiseEmpty().await();
             synchronized (this) {
-                if (stopping || state != State.BARRED) return;
+                if (stopping || state != State.BARRED || token != asks) return;
                 if (answer.failed() || answer.result().isEmpty()) {
                     if (answer.failed()) LOG.log(System.Logger.Level.DEBUG, "flow '" + flow + "': the start barrier of its input could not be read: "
                             + scrubbed.apply(answer.cause()));
-                    next = timer.schedule(period, this::ask);
+                    next = timer.schedule(period, () -> ask(token));
                     return;
                 }
+                asking = false;
                 next = timer.schedule(answer.result().get(), this::begin);   // an older generation's fence may be open until then
             }
         });
@@ -237,6 +255,7 @@ final class RoundsConsumer implements Consumer, Claimer {
                 if (!stop) state = State.CLAIMING;
             }
             if (stop) close();
+            else places.claims(place);
         });
     }
 

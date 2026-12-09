@@ -24,6 +24,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -59,9 +61,14 @@ class RoundsConsumerTest {
     final List<Inputs.Result> results = new CopyOnWriteArrayList<>();
     /** The places the generation told the node's queue it claims again. */
     final List<String> again = new CopyOnWriteArrayList<>();
+    /** The places the generation told the node's queue it starts claiming. */
+    final List<String> claimed = new CopyOnWriteArrayList<>();
     final Places places = new Places();
     final AtomicBoolean fence = new AtomicBoolean(true);
     final Part part = new Part();
+    /** What the barrier answers next; every ask counted. */
+    final AtomicReference<Future<Optional<Duration>>> barrier = new AtomicReference<>(Future.succeededFuture(Optional.of(Duration.ZERO)));
+    final AtomicInteger asked = new AtomicInteger();
     final List<LogRecord> logged = new CopyOnWriteArrayList<>();
     final Logger logger = Logger.getLogger(RoundsConsumer.class.getName());
     final Handler handler = new Handler() {
@@ -109,6 +116,8 @@ class RoundsConsumerTest {
         }
 
         @Override public void claimsAgain(String place) { again.add(place); }
+
+        @Override public void claims(String place) { claimed.add(place); }
     }
 
     /** The part's consumer: each round logged with its window; a round blocks until {@link #returns} when {@link #blocks}, and throws {@link #throwing}. */
@@ -162,7 +171,10 @@ class RoundsConsumerTest {
     }
 
     RoundsConsumer generation(Timer timer) {
-        return new RoundsConsumer(FLOW, NODE, PLACE, "r1", EVERY, places, () -> Future.succeededFuture(Optional.of(Duration.ZERO)), open -> part,
+        return new RoundsConsumer(FLOW, NODE, PLACE, "r1", EVERY, places, () -> {
+            asked.incrementAndGet();
+            return barrier.get();
+        }, open -> part,
                 fence::get, Duration.ofSeconds(30), PERIOD, timer, t -> new IllegalStateException("scrubbed: " + t.getMessage()));
     }
 
@@ -199,6 +211,29 @@ class RoundsConsumerTest {
         assertEquals(0, timer.pending(), "no limit or watch is left armed");
         assertTrue(at(Level.INFO).stream().anyMatch(m -> m.contains("shop/feed") && m.contains(PLACE) && m.contains("found 2")),
                 "a round that found something is logged at INFO, naming the flow and the place: " + at(Level.INFO));
+    }
+
+    @Test
+    void aBarredGenerationAsksAgainAtOnceWhenItsFlowOpensWithOneNextAskLeft() {
+        barrier.set(Future.succeededFuture(Optional.empty()));
+        RoundsConsumer g = generation(timer);
+        assertTrue(g.start().succeeded());
+        clock.advance(Duration.ZERO);
+        until(() -> asked.get() == 1 && timer.pending() == 1, "asked while its flow is shut: barred, the next ask a period later");
+        g.opened();
+        until(() -> asked.get() == 2 && timer.pending() == 1, "asked again at once, the clock not moved");
+        assertEquals(PERIOD, timer.nextDelay(), "still barred: one next ask, a period later, the earlier one cancelled");
+        barrier.set(Future.succeededFuture(Optional.of(Duration.ZERO)));
+        g.opened();
+        until(() -> asked.get() == 3 && (timer.pending() == 1 || g.claiming()), "asked again; the build scheduled after its wait");
+        until(() -> {
+            clock.advance(Duration.ZERO);
+            return g.claiming();
+        }, "it built its part and claims without the clock moving by a period");
+        until(() -> claimed.equals(List.of(PLACE)), "and the node's queue ticks at once");
+        g.opened();
+        clock.advance(PERIOD);
+        assertEquals(3, asked.get(), "claiming, it asks nothing more");
     }
 
     @Test
