@@ -112,9 +112,9 @@ import java.util.function.Supplier;
  * <ul>
  * <li>members that failed the last check are answered there; every other member runs again together as the next round;</li>
  * <li>a failed BEGIN, or a statement whose failure names no member's data — no error reply of the server (the connection lost,
- * its socket closed by its silence bound, a throw), or an error reply of SQLSTATE class 08, 40, 53 or 57 — runs the members again
- * together once; a group of one too;</li>
- * <li>any other failed statement (a kept ref's check, a member's data, a trigger, a constraint), or a second such failure in a row
+ * its socket closed by its silence bound, a throw, a failure of the intake's own checks such as a kept ref's or the admission's),
+ * or an error reply of SQLSTATE class 08, 40, 53 or 57 — runs the members again together once; a group of one too;</li>
+ * <li>any other error reply to a statement (a member's data, a trigger, a constraint), or a second failure naming no member in a row
  * — counted from the last round rolled back at its check — runs each member again alone, one after the other, so a poison member
  * never fails its neighbours; a run alone, and a round of one that fails here, fails with its own cause.</li>
  * </ul>
@@ -614,7 +614,7 @@ public final class PgIntake implements Intake {
      */
     private Future<Void> round(AsyncResult<SqlConnection> got, List<Member> members, Rerun rerun, List<Member> rest) {
         if (got.failed()) {
-            if (got.cause() == UNWANTED) {   // asked only while a member is undropped, which none is once decided: each is decided
+            if (got.cause() == UNWANTED) {   // every member was decided while the round waited for its connection
                 for (Member m : members) fail(m, abandoned(m));
                 return alone(null, rest);
             }
@@ -1084,7 +1084,8 @@ public final class PgIntake implements Intake {
 
     /**
      * Whether {@code failure}, a statement's, names no member's data: it is no error reply of the server (the connection lost, the
-     * socket closed by its silence bound, a throw), or an error reply of a class in {@link #NO_MEMBER_CLASSES}.
+     * socket closed by its silence bound, a throw, a failure of the intake's own checks), or an error reply of a class in {@link
+     * #NO_MEMBER_CLASSES}.
      */
     static boolean namesNoMember(Throwable failure) {
         if (!(failure instanceof PgException reply)) return true;
