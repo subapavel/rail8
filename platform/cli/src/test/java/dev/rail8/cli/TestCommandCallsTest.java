@@ -218,6 +218,36 @@ class TestCommandCallsTest {
         assertEquals(0, ran.exit(), ran.toString());
     }
 
+    /**
+     * A {@code direct} endpoint whose address the run's environment, {@code ci}, lays over its own: its sends are still keyed by
+     * its id, so the case's mock of it stands in and its sends are counted under it.
+     */
+    @Test
+    void aDirectEndpointKeepsItsIdUnderTheEnvironmentsAddress() throws IOException {
+        Path pkg = CliRuns.copy(CALLS, tmp.resolve("calls"));
+        Files.writeString(pkg.resolve("endpoints/call-check.yaml"), """
+                schemaVersion: 1
+                kind: endpoint
+                id: call-check
+                scheme: direct
+                direction: out
+                config:
+                  address: /elsewhere
+                environments:
+                  ci: { config: { address: /check } }
+                """);
+
+        Ran ran = run("test", pkg.toString());
+
+        assertEquals(List.of(
+                "PASS check: called (flow time 0ms)",
+                "PASS order: the chain (flow time 50ms)",
+                "PASS order: archive down (flow time 2400ms)",
+                "PASS order: check mocked (flow time 50ms)",
+                "4 cases: 4 passed, 0 failed"), ran.outLines(), ran.toString());
+        assertEquals(0, ran.exit(), ran.toString());
+    }
+
     /** The counts of a chain are the callees' too: a case that expects other ones fails, naming what each flow did. */
     @Test
     void aCalleesSendsAndRowsFailACaseThatExpectsOthers() throws IOException {

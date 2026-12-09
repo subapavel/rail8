@@ -284,10 +284,15 @@ final class FlowTests {
         return new Calls.Endpoints(fedBy, sendsTo);
     }
 
-    /** The address of the endpoint of {@code declared} (by id) that {@code name} names, when it is one of {@code direct}. */
+    /**
+     * The address of the endpoint of {@code declared} (by id) that {@code name} names, when it is one of {@code direct}: its
+     * {@code config}'s, or the one the run's environment lays over it, as the node reads it.
+     */
     private static Optional<String> address(Map<String, JsonObject> declared, Object name) {
-        return name instanceof String s && declared.get(s) instanceof JsonObject endpoint && DIRECT.equals(endpoint.getString("scheme"))
-                ? Optional.of(String.valueOf(endpoint.getJsonObject("config", new JsonObject()).getValue("address"))) : Optional.empty();
+        if (!(name instanceof String s && declared.get(s) instanceof JsonObject endpoint && DIRECT.equals(endpoint.getString("scheme")))) return Optional.empty();
+        JsonObject overlay = endpoint.getJsonObject("environments", new JsonObject()).getJsonObject(ENV, new JsonObject()).getJsonObject("config", new JsonObject());
+        Object address = overlay.containsKey("address") ? overlay.getValue("address") : endpoint.getJsonObject("config", new JsonObject()).getValue("address");
+        return Optional.of(String.valueOf(address));
     }
 
     /** The adapter of each connection the flows of {@code schemaVersion: 2} of {@code packages} name, by key. */

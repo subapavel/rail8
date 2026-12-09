@@ -163,7 +163,8 @@ final class Calls implements Component, FlowTests.Door {
     /**
      * Sends {@code bytes} with {@code headers} to the flow served on the in endpoint named {@code endpoint} as a caller at depth 0
      * would: a message of a new id and of the flow {@value #CALLER}, its body stored under {@code BlobKey.body(id, 0)}, sent through
-     * a real producer to the endpoint's address, the reply taken up to the flow's limit. On an endpoint's id the case mocks, handed to the stand-in's input of the flow ({@link AdapterMock#ingest}).
+     * a real producer to the endpoint's address, the reply taken up to the flow's limit. On an endpoint's id the case mocks,
+     * handed to the stand-in's input of the flow ({@link AdapterMock#ingest}).
      *
      * @return what the call gave the caller as a {@link Ack.Reply}; failed as the call failed
      * @throws IllegalStateException no consumer was built on {@code endpoint}
