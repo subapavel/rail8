@@ -3228,6 +3228,47 @@
    "refused": "No send by partner follows this route directly"
   },
   {
+   "name": "not offered when a step that names the prop stands between the route and its send",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "name": "By currency",
+     "language": "header",
+     "prop": "partner",
+     "routes": [
+      {
+       "when": "cur=CZK",
+       "set": "domestic"
+      }
+     ],
+     "otherwise": "foreign"
+    },
+    {
+     "type": "extractKey",
+     "id": "a00003",
+     "name": "Key",
+     "key": "partner",
+     "xpath": "/Invoice/Id"
+    },
+    {
+     "type": "to",
+     "id": "a00002",
+     "name": "Send",
+     "byProp": "partner",
+     "endpoints": {
+      "domestic": "partner-domestic",
+      "foreign": "partner-foreign"
+     }
+    }
+   ],
+   "route": [
+    "steps",
+    0
+   ],
+   "refused": "No send by partner follows this route directly"
+  },
+  {
    "name": "not offered when the send after the route picks its receiver by another prop",
    "steps": [
     {
