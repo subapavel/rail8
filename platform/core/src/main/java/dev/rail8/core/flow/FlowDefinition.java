@@ -472,6 +472,9 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
     /** A way as written at {@code path}: its id, its label, its condition (empty for the {@code otherwise}) and its steps. */
     private record WrittenWay(String path, String id, StepConfig.Label label, Optional<String> when, List<Written> steps) { }
 
+    /** The type of the step that ends the message where it stands. */
+    private static final String END = "end";
+
     /** The keys of a way with a condition. */
     private static final Set<String> WAY = Set.of("id", "name", "when", "steps");
 
@@ -540,7 +543,27 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
             }
             entries.add(new Written(at, type, id, label, Boolean.TRUE.equals(m.get("retryable")), config, null, ways));
         }
+        for (int i = 0; i + 1 < entries.size(); i++) {
+            if (alwaysEnds(entries.get(i))) {
+                throw new IllegalArgumentException(entries.get(i + 1).path() + ": no message reaches this step: each way of the route before it ('"
+                        + entries.get(i).label().text() + "') ends the message");
+            }
+        }
         return entries;
+    }
+
+    /**
+     * Whether {@code w} is a router with branches that ends every message it takes: each of its ways ends with an {@code end}
+     * or with such a router. With no {@code otherwise}, a message no way takes fails at the router, so it ends there too.
+     */
+    private static boolean alwaysEnds(Written w) {
+        if (w.ways() == null) return false;
+        for (WrittenWay way : w.ways()) {
+            if (way.steps().isEmpty()) return false;
+            Written last = way.steps().getLast();
+            if (!END.equals(last.type()) && !alwaysEnds(last)) return false;
+        }
+        return true;
     }
 
     /** The route with {@code prop} {@code m} at {@code at} when it holds no way; else refused: ways belong to a route without {@code prop}. */
