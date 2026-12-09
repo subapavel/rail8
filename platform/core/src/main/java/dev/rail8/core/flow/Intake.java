@@ -13,8 +13,12 @@ import java.util.function.BooleanSupplier;
  * The durable save an at-least-once {@link Delivery} answers by: the ingress body made durable, the ingress snapshot recorded
  * and the work item queued for step 1 of {@code flow}. Two implementations exist: core's {@link SequentialIntake} (the body's
  * persist beside the record, then the enqueue) and the runtime's Postgres intake (all three in one transaction; saves made
- * concurrently may share a transaction as a group, each answered on its own, and a member run again after its group failed
- * commits in a transaction of its own).
+ * concurrently may share a transaction as a group, each answered on its own. Just before the commit the group asks every member:
+ * one whose answer was decided, or whose input no longer holds its place, fails there for good, the group rolls back, and the
+ * other members run again together in call order. A failure before the commit that no member's data causes (a failed BEGIN, a
+ * lost connection, a deadlock) runs the members again together once. After any other failed statement, or a second such failure
+ * in a row, each member runs again alone, in call order, so a member whose data fails never fails its neighbours. A member is in
+ * one transaction at a time and is never run again once its commit was sent.)
  *
  * @since 0.1
  */

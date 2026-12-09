@@ -809,7 +809,7 @@ class PgIntakeGroupIT {
             failedWith(first, "m-1", "abandoned");
             assertTrue(causes(first.cause()).stream().noneMatch(c -> c.contains("every save of the group was refused")), "never as unwanted: " + causes(first.cause()));
             SegmentSweepIT.until(() -> held() == 0, () -> "the place freed: " + events);
-            assertEquals(List.of("connect 1"), events, "no connection for a round given up: " + events);
+            assertFalse(events.contains("connect 2"), "no connection for a round given up: " + events);
             nothingOf("m-1");
             stillLocal("m-1");
         } finally {
@@ -1161,8 +1161,9 @@ class PgIntakeGroupIT {
 
     /**
      * A save whose statement waits for a lock past the commit connection's silence bound: the client closes the socket, which the
-     * backend waiting for the lock would not notice. The intake ends that backend, and with one commit connection allowed the next
-     * save connects only once no other commit session is alive.
+     * backend waiting for the lock would not notice. The intake ends that backend, and with one commit connection allowed the save's
+     * one run again (a lost connection names no member), which meets the lock too, and then the next save connect only once no other
+     * commit session is alive.
      */
     @Test
     void aDroppedSessionWhoseBackendWaitsForALockIsEndedBeforeTheNextConnects() throws Exception {
@@ -1177,9 +1178,10 @@ class PgIntakeGroupIT {
         Future<String> first = call("m-1", undecided());
         assertTrue(settled(first).failed(), "its statement silent past the bound: fails " + first);
         Future<String> second = call("m-2", undecided());
-        SegmentSweepIT.until(() -> events.size() == 2, () -> "the next save connects: " + events);
+        SegmentSweepIT.until(() -> events.size() == 3, () -> "the next save connects: " + events);
         locker.query("rollback").execute().await();
-        assertEquals(List.of("connect 1 with 0 alive", "connect 2 with 0 alive"), events, "the first session ended before the second connected");
+        assertEquals(List.of("connect 1 with 0 alive", "connect 2 with 0 alive", "connect 3 with 0 alive"), events,
+                "each session ended before the next connected");
         saved(second, "m-2");
     }
 

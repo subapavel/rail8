@@ -314,22 +314,37 @@ class PgIntakeGroupEdgeIT {
         assertEquals(List.of(), List.copyOf(two.openSaves()), "none open");
     }
 
-    /** A BEGIN whose connection is lost fails the save alone, writing nothing; its body stays local and it is not left open. */
+    /**
+     * A BEGIN whose connection is lost names no member: the save, a group of one, runs again once, on another connection; when that
+     * BEGIN is lost too, the save fails with the loss, writing nothing; its body stays local and it is not left open.
+     */
     @Test
-    void aLostBeginFailsTheSaveAndWritesNothing() throws Exception {
-        PgWire.Held begin = wire.holdNext(PgWire.query("BEGIN"));
-        int mark = wire.mark();
-        Future<String> save = call("m-b");
-        begin.awaitReached();
-        begin.cut();
+    void aBeginLostTwiceFailsTheSaveAndWritesNothing() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<PgWire.Sent> firstLost = new java.util.concurrent.atomic.AtomicReference<>();
+        PgWire.Held begin = wire.holdNext(s -> {
+            boolean match = PgWire.query("BEGIN").test(s);
+            if (match) firstLost.set(s);
+            return match;
+        });
+        PgWire.Held again = wire.holdNext(s -> PgWire.query("BEGIN").test(s) && firstLost.get() != null && s.conn() != firstLost.get().conn());
+        try {
+            int mark = wire.mark();
+            Future<String> save = call("m-b");
+            begin.awaitReached();
+            begin.cut();
+            again.awaitReached();
+            again.cut();
 
-        assertTrue(settled(save).failed(), "its BEGIN lost, the save fails: " + save);
-        nothingOf("m-b");
-        assertTrue(a.blobs.location(BlobKey.body("m-b", 0)).isPresent(), "its body still local");
-        assertEquals(List.of(), List.copyOf(intake.openSaves()), "none open");
-        // review r2 (3), test-author: a failing group of one fails as itself, never re-run
-        assertEquals(0, intake.groupStats().reruns(), "a group of one is not re-run");
-        assertEquals(1, PgIntakeRoundTripIT.heads(wire.statementsSince(mark)).stream().filter("BEGIN"::equals).count(),
-                "one BEGIN, its own: " + wire.since(mark));
+            assertTrue(settled(save).failed(), "its BEGIN lost twice, the save fails: " + save);
+            nothingOf("m-b");
+            assertTrue(a.blobs.location(BlobKey.body("m-b", 0)).isPresent(), "its body still local");
+            assertEquals(List.of(), List.copyOf(intake.openSaves()), "none open");
+            assertEquals(1, intake.groupStats().reruns(), "a group of one runs again once, together with nobody");
+            assertEquals(2, PgIntakeRoundTripIT.heads(wire.statementsSince(mark)).stream().filter("BEGIN"::equals).count(),
+                    "two BEGINs, its own and its run again: " + wire.since(mark));
+        } finally {
+            begin.releaseQuietly();
+            again.releaseQuietly();
+        }
     }
 }
