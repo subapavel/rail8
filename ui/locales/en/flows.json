@@ -408,7 +408,7 @@
   "flows.turn": "Turn into branches",
   "flows.turn.most": "A router holds at most {max} branches; this route has {count} rules",
   "flows.turn.named": "Another step, {step}, also uses {prop}",
-  "flows.turn.noSend": "This needs the step right after this route to be the send whose receiver its rules choose, and here it is not",
+  "flows.turn.noSend": "This needs the step right after this route to be the send whose receiver the route's rules choose, and here it is not",
   "flows.turn.problems": "Fix the problems of this route and its send first",
   "flows.undo": "Undo",
   "flows.undo.hint": "Undo last change",

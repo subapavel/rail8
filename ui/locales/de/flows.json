@@ -408,7 +408,7 @@
   "flows.turn": "In Zweige umwandeln",
   "flows.turn.most": "Ein Routing hat höchstens {max} Zweige; dieses Routing hat {count} Regeln",
   "flows.turn.named": "Ein anderer Schritt, {step}, verwendet {prop} ebenfalls",
-  "flows.turn.noSend": "Dafür muss der Schritt direkt nach diesem Routing das Senden sein, dessen Empfänger seine Regeln wählen, und das ist hier nicht so",
+  "flows.turn.noSend": "Dafür muss direkt nach diesem Routing das Senden folgen, dessen Empfänger die Regeln dieses Routings wählen, und das ist hier nicht so",
   "flows.turn.problems": "Beheben Sie zuerst die Probleme dieses Routings und seines Sendens",
   "flows.undo": "Rückgängig",
   "flows.undo.hint": "Letzte Änderung rückgängig machen",
