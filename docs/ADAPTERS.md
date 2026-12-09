@@ -402,7 +402,7 @@ the quickstart's node may keep running, its UI may not.
 
   The flow keys the order by its id and sends it through the connection `partner` to the party, whose answer is the
   reply: `<Order><Id>7</Id></Order>`.
-- **Messages** finds it: key name `orderId`, value `7`. Its timeline shows the steps `ingress`, `orderId` and `partner`.
+- **Messages** finds it: key name `orderId`, value `7`. Its timeline shows the arrival and the steps `orderId` and `partner`.
 
 Ctrl+C stops everything and removes the Postgres container. The node's log is `target/run-adapter/node.log`. Every run
 starts empty: after a change to the adapter, or a Save you want deployed, commit it and run `bin/run-adapter` again. When

@@ -1542,8 +1542,8 @@ on a time axis of its own, like a browser's network panel: a bar per step, per w
 recorded, the failed step in the colour of an error and named Failed, each row reached with the keyboard and
 saying where it starts and how long it takes; the wait before a later attempt is a line between them. Then
 one card per attempt shows it step by step: outcome, start, wall and CPU time, payload size and error;
-`ingress` times nothing and shows no wall or CPU time. Between two steps a row shows the time the message
-waited when it is at least 100 µs and 1% of its duration (saved and waiting for a worker after `ingress`, or
+The arrival times nothing and shows no wall or CPU time. Between two steps a row shows the time the message
+waited when it is at least 100 µs and 1% of its duration (saved and waiting for a worker after the arrival, or
 between steps), and before a later attempt always (waiting to retry). Steps run in the order of their numbers,
 so a number missing between two recorded steps of an attempt is a step that ran and was not recorded: its row
 says so, with the time between the recorded steps around it, and the timeline says that the flow's recording
@@ -1596,7 +1596,7 @@ the steps of each list (the flow's own and each process in its own lane), the fo
 into its endpoints, a filter's end, a frame around what a split repeats, a call of another flow beside the `to` that
 makes it, and an end at the end of every list. Where messages arrive shows a `direct` address, or for an endpoint of a
 component with an HTTP prefix the same preview of the URL senders call as its form. Node ids are the paths of what they draw. It finds the problems the
-node would refuse the flow for (step names, process calls and their nesting, judged by one file of cases that the
+node would refuse the flow for (step ids and names, process calls and their nesting, judged by one file of cases that the
 node's tests run too), references to endpoints and processes, and what the browser would read otherwise than the node,
 and locks the parts of the file an editor could not change line by line. React Flow draws the steps inside a collapsible
 flow frame and shows calling and receiving endpoints outside it. Choosing a node opens its settings below the canvas:

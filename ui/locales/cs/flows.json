@@ -303,7 +303,7 @@
   "flows.panel.rowActions": "Akce řádku",
   "flows.panel.tabs": "Nastavení kroku",
   "flows.panel.uncalled": "Žádný krok tohoto toku proces nevolá.",
-  "flows.panel.unnamed": "{count, plural, one {Jedno volání bez jména nese jméno procesu} few {# volání bez jména nesou jméno procesu} many {# volání bez jména nese jméno procesu} other {# volání bez jména nese jméno procesu}}: přejmenování změní jména, pod kterými jeho kroky běží, a historie zpráv ponechává {name} v dříve zapsaných řádcích.",
+  "flows.panel.unnamed": "{count, plural, one {Jedno volání bez jména se zobrazuje podle volaného procesu} few {# volání bez jména se zobrazují podle volaného procesu} many {# volání bez jména se zobrazuje podle volaného procesu} other {# volání bez jména se zobrazuje podle volaného procesu}}: přejmenování změní, jak se zobrazují, a historie zpráv ponechává {name} v dříve zapsaných řádcích.",
   "flows.panel.up": "Posunout nahoru",
   "flows.pick.adapter.in.none": "Uzel nemá žádný adaptér, který přijímá zprávy: nejprve do uzlu přidejte modul s nějakým.",
   "flows.pick.adapter.out.none": "Uzel nemá žádný adaptér, který posílá zprávy: nejprve do uzlu přidejte modul s nějakým.",
