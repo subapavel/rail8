@@ -26,7 +26,7 @@ const WAYS: Record<string, StepLabel[]> = {
   other: [BY_CURRENCY, { name: null, way: 'otherwise' }],
   // a second way of the same name as the first
   domestic2: [BY_CURRENCY, { name: 'Domestic', way: 'when' }],
-  key: [...[BY_CURRENCY, { name: 'Domestic', way: 'when' } as StepLabel], BY_CUSTOMER, { name: null, way: 'when', when: "/Order/Customer/@tier = 'key'" }],
+  key: [...[BY_CURRENCY, { name: 'Domestic', way: 'when' } as StepLabel], BY_CUSTOMER, { name: null, way: 'when', when: "/Order/Customer/@tier = 'key' and /Order/Total/@amount > 10000" }],
   standard: [...[BY_CURRENCY, { name: 'Domestic', way: 'when' } as StepLabel], BY_CUSTOMER, { name: null, way: 'otherwise' }],
 };
 for (const [name, labels] of Object.entries({
