@@ -591,6 +591,7 @@ class SegmentSweepIT {
 
     @Test
     void oneBadXidDoesNotHoldBackAResolvableOne() throws Exception {
+        a.leavingCutSessions(db.options().setHost("127.0.0.1").setPort(wire.port()));   // a cut COMMIT's session stays in progress
         InDoubtSave landed = inDoubtSave("m-landed", 94, "K-1");
         landed.held().commitAfterCut();
         outcomesKnown("m-landed");
