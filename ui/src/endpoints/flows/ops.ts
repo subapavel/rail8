@@ -171,7 +171,7 @@ export function insertPlace(view: FlowView, at: Path, { t }: Texts): string {
   return t('flows.add.firstOfWay', { name: way.label ?? '' });
 }
 
-const written = (value: unknown) => typeof value === 'string' && value !== '';
+const written = (value: unknown) => typeof value === 'string' && value.trim() !== '';
 
 const processesOf = (flow: Record<string, unknown>) => (isRecord(flow.processes) ? Object.keys(flow.processes) : []);
 
@@ -347,5 +347,11 @@ function copied(ids: ReadonlySet<string>, from: Path, value: unknown, draw: Draw
  */
 export const copyStep = (ids: ReadonlySet<string>, path: Path, value: unknown, draw: Draw = randomDraw): Op[] => copied(ids, path, value, draw, stepIds);
 
-/** The operations that copy the way at `path` of a router's routes right after it, as {@link copyStep} copies a step. */
-export const copyWay = (ids: ReadonlySet<string>, path: Path, value: unknown, draw: Draw = randomDraw): Op[] => copied(ids, path, value, draw, wayIds);
+/**
+ * The operations that copy the way at `path` of the routes of a router, whose keys are `router`, right after it, as
+ * {@link copyStep} copies a step. Refused with {@link EditRefused} when the router holds the most ways.
+ */
+export function copyWay(ids: ReadonlySet<string>, router: Record<string, unknown>, path: Path, value: unknown, draw: Draw = randomDraw): Op[] {
+  if (Array.isArray(router.routes) && router.routes.length >= MAX_WAYS) throw new EditRefused(textsIn(currentLanguage()).t('flows.ways.most', { max: MAX_WAYS }));
+  return copied(ids, path, value, draw, wayIds);
+}

@@ -499,11 +499,7 @@ function fillEmpty(p: Parsed, listPath: Path, index: number, item: Item, types: 
   const dash = column(text, keyStart(pair)) + p.seqOffset;
   let lines: string;
   if ('value' in item) lines = joined(itemLines(item.value, dash, 2, { unit: p.unit, seqOffset: p.seqOffset, eol }), eol);
-  else {
-    lines = reindent(item.moved, dash - item.movedDash);
-    // a blank line the item took below it is left behind
-    if (/\n[ \t]*\r?\n$/.test(lines)) lines = lines.slice(0, lines.lastIndexOf('\n', lines.length - 2) + 1);
-  }
+  else lines = reindent(item.moved, dash - item.movedDash);
   const after = contentLineEnd(text, node.range[1]);
   return splice(splice(text, after, after, lines), colonOf(pair), node.range[1], '');
 }
