@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -128,6 +129,21 @@ class FlowDefinitionWaysTest {
         assertTrue(refusal(List.of(router("r00001", "R", List.of(way("W00001", null, "/a")), null))).startsWith("steps[0].routes[0].id 'W00001' ('R › /a')"));
         assertTrue(refusal(List.of(router("r00001", "R", List.of(way("w00001", null, "/a")), way("w00002", null, null, Map.of("type", "xslt", "stylesheet", "x.xsl")))))
                 .startsWith("steps[0].otherwise.steps[0] ('R › Otherwise › xslt') has no id"));
+    }
+
+    @Test
+    void noStepMayFollowARouterWhoseEveryWayEndsTheMessage() {
+        Map<String, Object> after = step("a00009", "xslt", "stylesheet", "x.xsl");
+        assertTrue(refusal(List.of(router("r00001", "R", List.of(way("w00001", null, "/a", step("e00001", "end")), way("w00002", null, "/b", step("e00002", "end"))), null), after))
+                .startsWith("steps[1]: no message reaches this step: each way of the route before it ('R') ends the message"));
+        Map<String, Object> inner = router("r00002", "Inner", List.of(way("w00003", null, "/c", step("e00003", "end"))), way("w00004", null, null, step("e00004", "end")));
+        assertTrue(refusal(List.of(router("r00001", "R", List.of(way("w00001", null, "/a", inner)), null), after)).startsWith("steps[1]: no message reaches this step"),
+                "a way that ends with a router that always ends ends too");
+        for (Map<String, Object> open : List.of(way("w00001", null, "/a", step("f00001", "filter", "when", "/x")), way("w00001", null, "/a"))) {
+            assertDoesNotThrow(() -> FlowDefinition.from(flow(List.of(router("r00001", "R", List.of(open), null), after), null)), "a way that may hand the message on");
+        }
+        assertDoesNotThrow(() -> FlowDefinition.from(flow(List.of(router("r00001", "R", List.of(way("w00001", null, "/a", step("e00001", "end"))),
+                way("w00002", null, null, step("a00001", "xslt", "stylesheet", "x.xsl"))), after), null)), "an otherwise that hands the message on");
     }
 
     @Test
