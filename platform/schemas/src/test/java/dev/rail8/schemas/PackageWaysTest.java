@@ -1,16 +1,19 @@
 package dev.rail8.schemas;
 
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
 import static dev.rail8.schemas.PackageTest.PACKAGE;
 import static dev.rail8.schemas.PackageTest.write;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -80,6 +83,23 @@ class PackageWaysTest {
 
         assertEquals(List.of("a00001", "r00001", "a00002", "r00002", "a00003", "a00004", "a00005", "a00006", "a00007", "r00003", "a00008"), ids,
                 "the router, then each way's steps in turn, the otherwise's last, then the step after it; a route with prop holds no steps");
+    }
+
+    /**
+     * On each case of the node's flow rules that gives the run of a flow without processes, where a step's path is its id, the
+     * steps are listed in the order the node numbers them.
+     */
+    @Test
+    void writtenStepsListsTheStepsInTheOrderTheNodeNumbersThem() throws IOException {
+        Path file = Path.of("../core/src/test/resources/dev/rail8/core/flow/flow-rule-cases.json");
+        List<JsonObject> cases = new JsonObject(Files.readString(file)).getJsonArray("cases").stream().map(JsonObject.class::cast)
+                .filter(c -> c.containsKey("run") && !c.containsKey("processes")).toList();
+        assertFalse(cases.isEmpty(), "the node's rule cases give runs of flows with ways");
+        for (JsonObject c : cases) {
+            List<String> run = c.getJsonArray("run").stream().map(line -> ((String) line).split(" ")[1]).toList();
+            JsonObject flow = new JsonObject().put("steps", c.getJsonArray("steps", new JsonArray()));
+            assertEquals(run, Package.writtenSteps(flow).stream().map(s -> s.entry().getString("id")).toList(), c.getString("name"));
+        }
     }
 
     @Test
