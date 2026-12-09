@@ -67,8 +67,8 @@ class TestCommandTest {
             "PASS invoice-sync: partner down (flow time 700ms)",
             "PASS order-jq: order picked and renamed (flow time 0ms)",
             "PASS order-partner: order sent on (flow time 0ms)",
-            "PASS sftp-invoice: invoice file (flow time 5020ms)",
-            "PASS sftp-invoice: partner down (flow time 7400ms)",
+            "PASS sftp-invoice: invoice file (flow time 20ms)",
+            "PASS sftp-invoice: partner down (flow time 2400ms)",
             "PASS greet: a person greeted (flow time 0ms)",
             "PASS greet: a body that is no JSON (flow time 0ms)",
             "10 cases: 10 passed, 0 failed");
@@ -182,8 +182,8 @@ class TestCommandTest {
                 "PASS invoice-sync: partner down (flow time 700ms)",
                 "PASS order-jq: order picked and renamed (flow time 0ms)",
                 "PASS order-partner: order sent on (flow time 0ms)",
-                "PASS sftp-invoice: invoice file (flow time 5020ms)",
-                "FAIL sftp-invoice: partner down (flow time 7400ms)",
+                "PASS sftp-invoice: invoice file (flow time 20ms)",
+                "FAIL sftp-invoice: partner down (flow time 2400ms)",
                 "  expect.dlq: expected 0, was 1",
                 "PASS greet: a person greeted (flow time 0ms)",
                 "PASS greet: a body that is no JSON (flow time 0ms)",
@@ -205,7 +205,7 @@ class TestCommandTest {
         Ran ran = run("test", pkg.toString());
 
         List<String> lines = ran.outLines();
-        int at = lines.indexOf("FAIL sftp-invoice: invoice file (flow time 5020ms)");
+        int at = lines.indexOf("FAIL sftp-invoice: invoice file (flow time 20ms)");
         assertTrue(at >= 0, ran.toString());
         assertEquals("  expect.sent.acme/erp/rest.settings.path: expected /orders, was /invoices", lines.get(at + 1), ran.toString());
         assertEquals("10 cases: 9 passed, 1 failed", lines.getLast(), ran.toString());
@@ -691,7 +691,7 @@ class TestCommandTest {
         Ran ran = run("test", pkg.toString());
 
         assertEquals(List.of(
-                "PASS from-sftp: dropped order (flow time 5s)",
+                "PASS from-sftp: dropped order (flow time 0ms)",
                 "1 cases: 1 passed, 0 failed"), ran.outLines(), ran.toString());
         assertEquals(0, ran.exit(), ran.toString());
     }

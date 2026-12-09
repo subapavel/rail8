@@ -326,7 +326,7 @@ class TestCommandEdgeTest {
         assertEquals("FAIL from-sftp: malformed glob (flow time 0ms)", lines.get(0), ran.toString());
         assertTrue(lines.get(1).startsWith("  feed refused: "), ran.toString());
         assertTrue(lines.get(1).contains("from-sftp") && lines.get(1).contains("*.{xml"), "the reason names the flow and the glob: " + ran);
-        assertEquals("PASS from-sftp: dropped order (flow time 5s)", lines.get(2), ran.toString());
+        assertEquals("PASS from-sftp: dropped order (flow time 0ms)", lines.get(2), ran.toString());
         assertEquals("2 cases: 1 passed, 1 failed", lines.get(3), ran.toString());
         assertEquals(1, ran.exit(), ran.toString());
     }

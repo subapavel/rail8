@@ -20,14 +20,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * A case of {@code rail8 test} may feed its flow instead of sending to it — no {@code send}, and the from connection's mock (the
  * document's entry, or the case's that replaces it) given {@code files} or {@code messages}. The from connection is the sftp
- * adapter's, which receives in rounds: the adapter's in-memory mock stands in for it, and the node's first round, at its first
- * holding tick 5 s after the deploy, delivers the fixtures one at a time in name order; the case settles once no fed file is left waiting (taken, or set aside
+ * adapter's, which receives in rounds: the adapter's in-memory mock stands in for it, and the node's first round, as soon as
+ * the flow opens at the deploy, delivers the fixtures one at a time in name order; the case settles once no fed file is left waiting (taken, or set aside
  * when refused finally — a final Nack is settled, not pending), the work queue is empty and the world is quiet. The report
  * line is unchanged.
  *
  * <p>The {@code feed} fixture: two sftp connections read every 10 s, {@code from-drop} at most once to the partner,
  * {@code keyed-drop} at least once, partitioned by the order id (an id over 256 characters is a final Nack at the door); the
- * partner answers after 250 ms, so the three orders the round hands over at 5 s, which from-drop sends side by side, end at 5250 ms.
+ * partner answers after 250 ms, so the three orders the round hands over at once, which from-drop sends side by side, end at 250 ms.
  *
  * <p>Choice (packet "choose and say"): {@code expect.error} on a case without {@code send} is a problem — a feed case has no
  * answer, it may deliver several messages, and a door's refusal leaves no timeline to read a failed step's error from.
@@ -55,8 +55,8 @@ class TestCommandFeedTest {
     }
 
     /**
-     * Three orders fed as files and no send: the first round, at 5 s, delivers each and the partner answers each send after
-     * 250 ms; the case settles only once the last is sent — flow time 5250 ms, three sends to the partner. The failing twin shows the count
+     * Three orders fed as files and no send: the first round, at once, delivers each and the partner answers each send after
+     * 250 ms; the case settles only once the last is sent — flow time 250 ms, three sends to the partner. The failing twin shows the count
      * the runner observed, not a check that was skipped.
      */
     @Test
@@ -83,8 +83,8 @@ class TestCommandFeedTest {
         Ran ran = run("test", pkg.toString());
 
         assertEquals(List.of(
-                "PASS from-drop: three orders (flow time 5250ms)",
-                "FAIL from-drop: count two (flow time 5250ms)",
+                "PASS from-drop: three orders (flow time 250ms)",
+                "FAIL from-drop: count two (flow time 250ms)",
                 "  expect.sent.partner/rest.count: expected 2, was 3",
                 "2 cases: 1 passed, 1 failed"), ran.outLines(), ran.toString());
         assertEquals(1, ran.exit(), ran.toString());
@@ -121,8 +121,8 @@ class TestCommandFeedTest {
         Ran ran = run("test", pkg.toString());
 
         assertEquals(List.of(
-                "PASS keyed-drop: one refused one accepted (flow time 5250ms)",
-                "FAIL keyed-drop: expects a parked message (flow time 5250ms)",
+                "PASS keyed-drop: one refused one accepted (flow time 250ms)",
+                "FAIL keyed-drop: expects a parked message (flow time 250ms)",
                 "  expect.dlq: expected 1, was 0",
                 "2 cases: 1 passed, 1 failed"), ran.outLines(), ran.toString());
         assertEquals(1, ran.exit(), ran.toString());
@@ -157,7 +157,7 @@ class TestCommandFeedTest {
         Ran ran = run("test", pkg.toString());
 
         assertEquals(List.of(
-                "PASS from-drop: one order (flow time 5250ms)",
+                "PASS from-drop: one order (flow time 250ms)",
                 "1 cases: 1 passed, 0 failed"), ran.outLines(), ran.toString());
         assertEquals(0, ran.exit(), ran.toString());
     }
@@ -183,7 +183,7 @@ class TestCommandFeedTest {
         Ran ran = run("test", pkg.toString());
 
         assertEquals(List.of(
-                "PASS from-drop: three orders (flow time 5250ms)",
+                "PASS from-drop: three orders (flow time 250ms)",
                 "1 cases: 1 passed, 0 failed"), ran.outLines(), ran.toString());
         assertEquals(0, ran.exit(), ran.toString());
     }
