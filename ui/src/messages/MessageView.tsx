@@ -12,7 +12,7 @@ import { RoutePicture, type RouteStep } from '../RoutePicture';
 import { Allowed, useMay } from '../SessionGate';
 import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Outcome, type Payload, type StepRecord, type Timeline } from './admin';
 import { account, byAttempt, connectionWords, duration, flowTitled, latestState, mediaWords, ownStepWords, processOf, processWords, stepWords, type Account, type Row, type WaitReason } from './progress';
-import { spanWords, stepNames, StepTimeline, unrecordedWords } from './StepTimeline';
+import { numbersWords, spanWords, stepNames, StepTimeline, unrecordedWords, wayWords } from './StepTimeline';
 
 export interface MessageViewProps {
   api: AdminApi;
@@ -110,7 +110,7 @@ export function MessageView({ api, id }: MessageViewProps) {
   const timeline = load.kind === 'loaded' ? load.timeline : null;
   const phrases = usePhraseContext(api, timeline);
   const state = timeline === null ? null : latestState(timeline.steps);
-  const accounted = timeline === null ? null : account(timeline.steps, timeline.attemptsStartAt);
+  const accounted = timeline === null ? null : account(timeline.steps, timeline.attemptsStartAt, timeline.runs);
   const statistic = { content: { fontSize: token.fontSizeHeading4 } };
   // the fact that draws the steps the latest attempt ran, when it ran any after its arrival
   const latestRoute = ({ attempts }: Account) => {
@@ -233,11 +233,13 @@ function usePhraseContext(api: AdminApi, timeline: Timeline | null): PhraseConte
 function ranSteps(texts: Texts, { attempt, rows }: Account['attempts'][number], runs: Timeline['runs']): RouteStep[] {
   return rows.flatMap((row): RouteStep[] => {
     if (row.kind === 'step') return row.step.step === 0 ? [] : [{ name: stepWords(texts, row.step), failed: row.step.outcome === 'FAILED' }];
-    const span = row.kind === 'unrecorded' ? row : row.then;
-    if (span === undefined) return [];
-    const names = stepNames(texts, runs, attempt, span.from, span.to);
+    if (row.kind === 'untaken') return [];
+    if (row.kind === 'unknownWay') return [{ name: wayWords(texts, row) }];
+    const steps = row.kind === 'unrecorded' ? row.steps : row.then;
+    if (steps === undefined) return [];
+    const names = stepNames(texts, runs, attempt, steps);
     if (names !== null) return names.map((name) => ({ name }));
-    return [{ name: texts.t('messages.unrecorded.steps', { count: span.to - span.from + 1, from: span.from, to: span.to }) }];
+    return [{ name: texts.t('messages.unrecorded.steps', { count: steps.length, steps: numbersWords(texts, steps) }) }];
   });
 }
 
@@ -281,8 +283,9 @@ function StepsTable({
       onCell: across(3),
       render: (_, row) => {
         if (row.kind === 'step') return <StepName step={row.step} connections={connections} through />;
-        if (row.kind === 'wait') return spanWords(texts, row, waitLabels, row.then ? stepNames(texts, runs, attempt, row.then.from, row.then.to) : null);
-        return <Typography.Text type="secondary">{unrecordedWords(texts, row, stepNames(texts, runs, attempt, row.from, row.to))}</Typography.Text>;
+        if (row.kind === 'wait') return spanWords(texts, row, waitLabels, row.then ? stepNames(texts, runs, attempt, row.then) : null);
+        if (row.kind !== 'unrecorded') return <Typography.Text type="secondary">{wayWords(texts, row)}</Typography.Text>;
+        return <Typography.Text type="secondary">{unrecordedWords(texts, row, stepNames(texts, runs, attempt, row.steps))}</Typography.Text>;
       },
     },
     { title: t('messages.outcome'), key: 'outcome', className: 'rail8-nowrap', onCell: across(0), render: (_, row) => row.kind === 'step' && <OutcomeLabel outcome={row.step.outcome} /> },
@@ -293,8 +296,8 @@ function StepsTable({
       width: 110,
       align: 'right',
       render: (_, row) => {
-        // steps not recorded have no wall time: their label says the time around them
-        if (row.kind === 'unrecorded') return '';
+        // steps not recorded have no wall time: their label says the time around them; steps that did not run have none
+        if (row.kind === 'unrecorded' || row.kind === 'untaken' || row.kind === 'unknownWay') return '';
         if (row.kind === 'wait') return duration(texts, row.nanos);
         return row.step.step === 0 ? '-' : duration(texts, row.step.wallNanos);
       },

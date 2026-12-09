@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { textsIn } from '../language';
-import type { Outcome, StepLabel, StepRecord } from './admin';
+import type { Outcome, Runs, StepLabel, StepRecord } from './admin';
 import { account, byAttempt, duration, latestState, mediaWords, nanosBetween, stepWords, type Row } from './progress';
 import { labelWords } from '../stepLabels';
 
@@ -114,6 +114,16 @@ describe('stepWords', () => {
     expect(words(4, [router, way, { name: null, type: 'xslt' }])).toBe('XSLT transformation');
   });
 
+  it("names a router's row by the router and the way it took", () => {
+    const router: StepLabel = { name: 'By currency', type: 'route' };
+    expect(words(1, [router, { name: 'Domestic', way: 'when' }])).toBe('By currency › Domestic');
+    expect(words(1, [{ name: null, type: 'route' }, { name: null, way: 'otherwise' }])).toBe('Route › Otherwise');
+    expect(words(3, [{ name: null, type: 'process', process: 'enrich' }, router, { name: null, way: 'when', when: "cur = 'EUR'" }])).toBe(
+      "By currency › cur = 'EUR' (in process enrich)",
+    );
+    expect(words(1, [router])).toBe('By currency');
+  });
+
   it('names a step the node keeps no labels for by its number', () => {
     expect(words(3, null)).toBe('Step 3');
   });
@@ -133,7 +143,7 @@ describe('account', () => {
   const named = (s: StepRecord) => s.labels?.at(-1)?.name ?? 'ingress';
 
   /** The nanoseconds the rows of an account show: every wall time, every wait and the time of the steps not recorded. */
-  const shown = (rows: Row[]) => rows.reduce((sum, r) => sum + (r.kind === 'step' ? r.step.wallNanos : r.nanos), 0);
+  const shown = (rows: Row[]) => rows.reduce((sum, r) => sum + (r.kind === 'step' ? r.step.wallNanos : 'nanos' in r ? r.nanos : 0), 0);
 
   it('shows the wait of a saved message for a worker, and the rows with the other time add up to the duration', () => {
     const steps = [
@@ -230,7 +240,7 @@ describe('account', () => {
     ];
     const { attempts, otherNanos, totalNanos } = account(steps);
     const rows = attempts[0]!.rows;
-    expect(rows[2]).toEqual({ kind: 'unrecorded', from: 2, to: 3, at: 1_010_000, nanos: 50_000 });
+    expect(rows[2]).toEqual({ kind: 'unrecorded', steps: [2, 3], before: 1, after: 4, at: 1_010_000, nanos: 50_000 });
     expect(rows.map((r) => r.kind)).toEqual(['step', 'step', 'unrecorded', 'step']);
     expect(shown(rows) + otherNanos).toBe(totalNanos);
   });
@@ -259,7 +269,7 @@ describe('account', () => {
     ];
     const { attempts, otherNanos, totalNanos } = account(steps, 'arrival');
     // the time between the attempts holds the wait and the run of steps 1 and 2 of attempt 2
-    expect(attempts[1]!.rows[0]).toEqual({ kind: 'wait', reason: 'retry', at: 1_010_000, nanos: 998_990_000, then: { from: 1, to: 2 } });
+    expect(attempts[1]!.rows[0]).toEqual({ kind: 'wait', reason: 'retry', at: 1_010_000, nanos: 998_990_000, then: [1, 2] });
     expect(shown(attempts.flatMap((a) => a.rows)) + otherNanos).toBe(totalNanos);
     // a later attempt whose first recorded step is step 1 ran nothing before it
     expect(account(steps.map((s) => (s.attempt === 2 ? { ...s, step: 1 } : s)), 'arrival').attempts[1]!.rows[0]).not.toHaveProperty('then');
@@ -269,6 +279,101 @@ describe('account', () => {
 
   it('is empty when nothing is recorded', () => {
     expect(account([])).toEqual({ attempts: [], otherNanos: 0, totalNanos: 0 });
+  });
+});
+
+describe('account of a router with branches', () => {
+  const all = { level: 'all', payload: 'keep' } as const;
+  const router: StepLabel = { name: 'By currency', type: 'route' };
+  // two ways of one name: only their paths and their numbers tell them apart
+  const first = { path: 'w00001', labels: [router, { name: 'Domestic', way: 'when' as const }], first: 2, end: 4 };
+  const second = { path: 'w00002', labels: [router, { name: 'Domestic', way: 'when' as const }], first: 4, end: 6 };
+  const otherwise = { path: 'w00003', labels: [router, { name: null, way: 'otherwise' as const }], first: 6, end: 6 };
+  const runs = (attempts: number[] = [1]): Runs => ({
+    packageVersion: '1.0.0',
+    commit: 'c'.repeat(40),
+    recording: all,
+    steps: [
+      { step: 0, path: '', labels: null, recording: all },
+      { step: 1, path: 'r00001', labels: [router], recording: all, ways: [first, second, otherwise] },
+      ...[2, 3, 4, 5, 6].map((n) => ({ step: n, path: `a0000${n}`, labels: [{ name: `step-${n}`, type: 'xslt' }], recording: all })),
+    ],
+    attempts,
+  });
+
+  /** Step `n` of attempt 1, recorded under `path`, `n` microseconds after the arrival. */
+  function row(n: number, path = `a0000${n}`, outcome: Outcome = 'OK', attempt = 1): StepRecord {
+    return { ...step(attempt, n, outcome), path, startedAt: `2026-11-20T09:50:08.${String(n).padStart(6, '0')}Z`, wallNanos: 100 };
+  }
+
+  /** The rows of attempt `attempt` in short: a step's number, the numbers of the rows that are not steps, by their kind. */
+  const short = (rows: Row[]) =>
+    rows.map((r) => (r.kind === 'step' ? r.step.step : r.kind === 'wait' ? `wait ${r.then?.join(',') ?? ''}` : `${r.kind} ${r.steps.join(',')}`));
+
+  it('shows the steps of the ways not taken as not on its way, never as not recorded, whichever of two ways of one name it took', () => {
+    const tookSecond = account([row(0, ''), row(1, 'w00002'), row(4), row(5), row(6)], 'arrival', runs());
+    expect(short(tookSecond.attempts[0]!.rows)).toEqual([0, 1, 'untaken 2,3', 4, 5, 6]);
+    expect(tookSecond.attempts[0]!.rows[2]).toMatchObject({ ways: [first] });
+    const tookFirst = account([row(0, ''), row(1, 'w00001'), row(2), row(3), row(6)], 'arrival', runs());
+    expect(short(tookFirst.attempts[0]!.rows)).toEqual([0, 1, 2, 3, 'untaken 4,5', 6]);
+    expect(tookFirst.attempts[0]!.rows[4]).toMatchObject({ ways: [second] });
+  });
+
+  it('places the steps of the way taken by their numbers when the router is not recorded, and tells them from the ways not taken', () => {
+    const { attempts, otherNanos, totalNanos } = account([row(0, ''), row(5, 'a00005', 'FAILED')], 'arrival', runs());
+    const rows = attempts[0]!.rows;
+    expect(short(rows)).toEqual([0, 'unrecorded 1,4', 'untaken 2,3', 5]);
+    expect(rows[1]).toMatchObject({ before: 0, after: 5 });
+    expect(rows.reduce((sum, r) => sum + (r.kind === 'step' ? r.step.wallNanos : 'nanos' in r ? r.nanos : 0), 0) + otherNanos).toBe(totalNanos);
+  });
+
+  it('says the steps of the way taken were not recorded when only the decision and the last step are', () => {
+    expect(short(account([row(0, ''), row(1, 'w00002'), row(6)], 'arrival', runs()).attempts[0]!.rows)).toEqual([0, 1, 'untaken 2,3', 'unrecorded 4,5', 6]);
+  });
+
+  it('says it is not recorded which way the message took when neither the decision nor a step of its ways is', () => {
+    const rows = account([row(0, ''), row(6, 'a00006', 'FAILED')], 'arrival', runs()).attempts[0]!.rows;
+    expect(short(rows)).toEqual([0, 'unrecorded 1', 'unknownWay 2,3,4,5', 6]);
+    expect(rows[2]).toMatchObject({ router: { step: 1, labels: [router] } });
+  });
+
+  it('marks a router nested in a way not taken with that way, and one in the way taken by its own way', () => {
+    const inner: StepLabel = { name: 'By country', type: 'route' };
+    const nested = runs();
+    // way 1 holds step 2, a router whose ways hold step 3 and step 4; way 2 holds step 5
+    nested.steps[1]!.ways = [{ ...first, end: 5 }, { ...second, first: 5 }, otherwise];
+    nested.steps[2] = {
+      ...nested.steps[2]!,
+      labels: [router, first.labels[1]!, inner],
+      ways: [
+        { path: 'w00011', labels: [inner, { name: 'Home', way: 'when' }], first: 3, end: 4 },
+        { path: 'w00012', labels: [inner, { name: 'Abroad', way: 'when' }], first: 4, end: 5 },
+      ],
+    };
+    expect(short(account([row(0, ''), row(1, 'w00002'), row(5), row(6)], 'arrival', nested).attempts[0]!.rows)).toEqual([0, 1, 'untaken 2,3,4', 5, 6]);
+    // at the level ends: the inner router's way not taken and the outer router's are rows of their own
+    const ends = account([row(0, ''), row(1, 'w00001'), row(2, 'w00011'), row(6)], 'arrival', nested).attempts[0]!.rows;
+    expect(short(ends)).toEqual([0, 1, 2, 'unrecorded 3', 'untaken 4', 'untaken 5', 6]);
+    expect(ends.slice(4, 6)).toMatchObject([{ ways: [nested.steps[2]!.ways![1]] }, { ways: [nested.steps[1]!.ways![1]] }]);
+    const deep = account([row(0, ''), row(1, 'w00001'), row(2, 'w00012'), row(4), row(6)], 'arrival', nested).attempts[0]!.rows;
+    expect(short(deep)).toEqual([0, 1, 2, 'untaken 3', 4, 'untaken 5', 6]);
+    expect(deep[3]).toMatchObject({ ways: [nested.steps[2]!.ways![0]] });
+  });
+
+  it('leaves the ways not taken out of the steps a later attempt ran before its first recorded step', () => {
+    const steps = [row(0, ''), row(1, 'w00002'), row(4, 'a00004', 'FAILED'), row(5, 'a00005', 'OK', 2)];
+    expect(account(steps, 'arrival', runs([1, 2])).attempts[1]!.rows[0]).toMatchObject({ kind: 'wait', reason: 'retry', then: [1, 4] });
+  });
+
+  // The node keeps the ways of the version it runs now only: an attempt of a deploy with no origin, or one that ran before
+  // a redeploy, still counts the steps of the ways it did not take as not recorded.
+  it('counts every missing number as not recorded in an attempt that did not run the flow the node runs now', () => {
+    expect(short(account([row(0, ''), row(1, 'w00002'), row(6)], 'arrival', runs([])).attempts[0]!.rows)).toEqual([0, 1, 'unrecorded 2,3,4,5', 6]);
+    const redeployed = account([row(0, ''), row(1, 'w00002'), row(6, 'a00006', 'FAILED'), row(1, 'w00002', 'OK', 2), row(6, 'a00006', 'OK', 2)], 'arrival', runs([2]));
+    expect(redeployed.attempts.map((a) => short(a.rows))).toEqual([
+      [0, 1, 'unrecorded 2,3,4,5', 6],
+      [1, 'untaken 2,3', 'unrecorded 4,5', 6],
+    ]);
   });
 });
 

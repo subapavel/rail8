@@ -2,6 +2,7 @@ import { Flex, theme, Tooltip, Typography } from 'antd';
 import type { CSSProperties } from 'react';
 import { say, useText, type Message, type Texts } from '../language';
 import { StateTag } from '../rows';
+import { labelWords } from '../stepLabels';
 import type { Outcome, Recording, Runs } from './admin';
 import { duration, stepWords, type Account, type Row, type WaitReason } from './progress';
 
@@ -9,13 +10,13 @@ import { duration, stepWords, type Account, type Row, type WaitReason } from './
 const TICKS = [0, 0.25, 0.5, 0.75, 1];
 
 /**
- * The names of steps `from` to `to` of `attempt`, from the flow as the node runs it now, each as {@link stepWords} shows
- * it; null unless that attempt ran this version of the flow and the flow has each of those steps.
+ * The names of the steps `steps` of `attempt`, from the flow as the node runs it now, each as {@link stepWords} shows it;
+ * null unless that attempt ran this version of the flow and the flow has each of those steps.
  */
-export function stepNames(texts: Texts, runs: Runs | null | undefined, attempt: number, from: number, to: number): string[] | null {
+export function stepNames(texts: Texts, runs: Runs | null | undefined, attempt: number, steps: readonly number[]): string[] | null {
   if (!runs?.attempts.includes(attempt)) return null;
   const names: string[] = [];
-  for (let n = from; n <= to; n++) {
+  for (const n of steps) {
     const known = runs.steps.find((s) => s.step === n);
     if (known === undefined) return null;
     names.push(stepWords(texts, known));
@@ -23,16 +24,28 @@ export function stepNames(texts: Texts, runs: Runs | null | undefined, attempt: 
   return names;
 }
 
+/** Step numbers in order, each run of consecutive ones as its first and last, as a list in `texts`' language: "2–3 and 6". */
+export function numbersWords(texts: Texts, steps: readonly number[]): string {
+  const runs: string[] = [];
+  steps.forEach((n, i) => {
+    if (i > 0 && steps[i - 1] === n - 1) runs[runs.length - 1] = `${runs.at(-1)!.split('–')[0]}–${n}`;
+    else runs.push(String(n));
+  });
+  return texts.intl.formatList(runs);
+}
+
+/** The values a text of steps not recorded takes: how many, and their numbers. */
+const counted = (texts: Texts, steps: readonly number[]) => ({ count: steps.length, steps: numbersWords(texts, steps) });
+
 /**
- * The words of a row that is not a step: its wait, with the steps a retry ran and did not record in it; or the steps that
- * ran and were not recorded. The steps are named when `names` gives their names.
+ * The words of a wait, with the steps a retry ran and did not record in it, or of the steps that ran and were not
+ * recorded. The steps are named when `names` gives their names.
  */
-export function spanWords(texts: Texts, row: Exclude<Row, { kind: 'step' }>, waits: Record<WaitReason, Message>, names: string[] | null = null): string {
-  if (row.kind === 'unrecorded') return texts.t('messages.unrecorded.steps', { count: row.to - row.from + 1, from: row.from, to: row.to });
+export function spanWords(texts: Texts, row: Extract<Row, { kind: 'wait' | 'unrecorded' }>, waits: Record<WaitReason, Message>, names: string[] | null = null): string {
+  if (row.kind === 'unrecorded') return texts.t('messages.unrecorded.steps', counted(texts, row.steps));
   const label = say(texts, waits[row.reason]);
   if (row.then === undefined) return label;
-  const { from, to } = row.then;
-  const values = { label, count: to - from + 1, from, to };
+  const values = { label, ...counted(texts, row.then) };
   return names === null ? texts.t('messages.unrecorded.retry', values) : texts.t('messages.unrecorded.retryNamed', { ...values, names: texts.intl.formatList(names) });
 }
 
@@ -41,12 +54,22 @@ export function spanWords(texts: Texts, row: Exclude<Row, { kind: 'step' }>, wai
  * known of them, named when `names` gives their names.
  */
 export function unrecordedWords(texts: Texts, row: Extract<Row, { kind: 'unrecorded' }>, names: string[] | null = null): string {
-  const values = { count: row.to - row.from + 1, from: row.from, to: row.to, before: row.from - 1, after: row.to + 1, took: duration(texts, row.nanos) };
+  const values = { ...counted(texts, row.steps), before: row.before, after: row.after, took: duration(texts, row.nanos) };
   return names === null ? texts.t('messages.unrecorded.between', values) : texts.t('messages.unrecorded.betweenNamed', { ...values, names: texts.intl.formatList(names) });
 }
 
-/** The steps a row says were not recorded, as from and to, or null when it says none. */
-const unrecordedOf = (row: Row): { from: number; to: number } | null => (row.kind === 'unrecorded' ? row : row.kind === 'wait' ? (row.then ?? null) : null);
+/**
+ * The words of the steps of ways a router with branches did not take, which did not run, naming those ways; or of the steps
+ * of the ways of a router whose way taken is not recorded, naming the router.
+ */
+export function wayWords(texts: Texts, row: Extract<Row, { kind: 'untaken' | 'unknownWay' }>): string {
+  if (row.kind === 'unknownWay') return texts.t('messages.unknownWay', { router: stepWords(texts, row.router), ...counted(texts, row.steps) });
+  const ways = row.ways.map((way) => labelWords(texts, way.labels.at(-1)!) ?? '');
+  return texts.t('messages.untaken', { ways: texts.intl.formatList(ways), ...counted(texts, row.steps) });
+}
+
+/** The steps a row says were not recorded, or null when it says none. */
+const unrecordedOf = (row: Row): readonly number[] | null => (row.kind === 'unrecorded' ? row.steps : row.kind === 'wait' ? (row.then ?? null) : null);
 
 /**
  * The words of why steps were not recorded: the flow's recording named when it does not record every step, every attempt
@@ -60,8 +83,7 @@ function whyWords(texts: Texts, accounted: Account, runs: Runs | null | undefine
       const steps = unrecordedOf(row);
       if (steps === null) return true;
       if (!runs?.attempts.includes(attempt)) return false;
-      for (let n = steps.from; n <= steps.to; n++) if (runs.steps.find((s) => s.step === n)?.recording.level !== level) return false;
-      return true;
+      return steps.every((n) => runs.steps.find((s) => s.step === n)?.recording.level === level);
     }),
   );
   return named && level !== undefined ? texts.t('messages.unrecorded.whyLevel', { level }) : texts.t('messages.unrecorded.why');
@@ -127,12 +149,17 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
         bar: { nanos: step.wallNanos, outcome: step.outcome as Outcome | undefined, style: { background: colours[step.outcome] } as CSSProperties },
       };
     }
+    if (row.kind === 'untaken' || row.kind === 'unknownWay') {
+      // steps that did not run, or whose way is not known: no time, so no bar
+      const words = wayWords(texts, row);
+      return { label: words, name: <Typography.Text type="secondary">{words}</Typography.Text>, tag: null, took: '-', bar: null };
+    }
     const words = spanWords(texts, row, waits);
     const timed = row.nanos > 0;
     if (row.kind === 'unrecorded') {
       // only an outline, which the class of the bar draws, over the time between the recorded steps around them
       return {
-        label: unrecordedWords(texts, row, stepNames(texts, runs, attempt, row.from, row.to)),
+        label: unrecordedWords(texts, row, stepNames(texts, runs, attempt, row.steps)),
         name: <Typography.Text type="secondary">{words}</Typography.Text>,
         tag: null,
         took: '-',
@@ -169,7 +196,7 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
         const retry = rows[0]?.kind === 'wait' && rows[0].reason === 'retry' ? rows[0] : null;
         const drawn = retry === null ? rows : rows.slice(1);
         const start = drawn[0]?.at ?? 0;
-        const end = Math.max(start, ...drawn.map((r) => r.at + (r.kind === 'step' ? r.step.wallNanos : r.nanos)));
+        const end = Math.max(start, ...drawn.map((r) => r.at + (r.kind === 'step' ? r.step.wallNanos : 'nanos' in r ? r.nanos : 0)));
         const span = Math.max(end - start, 1);
         const part = (nanos: number) => `${((Math.min(Math.max(nanos, 0), span) / span) * 100).toFixed(3)}%`;
         const since = attempt > 1 ? 'attempt' : arrival ? 'arrival' : 'first';
@@ -179,7 +206,7 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
             {retry && (
               <Typography.Text type="secondary">
                 {t('messages.timeline.retry', {
-                  label: spanWords(texts, retry, waits, retry.then ? stepNames(texts, runs, attempt, retry.then.from, retry.then.to) : null),
+                  label: spanWords(texts, retry, waits, retry.then ? stepNames(texts, runs, attempt, retry.then) : null),
                   took: duration(texts, retry.nanos),
                 })}
               </Typography.Text>

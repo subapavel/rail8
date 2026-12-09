@@ -47,15 +47,24 @@ export interface Recording {
  * The flow as the node runs it now: its package version, the commit it was deployed from (null when it was deployed from no
  * repository), its recording, each step with its number, path, labels and the recording it runs under (step 0 is the arrival), and
  * the message's attempts whose rows name this version and its commit, the attempts these settings ran; with no commit no
- * attempt is known to have run them, so `attempts` is empty. A router with branches also gives its ways, each with its path
- * and labels, in order, the otherwise last: its row is written under the path of the way it took.
+ * attempt is known to have run them, so `attempts` is empty. A router with branches also gives its ways, each with its path,
+ * its labels and the numbers of its steps, `first` to `end - 1` (`first` equals `end` for a way of no steps), in order, the
+ * otherwise last: its row is written under the path of the way it took.
  */
 export interface Runs {
   packageVersion: string;
   commit: string | null;
   recording: Recording;
-  steps: { step: number; path: string; labels: StepLabel[] | null; recording: Recording; ways?: { path: string; labels: StepLabel[] }[] }[];
+  steps: { step: number; path: string; labels: StepLabel[] | null; recording: Recording; ways?: Way[] }[];
   attempts: number[];
+}
+
+/** A way of a router with branches in {@link Runs}: its path, its labels and the numbers of its steps, `first` to `end - 1`. */
+export interface Way {
+  path: string;
+  labels: StepLabel[];
+  first: number;
+  end: number;
 }
 
 /** A deployed flow: its id, a handle no screen shows, its title, and its package's title, null for a package installed with none. */
