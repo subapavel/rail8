@@ -688,7 +688,7 @@ The node reads both shapes while the steps land, and the last step removes the o
   sender whose adapter receives in rounds takes the flow's `from.schedule`, else one round each 10 s. A test's mocks are
   keyed by the connection's key, a call of another flow by `direct:<address>`. A flow whose send step chooses its receiver
   by a prop is kept as it is, with its tests, and named, until a flow of `schemaVersion: 2` can choose one. When a flow
-  that moves calls a kept flow through `direct`, a warning names the pair and says to move the kept flow by hand: until
+  that moves calls a kept flow through `direct`, or a kept flow calls one that moves, a warning names the pair and says to move the kept flow by hand: until
   both are at `schemaVersion: 2`, `rail8 test` fails on the package. Outside the
   package it writes the configuration's import files: a folder `base` with the endpoints' values, and one for each
   environment the endpoints' overrides name, each complete on its own, the base values with that environment's override.

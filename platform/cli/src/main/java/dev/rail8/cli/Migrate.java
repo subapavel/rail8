@@ -66,8 +66,8 @@ import java.util.stream.Stream;
  * ({@link EndpointUse}). A test's mocks and expected sends are keyed by the connection's key, a call of another flow by
  * {@code direct:<address>}. A flow whose send step chooses its receiver by a prop, which a flow of {@code schemaVersion: 2}
  * cannot do yet, is kept as it is with its tests, and the output names it; when a flow that moves calls it through {@code direct},
- * a {@code warning: } line names the pair and says to move the kept flow by hand, since {@code rail8 test} fails on the result
- * until both are at {@code schemaVersion: 2}. Endpoint files are kept: the command deletes nothing.
+ * or it calls a flow that moves through {@code direct}, a {@code warning: } line names the pair and says to move the kept flow by
+ * hand, since {@code rail8 test} fails on the result until both are at {@code schemaVersion: 2}. Endpoint files are kept: the command deletes nothing.
  *
  * <p>Outside the package, into the folder of {@code --config}, which must not exist or be empty, it writes the configuration's
  * import files: in {@code base/} the endpoints' config, and in a folder for each environment that an endpoint's override names,
@@ -197,8 +197,9 @@ final class Migrate {
         Map<String, String> flowTexts = new TreeMap<>();
         Map<String, String> idTexts = new TreeMap<>();
         Map<String, String> kept = new TreeMap<>();
-        Map<String, String> keptCalledAt = new TreeMap<>();   // a kept flow fed by direct: its path by its address
-        Map<String, String> moved = new TreeMap<>();          // a moved flow's path by its id
+        Map<String, String> calledAt = new TreeMap<>();   // a flow at schemaVersion 1 fed by direct: its path by its address
+        Map<String, String> before = new TreeMap<>();     // a flow at schemaVersion 1: its path by its id
+        Map<String, String> moved = new TreeMap<>();      // a moved flow's path by its id
         for (String id : pkg.flowIds()) {
             JsonObject flow = pkg.flows().get(id);
             Path file = pkg.flowFile(id);
@@ -207,10 +208,10 @@ final class Migrate {
             if (Package.schemaVersion(flow) == 1) {
                 Optional<String> why = computed(flow);
                 uses(flow);   // a kept flow's endpoints get their systems too, ready for its move
-                if (why.isPresent()) {
-                    kept.put(path, why.get());
-                    address(flow.getJsonObject("from").getString("endpoint")).ifPresent(a -> keptCalledAt.put(a, path));
-                } else {
+                before.put(id, path);
+                address(flow.getJsonObject("from").getString("endpoint")).ifPresent(a -> calledAt.put(a, path));
+                if (why.isPresent()) kept.put(path, why.get());
+                else {
                     text = flowText(path, text, flow);
                     moved.put(id, path);
                 }
@@ -235,7 +236,7 @@ final class Migrate {
         for (Map.Entry<String, String> e : testTexts.entrySet()) write(dir.resolve(e.getKey()), e.getValue(), out, e.getKey() + ": schemaVersion 2");
         for (Map.Entry<String, String> e : idTexts.entrySet()) write(dir.resolve(e.getKey()), e.getValue(), out, e.getKey() + ": an id for each step");
         kept.forEach((path, why) -> out.println("kept " + path + " at schemaVersion 1: " + why));
-        calls(moved, keptCalledAt).forEach(out::println);
+        splitPairs(before, calledAt, kept.keySet()).forEach(out::println);
         for (Map.Entry<String, SortedMap<String, String>> folder : folders.entrySet()) {
             for (Map.Entry<String, String> file : folder.getValue().entrySet()) {
                 Path target = config.resolve(folder.getKey()).resolve(file.getKey());
@@ -255,21 +256,30 @@ final class Migrate {
     }
 
     /**
-     * A warning for each flow of {@code moved} (path by id) that sends through {@code direct} to the address of a flow kept at
-     * {@code schemaVersion: 1} ({@code keptCalledAt}, path by address): the pair cannot pass {@code rail8 test} until the kept
-     * flow is moved too, which is left to do by hand.
+     * A warning for each call through {@code direct} between two flows that were at {@code schemaVersion: 1} ({@code before}, path
+     * by id), when one of them is kept there ({@code kept}, paths) and the other moved: a flow of {@code before} whose send, by a
+     * prop or not, names the address of a flow fed by {@code direct} ({@code calledAt}, path by address). The pair cannot pass
+     * {@code rail8 test} until the kept flow is moved too, which is left to do by hand.
      */
-    private Set<String> calls(Map<String, String> moved, Map<String, String> keptCalledAt) {
+    private Set<String> splitPairs(Map<String, String> before, Map<String, String> calledAt, Set<String> kept) {
         Set<String> warnings = new LinkedHashSet<>();
-        moved.forEach((id, caller) -> {
+        before.forEach((id, caller) -> {
             for (JsonObject step : sendSteps(pkg.flows().get(id))) {
-                if (!(step.getValue("endpoint") instanceof String endpoint)) continue;
-                address(endpoint).filter(keptCalledAt::containsKey).ifPresent(a -> {
-                    String called = keptCalledAt.get(a);
-                    warnings.add("warning: " + caller + ", now at schemaVersion 2, calls " + called + " through direct at " + a + ", and " + called
-                            + " stays at schemaVersion 1: rail8 test fails until both are at schemaVersion 2. Move " + called + " by hand: make its send"
-                            + " that chooses the receiver by a prop a route with one way per receiver, each way with its own send.");
-                });
+                List<Object> named = new ArrayList<>();
+                named.add(step.getValue("endpoint"));
+                named.addAll(step.getJsonObject("endpoints", new JsonObject()).getMap().values());
+                for (Object endpoint : named) {
+                    if (!(endpoint instanceof String e)) continue;
+                    address(e).filter(calledAt::containsKey).ifPresent(a -> {
+                        String called = calledAt.get(a);
+                        boolean callerKept = kept.contains(caller);
+                        if (callerKept == kept.contains(called)) return;
+                        warnings.add("warning: " + caller + (callerKept ? ", which stays at schemaVersion 1, calls " : ", now at schemaVersion 2, calls ")
+                                + called + " through direct at " + a + ", and " + called + (callerKept ? " is now at schemaVersion 2" : " stays at schemaVersion 1")
+                                + ": rail8 test fails until both are at schemaVersion 2. Move " + (callerKept ? caller : called) + " by hand: make its send"
+                                + " that chooses the receiver by a prop a route with one way per receiver, each way with its own send.");
+                    });
+                }
             }
         });
         return warnings;
