@@ -206,6 +206,13 @@ class PgIntakeHandoffGroupIT {
         return OnVirtualThread.join(OnVirtualThread.start(() -> intake.save(e, JournalWorld.ingress(e), flow, null, true, undecided())));
     }
 
+    /** As {@link #call(String, String)}, for a message of an exclusive input that answers {@code holds}. */
+    Future<String> callHeld(String id, String flow, java.util.function.BooleanSupplier holds) throws Exception {
+        Body body = settled(a.blobs.write(BlobKey.body(id, 0), bytes(1_000, id.hashCode()), JournalWorld.MAX)).result();
+        Envelope e = Envelope.ingress(id, flow, Headers.empty().with(Envelope.H_CONTENT_TYPE, "application/xml"), body);
+        return OnVirtualThread.join(OnVirtualThread.start(() -> intake.save(e, JournalWorld.ingress(e), flow, null, true, undecided(), holds)));
+    }
+
     /** A save of flow {@code elsewhere} alone in the intake's one commit slot, held at its COMMIT: saves called now form one group. */
     record Plug(PgWire.Held commit, Future<String> saved) {}
 
@@ -245,6 +252,36 @@ class PgIntakeHandoffGroupIT {
         first.ifPresent(s -> s.cancel(false));
         second.ifPresent(s -> s.cancel(false));
         assertTrue(first.isPresent() && second.isPresent(), why + ": room 2 back (slots " + first.isPresent() + ", " + second.isPresent() + ")");
+    }
+
+    /**
+     * A group of two flows' members — {@code orders}, whose worker has room for two, and {@code elsewhere}, which has none — rolled
+     * back at its last check (one member's input lost its place): the first round reserved both slots of the room, and gives them
+     * back before the next round reserves, so each of the others of {@code orders} takes a slot again and its item is written leased
+     * to the node. Once both items ran, the room is back: no slot leaked, none reserved twice.
+     */
+    @Test
+    void theSlotsOfARoundRolledBackAtItsCheckAreGivenBackBeforeTheNextRoundReserves() throws Exception {
+        Plug plug = plug();
+        Future<String> m1 = call("m-1", FLOW);
+        Future<String> fenced = callHeld("m-fenced", FLOW, () -> false);
+        Future<String> other = call("m-e", ELSEWHERE);
+        Future<String> m2 = call("m-2", FLOW);
+
+        int mark = wire.mark();
+        unplug(plug);
+        for (Future<String> save : List.of(m1, other, m2)) assertTrue(settled(save).succeeded(), "saved: " + save.cause());
+        assertTrue(settled(fenced).failed(), "the member whose input lost its place fails: " + fenced);
+        assertEquals(2, PgIntakeRoundTripIT.heads(wire.statementsSince(mark)).stream().filter("BEGIN"::equals).count(),
+                "the group, then the others together: " + wire.since(mark));
+        assertEquals(NODE, lockedBy("m-1"), "m-1 took a slot again in the next round: its item written leased");
+        assertEquals(NODE, lockedBy("m-2"), "m-2 too: the first round's slots were given back before it reserved");
+        PgIntakeHandoffIT.until(() -> hold.entries("m-1").size() == 1 && hold.entries("m-2").size() == 1, () -> "both slots run their items; events " + hold.events);
+        hold.release("m-1");
+        hold.release("m-2");
+        PgIntakeHandoffIT.until(() -> hold.events.contains("exit m-1") && hold.events.contains("exit m-2"), () -> "both ran; events " + hold.events);
+        PgIntakeHandoffIT.until(() -> worker.unsettled() == 0, () -> "both settled: unsettled " + worker.unsettled());
+        roomIsBack("no slot leaked, none reserved twice");
     }
 
     /**
