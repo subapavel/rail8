@@ -154,6 +154,16 @@ class FlowDefinitionWaysTest {
         Map<String, Object> callsItself = Map.of("p", Map.of("steps", List.of(router("r00001", "R", List.of(way("w00001", "Domestic", "/a", step("c00002", "process", "process", "p"))), null))));
         refused.put("processes.p.steps[0].routes[0].steps[0].process ('R › Domestic › p'): process 'p' calls itself",
                 refusal(flow(List.of(step("c00001", "process", "process", "p")), callsItself)));
+        Map<String, Object> propRoute = step("r00002", "route", "prop", "p", "routes", List.of(Map.of("when", "/a", "set", "x", "steps", List.of())));
+        refused.put("steps[0].routes[0].steps[0].routes[0].steps ('R › Domestic › route'): a route with prop sets the prop", refusal(inDomestic(propRoute)));
+        Map<String, Object> wayOtherwise = step("r00002", "route", "prop", "p", "routes", List.of(Map.of("when", "/a", "set", "x")), "otherwise", Map.of("id", "w00002", "steps", List.of()));
+        refused.put("steps[0].routes[0].steps[0].otherwise ('R › Domestic › route'): a route with prop names the value", refusal(inDomestic(wayOtherwise)));
+        Map<String, Object> deep = new LinkedHashMap<>();
+        for (int i = 1; i < FlowDefinition.MAX_NESTING; i++) deep.put("p" + i, Map.of("steps", List.of(step(String.format("c%05d", i + 1), "process", "process", "p" + (i + 1)))));
+        deep.put("p" + FlowDefinition.MAX_NESTING, Map.of("steps", List.of(step("a00001", "xslt", "stylesheet", "x.xsl"))));
+        List<Object> calledTwice = List.of(step("c00001", "process", "process", "p1"),
+                router("r00001", "R", List.of(way("w00001", "Domestic", "/a", step("c00009", "process", "process", "p1"))), null));
+        refused.put("steps[1].routes[0].steps[0].process ('R › Domestic › p1'): processes run inside each other at most", refusal(flow(calledTwice, deep)));
         refused.forEach((expected, refusal) -> assertTrue(refusal.startsWith(expected), "expected \"" + expected + "\" in \"" + refusal + "\""));
     }
 

@@ -598,7 +598,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
                 config.remove("routes");
                 config.remove("otherwise");
             } else if ("route".equals(type)) {
-                propRoute(m, at);
+                propRoute(m, at, named);
             }
             entries.add(new Written(at, type, id, label, Boolean.TRUE.equals(m.get("retryable")), config, null, ways, named));
         }
@@ -626,17 +626,20 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         return true;
     }
 
-    /** The route with {@code prop} {@code m} at {@code at} when it holds no way; else refused: ways belong to a route without {@code prop}. */
-    private static void propRoute(Map<?, ?> m, String at) {
+    /**
+     * The route with {@code prop} {@code m} at {@code at}, whose chain people read as {@code named}, when it holds no way; else
+     * refused: ways belong to a route without {@code prop}.
+     */
+    private static void propRoute(Map<?, ?> m, String at, String named) {
         if (m.get("routes") instanceof List<?> routes) {
             for (int i = 0; i < routes.size(); i++) {
                 if (routes.get(i) instanceof Map<?, ?> r && r.containsKey("steps")) {
-                    throw new IllegalArgumentException(at + ".routes[" + i + "].steps: a route with prop sets the prop; steps belong to a way of a route without prop");
+                    throw new IllegalArgumentException(at + ".routes[" + i + "].steps" + in(named) + ": a route with prop sets the prop; steps belong to a way of a route without prop");
                 }
             }
         }
         if (m.get("otherwise") instanceof Map<?, ?>) {
-            throw new IllegalArgumentException(at + ".otherwise: a route with prop names the value its otherwise sets; a way belongs to a route without prop");
+            throw new IllegalArgumentException(at + ".otherwise" + in(named) + ": a route with prop names the value its otherwise sets; a way belongs to a route without prop");
         }
     }
 
