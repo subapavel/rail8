@@ -168,8 +168,21 @@ class FlowBuilderSendDeadlineTest {
         void to(Duration t) {
             Instant target = T0.plus(t);
             if (target.isBefore(rt.clock().instant())) fail("the test moves the clock back to " + target + " from " + rt.clock().instant());
-            while (rt.timer().pending() > 0 && !rt.clock().instant().plus(rt.timer().nextDelay()).isAfter(target)) rt.clock().advance(rt.timer().nextDelay());
+            for (Duration next = nextDelay(); next != null && !rt.clock().instant().plus(next).isAfter(target); next = nextDelay()) rt.clock().advance(next);
             rt.clock().set(target);
+        }
+
+        /**
+         * How far the clock has to advance for the earliest pending timer task to fire, null when none is pending. One read of
+         * the timer: a run's thread may cancel a task at any moment (its lease renewal when the run ends), so asking first
+         * whether a task is pending and then for its delay can find none left.
+         */
+        private Duration nextDelay() {
+            try {
+                return rt.timer().nextDelay();
+            } catch (IllegalStateException nonePending) {
+                return null;
+            }
         }
 
         List<Parked> dlqRows() { return dlq.list(Optional.empty(), Page.MAX_LIMIT).await().items(); }
