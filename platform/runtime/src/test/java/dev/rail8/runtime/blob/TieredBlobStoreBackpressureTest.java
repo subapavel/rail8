@@ -269,6 +269,9 @@ class TieredBlobStoreBackpressureTest {
         assertEquals(List.of(new HeldStream.Event("resume", SOURCE)), resumesUntilNextPause(events, storePause(events, 1)),
                 "pause 1 was resumed once, by its own re-check on the source thread — start() on the attach thread must not resume it too: "
                         + events);
+        assertTrue(s.peakQueuedBytes() <= BOUND,
+                "the source was paused again whenever the queue reached the high-water mark: " + s.peakQueuedBytes() + " bytes, events "
+                        + events);
         assertEquals(size, write.result().size());
         assertEquals(GeneratedReadStream.expectedHash(TieredBlobStoreTest.HASHER, size), write.result().hash());
     }
