@@ -871,6 +871,26 @@ class PluginsTest {
         }
     }
 
+    /**
+     * The types {@code when} and {@code otherwise} name a router's ways in the labels, and {@code end} ends a message where it
+     * stands: a plugin or module that brings one of them is refused as it loads, named.
+     */
+    @Test
+    void aStepTypeThePlatformKeepsRefusesTheConfigurationNamingTheModuleOrPlugin() throws IOException {
+        jar("way.jar", PluginFixtures.WayStepType.class);
+        assertRefused("plugin way-step: the step type when names a router's ways", this::load);
+        Files.delete(dir.resolve("way.jar"));
+        jar("otherwise.jar", PluginFixtures.OtherwiseStepType.class);
+        assertRefused("plugin otherwise-step: the step type otherwise names a router's ways", this::load);
+        Files.delete(dir.resolve("otherwise.jar"));
+        jar("end.jar", PluginFixtures.EndStepType.class);
+        assertRefused("plugin end-step: the step type end is the platform's: it ends a message where it stands", this::load);
+        try (URLClassLoader classPath = classPath(moduleJar("end-module.jar", PluginFixtures.EndStepType.class))) {
+            assertRefused("module end-step: the step type end is the platform's: it ends a message where it stands",
+                    () -> Plugins.load(classPath, Optional.empty(), Map.of()));
+        }
+    }
+
     @Test
     void aSchemeAnotherPluginHasRefusesTheStartNamingBothOwners() throws IOException {
         jar("a.jar", PluginFixtures.Acme.class);

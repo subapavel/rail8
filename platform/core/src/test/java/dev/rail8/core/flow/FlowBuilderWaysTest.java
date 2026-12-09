@@ -382,8 +382,8 @@ class FlowBuilderWaysTest {
     }
 
     @Test
-    void noStepTypeMayBeNamedWhenOrOtherwise() {
-        for (String type : List.of("when", "otherwise")) {
+    void noStepTypeMayBeNamedWhenOtherwiseOrEnd() {
+        for (String type : List.of("when", "otherwise", "end")) {
             assertThrows(IllegalArgumentException.class, () -> new FlowBuilder(rt.runtime(), List.of(factory(type, BodyKind.STREAM, s -> Stage.of(e -> e))), List.of(), Map.of()), type);
         }
     }

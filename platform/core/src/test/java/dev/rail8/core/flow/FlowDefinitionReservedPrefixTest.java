@@ -48,19 +48,19 @@ class FlowDefinitionReservedPrefixTest {
 
     @Test
     void theKeyOfAnExtractKeyIsRefused() {
-        assertEquals("steps[1].key 'rail8.ref' starts with 'rail8.', which is reserved for the platform's own keys and props: name it otherwise",
+        assertEquals("steps[1].key 'rail8.ref' ('extractKey') starts with 'rail8.', which is reserved for the platform's own keys and props: name it otherwise",
                 refusal(flow(step("validate", "required", "/Order"), KEY)));
     }
 
     @Test
     void thePropOfARouteIsRefused() {
-        assertEquals("steps[0].prop 'rail8.depth' starts with 'rail8.', which is reserved for the platform's own keys and props: name it otherwise",
+        assertEquals("steps[0].prop 'rail8.depth' ('route') starts with 'rail8.', which is reserved for the platform's own keys and props: name it otherwise",
                 refusal(flow(ROUTE)));
     }
 
     @Test
     void theByPropOfAToIsRefused() {
-        assertEquals("steps[0].byProp 'rail8.partner' starts with 'rail8.', which is reserved for the platform's own keys and props: name it otherwise",
+        assertEquals("steps[0].byProp 'rail8.partner' ('to') starts with 'rail8.', which is reserved for the platform's own keys and props: name it otherwise",
                 refusal(flow(TO)));
     }
 
@@ -74,7 +74,7 @@ class FlowDefinitionReservedPrefixTest {
     void aNameInAProcessIsRefusedAtItsPathInTheProcess() {
         Map<String, Object> doc = flow(List.of(step("process", "process", "enrich")), Map.of("enrich", Map.of("steps", List.of(KEY))), null);
 
-        assertEquals("processes.enrich.steps[0].key 'rail8.ref' starts with 'rail8.', which is reserved for the platform's own keys and props: name it otherwise",
+        assertEquals("processes.enrich.steps[0].key 'rail8.ref' ('extractKey') starts with 'rail8.', which is reserved for the platform's own keys and props: name it otherwise",
                 refusal(doc));
     }
 

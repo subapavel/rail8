@@ -131,13 +131,62 @@ class FlowDefinitionWaysTest {
                 .startsWith("steps[0].otherwise.steps[0] ('R › Otherwise › xslt') has no id"));
     }
 
+    /** A refusal of a way or of an entry in one names its place, then the chain of the router and the way it lies in. */
+    @Test
+    void everyRefusalInAWayNamesItsPlaceAndTheChain() {
+        Map<String, String> refused = new LinkedHashMap<>();
+        refused.put("steps[0].routes[0].steps[0] ('R › Domestic') must be an object", refusal(inDomestic("x")));
+        refused.put("steps[0].routes[0].steps[0].type ('R › Domestic') is required", refusal(inDomestic(Map.of("id", "a00001"))));
+        refused.put("steps[0].routes[0].steps[0].name ('R › Domestic › xslt') starts or ends with a space",
+                refusal(inDomestic(step("a00001", "xslt", "name", "Bad ", "stylesheet", "x.xsl"))));
+        refused.put("steps[0].routes[0].steps[0].key 'rail8.x' ('R › Domestic › extractKey') starts with 'rail8.'",
+                refusal(inDomestic(step("a00001", "extractKey", "key", "rail8.x", "xpath", "/a"))));
+        refused.put("steps[0].routes[0].steps[0] ('R › Domestic › p') runs a process and takes only",
+                refusal(flow(inDomestic(step("c00001", "process", "process", "p", "retryable", true)), Map.of("p", Map.of("steps", List.of(step("a00001", "xslt", "stylesheet", "x.xsl")))))));
+        refused.put("steps[0].routes[0].steps[0].process 'none' ('R › Domestic › none') names no process", refusal(inDomestic(step("c00001", "process", "process", "none"))));
+        Map<String, Object> ends = router("r00002", "Inner", List.of(way("w00003", null, "/c", step("e00003", "end"))), null);
+        refused.put("steps[0].routes[0].steps[1] ('R › Domestic › xslt'): no message reaches this step",
+                refusal(inDomestic(ends, step("a00001", "xslt", "stylesheet", "x.xsl"))));
+        refused.put("steps[0].routes[0].steps ('R › Domestic') must be a list",
+                refusal(List.of(router("r00001", "R", List.of(Map.of("id", "w00001", "name", "Domestic", "when", "/a", "steps", "x")), null))));
+        refused.put("steps[0].routes[0].when ('R') is required", refusal(List.of(router("r00001", "R", List.of(Map.of("id", "w00001", "steps", List.of())), null))));
+        refused.put("steps[0].routes[0].name ('R › /a') starts or ends with a space", refusal(List.of(router("r00001", "R", List.of(way("w00001", "Bad ", "/a")), null))));
+        Map<String, Object> callsItself = Map.of("p", Map.of("steps", List.of(router("r00001", "R", List.of(way("w00001", "Domestic", "/a", step("c00002", "process", "process", "p"))), null))));
+        refused.put("processes.p.steps[0].routes[0].steps[0].process ('R › Domestic › p'): process 'p' calls itself",
+                refusal(flow(List.of(step("c00001", "process", "process", "p")), callsItself)));
+        refused.forEach((expected, refusal) -> assertTrue(refusal.startsWith(expected), "expected \"" + expected + "\" in \"" + refusal + "\""));
+    }
+
+    /** A flow of one router {@code R} with one way {@code Domestic} that holds {@code steps}. */
+    static List<Object> inDomestic(Object... steps) {
+        return List.of(router("r00001", "R", List.of(way("w00001", "Domestic", "/a", steps)), null));
+    }
+
+    /**
+     * A router with ways takes its conditions' language as the name of one, in text: any other value is refused at its place,
+     * with the router's chain. A route with prop keeps reading any other value as the default language.
+     */
+    @Test
+    void theLanguageOfARouterWithWaysIsText() {
+        for (Object language : List.of(5, "")) {
+            Map<String, Object> r = router("r00001", "R", List.of(way("w00001", null, "/a")), null);
+            r.put("language", language);
+            assertTrue(refusal(List.of(r)).startsWith("steps[0].language ('R'): "), language + ": " + refusal(List.of(r)));
+        }
+        Map<String, Object> named = router("r00001", "R", List.of(way("w00001", null, "/a")), null);
+        named.put("language", "xpath");
+        assertEquals("xpath", FlowDefinition.from(flow(List.of(named), null)).steps().getFirst().config().get("language"));
+        Map<String, Object> prop = step("r00001", "route", "prop", "p", "routes", List.of(Map.of("when", "/a", "set", "x")), "language", 5);
+        assertDoesNotThrow(() -> FlowDefinition.from(flow(List.of(prop), null)), "a route with prop as before");
+    }
+
     @Test
     void noStepMayFollowARouterWhoseEveryWayEndsTheMessage() {
         Map<String, Object> after = step("a00009", "xslt", "stylesheet", "x.xsl");
         assertTrue(refusal(List.of(router("r00001", "R", List.of(way("w00001", null, "/a", step("e00001", "end")), way("w00002", null, "/b", step("e00002", "end"))), null), after))
-                .startsWith("steps[1]: no message reaches this step: each way of the route before it ('R') ends the message"));
+                .startsWith("steps[1] ('xslt'): no message reaches this step: each way of the route before it ('R') ends the message"));
         Map<String, Object> inner = router("r00002", "Inner", List.of(way("w00003", null, "/c", step("e00003", "end"))), way("w00004", null, null, step("e00004", "end")));
-        assertTrue(refusal(List.of(router("r00001", "R", List.of(way("w00001", null, "/a", inner)), null), after)).startsWith("steps[1]: no message reaches this step"),
+        assertTrue(refusal(List.of(router("r00001", "R", List.of(way("w00001", null, "/a", inner)), null), after)).startsWith("steps[1] ('xslt'): no message reaches this step"),
                 "a way that ends with a router that always ends ends too");
         for (Map<String, Object> open : List.of(way("w00001", null, "/a", step("f00001", "filter", "when", "/x")), way("w00001", null, "/a"))) {
             assertDoesNotThrow(() -> FlowDefinition.from(flow(List.of(router("r00001", "R", List.of(open), null), after), null)), "a way that may hand the message on");

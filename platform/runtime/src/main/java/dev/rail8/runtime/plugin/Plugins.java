@@ -87,7 +87,8 @@ import java.util.stream.Stream;
  * {@link #CLI_COMMANDS} that brings one, and a usage outside the rule of {@link Command}.
  *
  * <p>A module or plugin adds and never replaces: a scheme, step type or expression language that is already another's is
- * refused, naming both owners, and so are a built-in step type ({@link FlowBuilder#BUILT_INS}), the scheme {@code mock}, and
+ * refused, naming both owners, and so are a built-in step type ({@link FlowBuilder#BUILT_INS}), a step type the platform keeps
+ * ({@link FlowBuilder#KEPT}), the scheme {@code mock}, and
  * the schemes {@code rail8} and {@code step} and every scheme that starts {@code rail8.} or {@code step.}, under which the
  * platform's own texts and the steps' are keyed. So are a call that throws — a component's {@code forms()} is called once
  * as it is built, so forms that cannot be built are one —, a null scheme, step type, language or {@code forms()}, a component
@@ -274,6 +275,7 @@ public final class Plugins implements AutoCloseable {
             }
             Map<String, String> builtIn = new HashMap<>();
             FlowBuilder.BUILT_INS.forEach(type -> builtIn.put(type, "is built in"));
+            FlowBuilder.KEPT.forEach(builtIn::putIfAbsent);
             Map<String, List<String>> stepTypes = new HashMap<>();
             List<StepFactory> steps = merge(loaded, "steps()", l -> l.plugin().steps(PluginSettings.of(l.name(), env)), StepFactory::type,
                     "step type", builtIn, null, null, IllegalArgumentException::new, stepTypes);
