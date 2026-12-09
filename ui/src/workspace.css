@@ -292,7 +292,6 @@ body {
   white-space: nowrap;
 }
 .rail8-condition {
-  min-width: 0;
   max-width: 16em;
   overflow: hidden;
   text-overflow: ellipsis;
