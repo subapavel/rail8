@@ -127,7 +127,7 @@ class MigrateCommandTest {
 
     /**
      * A copy of the package {@code calls} whose flow {@code check}, fed by {@code direct} at {@code /check} and called by
-     * {@code order}, chooses its receiver by a prop, so that migrate keeps it.
+     * {@code order}, chooses its receiver by a prop, so that migrate keeps it; its test counts the route's row.
      */
     Path callsWithAKeptCallee() throws IOException {
         Path pkg = CliRuns.copy(FIXTURES.resolve("calls"), work.resolve("calls"));
@@ -136,6 +136,8 @@ class MigrateCommandTest {
                   - { type: route, id: a00002, prop: PARTNER, routes: [{ when: "/Order/Id", set: main }] }
                   - { type: to, id: a00001, name: partner, byProp: PARTNER, endpoints: { main: partner } }
                 """));
+        Path test = pkg.resolve("flows/check.test.yaml");
+        Files.writeString(test, Files.readString(test).replace("steps: 2", "steps: 3"));
         return pkg;
     }
 
