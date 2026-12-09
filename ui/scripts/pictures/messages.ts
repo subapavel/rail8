@@ -206,7 +206,7 @@ const routed = (n: number, name: string, ms: number, extra: Partial<StepRecord> 
 /** Step 2, the router by currency, recorded under the path of its way `name`. */
 const decided = (name: string, ms: number) => routed(2, 'route', ms, { path: way(name, 0, 0).path, labels: WAYS[name]!, wallNanos: 300_000 });
 
-/** An order in Czech crowns, which took the way Domestic, recorded at every step: the EU's steps and the otherwise's did not run. */
+/** An order in the home currency, which took the way Domestic, recorded at every step: the EU's steps and the otherwise's did not run. */
 const domestic: Timeline = {
   id: 'm-7f34',
   flow: 'demo/orders',
@@ -231,7 +231,7 @@ const ended: Timeline = {
   steps: [routed(0, 'ingress', 0), decided('eu', 4), routed(5, 'skip zero', 5, { outcome: 'FILTERED' })],
 };
 
-/** An order in Czech crowns of a key customer: the router of the way Domestic sent it to the priority queue, recorded at every step. */
+/** An order in the home currency of a key customer: the router of the way Domestic sent it to the priority queue, recorded at every step. */
 const nested: Timeline = {
   ...domestic,
   id: 'm-7f31',
@@ -253,6 +253,14 @@ const twins: Timeline = {
   id: 'm-7f30',
   runs: routedNow('ends', [1], { domestic: ['map domestic', 'send domestic'], domestic2: ['map regional', 'send regional'], other: ['review'] }),
   steps: [routed(0, 'ingress', 0), decided('domestic2', 4), routed(8, 'archive', 19)],
+};
+
+/** An order whose archive failed, recorded at the level errors: neither the decision nor a step of a way is recorded. */
+const unknownWay: Timeline = {
+  ...domestic,
+  id: 'm-7f2e',
+  runs: routedNow('errors', [1], CURRENCIES),
+  steps: [routed(0, 'ingress', 0), routed(9, 'archive', 14, { outcome: 'FAILED', error: 'the archive refused the order: no space left' })],
 };
 
 /** An order recorded at the level ends before its flow had a router, by a version of it that the node no longer runs. */
@@ -309,17 +317,17 @@ function countsOf(answer: CountsAnswer): AdminApi['counts'] {
 /**
  * The messages of the pictures: a few recent orders, one in each status, each with its business key; the failed one
  * failed at its last step twice and has an audit, the others have none; and, opened by their ids, an order of which only
- * the arrival and the last step were recorded, an order whose steps ran in processes its flow calls, and orders through a
- * router by currency: down a named way, the otherwise, a way that ended it, a router nested in a way, one of two ways of
- * one name, and one recorded before the flow had the router. The counts by status are those rows' unless `answer` says
- * otherwise.
+ * the arrival and the last step were recorded, an order whose steps ran in processes its flow calls, and orders through
+ * a router by currency: down a named way, the otherwise, a way that ended it, a router nested in a way, one of two ways
+ * of one name, one whose way is not recorded, and one recorded before the flow had the router. The counts by status are
+ * those rows' unless `answer` says otherwise.
  */
 export function pictureMessages(answer: CountsAnswer = 'exact'): AdminApi {
   return {
     list: async (query) => ({ items: rowsOf(query).filter((row) => query.status === undefined || row.status === query.status), next: null }),
     counts: countsOf(answer),
     flows: async () => [{ id: 'demo/orders', title: 'Orders to the partner', packageTitle: 'Demo' }],
-    timeline: async (id) => [orders, delivered, sparse, inProcesses, domestic, otherwise, ended, nested, twins, beforeWays].find((t) => t.id === id) ?? null,
+    timeline: async (id) => [orders, delivered, sparse, inProcesses, domestic, otherwise, ended, nested, twins, unknownWay, beforeWays].find((t) => t.id === id) ?? null,
     payload: async () => ({ contentType: 'application/json', text: '{"order":"A-7"}', complete: true }),
     restart: async (id) => ({ id, attempt: 2 }),
     texts: async () => null,
