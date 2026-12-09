@@ -104,7 +104,7 @@ export function gateContract(name: string, start: (target: string) => Promise<St
       const ui = await server(target.origin);
       const json = { ...holding(ui), 'content-type': 'application/json' };
       const refused: [string, string, Record<string, string>, (string | Buffer)?][] = [
-        ['DELETE', '/admin/packages/demo', holding(ui)],
+        ['DELETE', '/admin/users/anna', holding(ui)],
         ['POST', '/admin/sessions', json, '{}'],
         ['POST', '/admin/%73essions', json, '{}'],
         ['POST', '/admin/Sessions/x', json, '{}'],
@@ -120,7 +120,7 @@ export function gateContract(name: string, start: (target: string) => Promise<St
         answers.push([method, path, answer.status, code(answer)]);
       }
       expect(answers).toEqual([
-        ['DELETE', '/admin/packages/demo', 405, 'method-not-allowed'],
+        ['DELETE', '/admin/users/anna', 405, 'method-not-allowed'],
         ['POST', '/admin/sessions', 403, 'sessions-refused'],
         ['POST', '/admin/%73essions', 403, 'sessions-refused'],
         ['POST', '/admin/Sessions/x', 403, 'sessions-refused'],
@@ -140,12 +140,14 @@ export function gateContract(name: string, start: (target: string) => Promise<St
       expect(target.seen.map((seen) => [seen.url, seen.headers.authorization])).toEqual([['/admin/sessions;x', `Bearer ${NODE_SESSION}`]]);
     });
 
-    it("passes the delete of a secret on with the caller's session and no body", async () => {
+    it("passes the delete of a secret and the undeploy of a package on with the caller's session and no body", async () => {
       const target = await node();
       const ui = await server(target.origin);
       await ui.send('DELETE', '/admin/secrets/erp.token?confirm=erp.token', holding(ui));
+      await ui.send('DELETE', '/admin/packages/orders?expect=any', holding(ui));
       expect(target.seen.map((seen) => [seen.method, seen.url, seen.headers.authorization, seen.body])).toEqual([
         ['DELETE', '/admin/secrets/erp.token?confirm=erp.token', `Bearer ${NODE_SESSION}`, ''],
+        ['DELETE', '/admin/packages/orders?expect=any', `Bearer ${NODE_SESSION}`, ''],
       ]);
     });
 

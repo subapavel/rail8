@@ -61,6 +61,7 @@ const ROUTES: readonly { method: string; route: string; max: number }[] = [
   { method: 'POST', route: '/admin/config/**', max: 128 * 1024 },
   { method: 'POST', route: '/admin/**', max: PROXY_BODY_MAX_BYTES },
   { method: 'DELETE', route: '/admin/secrets/{name}', max: 0 },
+  { method: 'DELETE', route: '/admin/packages/{name}', max: 0 },
 ];
 
 /** Whether the path's `segments`, each decoded, match `route` of {@link ROUTES}. */

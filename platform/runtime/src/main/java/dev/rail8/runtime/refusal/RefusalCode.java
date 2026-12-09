@@ -249,6 +249,8 @@ public enum RefusalCode {
     PACKAGE_OTHER_REPOSITORY("package-other-repository"),
     /** 412: the pool records {@code records} for package {@code package}, but the deploy expects {@code expect}. */
     DEPLOY_STALE("deploy-stale"),
+    /** 412: the pool records {@code records} for package {@code package}, but the undeploy expects {@code expect}. */
+    UNDEPLOY_STALE("undeploy-stale"),
     /** 503: this node does not run yet what the pool recorded for {@code packages}. */
     POOL_LAGGING("pool-lagging"),
     /** 503: this node is following the pool's records. */

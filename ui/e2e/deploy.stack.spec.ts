@@ -50,7 +50,7 @@ const git = (...args: string[]) => execFileSync('git', args, { cwd: repository, 
 // A fresh repository of the package in the quickstart's working folder, with one commit, and the package undeployed from
 // the node, so that each run starts where the last one did not leave anything.
 test.beforeAll(async ({ request }) => {
-  const undeployed = await request.delete(`${admin}/admin/packages/${NAME}`, { headers: { authorization: `Bearer ${token}` } });
+  const undeployed = await request.delete(`${admin}/admin/packages/${NAME}?expect=any`, { headers: { authorization: `Bearer ${token}` } });
   expect([200, 204, 404], await undeployed.text()).toContain(undeployed.status());
   rmSync(repository, { recursive: true, force: true });
   for (const [path, text] of Object.entries(FILES)) {

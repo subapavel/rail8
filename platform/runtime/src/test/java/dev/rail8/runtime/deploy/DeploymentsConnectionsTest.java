@@ -413,14 +413,14 @@ class DeploymentsConnectionsTest {
         assertEquals(List.of("erp/orders RUNNING", "shop/invoices RUNNING"),
                 deployments.flows().stream().map(f -> f.id() + " " + f.state()).sorted().toList());
 
-        OnVirtualThread.call(() -> deployments.undeploy("erp", TestActors.named("test")));
+        OnVirtualThread.call(() -> deployments.undeploy("erp", Deployments.ANY, TestActors.named("test")));
         assertEquals(List.of("shop/invoices"), deployments.flows().stream().map(DeployedFlow::id).toList());
         assertEquals(List.of("shop"), within(pool.connectionUses(), "uses").stream().map(ConnectionUse::deployment).distinct().toList());
 
         deploy(withFlow(erp(), "orders", "sync", "acme/erp/inbox", "acme/erp/rest"));
-        OnVirtualThread.call(() -> deployments.undeploy("shop", TestActors.named("test")));
+        OnVirtualThread.call(() -> deployments.undeploy("shop", Deployments.ANY, TestActors.named("test")));
         assertEquals(List.of("erp/orders"), deployments.flows().stream().map(DeployedFlow::id).toList());
-        OnVirtualThread.call(() -> deployments.undeploy("erp", TestActors.named("test")));
+        OnVirtualThread.call(() -> deployments.undeploy("erp", Deployments.ANY, TestActors.named("test")));
         assertEquals(List.of(), within(pool.connectionUses(), "uses"), "the undeploys take their uses");
     }
 
@@ -522,7 +522,7 @@ class DeploymentsConnectionsTest {
         assertEquals(List.of("erp/orders"), within(pool.read(), "the pool").marked(), "fixture: the flow is marked");
         deploy(orders);
 
-        OnVirtualThread.call(() -> deployments.undeploy("erp", TestActors.named("test")));
+        OnVirtualThread.call(() -> deployments.undeploy("erp", Deployments.ANY, TestActors.named("test")));
         assertEquals(List.of("erp/orders"), within(pool.read(), "the pool").marked(), "fixture: the undeploy marks the flow");
         deploy(orders);
         assertEquals(DeployedFlow.State.RUNNING, deployments.flows().getFirst().state());
@@ -745,7 +745,7 @@ class DeploymentsConnectionsTest {
         deploy(renamed);
         assertEquals(List.of("erp/orders2"), deployments.flows().stream().map(DeployedFlow::id).toList());
 
-        OnVirtualThread.call(() -> deployments.undeploy("erp", TestActors.named("test")));
+        OnVirtualThread.call(() -> deployments.undeploy("erp", Deployments.ANY, TestActors.named("test")));
         deploy(withFlow(PackageDraft.of("shop", "1.0.0"), "orders", "at-least-once", "acme/erp/inbox", "acme/erp/rest"));
         assertEquals(List.of("erp/orders", "erp/orders2"), within(pool.read(), "the pool").marked(), "fixture: both of erp's flows drain");
         assertEquals(List.of(DeployedFlow.State.RUNNING), deployments.flows().stream().map(DeployedFlow::state).toList(),

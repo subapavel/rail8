@@ -243,7 +243,7 @@ class DeploymentsPoolIT {
         }
 
         UndeployResult undeploy(String name) throws Exception {
-            return OnVirtualThread.call(() -> deployments.undeploy(name, TestActors.named("test")));
+            return OnVirtualThread.call(() -> deployments.undeploy(name, Deployments.ANY, TestActors.named("test")));
         }
 
         /** One tick, as the node's timer runs it. */
@@ -460,7 +460,7 @@ class DeploymentsPoolIT {
         DeployRefusedException second = joinRefused(b.deploying("billing", billing), "a deploy on node b while node a's runs");
         assertEquals(Kind.CONFLICT, second.kind(), second.getMessage());
         assertTrue(second.error().contains("another deploy or undeploy of the pool"), second.error());
-        DeployRefusedException undeploy = joinRefused(OnVirtualThread.start(() -> b.deployments.undeploy("shop", TestActors.named("test"))), "an undeploy on node b meanwhile");
+        DeployRefusedException undeploy = joinRefused(OnVirtualThread.start(() -> b.deployments.undeploy("shop", Deployments.ANY, TestActors.named("test"))), "an undeploy on node b meanwhile");
         assertEquals(Kind.CONFLICT, undeploy.kind(), "an undeploy waits for no deploy either: " + undeploy.getMessage());
 
         held.release();

@@ -707,7 +707,9 @@ released, a tick of the node's follow at once rather than at the next five-secon
 node runs the version before. A way in that does not open again after a refusal, or a consumer that does
 not start when a node starts and picks up the deployed packages, is tried again by the node on its own
 (part 5); its flow is listed `FAILED` only when its consumer cannot be built at all, until the next deploy.
-Undeploy is `DELETE /admin/packages/{name}`; a package that pins it runs on from its pin's own commit.
+Undeploy is `DELETE /admin/packages/{name}?expect=`, over the state it expects as a deploy: the commit of the
+package's record, or `any`; another commit is 412 with the one the pool records, and nothing changes. `rail8 undeploy`
+sends it. A package that pins it runs on from its pin's own commit.
 A rollback is a deploy of an earlier commit.
 
 Every environment takes deploys and undeploys. A deployed one takes only commits reachable from its
@@ -1585,7 +1587,7 @@ temporary file, one save at a time.
 passes the UI's `/admin` requests on to the node (`RAIL8_ADMIN_URL`, default
 `http://127.0.0.1:8081`), as the node answers no browser: it takes from its own pages
 (`Sec-Fetch-Site: same-origin`, an `Origin` from its fixed list) only a closed table of methods and
-routes, GET and POST under `/admin` but the node's sessions and DELETE of a secret, each POST's body
+routes, GET and POST under `/admin` but the node's sessions, DELETE of a secret and of a package, each POST's body
 within the node's own limit of its route (64 KiB for a route the table does not name), drops every header but
 `Accept` and `Content-Type`, and adds the token from `RAIL8_ADMIN_TOKEN` itself, so the browser
 never holds it. It does not start for a plain `http://` URL to a host other than loopback unless
@@ -1810,7 +1812,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `GET /admin/work/held`, `POST /admin/work/{seq}/release` | held items |
 | `GET /admin/work/lost`, `POST /admin/work/{seq}/discard` | items whose body was lost |
 | `GET /admin/work/counts` | how many items the held, stopped and lost lists hold, each counted up to 10 000 on its partial index of `work`, with whether there are more |
-| `POST /admin/deploy`, `DELETE /admin/packages/{name}`; `GET /admin/packages`, `GET /admin/flows` | deploy a commit over the state it expects (`?check=true`: check it only), undeploy, what runs (each flow with its title and its package's; a `RESTARTING` flow with its failures, next attempt and cause) |
+| `POST /admin/deploy`, `DELETE /admin/packages/{name}`; `GET /admin/packages`, `GET /admin/flows` | deploy a commit over the state it expects (`?check=true`: check it only), undeploy over the state it expects (`?expect=`), what runs (each flow with its title and its package's; a `RESTARTING` flow with its failures, next attempt and cause) |
 | `GET /admin/pool/packages` | the pool's records and what each node of the pool runs |
 | `GET /admin/nodes` | each node of the pool, `up` while its lease holds or `lease-ended` once it ended unreleased (it has fenced itself), and the packages a node that is up runs other than the pool's records, with why its install was refused; a node that left is not listed |
 | `GET /admin/targets`, `GET /admin/flows/{flow}/cpu` | limits per target system, CPU by step |

@@ -162,6 +162,16 @@ final class AdminApi {
         return send(HttpRequest.newBuilder(URI.create(url + pathAndQuery)).timeout(answer).GET(), bearer);
     }
 
+    /**
+     * {@code DELETE <url><pathAndQuery>} with no body and {@code Authorization: Bearer <bearer>} when {@code bearer} is present,
+     * waiting at most {@code answer} for the answer.
+     *
+     * @throws NoAnswer the node could not be reached or did not answer in time, or the TLS handshake failed
+     */
+    HttpResponse<String> delete(String pathAndQuery, Optional<String> bearer, Duration answer) throws NoAnswer {
+        return send(HttpRequest.newBuilder(URI.create(url + pathAndQuery)).timeout(answer).DELETE(), bearer);
+    }
+
     private HttpResponse<String> send(HttpRequest.Builder request, Optional<String> bearer) throws NoAnswer {
         bearer.ifPresent(t -> request.header("Authorization", "Bearer " + t));
         HttpClient.Builder client = HttpClient.newBuilder().connectTimeout(CONNECT).followRedirects(HttpClient.Redirect.NEVER);
