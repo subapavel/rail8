@@ -9,15 +9,15 @@ This document is the agreed design. It is built in three stages, and none of the
 earlier one built:
 
 - **The picture.** A flow opens as a left-to-right diagram, from the calling endpoint through the flow's steps.
-  The line fans out only at a `to` that picks its endpoint by a prop, to the endpoints it picks among,
-  side by side. A click on a step shows its settings, read-only.
+  The line fans out at a `to` that picks its endpoint by a prop, to the endpoints it picks among,
+  side by side, and at a router with branches, to one column of steps for each branch. A click on a step
+  shows its settings, read-only.
 - **A straight flow.** Adding, deleting and moving a step, a step's settings in a form, Save. The rules
   of a `route` and the endpoints of a `to` are shown but not edited.
 - **The rest.** Editing those and the processes, calling another flow, a new flow from nothing.
 
-A step that holds steps of its own, one list for each condition, does not exist yet and will come as
-work of its own. Every part below already holds steps inside a step; "Steps inside a step" says how such
-a step is drawn and edited, and what its coming changes.
+A router with branches holds steps of its own, one list for each condition. Every part below holds steps
+inside a step; "Steps inside a step" says how such a step is drawn and edited.
 
 ## Rules
 
@@ -313,10 +313,22 @@ preview and markers are local to the open editor. Preparing an input does not ex
   process that no step calls is drawn too.
 - **`from`.** The top node: the inbound endpoint's id and scheme, and the address of a `direct` one.
 - **A step** is a node with its label and type, and one setting as its detail, such as a stylesheet.
-- **`route`.** One node in the line of steps, listing its rules (`when → set`, `otherwise`) and the prop
-  it sets. The flow does not fork at a route: a message goes on to the next step, except that a message
-  no rule matches fails there when the route has no `otherwise`. A route only sets a prop, which a later
-  `to` reads.
+- **`route` with `prop`.** One node in the line of steps, listing its rules (`when → set`, `otherwise`)
+  and the prop it sets. The flow does not fork at this route: a message goes on to the next step, except
+  that a message no rule matches fails there when the route has no `otherwise`. It only sets a prop, which
+  a later `to` reads.
+- **`route` without `prop`, a router with branches.** A node in the line with a fork below it: one column
+  for each branch, in the file's order, then the `otherwise`. The branches are the picture's "branches";
+  the file calls them ways.
+  - Each column is entered by a `choice` edge labelled with the branch's name, else its condition with
+    runs of space made one and cut to 100 characters, as the message history names it; a branch with
+    neither yet is "Branch" and its number, and the `otherwise` is "Otherwise".
+  - The columns meet at a join point before the step after the router. A router that is last in its list
+    has none: its columns go on where that list goes on, to the end of the flow or back to the call of a
+    process, and a final `to` connects to its receiver as it does without a router.
+  - An empty branch is a straight line through a point, as long as the fork, with an insert point.
+  - The label and the buttons of a branch stand at the start of its own line. A problem marks the
+    innermost step that holds it, so the router does not carry the marks of the steps in its branches.
 - **`to` with `endpoint`.** One node with the endpoint and its scheme.
 - **`to` with `byProp`.** Today the only fork: a column of one destination node per entry of
   `endpoints`, side by side in the file's order, each reached by a `choice` edge:
@@ -493,7 +505,10 @@ editor can break, as it meets them while it draws:
   one; a step without an id is a problem, and Edit gives it one.
 - **References.** A step names an endpoint of the package and a process of the flow. A `direct`
   endpoint's address is one that a flow serves.
-- **Processes.** No process calls itself, and calls nest at most 8 deep.
+- **Processes.** No process calls itself, and calls and branches nest at most 8 deep.
+- **Branches.** A router without `prop` holds 1 to 64 branches, each a mapping with its `id`, its `when` (the
+  `otherwise` has none) and its `steps`; a `set` in a branch, `steps` in a route with `prop`, and `retryable`
+  on a router with branches are problems.
 - **Keys.** A built-in type's required keys are there. A key no field describes is a problem only where
   the type closes its keys: a `process` call takes no key but `type`, `name` and `process`, and a step
   of a module or plugin no key that its `configSchema` closes out with `additionalProperties: false`.
@@ -543,33 +558,47 @@ on the flow, which leaves editing open.
 
 ## Steps inside a step
 
-No step holds steps of its own today. A branching step, with one list of steps for each condition, will
-come as work of its own. The editor is built so that its coming changes little:
+A router with branches, a `route` without `prop`, holds a list of steps for each of its branches and for its
+`otherwise`. The editor is built so that steps inside a step need little of their own:
 
 - **Lists of steps are found, not named.** `view` and `edit` know a list of steps by its path:
-  `['steps']`, `['processes', 'enrich', 'steps']`, and later perhaps `['steps', 3, 'when', 0, 'steps']`.
-  Which keys of a step hold lists of steps is part of the built-in step's description in the UI
-  (`stepLists`, patterns such as `['when', '*', 'steps']`); no step has one today. `view` walks every
-  list it finds, to any depth within the limits. What holds for a list holds for a nested one: a step's
-  span and its comments, new and moved steps, default names, unique ids, and a list never left empty.
+  `['steps']`, `['processes', 'enrich', 'steps']`, `['steps', 3, 'routes', 0, 'steps']`,
+  `['steps', 3, 'otherwise', 'steps']`. Which keys of a step hold lists of steps is part of the built-in
+  step's description in the UI (`stepLists`, patterns such as `['routes', '*', 'steps']`); only a `route`
+  without `prop` has them. `view` walks every list it finds, to any depth within the limits. What holds for
+  a list holds for a nested one: a step's span and its comments, new and moved steps, default names and
+  unique ids. A list is never left empty, with one exception: a branch's steps may be `[]`, a branch that
+  goes straight on to the step after the router.
 - **Ids and the selection.** A node's id is its path, so a nested step's id is its path too, such as
-  `/steps/3/when/0/steps/1`. When two conditions swap, `follow` carries the selection to the step's new
-  path, so it stays on the step and not on the place.
-- **Drawing.** A branching step is a node in the line with a fork below it: one column per list, in the
-  file's order, each entered by a `choice` edge labelled with its condition, all joining the step after
-  it. This is the fork a `to` by prop draws today, with a column of steps where a destination stands.
-- **Editing.** Its conditions are a `list` field in its form. Adding, removing and moving a condition is
-  an `add`, `remove` or `move` of its item, and the condition's steps go with it. The steps inside are
-  added, moved and deleted on the canvas as in any list, and moved between a branch and the line around
-  it, which a `move` between lists does today.
-- **What its coming changes.** The step's description, with its `stepLists` and its fields; how its node
-  is drawn; the paths its steps run under in a message's history (`runsAs`); and the tests. `view`'s walk, the layout's blocks, the ids, the paths, `edit`, `follow` and the
-  problems stay as they are.
-- **What its own design decides.** What a `split` inside a branch repeats, and how a branch ends. The
-  picture frames the rest of a split's own list, whichever list that is.
+  `/steps/3/routes/0/steps/1`. When two branches swap, `follow` carries the selection to the step's new
+  path, so it stays on the step and not on the place. A branch has an id of its own, of a step id's form,
+  and no two steps or branches of the file share one.
+  - A new step or branch gets a fresh id. A copy of a step or of a branch gets fresh ids for itself, for its
+    branches and for every step inside.
+  - A branch without an id, or whose id another step or branch has, is a problem, and Edit gives it a new
+    id as it does a step, the later of two in the file.
+- **Drawing.** As "Layout" says for `route` without `prop`: a fork below the router, one column for each
+  branch, each entered by a `choice` edge, all joining the step after it. This is the fork a `to` by prop
+  draws, with a column of steps where a destination stands.
+- **Editing.** The properties of a router show its branches in a table, and the `otherwise` as its last row.
+  - While the flow is edited, a branch's name and condition change in place; a branch is added at the end,
+    moved up or down, copied (with fresh ids) and removed. The `otherwise` is added when the router has
+    none, and removed.
+  - Removing a branch or the `otherwise` that holds steps asks first and counts the steps that go with it.
+    The last branch with a condition is not removed: the table says why, and the router is removed
+    instead. A router holds at most 64 branches.
+  - A router from the palette comes with one branch whose condition is still to be written, which is a
+    problem until it is, and an `otherwise`, each with no steps.
+  - A step goes into an empty branch from its insert point in the picture. The steps inside are added,
+    moved and deleted on the canvas as in any list, and moved between a branch and the line around it,
+    or another branch, which a `move` between lists does; the step keeps its id. A step cannot be moved
+    into one of its own branches. A step or a router is copied right after itself.
+  - A receiver chosen in the picture goes with its send, as it does outside a branch.
+  - Every change edits the file's text in place, so its comments and layout stay, and Undo takes it back.
+- **What the editor does not do.** It does not move a branch to another router.
 
-The tests of `view` and `edit` show this before such a step exists: they give a made-up branching type a
-`stepLists`, draw it, and add, move and delete steps inside it.
+The tests of `view` and `edit` give a made-up branching type a `stepLists`, draw it, and add, move and delete
+steps inside it; the router's own tests do the same for the router.
 
 ## The node: `GET /admin/steps`
 
@@ -624,8 +653,9 @@ listed. It is behind the same browser rule and token as every other `/admin` rou
 | Files listed | 1,000 |
 | Nodes drawn | 2,048 |
 | Rules shown on a route's node | 8 |
+| Branches of a router | 64 |
 | Names listed in a node's `runsAs` | 8 |
-| Levels of process calls counted | 8 |
+| Levels of process calls and branches counted | 8 |
 | A path | 32 steps deep |
 | Operations in one `edit` | 256 |
 | Undo | 100 texts |
