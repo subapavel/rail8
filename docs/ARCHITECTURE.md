@@ -574,17 +574,41 @@ a condition and its own steps, and an optional `otherwise` without a condition.
 
 ```yaml
 - type: route
-  id: r00001
+  id: a00003
   name: By currency
   routes:
-    - id: w00001
+    - id: b00001
       name: Domestic
       when: "/Invoice/Currency = 'CZK'"
       steps:
-        - { type: xslt, id: a00003, stylesheet: maps/domestic.xsl }
-        - { type: to, id: a00004, endpoint: erp }
-  otherwise: { id: w00002, steps: [] }
+        - type: xslt
+          id: a00004
+          name: toPartner
+          stylesheet: flows/invoice-to-partner.xsl
+        - type: to
+          id: a00005
+          name: partner
+          endpoint: partner-domestic
+          retryable: true
+  otherwise:
+    id: b00002
+    name: Foreign
+    steps:
+      - type: xslt
+        id: a00006
+        name: toPartner
+        stylesheet: flows/invoice-to-partner.xsl
+      - type: to
+        id: a00007
+        name: partner
+        endpoint: partner-foreign
+        retryable: true
 ```
+
+This is the end of the demo package's `invoice-sync` flow written with branches: it replaces the flow's `prop` route, its
+one mapping and its send by prop. The package validates, and `rail8 test` passes a case for each branch, each
+with the receiver's mock (`partner-domestic` or `partner-foreign`) receiving the message. A router that is last in its list
+needs no step after it: each way's last send ends its message.
 
 The message takes the first way whose condition holds, else the `otherwise`; with neither it fails at
 the router. A way that runs off its last step goes on with the step after the router, or, when the
@@ -604,6 +628,48 @@ inside a way is that step's own row, recorded and parked at that step; the route
 A step is the last when nothing can follow it, so the last step of a way that ends the run is a last
 step; a router never is. The flow as the node runs it (`runs` in `GET /admin/messages/{id}`) gives a
 router's ways with their paths and labels, so the numbers of each way can be told apart.
+
+What a router with branches refuses, when a flow loads or `rail8 validate` runs:
+
+- `set` in a way, `steps` or a way's own keys in a route with `prop`, and an `otherwise` of the other form: a route
+  with `prop` sets a prop, and one without it runs steps.
+- `retryable` on the router, since it decides the same each time and a retry would run a whole way again. A step inside
+  a way may be `retryable`, as the example's sends are.
+- No way, or more than 64, and a way that has no `id` or has one that another step or way has.
+- Ways and local processes lie inside each other at most 8 deep: the limit on processes counts both.
+- A condition that is not valid for the router's `language`: the error names it by "router › way".
+- A flow that sets `partitionBy` with an `extractKey` step inside a way. The key is read from every message as it
+  arrived, and not every message takes the way.
+- A step that reads the whole body, when a body can exceed the store's tree limit, unless a `split` stands on every path
+  to it. After a router, a `split` counts only when one stood before it or one stands in every way.
+- A plugin step type named `when`, `otherwise` or `end`, which name a router's ways and the step that ends a message.
+
+An empty way is `steps: []` and goes straight on to the step after the router. With no condition holding and no
+`otherwise`, the message fails at the router.
+
+A local process may be called inside a way: the example's mapping may be written once, as a process, and called from
+each way (`- { type: process, id: a00004, process: toPartner }`).
+
+**Upgrading to routers with branches.** A node of the earlier version refuses a `route` without `prop`, by its schema and
+by the step that reads `prop`, so it never runs a flow with branches as if it were the earlier kind of route; it refuses
+the whole package, as for any step type it does not know. Upgrade every node, then deploy such packages. Flows and message
+history written before are unchanged, and a flow without a router with branches builds the same stages as before and
+writes the same rows.
+
+**Carrying a router over from an integration suite.** The meaning carries over by hand, not the shapes: no importer
+reads another product's export and writes flows. A condition is an XPath over the body, as written, or one in the
+router's `language`.
+
+| In the integration suite | Here |
+| --- | --- |
+| A router, with its name | a `route` without `prop`, with its `name` |
+| Each route of it, in its order, with its name and an XML condition | a way of `routes`: its `name` and its `when`, the XPath as written, in the same order |
+| The default route | the `otherwise` |
+| A route that goes on to the next shape of the suite | a way with the steps it holds; when it runs off its last step it goes on with the step after the router |
+| Routes that all go on to one later shape | that shape and what follows it stand after the router |
+| Routes that go on to different later shapes | the tail they share is a local process, called as the last step of each way that reaches it; when the router is last in its list, the call ends the way and the run |
+| A route that ends the message, or ends it with an error | not carried over yet: no step ends a message at its place in a way, with a status or an error |
+| A condition on a header or property | not carried over: the router reads the body, and a language over headers, props and keys does not exist yet |
 
 ### Calls between flows
 

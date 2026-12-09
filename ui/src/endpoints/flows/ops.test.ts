@@ -278,7 +278,7 @@ describe('the ways of a router, edited', () => {
     const added = edit(text, ...ops);
     expect(added.endsWith('  - type: route\n    id: naaaaa\n    routes:\n      - id: naaaab\n        when: ""\n        steps: []\n    otherwise:\n      id: naaaac\n      steps: []\n')).toBe(true);
     const drawn = view(added, context, en);
-    expect(drawn.problems.filter((p) => p.path[1] === 2).map((p) => [p.path, p.message])).toEqual([[['steps', 2, 'routes', 0, 'when'], 'A way needs its when: the condition under which a message takes it']]);
+    expect(drawn.problems.filter((p) => p.path[1] === 2).map((p) => [p.path, p.message])).toEqual([[['steps', 2, 'routes', 0, 'when'], 'A branch needs its when: the condition under which a message takes it']]);
     expect(drawn.nodes.find((n) => n.id === '/steps/2')?.locked).toBeUndefined();
   });
 
