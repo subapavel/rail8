@@ -71,7 +71,9 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-          cache: maven
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: build
       - name: Verify (unit tests, integration tests with Testcontainers, ArchUnit), the demo package and the sample plugin (ci/check platform)
         run: ci/check platform
       - name: Test reports
@@ -141,7 +143,9 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-          cache: maven
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: stack
       - name: The stack up, /health within 60 s, bootstrap, the deploy one-shot, the demo listed, an invoice answered (ci/check stack)
         run: ci/check stack
 
@@ -156,7 +160,9 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-          cache: maven
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: quickstart
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -176,7 +182,9 @@ jobs:
         with:
           distribution: temurin
           java-version-file: .java-version
-          cache: maven
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: adapter-kit
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
