@@ -141,7 +141,7 @@ interface FlowNode {
   runsAs: string[];     // at most 8 of the paths its runs have in a message's history, ids joined by '/': 'k3f9x2'; 'm8q1ab/q81mzc'
   runs: number;         // how many paths it runs under, counted without listing them
   type?: string;
-  label: string;        // the step's name, else its default name (the process a call calls, else its type)
+  label: string;        // the step's name, else its default name (the process a call calls, else the title of its type)
   defaultName: boolean; // true when label is the default: shown dimmed, never written
   detail?: string;      // 'flows/invoice.xsd', 'partner-domestic · http', 'calls flow order-partner'
   rows?: string[];      // a route's rules, at most 8
@@ -274,11 +274,9 @@ alike, and removing a process that a step still calls.
 A few pure functions beside `edit` build the operations from the current view, so screen code writes no
 path by hand:
 
-- **Adding a step.** Its value's keys come in this order: `type`, `name`, the step's own settings in
-  the order its form shows them, `retryable`, `recording`. When the new step has no name and its
-  default name is taken in its list, the value carries `name: <default>-<n>`, with the smallest free n
-  from 2. The older step keeps its name, and its history rows stay findable. The default is cut so that
-  the name fits in 64 characters.
+- **Adding a step.** Its value's keys come in this order: `type`, `id`, `name` (only when one is given),
+  the step's own settings in the order its form shows them, `retryable`, `recording`. A step of the
+  flow's list or of a process's gets a new id that no step of the file has; a step inside a step gets none.
 - **Moving and deleting a step.** A `move` or a `remove` of its path.
 - **Deleting a receiver** chosen in the picture. The receiver of a send, or of the flow a send calls, goes
   with its send. The receiver of a send by prop is a `remove` of its entry in `endpoints`, and of the
@@ -286,9 +284,9 @@ path by hand:
 - **Setting a field.** Emptying an optional field removes its key. A required field keeps its key, and
   empty text is its value: a route's rule with `set: ""` sets the prop to empty.
 - **Renaming a process** (from the stage "the rest"). A `move` of its key within `processes`, which keeps
-  its place and comments, and a `replace` of `process` in every call of it. It is refused when an
-  unnamed call's new default name is taken in its list. It warns that the unnamed calls' names in the
-  message history change.
+  its place and comments, and a `replace` of `process` in every call of it. It is refused when the new
+  name is no process name or is taken. It warns that the unnamed calls are shown by the new name, while
+  the message history keeps the old one on the rows written before.
 
 ### Layout
 
@@ -530,8 +528,8 @@ into a value. `rail8 validate` and the deploy stay the authority.
 - **A key used twice in one mapping.** A problem; that mapping is locked.
 - **Unknown keys, unknown step types and unknown top-level keys.** They are shown raw and kept byte for
   byte.
-- **Duplicate names, a missing process or endpoint, or a call of a process that loops.** The flow is
-  drawn, with the problems marked.
+- **A missing or repeated id, a missing process or endpoint, or a call of a process that loops.** The flow is
+  drawn, with the problems marked. Duplicate names are marked with a warning.
 - **A working folder only partly read.** When the walk was cut short, or a file of the package could
   not be read, a reference that is not found is a warning ("not found in the working folder"), not a
   problem.
@@ -553,7 +551,7 @@ come as work of its own. The editor is built so that its coming changes little:
   Which keys of a step hold lists of steps is part of the built-in step's description in the UI
   (`stepLists`, patterns such as `['when', '*', 'steps']`); no step has one today. `view` walks every
   list it finds, to any depth within the limits. What holds for a list holds for a nested one: a step's
-  span and its comments, new and moved steps, default names, unique names, and a list never left empty.
+  span and its comments, new and moved steps, default names, unique ids, and a list never left empty.
 - **Ids and the selection.** A node's id is its path, so a nested step's id is its path too, such as
   `/steps/3/when/0/steps/1`. When two conditions swap, `follow` carries the selection to the step's new
   path, so it stays on the step and not on the place.
@@ -565,7 +563,7 @@ come as work of its own. The editor is built so that its coming changes little:
   added, moved and deleted on the canvas as in any list, and moved between a branch and the line around
   it, which a `move` between lists does today.
 - **What its coming changes.** The step's description, with its `stepLists` and its fields; how its node
-  is drawn; the name its steps run under in a message's history (`runsAs`); and the tests. `view`'s walk, the layout's blocks, the ids, the paths, `edit`, `follow` and the
+  is drawn; the paths its steps run under in a message's history (`runsAs`); and the tests. `view`'s walk, the layout's blocks, the ids, the paths, `edit`, `follow` and the
   problems stay as they are.
 - **What its own design decides.** What a `split` inside a branch repeats, and how a branch ends. The
   picture frames the rest of a split's own list, whichever list that is.

@@ -432,9 +432,7 @@ count. When the values are equal and the bytes are not, the change reads "Only c
 
 - *Steps are matched by name.* Each list of steps (the flow's own, and each process's) is matched by the step's
   effective name: its `name`, else its type, else the process it calls.
-  - Names are unique in each list, as the node requires.
-  - A saved file may still break that rule. The steps of that list that share a name are then matched in their order,
-    and the change says so.
+  - Steps of a list may share a name. They are then matched in their order, and the change says so.
   - Processes are matched by name, and endpoints by id.
 - *What it reports:*
   - a step added, removed or moved (out of order among its matched neighbours, found by the longest common subsequence
