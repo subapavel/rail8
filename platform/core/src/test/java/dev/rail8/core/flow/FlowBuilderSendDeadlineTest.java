@@ -346,6 +346,35 @@ class FlowBuilderSendDeadlineTest {
     }
 
     @Test
+    void aSendCutAtTheFenceIsFencedThoughTheFenceOpensAgainBeforeItsFailureLands() throws Exception {
+        World w = new World(16);
+        ClockFence fence = new ClockFence(w.rt.clock(), T0.plusSeconds(10));
+        FlowBuilder b = w.builder(fence);
+        FlowDefinition def = flow("at-least-once", "30s", List.of(PROBE, TO));
+        Envelope in = w.accept(b.delivery(def, NO_FILES));
+        FlowWorker worker = w.worker(b, def);
+
+        Future<Integer> round = worker.poll();
+        DeadlinePartner.Call call = w.awaitCall(1);
+        fence.renewTo(T0);   // the fence's time runs out before the run's re-read of it is due
+        assertTrue(!call.remaining().isPositive(), "the producer finds no time left, the fence's: " + call.remaining());
+        fence.renewTo(T0.plusSeconds(600));   // a late renew opens the fence again
+        NackException cut = new NackException("deadline passed: the send was cut", true);
+        call.fail(cut);   // the producer's cut at the deadline it read lands only now
+        until(() -> !w.seen.isEmpty() || w.backoffs.get() > 0, () -> "the send's step failed or armed its retry: " + w.partner.calls);
+        assertEquals(0, w.backoffs.get(), "no retry backoff armed for a send cut at the fence: " + w.seen);
+        assertEquals(1, round.await(10, SECONDS), "the round ends at once, the clock unmoved");
+        assertEquals(1, w.seen.size(), "the send's step failed once: " + w.seen);
+        FencedException f = assertInstanceOf(FencedException.class, w.seen.get(0), "a send cut at the fence is fenced: " + w.seen.get(0));
+        assertSame(cut, f.getCause(), "carrying the producer's failure as its cause");
+        assertEquals(1, w.partner.calls.size(), "not retried, though the step is retryable with 3 attempts");
+        assertEquals(List.of(), w.queue.deferCalls(), "no failed attempt counted");
+        assertEquals(List.of(), w.dlqRows(), "not parked");
+        assertEquals(1, w.rows.size(), "the item left unsettled for whoever runs it next");
+        assertEquals(in.id(), w.rows.snapshot().get(0).messageId());
+    }
+
+    @Test
     void aSendReachedAfterTheFenceClosedIsNotStarted() throws Exception {
         World w = new World(16);
         ClockFence fence = new ClockFence(w.rt.clock(), T0.plusMillis(250));   // the step before the send outlasts it
