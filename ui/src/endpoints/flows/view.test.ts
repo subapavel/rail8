@@ -7,7 +7,7 @@ import { stringify } from 'yaml';
 import { workingFolderWrites } from '../../../server/workingFolder';
 import { flowFiles, type FlowFile } from '../files/flowFiles';
 import { BUILT_IN, type StepType } from './steps';
-import type { FlowContext, FlowView, Path, StepField, ValueField } from './types';
+import type { FlowContext, FlowNode, FlowView, Path, StepField, ValueField } from './types';
 import type { RetryCondition } from '../api';
 import { MAX_NODES, onLine, pointer, problemPlace, view } from './view';
 import { cutCondition } from './ways';
@@ -528,13 +528,24 @@ describe('a route with ways', () => {
     expect(x('/steps/0/routes/1/steps/0')).toBeLessThan(x('/steps/0/otherwise/steps/0'));
   });
 
-  it('joins each column to the step after the router, adding at the end of its way on that edge', () => {
+  it('joins the columns at one point before the step after the router: each adding at the end of its way, the point after the router', () => {
     const drawn = view(forked, demo, en);
-    expect(drawn.edges.filter((e) => e.target === '/steps/1')).toEqual([
-      { id: '/steps/0/routes/0/steps/1->/steps/1', source: '/steps/0/routes/0/steps/1', target: '/steps/1', kind: 'join', insertAt: ['steps', 0, 'routes', 0, 'steps', 2] },
-      { id: '/steps/0/routes/1/steps/0->/steps/1', source: '/steps/0/routes/1/steps/0', target: '/steps/1', kind: 'join', insertAt: ['steps', 0, 'routes', 1, 'steps', 1] },
-      { id: '/steps/0/otherwise/steps/0->/steps/1', source: '/steps/0/otherwise/steps/0', target: '/steps/1', kind: 'join', insertAt: ['steps', 0, 'otherwise', 'steps', 1] },
+    expect(drawn.edges.filter((e) => e.target === '/steps/0#join')).toEqual([
+      { id: '/steps/0/routes/0/steps/1->/steps/0#join', source: '/steps/0/routes/0/steps/1', target: '/steps/0#join', kind: 'join', insertAt: ['steps', 0, 'routes', 0, 'steps', 2] },
+      { id: '/steps/0/routes/1/steps/0->/steps/0#join', source: '/steps/0/routes/1/steps/0', target: '/steps/0#join', kind: 'join', insertAt: ['steps', 0, 'routes', 1, 'steps', 1] },
+      { id: '/steps/0/otherwise/steps/0->/steps/0#join', source: '/steps/0/otherwise/steps/0', target: '/steps/0#join', kind: 'join', insertAt: ['steps', 0, 'otherwise', 'steps', 1] },
     ]);
+    expect(drawn.edges.filter((e) => e.target === '/steps/1')).toEqual([
+      { id: '/steps/0#join->/steps/1', source: '/steps/0#join', target: '/steps/1', kind: 'next', insertAt: ['steps', 1] },
+    ]);
+    const at = (id: string) => drawn.nodes.find((n) => n.id === id)!;
+    const point = at('/steps/0#join');
+    expect(point).toMatchObject({ kind: 'join', path: ['steps', 0] });
+    // on the line of the router, below every column and above the step after it
+    const centre = (n: FlowNode) => n.x + n.width / 2;
+    expect(centre(point)).toBe(centre(at('/steps/0')));
+    for (const id of ['/steps/0/routes/0/steps/1', '/steps/0/routes/1/steps/0', '/steps/0/otherwise/steps/0']) expect(point.y).toBeGreaterThan(at(id).y + at(id).height);
+    expect(point.y + point.height).toBeLessThan(at('/steps/1').y);
     expect(drawn.nodes.filter((n) => n.kind === 'end').map((n) => n.id)).toEqual(['/steps#end']);
   });
 
@@ -569,7 +580,8 @@ describe('a route with ways', () => {
       ['/steps/0/routes/0/steps/0/routes/0/steps/0', 'North'],
       ['/steps/0/routes/0/steps/0/otherwise/steps/0', 'Otherwise'],
     ]);
-    expect(nested.edges.filter((e) => e.target === '/steps/1').map((e) => [e.source, e.insertAt])).toEqual([
+    expect(nested.nodes.map((n) => n.id)).not.toContain('/steps/0/routes/0/steps/0#join');
+    expect(nested.edges.filter((e) => e.target === '/steps/0#join').map((e) => [e.source, e.insertAt])).toEqual([
       ['/steps/0/routes/0/steps/0/routes/0/steps/0', ['steps', 0, 'routes', 0, 'steps', 0, 'routes', 0, 'steps', 1]],
       ['/steps/0/routes/0/steps/0/otherwise/steps/0', ['steps', 0, 'routes', 0, 'steps', 0, 'otherwise', 'steps', 1]],
       ['/steps/0/otherwise/steps/0', ['steps', 0, 'otherwise', 'steps', 1]],
@@ -594,7 +606,7 @@ describe('a route with ways', () => {
 `, demo, en);
     expect(ends.nodes.find((n) => n.id === '/steps/0/routes/0/steps/0')).toMatchObject({ kind: 'step', type: 'end', label: 'Stop' });
     expect(ends.edges.filter((e) => e.source === '/steps/0/routes/0/steps/0' || e.source === '/steps/0/routes/1/steps/0/routes/0/steps/0')).toEqual([]);
-    expect(ends.edges.filter((e) => e.target === '/steps/1').map((e) => e.source)).toEqual(['/steps/0/otherwise/steps/0']);
+    expect(ends.edges.filter((e) => e.target === '/steps/0#join').map((e) => e.source)).toEqual(['/steps/0/otherwise/steps/0']);
     // a flow whose last router ends in every way has no end of its own: nothing would lead into it
     const last = view(`${head}steps:
   - type: route
@@ -607,16 +619,20 @@ describe('a route with ways', () => {
     expect(last.nodes.map((n) => n.id)).toContain('/steps/0/otherwise/steps/0');
   });
 
-  it('draws an empty way as a straight edge in a column of its own, with an insert point', () => {
+  it('draws an empty way as a straight edge in a column of its own, as long as the fork, with an insert point', () => {
     const empty = view(forked.replace('    otherwise:\n      id: w00003\n      steps:\n        - { type: xsd, id: a00004, schema: flows/invoice.xsd }\n', '    otherwise: { id: w00003, steps: [] }\n'), demo, en);
     expect(empty.problems).toEqual([]);
     const pass = empty.nodes.find((n) => n.id === '/steps/0/otherwise/steps#pass');
     expect(pass).toMatchObject({ kind: 'pass', path: ['steps', 0, 'otherwise', 'steps'], label: 'Otherwise' });
     expect(empty.edges.filter((e) => e.source === pass?.id || e.target === pass?.id)).toEqual([
       { id: '/steps/0->/steps/0/otherwise/steps#pass', source: '/steps/0', target: '/steps/0/otherwise/steps#pass', kind: 'choice', label: 'Otherwise', insertAt: ['steps', 0, 'otherwise', 'steps', 0] },
-      { id: '/steps/0/otherwise/steps#pass->/steps/1', source: '/steps/0/otherwise/steps#pass', target: '/steps/1', kind: 'join' },
+      { id: '/steps/0/otherwise/steps#pass->/steps/0#join', source: '/steps/0/otherwise/steps#pass', target: '/steps/0#join', kind: 'join' },
     ]);
-    expect(pass!.x).toBeGreaterThan(empty.nodes.find((n) => n.id === '/steps/0/routes/1/steps/0')!.x);
+    const at = (id: string) => empty.nodes.find((n) => n.id === id)!;
+    expect(pass!.x).toBeGreaterThan(at('/steps/0/routes/1/steps/0').x);
+    // from where the ways start to where the longest one ends
+    expect(pass!.y).toBe(at('/steps/0/routes/0/steps/0').y);
+    expect(pass!.y + pass!.height).toBe(at('/steps/0/routes/0/steps/1').y + at('/steps/0/routes/0/steps/1').height);
   });
 
   it('draws a route with a prop as before: one node with its rules, and no list of steps inside it', () => {

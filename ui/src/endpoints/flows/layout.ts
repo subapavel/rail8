@@ -3,12 +3,14 @@ import type { FlowNode } from './types';
 /**
  * What the layout places: a node; a column of blocks one below the other; a fork of columns side by side, between the
  * node that leaves into them and the one they join at; a node with a second one beside it to the right, the first one
- * kept on the line; and a frame around a block, a lane or a split's frame, whose node is the frame itself.
+ * kept on the line; and a frame around a block, a lane or a split's frame, whose node is the frame itself. A fork with
+ * `room` leaves that much room above its columns and below them, and a node that stretches, as a column of a fork, is as
+ * tall as its tallest column.
  */
 export type Block =
-  | { kind: 'node'; node: FlowNode }
+  | { kind: 'node'; node: FlowNode; stretch?: true }
   | { kind: 'column'; blocks: Block[] }
-  | { kind: 'fork'; columns: Block[] }
+  | { kind: 'fork'; columns: Block[]; room?: number }
   | { kind: 'beside'; main: FlowNode; side: FlowNode }
   | { kind: 'frame'; node: FlowNode; inner: Block };
 
@@ -44,7 +46,7 @@ function measure(block: Block, sizes: Map<Block, Size>): Size {
       const parts = block.columns.map((b) => measure(b, sizes));
       size = {
         width: parts.reduce((sum, p) => sum + p.width, 0) + GAP_X * Math.max(0, parts.length - 1),
-        height: Math.max(0, ...parts.map((p) => p.height)),
+        height: 2 * (block.room ?? 0) + Math.max(0, ...parts.map((p) => p.height)),
       };
       break;
     }
@@ -82,9 +84,11 @@ function place(block: Block, x: number, y: number, width: number, sizes: Map<Blo
     }
     case 'fork': {
       let at = left;
+      const room = block.room ?? 0;
       for (const b of block.columns) {
         const w = measure(b, sizes).width;
-        place(b, at, y, w, sizes);
+        place(b, at, y + room, w, sizes);
+        if (b.kind === 'node' && b.stretch === true) b.node.height = size.height - 2 * room;
         at += w + GAP_X;
       }
       break;

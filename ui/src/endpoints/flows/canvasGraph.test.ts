@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canvasGraph, FLOW_FRAME } from './canvasGraph';
+import { canvasGraph, FLOW_FRAME, TILE, type CanvasItem } from './canvasGraph';
 import { view } from './view';
 import { textsIn } from '../../language';
 import { NAMES } from '../fake/forms';
@@ -211,19 +211,68 @@ steps:
 ${ways}${after}`, { endpoints: [], flows: [], steps: [] }, en);
   const domestic = '      - { id: w00001, name: Domestic, when: /a, steps: [{ type: to, id: a00001, endpoint: domestic }] }\n';
 
-  it("keeps an empty way's point as a station of its own column, between the router and the step it joins", () => {
-    const graph = canvasGraph(routed(`${domestic}      - { id: w00002, name: Foreign, when: /b, steps: [{ type: to, id: a00002, endpoint: foreign }] }\n    otherwise: { id: w00003, steps: [] }\n`, '  - { type: to, id: a00003, endpoint: archive }\n'), true, false);
-    const byId = new Map(graph.nodes.map(n => [n.id, n]));
-    const pass = byId.get('/steps/0/otherwise/steps#pass')!;
-    expect(pass).toMatchObject({ role: 'station', parentId: FLOW_FRAME });
-    expect(pass.x).toBeGreaterThan(byId.get('/steps/0/routes/1/steps/0')!.x);
-    expect(pass.y).toBeGreaterThan(byId.get('/steps/0')!.y);
-    expect(pass.y).toBeLessThan(byId.get('/steps/1')!.y);
-    expect(graph.edges.filter(e => e.source === pass.id || e.target === pass.id).map(e => [e.source, e.target, e.label, e.insertAt])).toEqual([
-      ['/steps/0', pass.id, 'Otherwise', ['steps', 0, 'otherwise', 'steps', 0]],
-      [pass.id, '/steps/1', undefined, undefined],
-    ]);
-  });
+  const three = `${domestic}      - { id: w00002, name: Foreign, when: /b, steps: [{ type: to, id: a00002, endpoint: foreign }] }\n    otherwise: { id: w00003, steps: [] }\n`;
+  const centre = (n: { x: number; y: number; width: number; height: number }) => ({ x: n.x + n.width / 2, y: n.y + n.height / 2 });
+
+  for (const vertical of [false, true]) {
+    it(`draws an empty way as a straight line in its own row, between the router and the point its columns join at (${vertical ? 'vertical' : 'horizontal'})`, () => {
+      const graph = canvasGraph(routed(three, '  - { type: to, id: a00003, endpoint: archive }\n'), vertical, false);
+      const byId = new Map(graph.nodes.map(n => [n.id, n]));
+      const pass = byId.get('/steps/0/otherwise/steps#pass')!;
+      const router = byId.get('/steps/0')!;
+      const point = byId.get('/steps/0#join')!;
+      expect(pass).toMatchObject({ role: 'station', parentId: FLOW_FRAME });
+      expect(point).toMatchObject({ role: 'station', parentId: FLOW_FRAME });
+      const along = (n: CanvasItem) => vertical ? { start: n.y, end: n.y + n.height } : { start: n.x, end: n.x + n.width };
+      const across = (n: CanvasItem) => vertical ? centre(n).x : centre(n).y;
+      // the line starts past the router, ends before the point, and as long as the longest way
+      expect(along(pass).start).toBeGreaterThan(along(router).end);
+      expect(along(pass).end).toBeLessThan(along(point).start);
+      expect(along(pass).end).toBeGreaterThanOrEqual(along(byId.get('/steps/0/routes/0/steps/0')!).end);
+      // its row is its column's, beside the other ways; the point is on the router's line, smaller than a step
+      expect(across(pass)).toBeGreaterThan(across(byId.get('/steps/0/routes/1/steps/0')!));
+      expect(across(point)).toBe(across(router));
+      expect(point.width).toBeLessThan(TILE);
+      expect(graph.edges.filter(e => e.source === pass.id || e.target === pass.id).map(e => [e.source, e.target, e.label, e.insertAt])).toEqual([
+        ['/steps/0', pass.id, 'Otherwise', ['steps', 0, 'otherwise', 'steps', 0]],
+        [pass.id, point.id, undefined, undefined],
+      ]);
+    });
+
+    it(`puts the receiver of a send by it, beyond the frame on the side of its row: above the line before the frame, else after it (${vertical ? 'vertical' : 'horizontal'})`, () => {
+      const graph = canvasGraph(routed(three, '  - { type: to, id: a00003, endpoint: archive }\n  - { type: log, id: a00004 }\n'), vertical, false);
+      const byId = new Map(graph.nodes.map(n => [n.id, n]));
+      const frame = byId.get(FLOW_FRAME)!;
+      const along = (n: CanvasItem) => vertical ? centre(n).y : centre(n).x;
+      const delivery = (send: string) => graph.edges.find(e => e.source === send && e.target === `receiver:${send}`)!;
+      const before = byId.get('receiver:/steps/0/routes/0/steps/0')!;
+      expect(vertical ? before.x + before.width : before.y + before.height).toBeLessThan(0);
+      expect(delivery('/steps/0/routes/0/steps/0')).toMatchObject({ deliverySide: 0, deliveryBefore: true });
+      for (const send of ['/steps/0/routes/1/steps/0', '/steps/1']) {
+        const after = byId.get(`receiver:${send}`)!;
+        expect(vertical ? after.x : after.y).toBeGreaterThan(vertical ? frame.width : frame.height);
+        expect(delivery(send)).toMatchObject({ deliverySide: vertical ? frame.width : frame.height });
+        expect(delivery(send).deliveryBefore).toBeUndefined();
+      }
+      // straight across from the send
+      for (const send of ['/steps/0/routes/0/steps/0', '/steps/0/routes/1/steps/0', '/steps/1']) expect(along(byId.get(`receiver:${send}`)!)).toBe(along(byId.get(send)!));
+      // the frame's title and description stop short of the line that crosses its top: drawn downwards, the sender's
+      // line into the first step, else the line to the receiver above the frame
+      const crossing = byId.get(vertical ? '/steps/0' : '/steps/0/routes/0/steps/0')!;
+      expect(frame.heading).toBeLessThan(centre(crossing).x - 8);
+    });
+
+    it(`puts the receivers of the final sends of a router last in the flow after the frame, each across from its send (${vertical ? 'vertical' : 'horizontal'})`, () => {
+      const graph = canvasGraph(routed(`${domestic}    otherwise: { id: w00002, steps: [{ type: to, id: a00002, endpoint: foreign }] }\n`, ''), vertical, false);
+      const byId = new Map(graph.nodes.map(n => [n.id, n]));
+      const frame = byId.get(FLOW_FRAME)!;
+      for (const send of ['/steps/0/routes/0/steps/0', '/steps/0/otherwise/steps/0']) {
+        const receiver = byId.get(`receiver:${send}`)!;
+        expect(vertical ? receiver.y : receiver.x).toBeGreaterThan(vertical ? frame.height : frame.width);
+        expect(vertical ? centre(receiver).x : centre(receiver).y).toBe(vertical ? centre(byId.get(send)!).x : centre(byId.get(send)!).y);
+      }
+    });
+  }
 
   it('connects the final send of each way of a router last in the flow to its receiver, as a final send of the line', () => {
     const graph = canvasGraph(routed(`${domestic}    otherwise: { id: w00002, steps: [{ type: to, id: a00002, endpoint: foreign }] }\n`, ''), false, false);

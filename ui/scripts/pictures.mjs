@@ -373,6 +373,7 @@ const SCENES = {
   'flow-receiver-remove-cs': [...orders, speak('Čeština'), press('Upravit'), press('Prohlédnout partner-foreign'), hover((page) => page.getByRole('button', { name: 'Smazat vybrané', exact: true }))],
   'flow-ways': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-currency')],
   'flow-ways-ends': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-region')],
+  'flow-ways-three': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-partner')],
   'flow-de': [...orders, speak('Deutsch')],
   'flow-cs': [...orders, speak('Čeština')],
   'flow-ru': [...orders, speak('Русский')],

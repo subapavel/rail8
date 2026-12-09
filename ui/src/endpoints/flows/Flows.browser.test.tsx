@@ -293,7 +293,8 @@ describe('Flows', () => {
       const rect = (area === 'interior' ? frame : frame.getByText('Validate an invoice and send it on.')).element().getBoundingClientRect();
       await canvas().click({ position: {
         x: rect.left - pane.left + 5,
-        y: (area === 'interior' ? rect.bottom - 6 : rect.top + rect.height / 2) - pane.top,
+        // the interior's lowest point in sight: the receivers above and below the frame can push its lower edge out of view
+        y: (area === 'interior' ? Math.min(rect.bottom, pane.bottom) - 6 : rect.top + rect.height / 2) - pane.top,
       } });
       await expect.element(flowHeading).toBeVisible();
       await expect.element(button('Inspect validate')).toHaveAttribute('aria-pressed', 'false');

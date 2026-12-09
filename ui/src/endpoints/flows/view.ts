@@ -32,6 +32,10 @@ const SIZE = {
   flow: { width: 200, height: 48 },
   end: { width: 120, height: 32 },
   pass: { width: 120, height: 32 },
+  join: { width: 16, height: 16 },
+  // the room between a router and the columns of its ways, for the ways' labels and insert points, and between the
+  // columns and the point they join at, for the ways' lines to reach it clear of the steps' names
+  room: 48,
 } as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -724,8 +728,9 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       join(into, id, path);
 
       // a route with ways: a fork below it, a column for each way in its order, then the otherwise, each entered by an
-      // edge that names the way; each column joins what follows the route, but one that ends; an empty way is a straight
-      // edge through a point of its column
+      // edge that names the way; the columns, but those that end, meet at one point before the step after the route, or
+      // go on where its list goes on when it is the last; an empty way is a straight edge through a point as long as
+      // the fork, in its column
       if (type === 'route' && holdsWays(value)) {
         const n = node(base);
         blocks.push({ kind: 'node', node: n });
@@ -739,7 +744,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
           if (steps === undefined || steps.items.length === 0) {
             const pass = node({ id: `${pointer(at)}#pass`, kind: 'pass', path: at, label, ...(parent === undefined ? {} : { parent }), ...SIZE.pass });
             edge(n.id, pass.id, 'choice', { label, ...(steps === undefined ? {} : { insertAt: [...at, 0] }) });
-            columns.push({ kind: 'node', node: pass });
+            columns.push({ kind: 'node', node: pass, stretch: true });
             open.push({ from: pass.id, kind: 'join', insertAt: null });
             continue;
           }
@@ -747,8 +752,14 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
           columns.push({ kind: 'column', blocks: drawn.blocks });
           open.push(...drawn.exits.map((e) => ({ ...e, kind: 'join' as const, insertAt: e.insertAt !== undefined ? e.insertAt : [...at, steps.items.length] })));
         }
-        blocks.push({ kind: 'fork', columns });
+        blocks.push({ kind: 'fork', columns, room: SIZE.room });
         into = open;
+        if (open.length > 0 && i + 1 < list.items.length) {
+          const point = node({ id: `${id}#join`, kind: 'join', path, label: '', ...(parent === undefined ? {} : { parent }), ...SIZE.join });
+          join(open, point.id, path);
+          blocks.push({ kind: 'node', node: point });
+          into = [{ from: point.id, kind: 'next' }];
+        }
         continue;
       }
 

@@ -180,6 +180,58 @@ steps:
  * A flow that ends in a router: a branch that ends the message, a branch with a router of its own whose unnamed branch
  * has a condition too long to show whole, and an otherwise.
  */
+/** A router with three ways, two of which send to a partner, joining a last check. */
+export const BY_PARTNER = `schemaVersion: 1
+kind: flow
+title: Invoices by partner
+id: invoices-by-partner
+version: 1.0.0
+description: Send large invoices and the others to their partners, keep small ones in the flow, then check each.
+from: { endpoint: orders-in }
+delivery: { mode: sync }
+limits: { maxBodyBytes: 1048576 }
+steps:
+  - type: validate
+    id: d00001
+    name: has a total
+    required: /Invoice/Total
+  - type: route
+    id: d00002
+    name: By size
+    routes:
+      - id: d00003
+        name: Large
+        when: /Invoice/Total > 10000
+        steps:
+          - type: validate
+            id: d00004
+            name: approved
+            required: /Invoice/Approval
+          - type: to
+            id: d00005
+            name: large partner
+            endpoint: partner-domestic
+      - id: d00006
+        name: Small
+        when: /Invoice/Total < 100
+        steps:
+          - type: filter
+            id: d00007
+            name: not empty
+            when: /Invoice/Line
+    otherwise:
+      id: d00008
+      steps:
+        - type: to
+          id: d00009
+          name: other partner
+          endpoint: partner-foreign
+  - type: validate
+    id: d00010
+    name: final check
+    required: /Invoice/Number
+`;
+
 export const BY_REGION = `schemaVersion: 1
 kind: flow
 title: Invoices by region
@@ -234,6 +286,7 @@ steps:
 const FLOWS: Record<string, string> = {
   'orders/flows/invoices-by-currency.yaml': BY_CURRENCY,
   'orders/flows/invoices-by-region.yaml': BY_REGION,
+  'orders/flows/invoices-by-partner.yaml': BY_PARTNER,
   'orders/flows/orders.yaml': ORDERS,
   'orders/flows/invoices.yaml': INVOICES,
   'orders/flows/archive.yaml': ARCHIVE,
@@ -277,7 +330,7 @@ export function pictureFlows(packages: PackagesApi, unfinished = false): FlowsAp
     }),
     // the flow of schemaVersion 2 and the invoices flow as a folder that could be written shows them, so that their editor
     // opens: on the sender's schedule, and on the dialog that adds a step
-    read: async (path) => ({ file: { path, text: await textOf(path), editable: [INVOICE_OUT, INVOICES, ORDERS, BY_CURRENCY, BY_REGION].includes(FLOWS[path] ?? ''), context }, etag: '"1"' }),
+    read: async (path) => ({ file: { path, text: await textOf(path), editable: [INVOICE_OUT, INVOICES, ORDERS, BY_CURRENCY, BY_REGION, BY_PARTNER].includes(FLOWS[path] ?? ''), context }, etag: '"1"' }),
     readUnder: async (folder) => {
       const { artifacts } = await packages.artifacts(folder.split('/')[0]!, 'work');
       const paths = new Set([...Object.keys(FLOWS), ...artifacts.filter((a) => a.kind === 'flow').map((a) => a.path)]);
