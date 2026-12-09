@@ -116,6 +116,7 @@ class NodeBenchMainHarnessTest {
         assertEquals(3, busy.refused(), "503 when 200 was expected is a refusal");
         assertEquals(0, busy.errors());
         assertEquals(3, busy.failed());
+        assertEquals("HTTP 503: busy", busy.firstFailure(), "with no error, the first refusal's text is the first failure");
         JsonObject b = busy.toJson(3);
         assertEquals(3, b.getInteger("refused"), b.encode());
         assertEquals(0, b.getInteger("errors"), b.encode());
