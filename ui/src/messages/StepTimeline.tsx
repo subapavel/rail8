@@ -26,12 +26,13 @@ export function stepNames(texts: Texts, runs: Runs | null | undefined, attempt: 
 
 /** Step numbers in order, each run of consecutive ones as its first and last, as a list in `texts`' language: "2–3 and 6". */
 export function numbersWords(texts: Texts, steps: readonly number[]): string {
-  const runs: string[] = [];
-  steps.forEach((n, i) => {
-    if (i > 0 && steps[i - 1] === n - 1) runs[runs.length - 1] = `${runs.at(-1)!.split('–')[0]}–${n}`;
-    else runs.push(String(n));
-  });
-  return texts.intl.formatList(runs);
+  const runs: { first: number; last: number }[] = [];
+  for (const n of steps) {
+    const run = runs.at(-1);
+    if (run !== undefined && run.last === n - 1) run.last = n;
+    else runs.push({ first: n, last: n });
+  }
+  return texts.intl.formatList(runs.map(({ first, last }) => (first === last ? String(first) : `${first}–${last}`)));
 }
 
 /** The values a text of steps not recorded takes: how many, and their numbers. */
