@@ -5,6 +5,7 @@ import { layout, type Block } from './layout';
 import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, GROUPS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, stepTabFields, UNDESCRIBED, type StepType } from './steps';
 import { stepKind } from '../../stepLabels';
 import { idsOf, isStepId } from './stepIds';
+import { holdsWays, MAX_NESTING, MAX_WAYS, waysOf, type Way } from './ways';
 import { adapterForm, checkSettings, settingsFields } from './adapterForm';
 import { adapterTitle, byTitle } from '../../adapterTitles';
 import { componentText, ENGLISH } from '../componentTexts';
@@ -20,7 +21,6 @@ import type { SettingsTab } from '../settings';
 export const MAX_NODES = 2048;
 const MAX_ROWS = 8;
 const MAX_RUNS_AS = 8;
-const MAX_NESTING = 8;
 const MAX_PATH = 32;
 
 /** The sizes of the nodes, by kind. */
@@ -52,12 +52,20 @@ const hide = (field: StepField): StepField => (field.type === 'list' || field.ty
 /** Text for a node or a label, cut to `max` characters. */
 const cut = (text: string, max = 48) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
-/** One list of steps: where it stands, its items, and the process it belongs to (null for the flow's own and the lists inside them). */
+/**
+ * One list of steps: where it stands, its items, the process it belongs to (null for the flow's own and the lists inside
+ * them), and whether it is the steps of a way of a route.
+ */
 interface StepList {
   path: Path;
   items: unknown[];
   owner: string | null;
+  way: boolean;
 }
+
+/** The keys a way of a route takes, and those its `otherwise` takes. */
+const WAY_KEYS = new Set(['id', 'name', 'when', 'steps']);
+const OTHERWISE_KEYS = new Set(['id', 'name', 'steps']);
 
 /**
  * A step entry as the rules of names and calls see it: `label` is what people read, its own name, else the process it
@@ -148,20 +156,24 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     problems.push({ path: ['schemaVersion'], message: t('flows.view.schemaVersion.readOnly', { version }) });
   }
 
-  // the lists of steps: the flow's, each process's, and those inside a step whose type holds lists of steps
+  // the lists of steps: the flow's, each process's, those inside a step whose type holds lists of steps, and the steps of
+  // each way of a route, followed at most one deeper than the node allows; a way's list may be empty
   const processes = isRecord(flow.processes) ? flow.processes : {};
   if (flow.processes !== undefined && !isRecord(flow.processes)) problems.push({ path: ['processes'], message: t('flows.view.processes') });
   const processNames = Object.keys(processes);
   const lists: StepList[] = [];
   const nested = new Map<string, StepList[]>(); // a step's pointer to the lists inside it
-  const collect = (path: Path, items: unknown, owner: string | null) => {
-    if (!Array.isArray(items) || items.length === 0) {
-      problems.push({ path, message: t('flows.view.stepList') });
+  const collect = (path: Path, items: unknown, owner: string | null, ways = 0, way = false) => {
+    if (!Array.isArray(items) || (items.length === 0 && !way)) {
+      if (!way) problems.push({ path, message: t('flows.view.stepList') });
       return;
     }
-    const list: StepList = { path, items, owner };
+    const list: StepList = { path, items, owner, way };
     lists.push(list);
     items.forEach((item, i) => {
+      if (isRecord(item) && ways <= MAX_NESTING) {
+        for (const w of waysOf(item, [...path, i])) if (isRecord(w.value)) collect([...w.path, 'steps'], w.value.steps, owner, ways + 1, true);
+      }
       const type = isRecord(item) && typeof item.type === 'string' ? types[item.type] : undefined;
       for (const pattern of type?.stepLists ?? []) {
         for (const at of matching(item, pattern, [])) {
@@ -171,7 +183,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
             continue;
           }
           const before = lists.length;
-          collect(inner, at.reduce<unknown>((v, s) => (v as Record<string | number, unknown>)[s], item), owner);
+          collect(inner, at.reduce<unknown>((v, s) => (v as Record<string | number, unknown>)[s], item), owner, ways);
           const made = lists[before];
           if (made !== undefined) nested.set(pointer([...path, i]), [...(nested.get(pointer([...path, i])) ?? []), made]);
         }
@@ -188,21 +200,64 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   let oneLine: StepList | undefined;
   for (const list of lists) {
     const node = read.doc.getIn(list.path, true);
-    if (isSeq(node) && node.flow === true) {
+    // an empty list, which only a way holds, is written on one line
+    if (isSeq(node) && node.flow === true && list.items.length > 0) {
       problems.push({ path: list.path, message: t('flows.view.oneLine'), warning: true });
       oneLine ??= list;
     }
   }
 
-  // the rules of ids, names and calls, as the node applies them: the steps of these lists have ids, unique in the file,
-  // and the steps inside a step none
+  // the rules of ids, names and calls, as the node applies them: the steps of these lists and of the ways of their routes
+  // have ids, as the ways do, unique in the file, and the steps inside a step none
   const entries = new Map<string, Entry>();
   // of two steps with one id, the later in the file: the one the repair on Edit gives a new id
   const { taken: ids, needing } = idsOf(flow);
   const repeated = new Set(needing.map((at) => pointer(at.slice(0, -1))));
   const byName = new Map<string, Path[]>();
+
+  /** The rules of the route `route` at `path`: of its ways when it holds them, else that it holds none. */
+  const routeRules = (route: Record<string, unknown>, path: Path) => {
+    if (!holdsWays(route)) {
+      if (Array.isArray(route.routes)) {
+        route.routes.forEach((r, i) => {
+          if (isRecord(r) && Object.hasOwn(r, 'steps')) problems.push({ path: [...path, 'routes', i, 'steps'], message: t('flows.view.route.steps') });
+        });
+      }
+      if (isRecord(route.otherwise)) problems.push({ path: [...path, 'otherwise'], message: t('flows.view.route.otherwiseWay') });
+      return;
+    }
+    if (Object.hasOwn(route, 'retryable')) problems.push({ path: [...path, 'retryable'], message: t('flows.view.ways.retryable') });
+    if (!Array.isArray(route.routes) || route.routes.length === 0 || route.routes.length > MAX_WAYS) {
+      problems.push({ path: [...path, 'routes'], message: t('flows.view.ways.count', { max: MAX_WAYS }) });
+    }
+    const otherwise = route.otherwise;
+    if (otherwise !== undefined && otherwise !== null && !isRecord(otherwise)) problems.push({ path: [...path, 'otherwise'], message: t('flows.view.ways.otherwise') });
+    for (const way of waysOf(route, path)) wayRules(way);
+  };
+
+  /** The rules of the way `way`: its keys, its id, its name, its `when` and its list of steps. */
+  const wayRules = ({ path, value, conditioned }: Way) => {
+    if (!isRecord(value)) {
+      problems.push({ path, message: t('flows.view.way.mapping') });
+      return;
+    }
+    for (const key of Object.keys(value)) {
+      if (key === 'set') problems.push({ path: [...path, key], message: t('flows.view.way.set') });
+      else if (key === 'when' && !conditioned) problems.push({ path: [...path, key], message: t('flows.view.way.otherwiseWhen') });
+      else if (!(conditioned ? WAY_KEYS : OTHERWISE_KEYS).has(key)) problems.push({ path: [...path, key], message: t(conditioned ? 'flows.view.way.key' : 'flows.view.way.otherwiseKey', { key }) });
+    }
+    if (value.id === undefined || value.id === null) problems.push({ path, message: t('flows.view.way.id.missing') });
+    else if (!isStepId(value.id)) problems.push({ path: [...path, 'id'], message: t('flows.view.id.form', { id: String(value.id) }) });
+    else if (repeated.has(pointer(path))) problems.push({ path: [...path, 'id'], message: t('flows.view.id.twice', { id: value.id }) });
+    if (typeof value.name === 'string' && value.name !== '') {
+      const broken = titleRule(value.name);
+      if (broken !== null) problems.push({ path: [...path, 'name'], message: t(`flows.view.name.${broken}`, { max: MAX_TITLE }) });
+    }
+    if (conditioned && (typeof value.when !== 'string' || value.when === '')) problems.push({ path: [...path, 'when'], message: t('flows.view.way.when') });
+    if (!Array.isArray(value.steps)) problems.push({ path: [...path, 'steps'], message: t('flows.view.way.steps') });
+  };
   for (const list of lists) {
-    const ofFlow = list.path.length === 1 || (list.path.length === 3 && list.path[0] === 'processes');
+    const ofFlow = list.way || list.path.length === 1 || (list.path.length === 3 && list.path[0] === 'processes');
     list.items.forEach((item, i) => {
       const path = [...list.path, i];
       if (!isRecord(item) || typeof item.type !== 'string' || item.type === '') {
@@ -242,6 +297,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       const label = written ? name : (process ?? stepKind(texts, type, titled ? title(item.adapter as string) : undefined));
       const id = ofFlow && isStepId(item.id) ? { id: item.id as string } : {};
       entries.set(pointer(path), { path, value: item, type, ...id, label, defaultName: !written, ...(calls === undefined ? {} : { calls }), owner: list.owner });
+      if (type === 'route') routeRules(item, path);
     });
   }
   for (const places of byName.values()) {
@@ -260,40 +316,59 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   }
   const callsOf = (owner: string | null) => lists.filter((l) => l.owner === owner).flatMap((l) => l.items.map((_, i) => entries.get(pointer([...l.path, i]))!)).filter((e) => e.calls !== undefined);
 
-  // processes inside each other, as the node follows them: from the flow's calls, then from each process not reached
+  // processes and ways inside each other, as the node follows them: from the flow's steps, then from each process not
+  // reached. `depth` is the number of calls and ways around `items`; the most such a call or way adds around a step is
+  // returned. A list inside a step adds none
   const loops = new Set<string>();
   const heights = new Map<string, number>();
-  const nesting = (calls: Entry[], calling: string[]): number => {
+  const stepsOf = (owner: string | null) => lists.find((l) => l.owner === owner && l.path.length === (owner === null ? 1 : 3))?.items ?? [];
+  const nesting = (items: unknown[], at: Path, calling: string[], depth: number): number => {
     let most = 0;
-    for (const call of calls) {
-      const process = call.calls!;
+    items.forEach((item, i) => {
+      if (!isRecord(item)) return;
+      const path = [...at, i];
+      for (const inner of nested.get(pointer(path)) ?? []) most = Math.max(most, nesting(inner.items, inner.path, calling, depth));
+      if (holdsWays(item)) {
+        for (const way of waysOf(item, path)) {
+          if (!isRecord(way.value)) continue;
+          if (depth === MAX_NESTING) {
+            problems.push({ path: way.path, message: t('flows.view.way.tooDeep', { max: MAX_NESTING }) });
+            continue;
+          }
+          most = Math.max(most, 1 + nesting(Array.isArray(way.value.steps) ? way.value.steps : [], [...way.path, 'steps'], calling, depth + 1));
+        }
+        return;
+      }
+      const call = entries.get(pointer(path));
+      if (call?.calls === undefined) return;
+      const process = call.calls;
       let height = heights.get(process);
       if (height === undefined) {
         const at = calling.indexOf(process);
         if (at >= 0) {
           problems.push({ path: [...call.path, 'process'], message: t('flows.view.callsItself', { process, chain: [...calling.slice(at), process].join(' -> ') }) });
           loops.add(pointer(call.path));
-          continue;
+          return;
         }
-        if (calling.length === MAX_NESTING) {
+        if (depth === MAX_NESTING) {
           problems.push({ path: [...call.path, 'process'], message: t('flows.view.tooDeep', { max: MAX_NESTING, chain: [...calling, process].join(' -> ') }) });
-          continue;
+          return;
         }
         calling.push(process);
-        height = 1 + nesting(callsOf(process), calling);
+        height = 1 + nesting(stepsOf(process), ['processes', process, 'steps'], calling, depth + 1);
         calling.pop();
         heights.set(process, height);
       }
-      if (calling.length + height > MAX_NESTING) {
+      if (depth + height > MAX_NESTING) {
         problems.push({ path: [...call.path, 'process'], message: t('flows.view.tooDeep', { max: MAX_NESTING, chain: [...calling, process].join(' -> ') }) });
-        continue;
+        return;
       }
       most = Math.max(most, height);
-    }
+    });
     return most;
   };
-  nesting(callsOf(null), []);
-  for (const name of processNames) if (!heights.has(name)) heights.set(name, 1 + nesting(callsOf(name), [name]));
+  nesting(stepsOf(null), ['steps'], [], 0);
+  for (const name of processNames) if (!heights.has(name)) heights.set(name, 1 + nesting(stepsOf(name), ['processes', name, 'steps'], [name], 1));
 
   // the paths each process runs under, as the node records them: the ids of the call chains that reach it, at most 8 deep,
   // no loop followed; a call without an id adds none
@@ -543,8 +618,12 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     if (builtIn !== undefined) {
       const fields = builtIn.fields.map((f) => withChoices(f, outEndpoints, processNames));
       const settings = settingsOf(fields, builtIn.rules);
-      // a process call's keys are judged by the rules of calls above
-      problems.push(...checkStep(texts, settings, values, entry.path, false, builtIn.check));
+      // a process call's keys are judged by the rules of calls above; a route's ways by the rules of ways, and its routes
+      // and otherwise once those find no problem in them
+      if (entry.type !== 'route' || !holdsWays(values)) {
+        const ruled = entry.type === 'route' ? problems.filter((p) => within(p.path, entry.path)).map((p) => p.path) : [];
+        problems.push(...checkStep(texts, settings, values, entry.path, false, builtIn.check).filter((p) => !ruled.some((at) => within(p.path, at))));
+      }
       const retry = entry.type === 'to' ? retryOf(values, entry.path) : undefined;
       const retrying = retry === undefined ? {} : { retry };
       if (builtIn === NAMED_TO) {

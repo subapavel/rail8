@@ -1,5 +1,5 @@
 {
- "comment": "Cases of the rules of step ids, step names and process calls, run by the node's flow loader and by the flow editor's view, so that the two judge alike. A case whose editor is false is judged by the node only, until the editor knows routes with ways. Each case: the steps and processes of a flow, and the problems the editor finds, each at its path in the file. The node refuses a flow with problems at the place of one of them, and loads one without.",
+ "comment": "Cases of the rules of step ids, step names, process calls and the ways of routes, run by the node's flow loader and by the flow editor's view, so that the two judge alike. Each case: the steps and processes of a flow, and the problems the editor finds, each at its path in the file. The node refuses a flow with problems at the place of one of them, and loads one without.",
  "cases": [
   {
    "name": "names need not be unique",
@@ -778,8 +778,7 @@
      ]
     }
    },
-   "problems": [],
-   "editor": false
+   "problems": []
   },
   {
    "name": "a way id that a step has too",
@@ -812,8 +811,7 @@
      ],
      "message": "Another step of the flow has the same id; Edit gives this one a new id"
     }
-   ],
-   "editor": false
+   ]
   },
   {
    "name": "a step in a way without an id",
@@ -847,8 +845,7 @@
      ],
      "message": "The step has no id; Edit gives it one"
     }
-   ],
-   "editor": false
+   ]
   },
   {
    "name": "a way without an id",
@@ -874,8 +871,7 @@
      ],
      "message": "The way has no id; Edit gives it one"
     }
-   ],
-   "editor": false
+   ]
   },
   {
    "name": "a set in a way",
@@ -904,8 +900,7 @@
      ],
      "message": "A way takes no set: a route with ways runs steps, a route with a prop sets it"
     }
-   ],
-   "editor": false
+   ]
   },
   {
    "name": "steps in a route with a prop",
@@ -934,8 +929,7 @@
      ],
      "message": "A route with a prop sets it and runs no steps"
     }
-   ],
-   "editor": false
+   ]
   },
   {
    "name": "a way as the otherwise of a route with a prop",
@@ -965,8 +959,7 @@
      ],
      "message": "The otherwise of a route with a prop is the value it sets"
     }
-   ],
-   "editor": false
+   ]
   },
   {
    "name": "a value as the otherwise of a route with ways",
@@ -993,8 +986,7 @@
      ],
      "message": "The otherwise of a route with ways is a way, with its id and its steps"
     }
-   ],
-   "editor": false
+   ]
   },
   {
    "name": "a route with ways that is retryable",
@@ -1021,8 +1013,7 @@
      ],
      "message": "A route with ways is never retried: its decision does not change"
     }
-   ],
-   "editor": false
+   ]
   },
   {
    "name": "a route with no way",
@@ -1042,8 +1033,7 @@
      ],
      "message": "A route without a prop holds 1 to 64 ways"
     }
-   ],
-   "editor": false
+   ]
   },
   {
    "name": "a condition on the otherwise",
@@ -1075,8 +1065,852 @@
      ],
      "message": "The otherwise has no condition: it is taken when no way's holds"
     }
+   ]
+  },
+  {
+   "name": "a way that is no mapping",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      "x"
+     ]
+    }
    ],
-   "editor": false
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "routes",
+      0
+     ],
+     "message": "A way is a mapping with its id and its steps"
+    }
+   ]
+  },
+  {
+   "name": "a way without its condition",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "w00001",
+       "steps": []
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "routes",
+      0,
+      "when"
+     ],
+     "message": "A way needs its when: the condition under which a message takes it"
+    }
+   ]
+  },
+  {
+   "name": "a way without its steps",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a"
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "routes",
+      0,
+      "steps"
+     ],
+     "message": "A way needs its steps: a list, which may be empty"
+    }
+   ]
+  },
+  {
+   "name": "a key a way does not take",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "steps": [],
+       "retryable": true
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "routes",
+      0,
+      "retryable"
+     ],
+     "message": "A way takes only id, name, when and steps, not retryable"
+    }
+   ]
+  },
+  {
+   "name": "a key the otherwise does not take",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "steps": []
+      }
+     ],
+     "otherwise": {
+      "id": "w00002",
+      "steps": [],
+      "value": "x"
+     }
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "otherwise",
+      "value"
+     ],
+     "message": "The otherwise takes only id, name and steps, not value"
+    }
+   ]
+  },
+  {
+   "name": "a way whose name breaks the rule of a name",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "w00001",
+       "name": " Domestic",
+       "when": "/a",
+       "steps": []
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "routes",
+      0,
+      "name"
+     ],
+     "message": "The name starts or ends with a space"
+    }
+   ]
+  },
+  {
+   "name": "a route with 64 ways",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00002",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00003",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00004",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00005",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00006",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00007",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00008",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00009",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00010",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00011",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00012",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00013",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00014",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00015",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00016",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00017",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00018",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00019",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00020",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00021",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00022",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00023",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00024",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00025",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00026",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00027",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00028",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00029",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00030",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00031",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00032",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00033",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00034",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00035",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00036",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00037",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00038",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00039",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00040",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00041",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00042",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00043",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00044",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00045",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00046",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00047",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00048",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00049",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00050",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00051",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00052",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00053",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00054",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00055",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00056",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00057",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00058",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00059",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00060",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00061",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00062",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00063",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00064",
+       "when": "/a",
+       "steps": []
+      }
+     ]
+    }
+   ],
+   "problems": []
+  },
+  {
+   "name": "a route with 65 ways",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00002",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00003",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00004",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00005",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00006",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00007",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00008",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00009",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00010",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00011",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00012",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00013",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00014",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00015",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00016",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00017",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00018",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00019",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00020",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00021",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00022",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00023",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00024",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00025",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00026",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00027",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00028",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00029",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00030",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00031",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00032",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00033",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00034",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00035",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00036",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00037",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00038",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00039",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00040",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00041",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00042",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00043",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00044",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00045",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00046",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00047",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00048",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00049",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00050",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00051",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00052",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00053",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00054",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00055",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00056",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00057",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00058",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00059",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00060",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00061",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00062",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00063",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00064",
+       "when": "/a",
+       "steps": []
+      },
+      {
+       "id": "w00065",
+       "when": "/a",
+       "steps": []
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "routes"
+     ],
+     "message": "A route without a prop holds 1 to 64 ways"
+    }
+   ]
   },
   {
    "name": "ways 8 deep",
@@ -1183,8 +2017,7 @@
      ]
     }
    ],
-   "problems": [],
-   "editor": false
+   "problems": []
   },
   {
    "name": "ways 9 deep",
@@ -1345,8 +2178,7 @@
      ],
      "message": "Calls and ways lie inside each other at most 8 deep, and this way goes deeper"
     }
-   ],
-   "editor": false
+   ]
   }
  ]
 }

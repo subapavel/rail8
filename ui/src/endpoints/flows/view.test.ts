@@ -436,35 +436,39 @@ describe('view of a file it cannot draw', () => {
   });
 });
 
-const isRoute = (step: unknown): step is { type: 'route'; otherwise?: unknown } =>
-  typeof step === 'object' && step !== null && (step as { type?: unknown }).type === 'route';
-
 describe('the rules of names and processes, shared with the node', () => {
   const file = join(repo, 'platform', 'core', 'src', 'test', 'resources', 'dev', 'rail8', 'core', 'flow', 'flow-rule-cases.json');
   const { cases } = JSON.parse(readFileSync(file, 'utf8')) as {
-    cases: { name: string; steps: unknown[]; processes?: Record<string, unknown>; problems: { path: (string | number)[]; message: string }[]; editor?: false }[];
+    cases: { name: string; steps: unknown[]; processes?: Record<string, unknown>; problems: { path: (string | number)[]; message: string }[] }[];
   };
-  // the cases of routes with ways, which the editor does not judge yet: the node runs them alone
-  const nodeOnly = cases.filter((c) => c.editor === false);
   const context: FlowContext = {
     endpoints: [{ id: 'in', path: 'p/endpoints/in.yaml', scheme: 'http', direction: 'in' }],
     flows: [],
     steps: [{ type: 'xsd', configSchema: { type: 'object', required: ['schema'], properties: { schema: { type: 'string' } } } }],
   };
 
-  it('leaves to the node only the cases of routes with ways', () => {
-    // a route without a prop, or one whose routes or otherwise are written as ways
-    const ways = (step: unknown) =>
-      isRoute(step) && (!('prop' in step) || JSON.stringify(step).includes('"steps"') || typeof step.otherwise === 'object');
-    expect(nodeOnly.length).toBeGreaterThan(0);
-    for (const c of nodeOnly) expect(c.steps.some(ways), c.name).toBe(true);
-  });
-
-  it.each(cases.filter((c) => c.editor !== false))('$name', ({ steps, processes, problems }) => {
+  it.each(cases)('$name', ({ steps, processes, problems }) => {
     const text = stringify({ schemaVersion: 1, kind: 'flow', title: 'Cases', id: 'cases', version: '0.1.0', from: { endpoint: 'in' }, delivery: { mode: 'sync' }, limits: { maxBodyBytes: 1024 }, steps, ...(processes === undefined ? {} : { processes }) });
     const order = (p: { path: readonly (string | number)[] }) => pointer(p.path);
     const found = view(text, context, en).problems.filter((p) => p.warning !== true);
     expect([...found].sort((a, b) => order(a).localeCompare(order(b)))).toEqual([...problems].sort((a, b) => order(a).localeCompare(order(b))));
+  });
+});
+
+describe('a route with ways', () => {
+  const text = [
+    'schemaVersion: 1\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n',
+    '  - type: route\n    id: r00001\n    routes:\n',
+    '      - id: w00001\n        when: /a\n        steps:\n          - { type: to, id: a00001, endpoint: partner-domestic }\n',
+    '      - id: w00002\n        when: /b\n        steps: []\n',
+    '  - { type: to, id: a00002, endpoint: partner-domestic }\n',
+  ].join('');
+
+  it('is judged by the rules of ways and drawn as the editor draws a route today: its ways and their steps are no nodes', () => {
+    const drawn = view(text, demo, en);
+    expect(drawn.problems).toEqual([]);
+    expect(drawn.readOnly).toBeUndefined();
+    expect(drawn.nodes.filter((n) => n.kind === 'step').map((n) => n.id)).toEqual(['/steps/0', '/steps/1']);
   });
 });
 

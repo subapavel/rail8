@@ -1,3 +1,5 @@
+import { MAX_NESTING, waysOf } from './ways';
+
 /**
  * A step's id: 6 characters, a to z and 0 to 9, the first a letter; unique in its flow file and never changed. The editor
  * gives one to every step it adds, as the node's `StepIds` would.
@@ -47,10 +49,11 @@ export function randomDraw(bound: number): number {
 }
 
 /**
- * The ids of the steps of the lists of `flow`, its own `steps` and each process's, walked in the order of the file: `taken`,
- * each id of the step id's form; `needing`, the places of the ids those steps need, in that order: the id of a step without
- * one, of one whose id is of another form, and, of two steps with one id, of the later. `needing` is empty when every step
- * has its own id.
+ * The ids of the steps of the lists of `flow`, its own `steps` and each process's, and of the ways of their routes and the
+ * steps in those ways, walked in the order of the file, each way after its route and before its steps: `taken`, each id of
+ * the step id's form; `needing`, the places of the ids those steps and ways need, in that order: the id of one without one,
+ * of one whose id is of another form, and, of two with one id, of the later. `needing` is empty when every step and way has
+ * its own id. Ways are followed at most one deeper than the node allows.
  */
 export function idsOf(flow: Record<string, unknown>): { taken: Set<string>; needing: (string | number)[][] } {
   const lists: string[][] = [];
@@ -60,14 +63,23 @@ export function idsOf(flow: Record<string, unknown>): { taken: Set<string>; need
   }
   const taken = new Set<string>();
   const needing: (string | number)[][] = [];
-  for (const list of lists) {
-    const items = list.reduce<unknown>((v, k) => (isRecord(v) ? v[k] : undefined), flow);
-    if (!Array.isArray(items)) continue;
+  const own = (item: Record<string, unknown>, at: readonly (string | number)[]) => {
+    if (isStepId(item.id) && !taken.has(item.id)) taken.add(item.id);
+    else needing.push([...at, 'id']);
+  };
+  const walk = (list: readonly (string | number)[], items: unknown, depth: number) => {
+    if (!Array.isArray(items)) return;
     items.forEach((item, i) => {
       if (!isRecord(item)) return;
-      if (isStepId(item.id) && !taken.has(item.id)) taken.add(item.id);
-      else needing.push([...list, i, 'id']);
+      own(item, [...list, i]);
+      if (depth > MAX_NESTING) return;
+      for (const way of waysOf(item, [...list, i])) {
+        if (!isRecord(way.value)) continue;
+        own(way.value, way.path);
+        walk([...way.path, 'steps'], way.value.steps, depth + 1);
+      }
     });
-  }
+  };
+  for (const list of lists) walk(list, list.reduce<unknown>((v, k) => (isRecord(v) ? v[k] : undefined), flow), 0);
   return { taken, needing };
 }

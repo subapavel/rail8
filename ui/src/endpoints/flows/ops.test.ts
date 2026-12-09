@@ -178,6 +178,25 @@ describe('the repair of ids when a file is opened', () => {
     expect(repaired).toContain('  - type: to\n    endpoint: b\n    id: naaaab\n');
     expect(view(repaired, context, en).problems.filter((p) => p.path.includes('id') || p.message.includes('id'))).toEqual([]);
   });
+
+  it("gives a new id to a way and to a step in a way as to any step, in the order of the file", () => {
+    const text = file(
+      [
+        '  - type: to\n    id: a00001\n    endpoint: a\n',
+        '  - type: route\n    id: r00001\n    routes:\n',
+        '      - when: /a\n        steps:\n          - type: to\n            endpoint: b\n',
+        '      - id: a00001\n        when: /b\n        steps: []\n',
+        '    otherwise:\n      id: w00001\n      steps:\n        - type: to\n          id: r00001\n          endpoint: c\n',
+      ].join(''),
+      '',
+    );
+    expect(repairIds(parse(text) as Record<string, unknown>, sequence())).toEqual([
+      { op: 'add', path: ['steps', 1, 'routes', 0, 'id'], value: 'naaaaa' },
+      { op: 'add', path: ['steps', 1, 'routes', 0, 'steps', 0, 'id'], value: 'naaaab' },
+      { op: 'add', path: ['steps', 1, 'routes', 1, 'id'], value: 'naaaac' },
+      { op: 'add', path: ['steps', 1, 'otherwise', 'steps', 0, 'id'], value: 'naaaad' },
+    ]);
+  });
 });
 
 describe('where a new step goes', () => {
