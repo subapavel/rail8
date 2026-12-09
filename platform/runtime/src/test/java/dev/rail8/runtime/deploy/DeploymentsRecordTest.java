@@ -239,8 +239,8 @@ class DeploymentsRecordTest {
         deploy(v1);
         assertEquals("ops deploy repository/shop", audited().get(1).substring(0, "ops deploy repository/shop".length()), "fixture: the deploy's row");
         OnVirtualThread.call(() -> deployments.undeploy("shop", Deployments.ANY, TestActors.named("dev")));
-        assertEquals("dev undeploy package/shop {\"version\":\"1.0.0\",\"repository\":\"shop\",\"commit\":\"" + v1.commit() + "\"}", audited().get(2),
-                "who undeployed, the version, the repository and the commit the package ran");
+        assertEquals("dev undeploy package/shop {\"expect\":\"any\",\"version\":\"1.0.0\",\"repository\":\"shop\",\"commit\":\"" + v1.commit() + "\"}", audited().get(2),
+                "who undeployed, the state it expected, the version, the repository and the commit the package ran");
         assertEquals(3, audited().size(), "one row each");
     }
 

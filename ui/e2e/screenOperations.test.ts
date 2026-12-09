@@ -29,6 +29,7 @@ const F: Fixture = {
   ceiling: 90,
   message: 'm-1',
   package: 'orders',
+  packageCommit: '0123456789abcdef0123456789abcdef01234567',
   secret: 'erp.token',
   party: 'Acme',
   system: 'acme/erp',
@@ -113,5 +114,17 @@ describe('the operations of the screens the UI server shows', () => {
     const { sent, send } = recorder();
     await CALLS[name]!(apis(send), F, send).catch(() => undefined);
     expect(sent).toEqual([operation.request(F)]);
+  });
+
+  it('has no operation of a row no screen sends, and sends no such row from an operation of a screen', async () => {
+    const hidden = OPERATIONS.filter((operation) => operation.screen === false);
+    expect(hidden.length).toBeGreaterThan(0);
+    const operations = Object.entries(apis(fetch)).flatMap(([api, operations]) => Object.keys(operations).map((name) => `${api}.${name}`));
+    expect(hidden.filter((operation) => operations.includes(operation.name))).toEqual([]);
+    const { sent, send } = recorder();
+    for (const call of Object.values(CALLS)) await call(apis(send), F, send).catch(() => undefined);
+    const route = (request: Sent) => `${request.method} ${request.path.split('?')[0]}`;
+    const routes = hidden.map((operation) => route(operation.request(F)));
+    expect(sent.map(route).filter((sentRoute) => routes.includes(sentRoute))).toEqual([]);
   });
 });
