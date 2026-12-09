@@ -135,6 +135,13 @@ import java.util.function.UnaryOperator;
  * that fails closes the producers it created before the exception leaves; the producers of a built {@link Delivery} or
  * {@link FlowWorker} belong to it and are closed by its {@code close()}.
  *
+ * <p>A router with branches ({@link FlowDefinition#ways()}) is a {@link Router} inside the same wrappers as any step: it
+ * decides, writes its row under the path of the way it took, then runs that way, whose steps go on with whatever follows
+ * the router; a failure in the way is that step's own. A flow with ways is composed into one stage by {@link Ways#compose};
+ * a step of it is last when its continuation is the end of the run, and the whole-body check follows the paths: after a
+ * router a split counts when one stood before it or one stands on every way. A flow without ways is built as above, one
+ * stage per step. The step types {@link #WAY_TYPES} name ways, so no factory may register one.
+ *
  * @since 0.1
  */
 public final class FlowBuilder {
@@ -147,6 +154,9 @@ public final class FlowBuilder {
      * except {@value FlowDefinition#PROCESS}, which never reaches it (the flow's definition replaces it by its process's steps).
      */
     public static final Set<String> BUILT_INS = Set.of("to", "route", "filter", "extractKey", "validate", "split", FlowDefinition.PROCESS);
+
+    /** The types that name a router's ways in their labels, so no {@link StepFactory} may register one of them. */
+    public static final Set<String> WAY_TYPES = Set.of(FlowDefinition.WHEN, FlowDefinition.OTHERWISE);
 
     /** The fence of an unfenced run: always open. */
     private static final BooleanSupplier OPEN = () -> true;
@@ -187,6 +197,7 @@ public final class FlowBuilder {
         this.runtime = Objects.requireNonNull(runtime, "runtime");
         for (StepFactory f : factories) {
             if (BUILT_INS.contains(f.type())) throw new IllegalArgumentException("a step factory for type '" + f.type() + "', which is built in");
+            if (WAY_TYPES.contains(f.type())) throw new IllegalArgumentException("a step factory for type '" + f.type() + "', which names a router's ways");
             if (this.factories.putIfAbsent(f.type(), f) != null) throw new IllegalArgumentException("two step factories for type '" + f.type() + "'");
         }
         for (Expressions l : languages) {
@@ -471,6 +482,9 @@ public final class FlowBuilder {
         if (setters.isEmpty()) throw new IllegalArgumentException(refused + " but no extractKey step sets the key '" + key + "'");
         if (setters.size() > 1) throw new IllegalArgumentException(refused + " but " + setters.size() + " extractKey steps set it, " + setters + ": one step sets the key");
         StepConfig source = setters.get(0);
+        if (!flow.ways().isEmpty() && new Ways(flow).insideWay(source.index())) {
+            throw new IllegalArgumentException(refused + ": " + source + " stands inside a router's way, which not every message takes, but the key is read from every message as it arrived");
+        }
         for (StepConfig before : flow.steps().subList(0, source.index() - 1)) {
             if ("split".equals(before.type()) || "to".equals(before.type())) {
                 throw new IllegalArgumentException(refused + ": " + before + " comes before " + source + ", but the key is read from the body as it arrived");
@@ -564,9 +578,9 @@ public final class FlowBuilder {
     /**
      * The flow's steps as stages, wrapped (retry, numbering, recording, parking, then, with {@link #stepEvents}, the {@link StepEvent}
      * outermost), without the start stage; the stage that binds the message's context, the recorder (null without a store) and
-     * the producers the steps send through.
+     * the producers the steps send through. A flow with ways has one step stage: its steps composed ({@link Ways#compose}).
      */
-    private record Built(FlowDefinition flow, Stage context, List<Stage> steps, Recorder recorder, Producers producers) {
+    record Built(FlowDefinition flow, Stage context, List<Stage> steps, Recorder recorder, Producers producers) {
         /** The flow's pipeline: the context's binding, the ingress snapshot ({@code withIngress}, when recording), then the steps. */
         Pipeline pipeline(boolean withIngress) {
             List<Stage> stages = new ArrayList<>(steps.size() + 2);
@@ -582,7 +596,7 @@ public final class FlowBuilder {
      * {@link Parking} when {@code parking} is true (for {@link #build}, not for a worker). A build that throws, with any
      * exception, closes every producer it created before the exception leaves.
      */
-    private Built built(FlowDefinition flow, Path baseDir, BooleanSupplier fence, boolean parking) {
+    Built built(FlowDefinition flow, Path baseDir, BooleanSupplier fence, boolean parking) {
         Objects.requireNonNull(flow, "flow");
         Map<String, String> versions = versionsOf(flow);
         boolean parks = parking && "at-least-once".equals(flow.deliveryMode());
@@ -596,6 +610,10 @@ public final class FlowBuilder {
         int lastIndex = flow.steps().size();
         long treeLimit = runtime.blobs().treeLimit();
         boolean splitBefore = false;
+        Ways shape = flow.ways().isEmpty() ? null : new Ways(flow);   // null: a flow without ways, its steps one after another
+        Set<Integer> lasts = shape == null ? Set.of() : shape.lasts();
+        BodyKind[] kinds = new BodyKind[lastIndex + 1];
+        Map<Integer, Router> routers = new HashMap<>();
         List<Producer> opened = new ArrayList<>();
         boolean done = false;
         try {
@@ -607,14 +625,13 @@ public final class FlowBuilder {
                     case "route", "filter", "extractKey", "validate" -> language(step).bodyKind();
                     default -> factoryFor(step).bodyKind();
                 };
-                if (kind == BodyKind.WHOLE && flow.maxBodyBytes() > treeLimit && !splitBefore) {
-                    throw new IllegalStateException(step + " needs the whole body (" + kind + ") but the flow's maxBodyBytes " + flow.maxBodyBytes()
-                            + " exceeds the store's tree limit " + treeLimit + " and no split precedes it (ARCHITECTURE §5)");
-                }
+                kinds[step.index()] = kind;
+                if (shape == null && kind == BodyKind.WHOLE && flow.maxBodyBytes() > treeLimit && !splitBefore) throw wholeBody(flow, step, treeLimit);
                 if (kind == BodyKind.SPLIT_ASSEMBLE) splitBefore = true;
+                List<FlowDefinition.Way> ways = flow.ways().get(step.index());
                 Stage stage = switch (step.type()) {
                     case "to" -> flowSecrets.scrubbing(retrying(step, flow, to(step, flow, forward, opened, fence, flowSecrets.endpoints())));
-                    case "route" -> route(step, resources);
+                    case "route" -> ways == null ? route(step, resources) : router(step, ways, resources, routers);
                     case "filter" -> new Filter(predicate(step, step.requireString("when"), resources));
                     case "extractKey" -> extractKey(step, resources);
                     case "validate" -> validate(step, resources);
@@ -624,10 +641,21 @@ public final class FlowBuilder {
                 };
                 if (step.retryable()) stage = Retry.stage(stage, flow.retry(), runtime.timer());
                 stage = Runs.guard(numbered(stage, step), step);
-                if (recorder != null) stage = recorder.wrap(stage, step, step.index() == lastIndex, RecordingPolicy.from(step.config().get("recording"), flow.recording()),
-                        stepVersions(flow, step));
+                boolean last = shape == null ? step.index() == lastIndex : lasts.contains(step.index());
+                RecordingPolicy policy = RecordingPolicy.from(step.config().get("recording"), flow.recording());
+                if (recorder != null) stage = ways == null ? recorder.wrap(stage, step, last, policy, stepVersions(flow, step))
+                        : recorder.wrap(stage, step, last, policy, stepVersions(flow, step), Router::taken);
                 if (parker != null) stage = parker.wrap(stage, step);
                 stages.add(stepEvents ? StepEvent.marked(stage, flow.id(), step) : stage);   // outermost: a step's CPU time includes its wrappers
+            }
+            if (shape != null) {
+                if (flow.maxBodyBytes() > treeLimit) {
+                    int unsplit = shape.unsplit(i -> kinds[i]);
+                    if (unsplit > 0) throw wholeBody(flow, flow.steps().get(unsplit - 1), treeLimit);
+                }
+                Pipeline body = shape.compose(i -> stages.get(i - 1), routers::get);
+                stages.clear();
+                stages.add((e, rest) -> rest.apply(body.apply(e)));
             }
             done = true;
         } finally {
@@ -635,6 +663,37 @@ public final class FlowBuilder {
             if (!done) Producers.closeAll(flow.id(), opened, flowSecrets);   // the flow does not build: nothing it created is left open
         }
         return new Built(flow, runs.head(flow.timeout()), List.copyOf(stages), recorder, new Producers(flow.id(), opened, flowSecrets));
+    }
+
+    /** The refusal of {@code step}, which needs the whole body of a flow whose bodies may exceed the store's tree limit with no split on its path. */
+    private static IllegalStateException wholeBody(FlowDefinition flow, StepConfig step, long treeLimit) {
+        return new IllegalStateException(step + " needs the whole body (" + BodyKind.WHOLE + ") but the flow's maxBodyBytes " + flow.maxBodyBytes()
+                + " exceeds the store's tree limit " + treeLimit + " and no split precedes it (ARCHITECTURE §5)");
+    }
+
+    /**
+     * {@code route} without {@code prop}: a {@link Router} over {@code ways}, each condition in the router's language; it is added
+     * to {@code routers} under its number, for the composition to give it its ways. A condition the language refuses is
+     * refused naming the router and the way.
+     */
+    private Router router(StepConfig step, List<FlowDefinition.Way> ways, StepResources resources, Map<Integer, Router> routers) {
+        List<Predicate<Envelope>> conditions = new ArrayList<>(ways.size());
+        List<String> paths = new ArrayList<>(ways.size());
+        for (FlowDefinition.Way way : ways) {
+            paths.add(way.path());
+            if (way.when().isEmpty()) continue;   // the otherwise, last
+            try {
+                conditions.add(predicate(step, way.when().get(), resources));
+            } catch (IllegalArgumentException refused) {
+                List<String> chain = new ArrayList<>(way.labels().stream().map(StepConfig.Label::text).toList());
+                chain.set(chain.size() - 1, way.labels().getLast().name().or(way::cut).orElse(FlowDefinition.WHEN));
+                throw new IllegalArgumentException("way '" + String.join(" › ", chain) + "' of " + step + ": its condition '" + way.when().get()
+                        + "' is refused: " + refused.getMessage(), refused);
+            }
+        }
+        Router router = new Router(step, conditions, paths);
+        routers.put(step.index(), router);
+        return router;
     }
 
     /** What a step of {@code flow} is built with; the paths it reads go to the {@link #reads} sink. */

@@ -1,5 +1,5 @@
 {
- "comment": "Cases of the rules of step ids, step names and process calls, run by the node's flow loader and by the flow editor's view, so that the two judge alike. Each case: the steps and processes of a flow, and the problems the editor finds, each at its path in the file. The node refuses a flow with problems at the place of one of them, and loads one without.",
+ "comment": "Cases of the rules of step ids, step names and process calls, run by the node's flow loader and by the flow editor's view, so that the two judge alike. A case whose editor is false is judged by the node only, until the editor knows routes with ways. Each case: the steps and processes of a flow, and the problems the editor finds, each at its path in the file. The node refuses a flow with problems at the place of one of them, and loads one without.",
  "cases": [
   {
    "name": "names need not be unique",
@@ -704,6 +704,649 @@
      "message": "processes run inside each other at most 8 deep, and this call goes deeper: p1 -> p2 -> p3 -> p4 -> p5 -> p6 -> p7 -> p8 -> p9"
     }
    ]
+  },
+  {
+   "name": "a router of ways",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "name": "By currency",
+     "routes": [
+      {
+       "id": "w00001",
+       "name": "Domestic",
+       "when": "/a",
+       "steps": [
+        {
+         "type": "xsd",
+         "id": "a00001",
+         "schema": "flows/a.xsd",
+         "name": "Validate"
+        }
+       ]
+      },
+      {
+       "id": "w00002",
+       "when": "/b",
+       "steps": []
+      }
+     ],
+     "otherwise": {
+      "id": "w00003",
+      "name": "Other",
+      "steps": [
+       {
+        "type": "process",
+        "id": "a00002",
+        "process": "enrich"
+       },
+       {
+        "type": "route",
+        "id": "r00002",
+        "routes": [
+         {
+          "id": "w00004",
+          "when": "/c",
+          "steps": [
+           {
+            "type": "xsd",
+            "id": "a00003",
+            "schema": "flows/a.xsd"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "type": "xsd",
+     "id": "a00004",
+     "schema": "flows/a.xsd"
+    }
+   ],
+   "processes": {
+    "enrich": {
+     "steps": [
+      {
+       "type": "xsd",
+       "id": "a00005",
+       "schema": "flows/a.xsd"
+      }
+     ]
+    }
+   },
+   "problems": [],
+   "editor": false
+  },
+  {
+   "name": "a way id that a step has too",
+   "steps": [
+    {
+     "type": "xsd",
+     "id": "a00001",
+     "schema": "flows/a.xsd"
+    },
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "a00001",
+       "when": "/a",
+       "steps": []
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      1,
+      "routes",
+      0,
+      "id"
+     ],
+     "message": "Another step of the flow has the same id; Edit gives this one a new id"
+    }
+   ],
+   "editor": false
+  },
+  {
+   "name": "a step in a way without an id",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "steps": [
+        {
+         "type": "xsd",
+         "schema": "flows/a.xsd"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "routes",
+      0,
+      "steps",
+      0
+     ],
+     "message": "The step has no id; Edit gives it one"
+    }
+   ],
+   "editor": false
+  },
+  {
+   "name": "a way without an id",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "when": "/a",
+       "steps": []
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "routes",
+      0
+     ],
+     "message": "The way has no id; Edit gives it one"
+    }
+   ],
+   "editor": false
+  },
+  {
+   "name": "a set in a way",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "set": "x",
+       "steps": []
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "routes",
+      0,
+      "set"
+     ],
+     "message": "A way takes no set: a route with ways runs steps, a route with a prop sets it"
+    }
+   ],
+   "editor": false
+  },
+  {
+   "name": "steps in a route with a prop",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "prop": "P",
+     "routes": [
+      {
+       "when": "/a",
+       "set": "x",
+       "steps": []
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "routes",
+      0,
+      "steps"
+     ],
+     "message": "A route with a prop sets it and runs no steps"
+    }
+   ],
+   "editor": false
+  },
+  {
+   "name": "a way as the otherwise of a route with a prop",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "prop": "P",
+     "routes": [
+      {
+       "when": "/a",
+       "set": "x"
+      }
+     ],
+     "otherwise": {
+      "id": "w00001",
+      "steps": []
+     }
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "otherwise"
+     ],
+     "message": "The otherwise of a route with a prop is the value it sets"
+    }
+   ],
+   "editor": false
+  },
+  {
+   "name": "a value as the otherwise of a route with ways",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "steps": []
+      }
+     ],
+     "otherwise": "x"
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "otherwise"
+     ],
+     "message": "The otherwise of a route with ways is a way, with its id and its steps"
+    }
+   ],
+   "editor": false
+  },
+  {
+   "name": "a route with ways that is retryable",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "retryable": true,
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "steps": []
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "retryable"
+     ],
+     "message": "A route with ways is never retried: its decision does not change"
+    }
+   ],
+   "editor": false
+  },
+  {
+   "name": "a route with no way",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": []
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "routes"
+     ],
+     "message": "A route without a prop holds 1 to 64 ways"
+    }
+   ],
+   "editor": false
+  },
+  {
+   "name": "a condition on the otherwise",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "steps": []
+      }
+     ],
+     "otherwise": {
+      "id": "w00002",
+      "when": "/b",
+      "steps": []
+     }
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "otherwise",
+      "when"
+     ],
+     "message": "The otherwise has no condition: it is taken when no way's holds"
+    }
+   ],
+   "editor": false
+  },
+  {
+   "name": "ways 8 deep",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "steps": [
+        {
+         "type": "route",
+         "id": "r00002",
+         "routes": [
+          {
+           "id": "w00002",
+           "when": "/a",
+           "steps": [
+            {
+             "type": "route",
+             "id": "r00003",
+             "routes": [
+              {
+               "id": "w00003",
+               "when": "/a",
+               "steps": [
+                {
+                 "type": "route",
+                 "id": "r00004",
+                 "routes": [
+                  {
+                   "id": "w00004",
+                   "when": "/a",
+                   "steps": [
+                    {
+                     "type": "route",
+                     "id": "r00005",
+                     "routes": [
+                      {
+                       "id": "w00005",
+                       "when": "/a",
+                       "steps": [
+                        {
+                         "type": "route",
+                         "id": "r00006",
+                         "routes": [
+                          {
+                           "id": "w00006",
+                           "when": "/a",
+                           "steps": [
+                            {
+                             "type": "route",
+                             "id": "r00007",
+                             "routes": [
+                              {
+                               "id": "w00007",
+                               "when": "/a",
+                               "steps": [
+                                {
+                                 "type": "route",
+                                 "id": "r00008",
+                                 "routes": [
+                                  {
+                                   "id": "w00008",
+                                   "when": "/a",
+                                   "steps": [
+                                    {
+                                     "type": "xsd",
+                                     "id": "a00001",
+                                     "schema": "flows/a.xsd"
+                                    }
+                                   ]
+                                  }
+                                 ]
+                                }
+                               ]
+                              }
+                             ]
+                            }
+                           ]
+                          }
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "problems": [],
+   "editor": false
+  },
+  {
+   "name": "ways 9 deep",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "steps": [
+        {
+         "type": "route",
+         "id": "r00002",
+         "routes": [
+          {
+           "id": "w00002",
+           "when": "/a",
+           "steps": [
+            {
+             "type": "route",
+             "id": "r00003",
+             "routes": [
+              {
+               "id": "w00003",
+               "when": "/a",
+               "steps": [
+                {
+                 "type": "route",
+                 "id": "r00004",
+                 "routes": [
+                  {
+                   "id": "w00004",
+                   "when": "/a",
+                   "steps": [
+                    {
+                     "type": "route",
+                     "id": "r00005",
+                     "routes": [
+                      {
+                       "id": "w00005",
+                       "when": "/a",
+                       "steps": [
+                        {
+                         "type": "route",
+                         "id": "r00006",
+                         "routes": [
+                          {
+                           "id": "w00006",
+                           "when": "/a",
+                           "steps": [
+                            {
+                             "type": "route",
+                             "id": "r00007",
+                             "routes": [
+                              {
+                               "id": "w00007",
+                               "when": "/a",
+                               "steps": [
+                                {
+                                 "type": "route",
+                                 "id": "r00008",
+                                 "routes": [
+                                  {
+                                   "id": "w00008",
+                                   "when": "/a",
+                                   "steps": [
+                                    {
+                                     "type": "route",
+                                     "id": "r00009",
+                                     "routes": [
+                                      {
+                                       "id": "w00009",
+                                       "when": "/a",
+                                       "steps": [
+                                        {
+                                         "type": "xsd",
+                                         "id": "a00001",
+                                         "schema": "flows/a.xsd"
+                                        }
+                                       ]
+                                      }
+                                     ]
+                                    }
+                                   ]
+                                  }
+                                 ]
+                                }
+                               ]
+                              }
+                             ]
+                            }
+                           ]
+                          }
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "routes",
+      0,
+      "steps",
+      0,
+      "routes",
+      0,
+      "steps",
+      0,
+      "routes",
+      0,
+      "steps",
+      0,
+      "routes",
+      0,
+      "steps",
+      0,
+      "routes",
+      0,
+      "steps",
+      0,
+      "routes",
+      0,
+      "steps",
+      0,
+      "routes",
+      0,
+      "steps",
+      0,
+      "routes",
+      0,
+      "steps",
+      0,
+      "routes",
+      0
+     ],
+     "message": "Calls and ways lie inside each other at most 8 deep, and this way goes deeper"
+    }
+   ],
+   "editor": false
   }
  ]
 }

@@ -436,18 +436,31 @@ describe('view of a file it cannot draw', () => {
   });
 });
 
+const isRoute = (step: unknown): step is { type: 'route'; otherwise?: unknown } =>
+  typeof step === 'object' && step !== null && (step as { type?: unknown }).type === 'route';
+
 describe('the rules of names and processes, shared with the node', () => {
   const file = join(repo, 'platform', 'core', 'src', 'test', 'resources', 'dev', 'rail8', 'core', 'flow', 'flow-rule-cases.json');
   const { cases } = JSON.parse(readFileSync(file, 'utf8')) as {
-    cases: { name: string; steps: unknown[]; processes?: Record<string, unknown>; problems: { path: (string | number)[]; message: string }[] }[];
+    cases: { name: string; steps: unknown[]; processes?: Record<string, unknown>; problems: { path: (string | number)[]; message: string }[]; editor?: false }[];
   };
+  // the cases of routes with ways, which the editor does not judge yet: the node runs them alone
+  const nodeOnly = cases.filter((c) => c.editor === false);
   const context: FlowContext = {
     endpoints: [{ id: 'in', path: 'p/endpoints/in.yaml', scheme: 'http', direction: 'in' }],
     flows: [],
     steps: [{ type: 'xsd', configSchema: { type: 'object', required: ['schema'], properties: { schema: { type: 'string' } } } }],
   };
 
-  it.each(cases)('$name', ({ steps, processes, problems }) => {
+  it('leaves to the node only the cases of routes with ways', () => {
+    // a route without a prop, or one whose routes or otherwise are written as ways
+    const ways = (step: unknown) =>
+      isRoute(step) && (!('prop' in step) || JSON.stringify(step).includes('"steps"') || typeof step.otherwise === 'object');
+    expect(nodeOnly.length).toBeGreaterThan(0);
+    for (const c of nodeOnly) expect(c.steps.some(ways), c.name).toBe(true);
+  });
+
+  it.each(cases.filter((c) => c.editor !== false))('$name', ({ steps, processes, problems }) => {
     const text = stringify({ schemaVersion: 1, kind: 'flow', title: 'Cases', id: 'cases', version: '0.1.0', from: { endpoint: 'in' }, delivery: { mode: 'sync' }, limits: { maxBodyBytes: 1024 }, steps, ...(processes === undefined ? {} : { processes }) });
     const order = (p: { path: readonly (string | number)[] }) => pointer(p.path);
     const found = view(text, context, en).problems.filter((p) => p.warning !== true);

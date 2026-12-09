@@ -193,6 +193,29 @@
         "payload": { "enum": ["keep", "metadata-only"] }
       }
     },
+    "way": {
+      "type": "object",
+      "description": "A way of a router without prop: its id has a step id's form and is unique together with every step id; a way adds no element to the path of the steps in it. A step in a way counts toward the 1024 steps, and the way toward the 8 levels of calls and ways.",
+      "required": ["id", "when", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/stepId" },
+        "name": { "$ref": "#/$defs/step/properties/name" },
+        "when": { "type": "string", "minLength": 1, "description": "The way's condition, in the router's language." },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/step" }, "description": "The way's steps; [] goes straight on." }
+      }
+    },
+    "otherwiseWay": {
+      "type": "object",
+      "description": "The way a router without prop takes when no condition holds; without it such a message fails at the router.",
+      "required": ["id", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/stepId" },
+        "name": { "$ref": "#/$defs/step/properties/name" },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/step" }, "description": "The way's steps; [] goes straight on." }
+      }
+    },
     "step": {
       "type": "object",
       "required": ["type", "id"],
@@ -208,9 +231,14 @@
       "allOf": [
         { "if": { "properties": { "type": { "const": "xslt" } } }, "then": { "required": ["stylesheet"], "properties": { "stylesheet": { "type": "string", "minLength": 1, "description": "Path of the XSLT file from the package root (D-078); an include or import inside it is relative to the including file. Stays inside the package." } } } },
         { "if": { "properties": { "type": { "const": "route" } } },
-          "then": { "required": ["prop", "routes"],
-                    "properties": { "prop": { "$ref": "#/$defs/keyName" }, "otherwise": { "type": "string" },
-                                    "routes": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["when", "set"], "properties": { "when": { "type": "string" }, "set": { "type": "string" } } } } } } },
+          "then": { "if": { "required": ["prop"] },
+                    "then": { "required": ["prop", "routes"],
+                              "properties": { "prop": { "$ref": "#/$defs/keyName" }, "otherwise": { "type": "string" },
+                                              "routes": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["when", "set"], "not": { "required": ["steps"] }, "properties": { "when": { "type": "string" }, "set": { "type": "string" } } } } } },
+                    "else": { "required": ["routes"], "not": { "required": ["retryable"] },
+                              "properties": { "routes": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "$ref": "#/$defs/way" },
+                                                          "description": "Without prop, the router's ways: tried in file order, the first whose when holds is taken; its steps run, then the step after the router." },
+                                              "otherwise": { "$ref": "#/$defs/otherwiseWay" } } } } },
         { "if": { "properties": { "type": { "const": "extractKey" } } }, "then": { "required": ["key", "xpath"], "properties": { "key": { "$ref": "#/$defs/keyName" }, "xpath": { "type": "string" } } } },
         { "if": { "properties": { "type": { "const": "validate" } } }, "then": { "required": ["required"], "properties": { "required": { "type": "string" } } } },
         { "if": { "properties": { "type": { "const": "xsd" } } }, "then": { "required": ["schema"], "properties": { "schema": { "type": "string", "minLength": 1, "description": "Path of the XSD file from the package root (D-078); an include or import inside it is relative to the including file. Stays inside the package." } } } },

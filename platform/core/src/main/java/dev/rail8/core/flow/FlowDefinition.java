@@ -10,6 +10,7 @@ import dev.rail8.core.record.RecordingPolicy;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,6 +19,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * A flow file as core sees it: a plain map in (the YAML as {@code rail8-schemas} parsed and validated it), a typed definition
@@ -43,6 +45,16 @@ import java.util.Set;
  * deep, and a flow runs at most {@link #MAX_STEPS} steps. The key of an {@code extractKey}, the prop of a {@code route}, the
  * {@code byProp} of a {@code to} and {@code partitionBy} may not start with {@link Envelope#RESERVED_PREFIX}, the platform's own.
  *
+ * <p>A {@code route} with {@code prop} sets it ({@code routes} of {@code when} and {@code set}, an {@code otherwise} value). A
+ * {@code route} without {@code prop} is a router with branches: {@code routes} holds 1 to {@link #MAX_WAYS} ways, each
+ * {@code {id, name?, when, steps}}, and an optional {@code otherwise} way {@code {id, name?, steps}}; it takes no
+ * {@code retryable}, and a {@code set} in a way, {@code steps} in a route with {@code prop} or an {@code otherwise} of the other
+ * form is refused. A way's id has a step id's form and is unique together with every step id; a way counts toward
+ * {@link #MAX_NESTING} as a call does, and its steps toward {@link #MAX_STEPS}. {@code steps} stays one list, numbered depth
+ * first: the router, the steps of each way in order, the {@code otherwise}'s, then the step after the router. A step in a way
+ * keeps its own path, and its labels hold the way's ({@value #WHEN} or {@value #OTHERWISE}) between the router's and its own;
+ * the router's config holds no ways. {@link #ways()} gives each router's ways, by the router's number.
+ *
  * <p>A flow of {@code schemaVersion: 1} names endpoint files: {@code fromEndpoint} is its {@code from.endpoint}, and a
  * {@code to} names {@code endpoint}, or {@code byProp} and {@code endpoints}. One of {@code schemaVersion: 2} names systems'
  * connections: its {@code sender} is present ({@link AdapterUse}), {@code fromEndpoint} is {@code <id>/from}, a name no endpoint
@@ -56,7 +68,44 @@ import java.util.Set;
 public record FlowDefinition(String id, String version, String fromEndpoint, String deliveryMode, Duration saveTimeout, Duration timeout,
                              long maxBodyBytes, Optional<Long> maxInFlight, Optional<Long> maxInFlightBytes, Optional<String> partitionBy,
                              List<String> forwardHeaders, RetryPolicy retry, Optional<RetryPolicy> retries, RecordingPolicy recording,
-                             List<StepConfig> steps, Optional<AdapterUse> sender) {
+                             List<StepConfig> steps, Optional<AdapterUse> sender, Map<Integer, List<Way>> ways) {
+
+    /**
+     * One way of a router with branches, as the run takes it.
+     *
+     * @param router the router's number
+     * @param path the ids from the outermost call of a local process to the way, joined by {@code /}: the path of the router's
+     *             row when the message takes this way
+     * @param labels the chain for people: the calls, the router, then the way, whose label has the way's name, if any, and the
+     *               type {@value #WHEN} or {@value #OTHERWISE}
+     * @param when the way's condition; empty for the {@code otherwise}
+     * @param first the number of the way's first step; for an empty way, the number its first step would have
+     * @param end the number after the way's last step: its steps are {@code first} to {@code end - 1}
+     */
+    public record Way(int router, String path, List<StepConfig.Label> labels, Optional<String> when, int first, int end) {
+
+        public Way {
+            Objects.requireNonNull(path, "path");
+            labels = List.copyOf(labels);
+            Objects.requireNonNull(when, "when");
+            if (end < first || first <= router) throw new IllegalArgumentException("a way's steps follow its router: " + router + ", " + first + ".." + end);
+        }
+
+        /** The condition cut to {@value Names#MAX_NAME} code points, what people read for a way without a name; empty for a named way and the otherwise. */
+        public Optional<String> cut() {
+            if (labels.getLast().name().isPresent()) return Optional.empty();
+            return when.map(w -> w.codePointCount(0, w.length()) <= Names.MAX_NAME ? w : w.substring(0, w.offsetByCodePoints(0, Names.MAX_NAME)));
+        }
+    }
+
+    /** The type in the label of a way that has a condition. */
+    public static final String WHEN = "when";
+
+    /** The type in the label of a router's {@code otherwise} way. */
+    public static final String OTHERWISE = "otherwise";
+
+    /** The most ways a router has, its {@code otherwise} counted. */
+    public static final int MAX_WAYS = 64;
 
     /** Keys of a step entry that are the step's shape, not its configuration. */
     private static final Set<String> STRUCTURAL = Set.of("type", "id", "name", "retryable");
@@ -125,6 +174,24 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         steps = List.copyOf(steps);
         if (steps.isEmpty()) throw new IllegalArgumentException("steps must name at least one step");
         Objects.requireNonNull(sender, "sender");
+        Map<Integer, List<Way>> routers = new LinkedHashMap<>();
+        for (Map.Entry<Integer, List<Way>> e : new TreeMap<>(ways).entrySet()) {
+            int router = e.getKey();
+            if (router < 1 || router > steps.size() || !"route".equals(steps.get(router - 1).type()) || e.getValue().isEmpty()) {
+                throw new IllegalArgumentException("ways of step " + router + ", which is no route of this flow or has none");
+            }
+            routers.put(router, List.copyOf(e.getValue()));
+        }
+        ways = Collections.unmodifiableMap(routers);
+    }
+
+    /** A definition without routers with branches. */
+    public FlowDefinition(String id, String version, String fromEndpoint, String deliveryMode, Duration saveTimeout, Duration timeout,
+                          long maxBodyBytes, Optional<Long> maxInFlight, Optional<Long> maxInFlightBytes, Optional<String> partitionBy,
+                          List<String> forwardHeaders, RetryPolicy retry, Optional<RetryPolicy> retries, RecordingPolicy recording,
+                          List<StepConfig> steps, Optional<AdapterUse> sender) {
+        this(id, version, fromEndpoint, deliveryMode, saveTimeout, timeout, maxBodyBytes, maxInFlight, maxInFlightBytes, partitionBy,
+                forwardHeaders, retry, retries, recording, steps, sender, Map.of());
     }
 
     /** A definition of {@code schemaVersion: 1}: its sender and its send steps name endpoint files. */
@@ -157,7 +224,8 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
             throw new IllegalArgumentException("schemaVersion must be 1 or 2, was " + version);
         }
         String id = string(doc, "id");
-        List<StepConfig> steps = steps(doc.get("steps"), doc.get("processes"));
+        Map<Integer, List<Way>> ways = new LinkedHashMap<>();
+        List<StepConfig> steps = steps(doc.get("steps"), doc.get("processes"), ways);
         steps.forEach(FlowDefinition::retryOnSendOnly);
         if (named) steps.forEach(FlowDefinition::sendStep);
         return new FlowDefinition(
@@ -168,7 +236,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
                 number(limits, "limits.maxInFlight", "maxInFlight"), number(limits, "limits.maxInFlightBytes", "maxInFlightBytes"),
                 Optional.ofNullable(doc.get("partitionBy")).map(Object::toString).map(p -> notReserved("partitionBy", p)),
                 strings(doc.get("forwardHeaders")), retry(doc.get("retry")), retries(delivery.get("retries")), RecordingPolicy.from(doc.get("recording"), RecordingPolicy.DEFAULT), steps,
-                named ? Optional.of(sender(from)) : Optional.empty());
+                named ? Optional.of(sender(from)) : Optional.empty(), ways);
     }
 
     /** The keys a sender of {@code schemaVersion: 2} takes. */
@@ -370,30 +438,45 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
 
     /**
      * The run's steps: those of {@code stepsNode} (the flow's {@code steps}) with each {@code process} step replaced by the steps
-     * of the process it names in {@code processesNode} (the flow's {@code processes}, may be null), numbered 1.. in run order, each
-     * with its path and labels from the outermost call. The ids of all the lists are unique together: of two entries with one id,
-     * the later is refused, the flow's own steps read first and then each process's in turn. Every process is checked, called or not; a process that calls itself, directly or through
-     * others, is refused, and so are processes nested more than {@link #MAX_NESTING} deep and a run of more than
-     * {@link #MAX_STEPS} steps, at the call or step that would pass the cap.
+     * of the process it names in {@code processesNode} (the flow's {@code processes}, may be null) and each router with branches
+     * followed by the steps of its ways in turn, numbered 1.. depth first in file order, each with its path and labels from the
+     * outermost call; each router's ways go to {@code ways} under its number. The ids of all the lists and of the ways are unique
+     * together: of two entries with one id, the later is refused, the flow's own steps read first and then each process's in
+     * turn. Every process is checked, called or not; a process that calls itself, directly or through others, is refused, and
+     * so are a step inside more than {@link #MAX_NESTING} calls and ways and a run of more than {@link #MAX_STEPS} steps, at the
+     * call, way or step that would pass the cap.
      */
-    private static List<StepConfig> steps(Object stepsNode, Object processesNode) {
+    private static List<StepConfig> steps(Object stepsNode, Object processesNode, Map<Integer, List<Way>> ways) {
         Map<String, Object> declared = processesNode == null ? Map.of() : declared(processesNode);
         Map<String, List<Written>> processes = new LinkedHashMap<>();
         Map<String, String> ids = new HashMap<>();   // each id to the entry that has it, by place and label
-        List<Written> flow = written(stepsNode, "steps", declared.keySet(), ids);
-        declared.forEach((name, steps) -> processes.put(name, written(steps, "processes." + name + ".steps", declared.keySet(), ids)));
+        List<Written> flow = written(stepsNode, "steps", false, declared.keySet(), ids);
+        declared.forEach((name, steps) -> processes.put(name, written(steps, "processes." + name + ".steps", false, declared.keySet(), ids)));
         Map<String, Integer> heights = new HashMap<>();
-        nesting(flow, processes, new ArrayList<>(), heights);
+        nesting(flow, processes, new ArrayList<>(), 0, heights);
         processes.forEach((name, steps) -> {
-            if (!heights.containsKey(name)) heights.put(name, 1 + nesting(steps, processes, new ArrayList<>(List.of(name)), heights));
+            if (!heights.containsKey(name)) heights.put(name, 1 + nesting(steps, processes, new ArrayList<>(List.of(name)), 1, heights));
         });
         List<StepConfig> run = new ArrayList<>();
-        expand(flow, "", List.of(), processes, run);
+        expand(flow, "", List.of(), processes, run, ways);
         return run;
     }
 
-    /** A step entry as written at {@code path}, with its id and label: a step, or a call of the process {@code process} (null for a step). */
-    private record Written(String path, String type, String id, StepConfig.Label label, boolean retryable, Map<String, Object> config, String process) { }
+    /**
+     * A step entry as written at {@code path}, with its id and label: a step, or a call of the process {@code process} (null for a
+     * step); {@code ways} are a router's with branches, null for any other entry.
+     */
+    private record Written(String path, String type, String id, StepConfig.Label label, boolean retryable, Map<String, Object> config, String process,
+                           List<WrittenWay> ways) { }
+
+    /** A way as written at {@code path}: its id, its label, its condition (empty for the {@code otherwise}) and its steps. */
+    private record WrittenWay(String path, String id, StepConfig.Label label, Optional<String> when, List<Written> steps) { }
+
+    /** The keys of a way with a condition. */
+    private static final Set<String> WAY = Set.of("id", "name", "when", "steps");
+
+    /** The keys of a router's {@code otherwise} way. */
+    private static final Set<String> OTHERWISE_WAY = Set.of("id", "name", "steps");
 
     /** {@code processes}: each process's name to its {@code steps} as written (null when it has none). */
     private static Map<String, Object> declared(Object node) {
@@ -409,13 +492,16 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
 
     /**
      * The entries of the step list {@code node} at {@code path}, each with its id and its label: its {@code name}, if any, its type,
-     * and for a call the process it calls. Each id is checked and recorded in {@code ids}, the file's, against its entry; an id
-     * that is there already is refused naming both entries. A {@code process} step takes only {@code type}, {@code id},
-     * {@code name} and {@code process}, which must be one of {@code processes}. The key or prop a step names may not start with
-     * {@link Envelope#RESERVED_PREFIX}.
+     * and for a call the process it calls. The list may be empty only when {@code mayBeEmpty}, as a way's is. Each id is checked
+     * and recorded in {@code ids}, the file's, against its entry; an id that is there already is refused naming both entries. A
+     * {@code process} step takes only {@code type}, {@code id}, {@code name} and {@code process}, which must be one of
+     * {@code processes}. A {@code route} with {@code prop} sets the prop, as before; one without holds ways ({@link #ways}). The
+     * key or prop a step names may not start with {@link Envelope#RESERVED_PREFIX}.
      */
-    private static List<Written> written(Object node, String path, Set<String> processes, Map<String, String> ids) {
-        if (!(node instanceof List<?> list) || list.isEmpty()) throw new IllegalArgumentException(path + " must be a non-empty list");
+    private static List<Written> written(Object node, String path, boolean mayBeEmpty, Set<String> processes, Map<String, String> ids) {
+        if (!(node instanceof List<?> list) || list.isEmpty() && !mayBeEmpty) {
+            throw new IllegalArgumentException(path + " must be a " + (mayBeEmpty ? "" : "non-empty ") + "list");
+        }
         List<Written> entries = new ArrayList<>(list.size());
         for (int i = 0; i < list.size(); i++) {
             String at = path + "[" + i + "]";
@@ -434,7 +520,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
             StepConfig.Label label = new StepConfig.Label(name(m, at), type, Optional.ofNullable(process));
             String id = id(m, at, label, ids);
             if (process != null) {
-                entries.add(new Written(at, type, id, label, false, Map.of(), process));
+                entries.add(new Written(at, type, id, label, false, Map.of(), process, null));
                 continue;
             }
             Map<String, Object> config = new LinkedHashMap<>();
@@ -444,11 +530,78 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
             }
             String option = NAMES_A_KEY_OR_PROP.get(type);
             if (option != null && config.get(option) instanceof String keyOrProp) notReserved(at + "." + option, keyOrProp);
-            entries.add(new Written(at, type, id, label, Boolean.TRUE.equals(m.get("retryable")), config, null));
+            List<WrittenWay> ways = null;
+            if ("route".equals(type) && m.get("prop") == null) {
+                ways = ways(m, at, label, processes, ids);
+                config.remove("routes");
+                config.remove("otherwise");
+            } else if ("route".equals(type)) {
+                propRoute(m, at);
+            }
+            entries.add(new Written(at, type, id, label, Boolean.TRUE.equals(m.get("retryable")), config, null, ways));
         }
         return entries;
     }
 
+    /** The route with {@code prop} {@code m} at {@code at} when it holds no way; else refused: ways belong to a route without {@code prop}. */
+    private static void propRoute(Map<?, ?> m, String at) {
+        if (m.get("routes") instanceof List<?> routes) {
+            for (int i = 0; i < routes.size(); i++) {
+                if (routes.get(i) instanceof Map<?, ?> r && r.containsKey("steps")) {
+                    throw new IllegalArgumentException(at + ".routes[" + i + "].steps: a route with prop sets the prop; steps belong to a way of a route without prop");
+                }
+            }
+        }
+        if (m.get("otherwise") instanceof Map<?, ?>) {
+            throw new IllegalArgumentException(at + ".otherwise: a route with prop names the value its otherwise sets; a way belongs to a route without prop");
+        }
+    }
+
+    /**
+     * The ways of the router with branches {@code m} at {@code at}, labelled {@code router}: 1 to {@value #MAX_WAYS} in its
+     * {@code routes}, each with its id, optional name, {@code when} and {@code steps} (which may be empty), and an optional
+     * {@code otherwise} way without {@code when}. A way's id is a step id, unique in the file with every other. Refused: such a
+     * router marked {@code retryable}, a way with {@code set} or any other key, and an {@code otherwise} that is no way.
+     */
+    private static List<WrittenWay> ways(Map<?, ?> m, String at, StepConfig.Label router, Set<String> processes, Map<String, String> ids) {
+        if (m.containsKey("retryable")) {
+            throw new IllegalArgumentException(at + ".retryable ('" + router.text() + "'): a route without prop is never retried, since it decides the same each time;"
+                    + " remove retryable");
+        }
+        if (!(m.get("routes") instanceof List<?> routes) || routes.isEmpty() || routes.size() > MAX_WAYS) {
+            throw new IllegalArgumentException(at + ".routes ('" + router.text() + "'): a route without 'prop' holds 1 to " + MAX_WAYS
+                    + " ways in its routes, each with its when and its steps");
+        }
+        List<WrittenWay> ways = new ArrayList<>(routes.size() + 1);
+        for (int i = 0; i < routes.size(); i++) ways.add(way(routes.get(i), at + ".routes[" + i + "]", true, router, processes, ids));
+        Object otherwise = m.get("otherwise");
+        if (otherwise != null) {
+            if (!(otherwise instanceof Map<?, ?>)) {
+                throw new IllegalArgumentException(at + ".otherwise ('" + router.text() + "'): a route without prop takes a way as its otherwise, with its id and its steps");
+            }
+            ways.add(way(otherwise, at + ".otherwise", false, router, processes, ids));
+        }
+        return ways;
+    }
+
+    /** The way {@code node} at {@code at} of {@code router}: one with a condition when {@code conditioned}, else its {@code otherwise}. */
+    private static WrittenWay way(Object node, String at, boolean conditioned, StepConfig.Label router, Set<String> processes, Map<String, String> ids) {
+        if (!(node instanceof Map<?, ?> w)) throw new IllegalArgumentException(at + " ('" + router.text() + "') must be a way: an object with its id and its steps");
+        for (Object k : w.keySet()) {
+            String key = String.valueOf(k);
+            if ("set".equals(key)) throw new IllegalArgumentException(at + ".set ('" + router.text() + "'): a way holds steps; set belongs to a route with prop");
+            if (!conditioned && WHEN.equals(key)) {
+                throw new IllegalArgumentException(at + ".when ('" + router.text() + "'): the otherwise has no condition; it is taken when no way's condition holds");
+            }
+            if (!(conditioned ? WAY : OTHERWISE_WAY).contains(key)) {
+                throw new IllegalArgumentException(at + "." + key + " ('" + router.text() + "'): a way takes only " + (conditioned ? "id, name, when" : "id, name") + " and steps");
+            }
+        }
+        StepConfig.Label label = new StepConfig.Label(name(w, at), conditioned ? WHEN : OTHERWISE, Optional.empty());
+        String id = id(w, at, label, ids);
+        Optional<String> when = conditioned ? Optional.of(string(w, at + ".when", WHEN)) : Optional.empty();
+        return new WrittenWay(at, id, label, when, written(w.get("steps"), at + ".steps", true, processes, ids));
+    }
     /**
      * The {@code name} of the entry {@code m} at {@code at}, empty when it has none. A name is text under the flow title's rule:
      * 1 to {@value Names#MAX_NAME} characters, no space at either end, no control or format character; any other is refused.
@@ -497,14 +650,25 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
     }
 
     /**
-     * The most processes that a call among {@code entries} runs inside each other, the called one counted; 0 when none calls one.
-     * {@code calling} is the chain of processes that led to {@code entries}; {@code heights} holds that number for each process
-     * already followed to its end, so each is followed once. Refuses a call of a process on {@code calling}, naming the cycle, and
-     * a call that nests processes more than {@link #MAX_NESTING} deep, naming the chain.
+     * The most lists that a call or a way among {@code entries} adds around a step, the called process and the way counted; 0
+     * when there is none. {@code entries} lie inside {@code depth} lists; {@code calling} is the chain of processes that led to
+     * them; {@code heights} holds that number for each process already followed to its end, so each is followed once. Refuses a
+     * call of a process on {@code calling}, naming the cycle, and a call or way that puts a step inside more than
+     * {@link #MAX_NESTING} lists, naming the chain or the way.
      */
-    private static int nesting(List<Written> entries, Map<String, List<Written>> processes, List<String> calling, Map<String, Integer> heights) {
+    private static int nesting(List<Written> entries, Map<String, List<Written>> processes, List<String> calling, int depth, Map<String, Integer> heights) {
         int most = 0;
         for (Written w : entries) {
+            if (w.ways() != null) {
+                for (WrittenWay way : w.ways()) {
+                    if (depth == MAX_NESTING) {
+                        throw new IllegalArgumentException(way.path() + " ('" + w.label().text() + "'): calls and ways lie inside each other at most "
+                                + MAX_NESTING + " deep, and this way goes deeper");
+                    }
+                    most = Math.max(most, 1 + nesting(way.steps(), processes, calling, depth + 1, heights));
+                }
+                continue;
+            }
             if (w.process() == null) continue;
             Integer height = heights.get(w.process());
             if (height == null) {
@@ -513,19 +677,19 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
                     throw new IllegalArgumentException(w.path() + ".process: process '" + w.process() + "' calls itself: "
                             + String.join(" -> ", calling.subList(at, calling.size())) + " -> " + w.process());
                 }
-                if (calling.size() == MAX_NESTING) throw tooDeep(w, calling);
+                if (depth == MAX_NESTING) throw tooDeep(w, calling);
                 calling.add(w.process());
-                height = 1 + nesting(processes.get(w.process()), processes, calling, heights);
+                height = 1 + nesting(processes.get(w.process()), processes, calling, depth + 1, heights);
                 calling.removeLast();
                 heights.put(w.process(), height);
             }
-            if (calling.size() + height > MAX_NESTING) throw tooDeep(w, calling);
+            if (depth + height > MAX_NESTING) throw tooDeep(w, calling);
             most = Math.max(most, height);
         }
         return most;
     }
 
-    /** The refusal of the call {@code w} at the end of {@code calling}, which nests processes more than {@link #MAX_NESTING} deep. */
+    /** The refusal of the call {@code w} at the end of {@code calling}, which nests processes and ways more than {@link #MAX_NESTING} deep. */
     private static IllegalArgumentException tooDeep(Written w, List<String> calling) {
         List<String> chain = new ArrayList<>(calling);
         chain.add(w.process());
@@ -535,15 +699,17 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
 
     /**
      * Adds {@code entries} to {@code run}, each call as its process's steps, each step with the path {@code prefix} (the ids of
-     * the calls that lead to it, each followed by {@code /}) and its own id, and the labels {@code chain} and its own label.
+     * the calls that lead to it, each followed by {@code /}) and its own id, and the labels {@code chain} and its own label; a
+     * router with branches is followed by the steps of each of its ways in turn, each with the router's and the way's labels in
+     * its chain, and its ways go to {@code ways} under its number.
      */
     private static void expand(List<Written> entries, String prefix, List<StepConfig.Label> chain, Map<String, List<Written>> processes,
-                               List<StepConfig> run) {
+                               List<StepConfig> run, Map<Integer, List<Way>> ways) {
         for (Written w : entries) {
             List<StepConfig.Label> labels = new ArrayList<>(chain);
             labels.add(w.label());
             if (w.process() != null) {
-                expand(processes.get(w.process()), prefix + w.id() + "/", labels, processes, run);
+                expand(processes.get(w.process()), prefix + w.id() + "/", labels, processes, run, ways);
                 continue;
             }
             StepConfig step = new StepConfig(run.size() + 1, w.type(), prefix + w.id(), labels, w.retryable(), w.config());
@@ -552,6 +718,16 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
                         + " ('" + step.label() + "') would be one more");
             }
             run.add(step);
+            if (w.ways() == null) continue;
+            List<Way> taken = new ArrayList<>(w.ways().size());
+            for (WrittenWay way : w.ways()) {
+                List<StepConfig.Label> wayLabels = new ArrayList<>(labels);
+                wayLabels.add(way.label());
+                int first = run.size() + 1;
+                expand(way.steps(), prefix, wayLabels, processes, run, ways);
+                taken.add(new Way(step.index(), prefix + way.id(), wayLabels, way.when(), first, run.size() + 1));
+            }
+            ways.put(step.index(), taken);
         }
     }
 
