@@ -477,14 +477,14 @@ The computed math builtins print the engine's own last digits, the same on every
 whatever the exponent and for a base of -1 with an infinite exponent, where Java gives NaN, and
 `pow`, `atan2`, `hypot` and `log1p` pass on the NaN jq-ref passes on, so every sign matches);
 definitions over `StrictMath` for `acosh`, `asinh`, `atanh`, `exp2`, `exp10` and `log2`; Arm's
-optimized-routines for `erf`; FreeBSD's msun, fdlibm's code, for `erfc`; published formulas, or the
-owner's answer on issue #105, for `gamma`, `lgamma`, `lgamma_r`, `tgamma`, `j0`, `j1`, `jn`, `y0`,
-`y1` and `yn`. jq-ref's digits are glibc's on its CPU and change with the CPU's features (F-65).
+optimized-routines for `erf`; FreeBSD's msun, fdlibm's code, for `erfc`, `gamma`, `lgamma`,
+`lgamma_r`, `j0`, `j1`, `jn`, `y0`, `y1` and `yn`, and the BSD libm's code for `tgamma`. jq-ref's
+digits are glibc's on its CPU and change with the CPU's features (F-65).
 Each function's row gives its bound: the largest distance in ulp between jq's digits and the
 engine's over its recorded sample, `math-sample/<name>`, and its edges, `math-computed/<name>-edges`.
 A case whose digits differ pins the row; a case whose digits agree is an ordinary differential case.
-The rows of `gamma`, `lgamma`, `lgamma_r`, `tgamma` and the Bessel functions come with those
-functions.
+`gamma`, `lgamma` and `lgamma_r` differ most near the zeros of lgamma below 0, where glibc computes
+otherwise than fdlibm, and `tgamma` below -170, where its value nears the smallest normal double.
 
 | case | filter | input | jq 1.8.2 | Rail8 jq |
 | --- | --- | --- | --- | --- |
@@ -504,7 +504,13 @@ functions.
 | `math-sample/exp10` (`deviation libm-digits`) | `0.1875\|exp10` | `null` | `1.539926526059492` | `1.5399265260594919`; at most 1 ulp |
 | `math-sample/exp2` (`deviation libm-digits`), `math-computed/exp2-edges` (`deviation libm-digits`) | `0.625\|exp2` | `null` | `1.5422108254079407` | `1.542210825407941`; at most 1 ulp |
 | `math-sample/expm1` (`deviation libm-digits`) | `18.375\|expm1` | `null` | `95534690.37891196` | `95534690.37891197`; at most 1 ulp |
+| `math-sample/gamma` (`deviation libm-digits`) | `-2.75\|gamma` | `null` | `0.004487897535955774` | `0.004487897535955854`; at most 92 ulp |
 | `math-sample/hypot` (`deviation libm-digits`) | `hypot(0.3333333333333333; 0.7142857142857143)` | `null` | `0.7882354932022309` | `0.788235493202231`; at most 1 ulp |
+| `math-sample/j0` (`deviation libm-digits`) | `-2.375\|j0` | `null` | `0.015578373462073285` | `0.015578373462073278`; at most 4 ulp |
+| `math-sample/j1` (`deviation libm-digits`) | `-16.25\|j1` | `null` | `-0.043287237340532074` | `-0.04328723734053209`; at most 2 ulp |
+| `math-sample/jn` (`deviation libm-digits`) | `jn(3; 6)` | `null` | `0.11476838482077528` | `0.1147683848207754`; at most 8 ulp |
+| `math-sample/lgamma` (`deviation libm-digits`) | `-2.75\|lgamma` | `null` | `0.004487897535955774` | `0.004487897535955854`; at most 92 ulp |
+| `math-sample/lgamma_r` (`deviation libm-digits`) | `-2.75\|lgamma_r` | `null` | `[0.004487897535955774,-1]` | `[0.004487897535955854,-1]`; at most 92 ulp |
 | `math-sample/log` (`deviation libm-digits`) | `0.8125\|log` | `null` | `-0.2076393647782445` | `-0.20763936477824452`; at most 1 ulp |
 | `math-sample/log10` (`deviation libm-digits`) | `0.8125\|log10` | `null` | `-0.090176630349088` | `-0.09017663034908802`; at most 1 ulp |
 | `math-sample/log1p` | `0.5\|log1p` | `null` | `0.4054651081081644` | `0.4054651081081644`; at most 0 ulp |
@@ -514,6 +520,10 @@ functions.
 | `math-sample/sinh` (`deviation libm-digits`) | `18.375\|sinh` | `null` | `47767345.68945597` | `47767345.68945598`; at most 1 ulp |
 | `math-sample/tan` (`deviation libm-digits`) | `1.875\|tan` | `null` | `-3.185238919501229` | `-3.1852389195012294`; at most 1 ulp |
 | `math-sample/tanh` | `0.5\|tanh` | `null` | `0.46211715726000974` | `0.46211715726000974`; at most 0 ulp |
+| `math-sample/tgamma` (`deviation libm-digits`) | `-170.5\|tgamma` | `null` | `-3.312739521538607e-308` | `-3.312739521538751e-308`; at most 292 ulp |
+| `math-sample/y0` (`deviation libm-digits`), `math-computed/y0-edges` (`deviation libm-digits`) | `0.875\|y0` | `null` | `-0.016508230225285095` | `-0.01650823022528511`; at most 4 ulp |
+| `math-sample/y1` (`deviation libm-digits`) | `11.375\|y1` | `null` | `0.08635892725888997` | `0.08635892725889001`; at most 3 ulp |
+| `math-sample/yn` (`deviation libm-digits`), `math-computed/yn-edges` (`deviation libm-digits`) | `yn(7; 2.5)` | `null` | `-62.82985596724005` | `-62.82985596724002`; at most 4 ulp |
 | `test:` `LibmBoundTest` | each function above over its sample and its edges | — | glibc's digits | exactly at its row's bound |
 
 Reason: only jq-ref's own build on its own CPU gives jq-ref's digits. `Math`'s digits are not fixed

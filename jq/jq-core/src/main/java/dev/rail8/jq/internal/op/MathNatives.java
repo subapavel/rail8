@@ -49,10 +49,11 @@ import java.util.function.DoubleUnaryOperator;
  * "number required" error, the first argument checked first, before any number is read.
  *
  * <p>The exact functions are {@link Libm}'s and Java's ({@code Math.abs}'s, {@code Math.copySign}'s). The computed
- * ones are {@code StrictMath}'s, {@link Libm}'s definitions over it, {@link Erf}'s and {@link Erfc}'s; their last digits
- * are this engine's own, the same on every platform. Every one declares path NONE, is pure and builds its result
- * afresh; none ticks, and only the read of a non-short view's double charges ({@link Numbers#doubleValue}). The
- * Bessel and gamma families are not here yet.
+ * ones are {@code StrictMath}'s, {@link Libm}'s definitions over it, {@link Erf}'s, {@link Erfc}'s, {@link Bessel}'s,
+ * {@link Lgamma}'s and {@link Tgamma}'s; their last digits are this engine's own, the same on every platform. Every one
+ * declares path NONE, is pure and builds its result afresh; {@code jn} and {@code yn} tick once per 1 024 steps of a
+ * loop that grows with their order, no other one ticks, and only the read of a non-short view's double charges
+ * ({@link Numbers#doubleValue}).
  */
 public final class MathNatives {
   private static final String REQUIRED = "number required";
@@ -124,6 +125,17 @@ public final class MathNatives {
     unary(ops, "log2", Libm::log2);
     unary(ops, "erf", Erf::erf);
     unary(ops, "erfc", Erfc::erfc);
+    // Computed: the Bessel and gamma families, translated from FreeBSD's msun.
+    unary(ops, "j0", Bessel::j0);
+    unary(ops, "j1", Bessel::j1);
+    unary(ops, "y0", Bessel::y0);
+    unary(ops, "y1", Bessel::y1);
+    order(ops, "jn", Bessel::jn);
+    order(ops, "yn", Bessel::yn);
+    unary(ops, "gamma", Lgamma::lgamma);
+    unary(ops, "lgamma", Lgamma::lgamma);
+    pair(ops, "lgamma_r", Lgamma::lgammaR);
+    unary(ops, "tgamma", Tgamma::tgamma);
     return Map.copyOf(ops);
   }
 
@@ -144,6 +156,28 @@ public final class MathNatives {
           return new DoubleNumber(f.applyAsDouble(number(state, x), number(state, y)));
         };
     ops.put(name + "/2", new Operation(name, form, Declared.FRESH));
+  }
+
+  /**
+   * {@code jn(n; x)} and {@code yn(n; x)}: {@code f} of the order {@code n}, converted to C's {@code int} as x86-64
+   * does, and of {@code x}; {@code f} ticks on the run's state.
+   */
+  private static void order(Map<String, Operation> ops, String name, OrderFunction f) {
+    Fn2 form =
+        (state, in, a, b) -> {
+          JqValue n = (JqValue) a;
+          JqValue x = (JqValue) b;
+          required(state, n);
+          required(state, x);
+          return new DoubleNumber(f.apply(state, Libm.toInt(number(state, n)), number(state, x)));
+        };
+    ops.put(name + "/2", new Operation(name, form, Declared.FRESH));
+  }
+
+  /** A Bessel function of an integer order whose loops tick on the run's state. */
+  @FunctionalInterface
+  private interface OrderFunction {
+    double apply(RunState state, int n, double x);
   }
 
   /** LIBM_DA: the two doubles {@code f} gives for the input, as a new array. */
