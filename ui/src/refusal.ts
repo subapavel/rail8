@@ -113,6 +113,7 @@ export const NOT_TRANSLATED: ReadonlySet<string> = new Set([
   'check-node-unreachable', // its text carries the connection's failure
   'deploy-node-unreachable', // its text carries the connection's failure
   'node-refused', // the node's own text, which came without a code
+  'undeploy-stale', // no screen undeploys; the command line shows the node's English
   'clone-cleanup-failed', // its text carries the error of the system
   'new-package-cleanup-failed', // its text carries the error of the system
 ]);

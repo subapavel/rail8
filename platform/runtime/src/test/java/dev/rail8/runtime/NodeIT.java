@@ -1251,7 +1251,7 @@ class NodeIT {
             assertEquals(1, partnerSaw.size(), "fixture: the partner saw the invoice: " + partnerSaw);
             assertEquals(List.of("demo", "lib"), recordedPackages(), "fixture: both are recorded");
 
-            HttpResponse<String> deleted = delete(node.adminPort(), "/admin/packages/demo");
+            HttpResponse<String> deleted = delete(node.adminPort(), "/admin/packages/demo?expect=any");
 
             assertEquals(200, deleted.statusCode(), deleted.body());
             assertEquals(new JsonObject().put("name", "demo").put("version", "0.1.0").put("flowsRemoved", new JsonArray().add("demo/invoice-sync")),
@@ -1270,7 +1270,7 @@ class NodeIT {
                     assertEquals(List.of(), left.toList(), "demo's directories are pruned");
                 }
             }
-            assertEquals(404, delete(node.adminPort(), "/admin/packages/demo").statusCode(), "a second DELETE: no package demo");
+            assertEquals(404, delete(node.adminPort(), "/admin/packages/demo?expect=any").statusCode(), "a second DELETE: no package demo");
 
             closeNode(node);
             node = null;

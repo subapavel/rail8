@@ -28,6 +28,7 @@ const F: Fixture = {
   token: 'token-1',
   ceiling: 90,
   message: 'm-1',
+  package: 'orders',
   secret: 'erp.token',
   party: 'Acme',
   system: 'acme/erp',
@@ -100,13 +101,15 @@ function recorder(): { sent: Sent[]; send: typeof fetch } {
 }
 
 describe('the operations of the screens the UI server shows', () => {
-  it('each have their row, and every row is an operation of a screen', () => {
+  const screens = OPERATIONS.filter((operation) => operation.screen !== false);
+
+  it('each have their row, and every row but those no screen sends is an operation of a screen', () => {
     const operations = Object.entries(apis(fetch)).flatMap(([api, operations]) => Object.keys(operations).map((name) => `${api}.${name}`));
-    expect([...operations, 'overview.git'].sort()).toEqual(OPERATIONS.map((operation) => operation.name).sort());
-    expect(Object.keys(CALLS).sort()).toEqual(OPERATIONS.map((operation) => operation.name).sort());
+    expect([...operations, 'overview.git'].sort()).toEqual(screens.map((operation) => operation.name).sort());
+    expect(Object.keys(CALLS).sort()).toEqual(screens.map((operation) => operation.name).sort());
   });
 
-  it.each(OPERATIONS.map((operation) => [operation.name, operation] as const))('%s sends the request of its row', async (name, operation) => {
+  it.each(screens.map((operation) => [operation.name, operation] as const))('%s sends the request of its row', async (name, operation) => {
     const { sent, send } = recorder();
     await CALLS[name]!(apis(send), F, send).catch(() => undefined);
     expect(sent).toEqual([operation.request(F)]);

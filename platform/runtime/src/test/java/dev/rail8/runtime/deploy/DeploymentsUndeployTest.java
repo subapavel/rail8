@@ -11,6 +11,7 @@ import dev.rail8.runtime.deploy.DeployRefusedException.Kind;
 import dev.rail8.runtime.deploy.DeploymentsDependenciesTest.Committed;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
+import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.steps.validate.XsdValidate;
 import dev.rail8.steps.xslt.SaxonXml;
 import dev.rail8.testkit.FakeRuntime;
@@ -52,9 +53,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 /**
- * Undeploying a package, in any environment. {@code Deployments.undeploy(name)} checks, in order, the name's pattern
- * (BAD_REQUEST), the node's deploy lock (CONFLICT, or STOPPING while closing), closing (STOPPING) and that the package is known
- * (NOT_FOUND "no package '<name>' is deployed"). A package other records pin is undeployed as any other: its dependents keep the
+ * Undeploying a package, in any environment. {@code Deployments.undeploy(name, expect)} checks, in order, the name's pattern and
+ * the expected state's (BAD_REQUEST), the node's deploy lock (CONFLICT, or STOPPING while closing), closing (STOPPING), that the
+ * package is known (NOT_FOUND "no package '<name>' is deployed") and that the pool records the commit it expects, unless it
+ * expects any (STALE). A package other records pin is undeployed as any other: its dependents keep the
  * directories they read and run on. Then, under the lock: the record is deleted — the commit point; a delete that fails is the
  * node's failure (IOException) and changes nothing else — then every flow of the package stops and closes (a stop that fails is a
  * WARNING), the listing drops it, a drain runs what the work queue holds of each at-least-once flow, and its directories are
@@ -160,13 +162,23 @@ class DeploymentsUndeployTest {
             return OnVirtualThread.start(() -> deployments.deploy(c.name(), c.commit(), Deployments.ANY, TestActors.named("test")));
         }
 
+        /** The blind undeploy of {@code name}: it expects any state. */
         UndeployResult undeploy(String name) throws Exception {
-            return OnVirtualThread.call(() -> deployments.undeploy(name, TestActors.named("test")));
+            return undeploy(name, Deployments.ANY);
         }
 
-        /** The undeploy of {@code name}, refused as {@code kind}; its problems are none. */
+        UndeployResult undeploy(String name, String expect) throws Exception {
+            return OnVirtualThread.call(() -> deployments.undeploy(name, expect, TestActors.named("test")));
+        }
+
+        /** The blind undeploy of {@code name}, refused as {@code kind}; its problems are none. */
         DeployRefusedException refused(String name, Kind kind) {
-            DeployRefusedException refused = assertThrows(DeployRefusedException.class, () -> undeploy(name), "the undeploy of '" + name + "' is refused");
+            return refused(name, Deployments.ANY, kind);
+        }
+
+        /** The undeploy of {@code name} expecting {@code expect}, refused as {@code kind}; its problems are none. */
+        DeployRefusedException refused(String name, String expect, Kind kind) {
+            DeployRefusedException refused = assertThrows(DeployRefusedException.class, () -> undeploy(name, expect), "the undeploy of '" + name + "' is refused");
             assertEquals(kind, refused.kind(), "the undeploy of '" + name + "': " + refused.getMessage());
             assertEquals(List.of(), refused.problems(), "an undeploy refusal is an error line only: " + refused.getMessage());
             return refused;
@@ -434,6 +446,74 @@ class DeploymentsUndeployTest {
         assertTrue(prod.doors.door(FLOW).stopped(), "invoice's consumer is stopped: " + prod.doors.door(FLOW).history());
     }
 
+    /**
+     * An undeploy names the state it expects. One that expects another commit than the package's record is STALE: the refusal
+     * names the commit the pool records, as {@code replaces} and among its values, and nothing is deleted or stopped. Expecting the
+     * recorded commit undeploys it.
+     */
+    @Test
+    void anUndeployExpectingAnotherCommitIsStaleAndChangesNothing() throws Exception {
+        Node node = new Node("node-1");
+        Committed common = committed(common("1.2.0", "UBL 1.2.0"));
+        node.deploy(common);
+        Committed first = committed(invoice("1.0.0", common.draft()));
+        node.deploy(first);
+        Committed second = committed(invoice("1.0.1", common.draft()));
+        node.deploy(second);
+
+        DeployRefusedException stale = node.refused("invoice", first.commit(), Kind.STALE);
+
+        assertEquals(RefusalCode.UNDEPLOY_STALE, stale.code());
+        assertEquals("the pool records package 'invoice' at " + second.commit() + ", but this undeploy expects " + first.commit()
+                + "; check again, and undeploy expecting what the pool records", stale.error());
+        assertEquals(Optional.of(second.commit()), stale.replaces(), "the state the pool records");
+        assertEquals(Map.of("package", "invoice", "expect", first.commit(), "records", second.commit()), stale.values());
+        assertEquals(List.of("common", "invoice"), rowNames(), "no record is deleted");
+        assertEquals(List.of("common", "invoice"), node.packageNames(), "invoice stays listed");
+        assertFalse(log.contains("delete invoice"), "no delete was called: " + log);
+        assertFalse(node.doors.door(FLOW).stopped(), "invoice runs on");
+        assertEquals("UBL 1.2.0", node.reply(FLOW), "and serves");
+
+        assertEquals(new UndeployResult("invoice", "1.0.1", List.of(FLOW)), node.undeploy("invoice", second.commit()),
+                "expecting the commit the pool records, it undeploys");
+        assertEquals(List.of("common"), rowNames());
+    }
+
+    /** The audit row of an undeploy records the state it expected: {@code any} for the blind undeploy, else the commit it named. */
+    @Test
+    void theAuditRowRecordsTheStateTheUndeployExpected() throws Exception {
+        Node node = new Node("node-1");
+        Committed common = committed(common("1.2.0", "UBL 1.2.0"));
+        node.deploy(common);
+        node.deploy(invoice("1.0.0", common.draft()));
+
+        node.undeploy("invoice", Deployments.ANY);
+        node.undeploy("common", common.commit());
+
+        assertEquals(List.of("package/invoice any", "package/common " + common.commit()), records.audited().stream()
+                .filter(row -> row.action().equals("undeploy")).map(row -> row.subject() + " " + row.detail().getString("expect")).toList());
+    }
+
+    /**
+     * An expected state that is neither a commit's 40 lower-case hex digits nor {@code any} is 400 before anything is looked up,
+     * {@code none} among them: an undeploy expects a record. Nothing is deleted.
+     */
+    @Test
+    void anExpectedStateOfAnotherFormIsRefused() throws Exception {
+        Node node = new Node("node-1");
+        Committed common = committed(common("1.2.0", "UBL 1.2.0"));
+        node.deploy(common);
+
+        for (String bad : List.of(Deployments.NONE, "ANY", "", "0".repeat(39), "A".repeat(40), common.commit() + " ")) {
+            DeployRefusedException refused = node.refused("common", bad, Kind.BAD_REQUEST);
+            assertEquals("expect is the commit of the package's record as 40 lower-case hex digits, or any, was '" + bad + "'", refused.error());
+            node.refused("ghost", bad, Kind.BAD_REQUEST);
+        }
+
+        assertEquals(List.of("common"), rowNames(), "no record is deleted");
+        assertFalse(log.stream().anyMatch(e -> e.startsWith("delete ")), "no delete was called: " + log);
+    }
+
     /** A name off the package name pattern is 400 before anything is looked up: nothing is deleted, common stays. */
     @Test
     void aBadNameIsRefused() throws Exception {
@@ -502,7 +582,7 @@ class DeploymentsUndeployTest {
         node.deploy(invoice("1.0.0", common));
         Doors.Door door = node.doors.door(FLOW);
         Ledger.Hold hold = records.holdNextDelete();
-        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> node.deployments.undeploy("invoice", TestActors.named("test")));
+        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> node.deployments.undeploy("invoice", Deployments.ANY, TestActors.named("test")));
         if (!hold.reached().await(20, TimeUnit.SECONDS)) fail("fixture: the undeploy did not reach its record delete: " + undeploying.outcome());
 
         assertFalse(door.stopped(), "while the record delete waits, invoice's consumer is not stopped: " + door.history());
@@ -530,7 +610,7 @@ class DeploymentsUndeployTest {
         node.deploy(common);
         node.deploy(invoice("1.0.0", common));
         Doors.Gate stop = node.doors.holdStopOf(FLOW);
-        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> node.deployments.undeploy("invoice", TestActors.named("test")));
+        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> node.deployments.undeploy("invoice", Deployments.ANY, TestActors.named("test")));
         try {
             if (!stop.reached().await(20, TimeUnit.SECONDS)) fail("fixture: the undeploy did not reach invoice's consumer stop: " + undeploying.outcome());
 

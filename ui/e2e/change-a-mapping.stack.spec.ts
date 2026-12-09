@@ -119,7 +119,7 @@ for (const [start, make, how] of [
   ['a working copy from before the greeting folder', olderCopy, ['--expect', 'any']],
 ] as const) {
   test(`@stack the real node, from ${start}: a person greeted, the mapping changed in the studio, committed and deployed, and the change in the reply and in Messages`, async ({ page, request }) => {
-    const undeployed = await request.delete(`${admin}/admin/packages/demo`, { headers: { authorization: `Bearer ${token}` } });
+    const undeployed = await request.delete(`${admin}/admin/packages/demo?expect=any`, { headers: { authorization: `Bearer ${token}` } });
     expect([200, 204, 404], await undeployed.text()).toContain(undeployed.status());
     rmSync(repository, { recursive: true, force: true });
     make();

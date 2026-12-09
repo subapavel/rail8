@@ -2,8 +2,9 @@ import { expect, request, test, type APIRequestContext } from '@playwright/test'
 import { OPERATIONS, type Fixture, type Sent } from './screenOperations';
 import { servedPort } from './stack-workspace';
 
-// Every operation of the screens the UI's server shows, sent through that server outside development to the quickstart's
-// node: a caller allowed its action gets the node's answer, and a caller without it is refused by the node.
+// Every operation of the screens the UI's server shows, and each route it passes that no screen sends yet, sent through
+// that server outside development to the quickstart's node: a caller allowed its action gets the node's answer, and a
+// caller without it is refused by the node.
 const served = `https://localhost:${servedPort}`;
 const admin = process.env.RAIL8_ADMIN_URL ?? 'http://127.0.0.1:8081';
 const token = process.env.RAIL8_ADMIN_TOKEN ?? '';
@@ -34,6 +35,7 @@ const f: Fixture = {
   token: '',
   ceiling: 0,
   message: '00000000000000000000000000',
+  package: `e2e-${run}-absent`,
   secret: `e2e-${run}-operations`,
   party: `E2E ${run} operations`,
   system: `ops${run}`,

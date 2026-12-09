@@ -22,7 +22,7 @@ import java.util.ServiceConfigurationError;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * The {@code rail8} command line: {@code validate}, {@code test}, {@code lock}, {@code migrate}, {@code deploy}, {@code user add}, {@code bootstrap},
+ * The {@code rail8} command line: {@code validate}, {@code test}, {@code lock}, {@code migrate}, {@code deploy}, {@code undeploy}, {@code user add}, {@code bootstrap},
  * {@code key new}, {@code new-adapter} and {@code help},
  * and {@code rail8 <name>}, the command a module of its class path brings ({@link dev.rail8.api.plugin.Command}).
  * Exit codes: 0 done, 1 the package has problems, a flow test failed, or the node refused or could not be reached, 2 a usage
@@ -73,6 +73,10 @@ public final class Cli {
                   or ::1 unless $RAIL8_ADMIN_TLS=off; https:// trusts the system's certificates, or those of the PEM
                   file $RAIL8_ADMIN_CA only; bearer token: $RAIL8_TOKEN, else a shared token in $RAIL8_ADMIN_TOKEN;
                   never a value of the emergency key's form, rail8k_...)
+              undeploy <package> --expect <commit|any> [--admin <url>]
+                  ask the node at <url>/admin/packages/<package> to undeploy the package, over the state --expect
+                  names: the commit the pool records for the package, or any to undeploy whatever it records; another
+                  state is refused (412) and nothing changes (url and bearer token as for deploy)
               config get connection|party|system <key> [--admin <url>]
               config list connection|party|system [--prefix <p>] [--admin <url>]
               config export <dir> [--kind connection|party|system] [--prefix <p>] [--admin <url>]
@@ -141,7 +145,7 @@ public final class Cli {
      * Runs the command {@code args} names, on a virtual thread of its own (the node's deploy code blocks on Vert.x futures), and
      * returns its exit code; never exits the JVM.
      *
-     * @param env     the environment the command reads: deploy, config, user and bootstrap {@code RAIL8_ADMIN}, {@code RAIL8_TOKEN} (deploy, config),
+     * @param env     the environment the command reads: deploy, undeploy, config, user and bootstrap {@code RAIL8_ADMIN}, {@code RAIL8_TOKEN} (deploy, undeploy, config),
      *                {@code RAIL8_ADMIN_TOKEN},
      *                {@code RAIL8_ADMIN_TLS} and {@code RAIL8_ADMIN_CA}, validate and test {@code RAIL8_PLUGINS}; a module's command is
      *                given all of it
@@ -162,6 +166,7 @@ public final class Cli {
                     yield withPlugins(modules, options, env, plugins -> Validate.run(options, plugins, out));
                 }
                 case "deploy" -> Deploy.run(Deploy.arguments(args), env, out, err);
+                case "undeploy" -> Undeploy.run(Undeploy.arguments(args), env, out, err);
                 case "config" -> Config.run(args, env, out, err);
                 case "user" -> Users.user(args, env, out, err);
                 case "bootstrap" -> Bootstrap.run(Bootstrap.arguments(args), env, out, err);

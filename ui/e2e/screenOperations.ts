@@ -1,8 +1,9 @@
 /**
  * Every operation of every screen the UI's server shows, as it reaches the node's admin API: the request it sends, the
- * action the node requires of it, and the status the node answers a caller allowed that action. The unit test beside
- * the screens checks that each operation of their APIs has its row here and sends exactly that request; the stack
- * scenario sends each row through the UI's server, once as a caller allowed its action and once as one without it.
+ * action the node requires of it, and the status the node answers a caller allowed that action; and each route the
+ * proxy passes that no screen sends yet. The unit test beside the screens checks that each operation of their APIs has
+ * its row here and sends exactly that request; the stack scenario sends each row through the UI's server, once as a
+ * caller allowed its action and once as one without it.
  */
 
 /**
@@ -24,8 +25,9 @@ export interface Fixture {
   token: string;
   /** The installation's ceiling of a token's days, which `tokens.setCeiling` sets again as it is. */
   ceiling: number;
-  /** A message id the node recorded no message under. */
+  /** A message id the node recorded no message under, and a package the node does not run. */
   message: string;
+  package: string;
   /** The secret the secrets' operations create, overwrite and delete. */
   secret: string;
   /** The name of the party `systems.createPartner` creates. */
@@ -58,6 +60,8 @@ export interface Operation {
   action: string;
   /** What the node answers a caller allowed the action. A 404 is the route's answer for an object the stack does not hold. */
   allowed: number;
+  /** False for a route the proxy passes that no screen sends: no API of a screen has its operation. */
+  screen?: false;
   /** Takes from the allowed caller's answer what a later row needs. */
   keep?: (answer: unknown, f: Fixture) => void;
 }
@@ -155,6 +159,14 @@ export const OPERATIONS: readonly Operation[] = [
   { name: 'secrets.create', request: (f) => post('/admin/secrets', { name: f.secret, kind: 'value', value: 'first' }), action: 'secret.write', allowed: 201 },
   { name: 'secrets.overwrite', request: (f) => post(`/admin/secrets/${f.secret}`, { kind: 'value', value: 'second' }), action: 'secret.write', allowed: 200 },
   { name: 'secrets.remove', request: (f) => ({ method: 'DELETE', path: `/admin/secrets/${f.secret}` }), action: 'secret.delete', allowed: 204 },
+
+  {
+    name: 'packages.undeploy',
+    request: (f) => ({ method: 'DELETE', path: `/admin/packages/${f.package}?expect=any` }),
+    action: 'package.undeploy',
+    allowed: 404,
+    screen: false,
+  },
 ];
 
 function get(path: string): Sent {

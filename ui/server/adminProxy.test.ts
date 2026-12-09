@@ -225,16 +225,19 @@ describe('forward', () => {
     ['DELETE', '/admin/secrets/db?confirm=db', 0],
     ['DELETE', '/admin/secrets/a%2Fb', 0],
     ['DELETE', '/admin/x/../secrets/db', 0],
+    ['DELETE', '/admin/packages/demo?expect=any', 0],
+    ['DELETE', '/admin/packages/demo', 0],
   ] as const)('passes %s %s, a POST with a body of at most the node\'s limit of its route: %i bytes', (method, url, max) => {
     expect(forward(method, url, page, { origins, target })).toMatchObject({ max });
   });
 
   it.each([
-    ['DELETE', '/admin/packages/demo'],
+    ['DELETE', '/admin/packages'],
+    ['DELETE', '/admin/packages/demo/flows'],
     ['DELETE', '/admin/secrets'],
     ['DELETE', '/admin/secrets/a/b'],
     ['DELETE', '/admin/Secrets/db'],
-    ['DELETE', '/admin/secrets/%2E%2E/packages/demo'],
+    ['DELETE', '/admin/secrets/%2E%2E/users/anna'],
     ['PUT', '/admin/secrets/db'],
     ['PATCH', '/admin/users/anna'],
     ['HEAD', '/admin/me'],
@@ -336,7 +339,7 @@ describe('adminProxy', () => {
   it('answers 405 to a method and route its table does not name, and passes DELETE of a secret without a body', async () => {
     const target = await node();
     const base = await proxy(target.url);
-    const refused = await send(base, 'DELETE', '/admin/packages/demo', browser);
+    const refused = await send(base, 'DELETE', '/admin/users/anna', browser);
     expect(refused.status).toBe(405);
     expect(JSON.parse(refused.body)).toEqual({ error: expect.any(String), code: 'method-not-allowed', values: {} });
     expect(target.seen).toHaveLength(0);

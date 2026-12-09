@@ -208,7 +208,7 @@ class DeploymentsSecretStoreTest {
         }
 
         void undeploy(String name) throws Exception {
-            OnVirtualThread.call(() -> deployments.undeploy(name, TestActors.named("test")));
+            OnVirtualThread.call(() -> deployments.undeploy(name, Deployments.ANY, TestActors.named("test")));
         }
 
         /** A message accepted by the consumer of {@code flow}. */

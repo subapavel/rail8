@@ -1286,7 +1286,7 @@ class AdminServerDeployTest {
         assertJson(200, deploy(pkg("store", "1.0.0", Map.of("ping", "sync"))), "fixture");
         assertJson(200, get("/admin/flows/shop%2Forders/cpu"), "fixture: shop/orders is a flow of this node");
 
-        Answer a = delete("/admin/packages/shop");
+        Answer a = delete("/admin/packages/shop?expect=any");
 
         assertJson(200, a, "an undeploy");
         assertEquals(new JsonObject().put("name", "shop").put("version", "1.2.3").put("flowsRemoved", new JsonArray().add("shop/audit").add("shop/orders")),
@@ -1306,7 +1306,7 @@ class AdminServerDeployTest {
         InMemoryDeploymentStore rows = new InMemoryDeploymentStore();
         int at = serve(Optional.of(deployments(tmp.resolve("node-audit"), rows, true)));
         assertJson(200, deploy(at, shop()), "fixture: shop deploys");
-        assertJson(200, delete(at, "/admin/packages/shop", AUTH), "shop undeploys");
+        assertJson(200, delete(at, "/admin/packages/shop?expect=any", AUTH), "shop undeploys");
         assertEquals(List.of("unknown deploy repository/shop", "unknown undeploy package/shop"),
                 rows.audited().stream().map(r -> r.actor() + " " + r.action() + " " + r.subject()).toList(),
                 "the shared token without a declared name acts as unknown");
@@ -1392,24 +1392,54 @@ class AdminServerDeployTest {
         until(() -> versions.get().equals(List.of("shop 2.0.0")), "the node follows the record: shop 2.0.0 runs");
 
         rows.loseDelete = true;
-        Answer third = delete(at, "/admin/packages/shop", AUTH);
+        Answer third = delete(at, "/admin/packages/shop?expect=any", AUTH);
         assertError(500, third, "an undeploy whose reply was lost");
         assertEquals("deploy-record-unknown", third.json().getString("code"), third.body().toString());
         assertEquals("undeploy package/shop unknown", rows.lastAudit(), "the audit row of the undeploy");
         until(() -> versions.get().equals(List.of()), "the node follows the pool: no record, nothing runs");
     }
 
+    /**
+     * DELETE names the state it expects as {@code ?expect=}: without it, with it twice, or with a state of another form ({@code none}
+     * among them), 400 and nothing undeploys; expecting another commit than the record's, 412 {@code {error, code, values, replaces}},
+     * {@code replaces} the commit the pool records, and nothing stops; expecting the record's commit, 200.
+     */
+    @Test
+    void deleteNamesTheStateItExpects() throws Exception {
+        String v1 = repos.commit(shop());
+        assertJson(200, post(port, "", body("shop", v1, "none")), "fixture: v1 deploys expecting none");
+        String v2 = repos.commit(pkg("shop", "1.1.0", Map.of("orders", "sync", "ping", "sync")));
+        assertJson(200, post(port, "", body("shop", v2, v1)), "fixture: v2 deploys expecting v1");
+        List<String> events = doors.events();
+
+        for (String query : List.of("", "?expect=any&expect=any", "?expect=none", "?expect=ANY", "?expect=" + v1.substring(1))) {
+            Answer refused = delete("/admin/packages/shop" + query);
+            assertError(400, refused, "DELETE " + query);
+            assertEquals("bad-request", refused.json().getString("code"), "DELETE " + query);
+        }
+        Answer stale = delete("/admin/packages/shop?expect=" + v1);
+        assertJson(412, stale, "an undeploy expecting v1 where the pool records v2");
+        assertEquals(new JsonObject().put("error", "the pool records package 'shop' at " + v2 + ", but this undeploy expects " + v1
+                        + "; check again, and undeploy expecting what the pool records").put("code", "undeploy-stale")
+                .put("values", new JsonObject().put("package", "shop").put("expect", v1).put("records", v2)).put("replaces", v2), stale.json());
+        assertEquals(events, doors.events(), "no flow stopped");
+        assertEquals(List.of("shop"), names(get("/admin/packages")), "shop runs on");
+
+        assertJson(200, delete("/admin/packages/shop?expect=" + v2), "an undeploy expecting v2");
+        assertEquals(List.of(), names(get("/admin/packages")), "shop is undeployed");
+    }
+
     /** DELETE of a package the node does not have — never deployed, or undeployed already — is 404 {error}. */
     @Test
     void deleteOfAPackageNotDeployedIs404() throws Exception {
-        Answer none = delete("/admin/packages/ghost");
+        Answer none = delete("/admin/packages/ghost?expect=any");
 
         assertError(404, none, "no package ghost");
         assertEquals("no package 'ghost' is deployed", none.json().getString("error"));
 
         assertJson(200, deploy(shop()), "fixture");
-        assertJson(200, delete("/admin/packages/shop"), "fixture: shop undeploys");
-        Answer again = delete("/admin/packages/shop");
+        assertJson(200, delete("/admin/packages/shop?expect=any"), "fixture: shop undeploys");
+        Answer again = delete("/admin/packages/shop?expect=any");
         assertError(404, again, "shop undeployed already");
         assertEquals("no package 'shop' is deployed", again.json().getString("error"));
     }
@@ -1423,7 +1453,7 @@ class AdminServerDeployTest {
         assertJson(200, deploy(mid), "fixture");
         assertJson(200, deploy(pkg("top", "1.0.0", Map.of("orders", "sync")).dependingOn(mid)), "fixture");
 
-        Answer a = delete("/admin/packages/base");
+        Answer a = delete("/admin/packages/base?expect=any");
 
         assertJson(200, a, "base undeploys");
         assertEquals(new JsonObject().put("name", "base").put("version", "1.0.0").put("flowsRemoved", new JsonArray()), a.json());
@@ -1444,7 +1474,7 @@ class AdminServerDeployTest {
             assertTrue(accepted instanceof Ack.Accepted, "fixture: audit accepts: " + accepted);
             doors.partner().awaitSent(1);
 
-            Answer a = delete("/admin/packages/shop");
+            Answer a = delete("/admin/packages/shop?expect=any");
 
             assertJson(200, a, "shop undeploys with audit's item in the work queue");
             assertEquals(List.of(), names(get("/admin/packages")), "shop is no longer listed");
@@ -1459,7 +1489,7 @@ class AdminServerDeployTest {
     void deleteInADeployedEnvironmentIsTaken() throws Exception {
         int prod = serve(Optional.of(deployments("prod")));
 
-        assertError(404, delete(prod, "/admin/packages/shop", AUTH), "NOT_FOUND");
+        assertError(404, delete(prod, "/admin/packages/shop?expect=any", AUTH), "NOT_FOUND");
     }
 
     /** Without the token, or with a wrong one, DELETE is 401 and undeploys nothing; with it, 200. */
@@ -1468,12 +1498,12 @@ class AdminServerDeployTest {
         assertJson(200, deploy(shop()), "fixture");
 
         for (String auth : java.util.Arrays.asList(null, "Bearer wrong", TOKEN)) {
-            assertUnauthenticated(delete(port, "/admin/packages/shop", auth), auth, "DELETE with Authorization " + auth);
+            assertUnauthenticated(delete(port, "/admin/packages/shop?expect=any", auth), auth, "DELETE with Authorization " + auth);
         }
 
         assertEquals(List.of("shop"), names(get("/admin/packages")), "nothing was undeployed without the token");
         assertTrue(!doors.door("shop/orders").stopped(), "shop runs on");
-        assertJson(200, delete("/admin/packages/shop"), "with the token it undeploys");
+        assertJson(200, delete("/admin/packages/shop?expect=any"), "with the token it undeploys");
         assertEquals(List.of(), names(get("/admin/packages")));
     }
 
@@ -1487,14 +1517,14 @@ class AdminServerDeployTest {
 
         assertJson(200, deploy(shop()), "fixture");
         Running running = aDeployHoldingTheLock();
-        assertError(409, delete("/admin/packages/shop"), "CONFLICT: a deploy holds the node's lock");
+        assertError(409, delete("/admin/packages/shop?expect=any"), "CONFLICT: a deploy holds the node's lock");
         running.gate().release();
         assertJson(200, running.answer().await(20, TimeUnit.SECONDS), "fixture: the deploy that held the lock completes");
         assertEquals(List.of("shop", "store"), names(get("/admin/packages")), "shop was not undeployed");
 
         Deployments closed = deployments("dev");
         OnVirtualThread.call(() -> { closed.close(); return null; });
-        assertError(503, delete(serve(Optional.of(closed)), "/admin/packages/shop", AUTH), "STOPPING");
+        assertError(503, delete(serve(Optional.of(closed)), "/admin/packages/shop?expect=any", AUTH), "STOPPING");
 
         InMemoryDeploymentStore rows = new InMemoryDeploymentStore();
         DeploymentStore failingDelete = new DeploymentStore() {
@@ -1520,7 +1550,7 @@ class AdminServerDeployTest {
         OnVirtualThread.call(() -> failing.deploy("solo", solo, Deployments.ANY, TestActors.named("test")));
         int at = serve(Optional.of(failing));
 
-        assertError(500, delete(at, "/admin/packages/solo", AUTH), "a record delete that fails");
+        assertError(500, delete(at, "/admin/packages/solo?expect=any", AUTH), "a record delete that fails");
         assertEquals(List.of("solo"), names(request(at, HttpMethod.GET, "/admin/packages", AUTH, null)), "solo stays listed");
     }
 

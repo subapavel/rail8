@@ -238,7 +238,7 @@ class DeploymentsRecordTest {
 
         deploy(v1);
         assertEquals("ops deploy repository/shop", audited().get(1).substring(0, "ops deploy repository/shop".length()), "fixture: the deploy's row");
-        OnVirtualThread.call(() -> deployments.undeploy("shop", TestActors.named("dev")));
+        OnVirtualThread.call(() -> deployments.undeploy("shop", Deployments.ANY, TestActors.named("dev")));
         assertEquals("dev undeploy package/shop {\"version\":\"1.0.0\",\"repository\":\"shop\",\"commit\":\"" + v1.commit() + "\"}", audited().get(2),
                 "who undeployed, the version, the repository and the commit the package ran");
         assertEquals(3, audited().size(), "one row each");
@@ -310,7 +310,7 @@ class DeploymentsRecordTest {
         assertEquals(Optional.of(c1), checked.replaces(), "the check answers the commit the pool records");
         assertEquals(1, audited().size(), "checks write no audit row");
 
-        OnVirtualThread.call(() -> deployments.undeploy("shop", TestActors.named("dev")));
+        OnVirtualThread.call(() -> deployments.undeploy("shop", Deployments.ANY, TestActors.named("dev")));
         DeployRefusedException refused = refused(c2, checked.replaces().orElseThrow());
 
         assertEquals(Kind.STALE, refused.kind(), refused.getMessage());
@@ -445,7 +445,7 @@ class DeploymentsRecordTest {
         Doors.Door a = doors.door("shop/a");
         Ledger.Hold held = records.holdNextDelete();
         int pending = rt.timer().pending();
-        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> deployments.undeploy("shop", TestActors.named("test")));
+        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> deployments.undeploy("shop", Deployments.ANY, TestActors.named("test")));
         reachedWhile(undeploying, held.reached(), "the undeploy calls the delete of shop's record");
         // the delete is called a moment before its bound is on the node's timer: advanced earlier, the bound would never fall due
         untilWhile(undeploying, () -> rt.timer().pending() > pending, "the delete is bounded on the node's timer");
@@ -589,7 +589,7 @@ class DeploymentsRecordTest {
         int audits = records.audited().size();
         records.loseNextDeleteReply();
         Ledger.Hold held = records.holdNextDelete();
-        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> deployments.undeploy("shop", TestActors.named("test")));
+        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> deployments.undeploy("shop", Deployments.ANY, TestActors.named("test")));
         reachedWhile(undeploying, held.reached(), "the undeploy calls the delete of shop's record");
         // the next task the node arms with the stop deadline is the audit row's bound
         timer.refuseNext(STOP_DEADLINE, "Deployments");
@@ -615,7 +615,7 @@ class DeploymentsRecordTest {
         deploy(shop("1.0.0", "v1"));
         records.loseNextDeleteReply();
         Ledger.Hold held = records.holdNextDelete();
-        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> deployments.undeploy("shop", TestActors.named("test")));
+        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> deployments.undeploy("shop", Deployments.ANY, TestActors.named("test")));
         reachedWhile(undeploying, held.reached(), "the undeploy calls the delete of shop's record");
         // the next two tasks the node arms with the stop deadline are the audit row's bound and the bound of freeing the pool's lock
         timer.refuseNext(STOP_DEADLINE, "Deployments", 2);
@@ -640,7 +640,7 @@ class DeploymentsRecordTest {
         deploy(shop("1.0.0", "v1"));
         records.loseNextDeleteReply();
         Ledger.Hold held = records.holdNextDelete();
-        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> deployments.undeploy("shop", TestActors.named("test")));
+        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> deployments.undeploy("shop", Deployments.ANY, TestActors.named("test")));
         reachedWhile(undeploying, held.reached(), "the undeploy calls the delete of shop's record");
         // the follow the node asks for runs beside the listing's write, so every such task is refused, not a count of them
         timer.refuseNext(STOP_DEADLINE, "Deployments", Integer.MAX_VALUE);
@@ -678,7 +678,7 @@ class DeploymentsRecordTest {
         deployments = deployments(Duration.ZERO);
         deploy(shop("1.0.0", "v1"));
         Ledger.Hold held = records.holdNextDelete();
-        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> deployments.undeploy("shop", TestActors.named("test")));
+        OnVirtualThread.Call<UndeployResult> undeploying = OnVirtualThread.start(() -> deployments.undeploy("shop", Deployments.ANY, TestActors.named("test")));
         reachedWhile(undeploying, held.reached(), "the undeploy calls the delete of shop's record");
         Duration wait = Duration.ofMillis(2);
         untilWhile(undeploying, () -> timer.live().stream().anyMatch(t -> t.owner().equals("Deployments") && t.delay().equals(wait)),

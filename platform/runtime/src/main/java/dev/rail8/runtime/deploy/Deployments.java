@@ -288,11 +288,13 @@ import java.util.stream.Stream;
  * {@link #restarting} gives its failures, its next attempt and the last cause. A fresh consumer starts only once the one before
  * it stopped: a polling one without a bound, any other within the node's stop deadline.
  *
- * <p>{@link #undeploy} blocks too. Its order: a bad name ({@link Kind#BAD_REQUEST}); the node's lock held by a deploy, an undeploy or a restore
+ * <p>{@link #undeploy} blocks too. Its order: a bad name, or an expected state that is neither a commit's 40 lower-case hex digits
+ * nor {@link #ANY} ({@link Kind#BAD_REQUEST}); the node's lock held by a deploy, an undeploy or a restore
  * ({@link Kind#CONFLICT}, or {@link Kind#STOPPING} while closing), or by a tick, waited for as a deploy waits; a closing node
  * ({@link Kind#STOPPING}); the pool's lock, taken and caught up with as a deploy takes it; a package the node does
- * not list ({@link Kind#NOT_FOUND}). Then, under the pool's lock, its record is deleted in one transaction that raises the pool's generation, as a save does, and writes
- * the undeploy's audit row (who undeployed, the package's version, repository and commit): the commit point, waited for as a
+ * not list ({@link Kind#NOT_FOUND}); an expected commit other than the one the pool's lock read for the package, or {@link #NONE}
+ * when it read no record of it ({@link Kind#STALE}, naming what it read; {@link #ANY} compares nothing). Then, under the pool's lock, its record is deleted in one transaction that raises the pool's generation, as a save does, and writes
+ * the undeploy's audit row (who undeployed, the state it expected, the package's version, repository and commit): the commit point, waited for as a
  * save is. A delete known to have deleted nothing is the node's {@link IOException}, and changes nothing else; the node's next
  * tick follows whatever the pool's records hold. A delete whose answer was lost, or that did not answer in time, changes
  * nothing else either and is {@link RefusalCode#DEPLOY_RECORD_UNKNOWN} as a save is, with its own audit row saying
@@ -353,6 +355,8 @@ public final class Deployments {
     /** The state a blind overwrite expects: the deploy replaces whatever the pool records of its package. */
     public static final String ANY = "any";
     private static final Pattern EXPECT = Pattern.compile("[0-9a-f]{40}|none|any");
+    /** The states an undeploy may expect: the commit of the package's record, or {@link #ANY}. */
+    private static final Pattern UNDEPLOY_EXPECT = Pattern.compile("[0-9a-f]{40}|any");
     /** The consumer options the deploy sets on every in endpoint: a package that sets one itself is refused. */
     private static final List<String> RESERVED = List.of("flow", "maxBodyBytes");
 
@@ -1220,8 +1224,8 @@ public final class Deployments {
     }
 
     /**
-     * The commit of the pool's record of package {@code name}, or {@link #NONE} when it records none: for a deploy, as the pool's
-     * lock read it; for a check, from the records it reads, within the stop deadline, with no lock.
+     * The commit of the pool's record of package {@code name}, or {@link #NONE} when it records none: for a deploy or an undeploy,
+     * as the pool's lock read it; for a check, from the records it reads, within the stop deadline, with no lock.
      *
      * @throws IOException a check whose read of the records fails or does not answer in time: the node's failure
      */
@@ -1415,14 +1419,21 @@ public final class Deployments {
     /**
      * Undeploys the package {@code name}; see the class comment for the order. Blocking: on a virtual thread.
      *
+     * @param expect the state the undeploy expects: the commit of the package's record as 40 lower-case hex digits, or {@link #ANY}
+     *               to undeploy whatever the pool records, which the audit row records as it records a commit
      * @param by who undeploys, as the audit row names them
      * @return the package undeployed, the version it was listed with and its flows, by qualified id
      * @throws DeployRefusedException what the admin API answers with its own status
      * @throws IOException the package's record could not be deleted: the node's failure, and nothing else changed
      */
-    public UndeployResult undeploy(String name, Actor by) throws DeployRefusedException, IOException {
+    public UndeployResult undeploy(String name, String expect, Actor by) throws DeployRefusedException, IOException {
+        Objects.requireNonNull(expect, "expect");
         Objects.requireNonNull(by, "by");
         if (!NAME.matcher(name).matches()) throw badName(name);
+        if (!UNDEPLOY_EXPECT.matcher(expect).matches()) {
+            throw refused(Kind.BAD_REQUEST, RefusalCode.BAD_REQUEST,
+                    "expect is the commit of the package's record as 40 lower-case hex digits, or any, was '" + expect + "'", Map.of());
+        }
         lockForChange();   // closing read where the lock decides, as a deploy reads it
         boolean unknown = false;   // the delete's answer was lost: the node follows the pool's record once its locks are free
         try {
@@ -1431,13 +1442,15 @@ public final class Deployments {
                 poolLocked();
                 Deployed listed = deployed.get(name);
                 if (listed == null) throw refused(Kind.NOT_FOUND, RefusalCode.PACKAGE_NOT_DEPLOYED, "no package '" + name + "' is deployed", Map.of("package", name));
+                String records = replaces(name, false);
+                if (!expect.equals(ANY) && !expect.equals(records)) throw staleUndeploy(name, expect, records);
                 String version = listed.pkg().version();
                 List<Flow> running = listed.flows().stream().filter(Flow::runs).toList();
                 if (listed.record() != null) {   // a deploy with no origin wrote none
                     // the commit point: the record is deleted before anything stops; a delete that fails changes nothing else
                     PoolLock pool = poolLock;
                     DeploymentRecord record = listed.record();
-                    JsonObject audited = new JsonObject().put("version", record.version()).put("repository", record.repository()).put("commit", record.commit());
+                    JsonObject audited = new JsonObject().put("expect", expect).put("version", record.version()).put("repository", record.repository()).put("commit", record.commit());
                     Future<Long> deleted = armedFirst(() -> pool.delete(name, by, audited), recordWait(), "the delete of the deploy record did not complete within");
                     deleted.otherwiseEmpty().await();
                     if (deleted.failed() && unknown(deleted.cause())) {   // nothing else changed; the node follows whatever the pool holds
@@ -1461,6 +1474,14 @@ public final class Deployments {
             if (unknown) followNow();
             writeListing();
         }
+    }
+
+    /** The refusal of an undeploy of package {@code name} that expects {@code expect} while the pool records {@code records}. */
+    private static DeployRefusedException staleUndeploy(String name, String expect, String records) {
+        String recorded = records.equals(NONE) ? "the pool records no package '" + name + "'" : "the pool records package '" + name + "' at " + records;
+        return new DeployRefusedException(Kind.STALE, RefusalCode.UNDEPLOY_STALE, recorded + ", but this undeploy expects " + expect
+                + "; check again, and undeploy expecting what the pool records", Map.of("package", name, "expect", expect, "records", records),
+                List.of(), Optional.of(records));
     }
 
     /**

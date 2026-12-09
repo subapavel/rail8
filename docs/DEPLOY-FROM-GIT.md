@@ -261,8 +261,11 @@ names `replaces` too.
 A listener or a node-local address that moves from one package to another takes two deploys: first
 the one that removes it, then the one that adds it.
 
-**Undeploy** stays `DELETE /admin/packages/{name}`. Its audit row, `undeploy` with the subject
-`package/<name>` and the package's version, repository and commit, is written in the transaction that
+**Undeploy** stays `DELETE /admin/packages/{name}`, and names the state it expects as `?expect=`: the commit of the
+package's record, or `any`, the blind undeploy; `none` and a request without it are 400. Another commit, or a package the
+pool records none of, is 412 `undeploy-stale` with `replaces`, the commit the pool records or `none`, and nothing changes.
+`rail8 undeploy <package> --expect <commit|any>` sends it. Its audit row, `undeploy` with the subject
+`package/<name>`, the state it expected and the package's version, repository and commit, is written in the transaction that
 deletes the record: when the row cannot be written, nothing is undeployed. A delete whose outcome is unknown
 answers as a deploy does above, with an audit row of its own. A package whose at-least-once flows hold items is
 undeployed all the same: its items run on the flows' drains ("Retiring" below). Today's refusal of a package another record pins goes: a pin brings
@@ -449,8 +452,8 @@ never replaces another's, or CI's, unseen. The node refuses a deploy, changing n
   A deploy that lands between the two is refused, and the pipeline fails. A pipeline that starts its own fresh installation
   expects `none`, as this repository's CI and `bin/run-adapter` do. The stack of `deploy/compose` keeps its database
   between starts, so its one-shot deploy reads the state first.
-- **Undeploy** takes no expected state yet. Nothing undeploys for an author: the command line has no undeploy, and the UI
-  leaves it out. The expected state comes with the first client that does.
+- **Undeploy** names the state it expects, as a deploy does: the commit the pool records for the package, or `any`.
+  `rail8 undeploy` sends it; the UI leaves undeploy out.
 
 ## Environments
 
@@ -639,7 +642,7 @@ These were decided on the owner's behalf, and stand until the owner says otherwi
   record.
 - The blind switch is `any`, the value of `expect` in the body and of `--expect` on the command line; the first deploy of
   a package expects `none`.
-- An undeploy takes no expected state until a client undeploys for an author.
+- An undeploy names the state it expects: the commit of the package's record, or `any`; it never expects `none`.
 
 ## What each stage builds
 

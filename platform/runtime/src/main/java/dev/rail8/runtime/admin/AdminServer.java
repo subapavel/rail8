@@ -195,9 +195,12 @@ import org.jspecify.annotations.Nullable;
  * {@code state} the connection's in this node's environment: {@code set}, {@code mocked}, {@code stopped} or {@code missing},
  * never a value; parties those of the systems listed, or every one for that caller; sorted as {@code Deployments.systems}
  * says.
- * {@code DELETE /admin/packages/{name}} undeploys on the route's virtual thread: 200 {@code {name, version, flowsRemoved}}
+ * {@code DELETE /admin/packages/{name}?expect=<40 hex>|any} undeploys on the route's virtual thread: {@code expect} is the state
+ * the undeploy expects, the commit of the package's record or {@code any} for whatever the pool records (else 400, as is a request
+ * without it). 200 {@code {name, version, flowsRemoved}}
  * (its flows' qualified ids, sorted), or a refusal by the deploy's status map — 400, 403, 409 (another deploy or undeploy runs on
- * the node, or the work queue holds items of a flow of it), 503 (the node stops; or the
+ * the node, or the work queue holds items of a flow of it), 412 {@code {error, replaces}} (the pool records another commit than
+ * {@code expect}, or none: {@code replaces} is the one it records, or {@code none}), 503 (the node stops; or the
  * node's Postgres pool refused the work queue's question or the record delete: nothing changed, retryable; a refused
  * question only when no other question failed otherwise and no flow holds items — those are 500 and 409) — and 404 for a package the node does not list; a record
  * delete or a queue question that fails otherwise is 500. {@code GET /admin/pool/packages} answers what the pool runs and what each
@@ -2821,13 +2824,18 @@ public final class AdminServer {
     }
 
     /**
-     * {@code DELETE /admin/packages/{name}}: the undeploy's result, or its refusal (the pool's refusal of its queue question or its
-     * record delete included: 503); a record delete or a queue question that fails otherwise throws, a 500.
+     * {@code DELETE /admin/packages/{name}?expect=<state>}: the undeploy's result, or its refusal (the pool's refusal of its queue
+     * question or its record delete included: 503); a record delete or a queue question that fails otherwise throws, a 500. A
+     * request that names no {@code expect}, or names it more than once, is refused (400) before the undeploy is asked.
      */
     private static Reply undeployed(RoutingContext ctx, Caller who, Deployments deployments) throws IOException {
         Actor by = who.acting(Action.PACKAGE_UNDEPLOY, PackageRef.ANY, remote(ctx));
+        List<String> expect = ctx.request().params().getAll("expect");
+        if (expect.size() != 1) {
+            throw new Refused("an undeploy names the state it expects once: ?expect=<the commit of the package's record> or ?expect=any");
+        }
         try {
-            UndeployResult r = deployments.undeploy(ctx.pathParam("name"), by);
+            UndeployResult r = deployments.undeploy(ctx.pathParam("name"), expect.getFirst(), by);
             return Json.of(200, new JsonObject().put("name", r.name()).put("version", r.version()).put("flowsRemoved", new JsonArray(r.flowsRemoved())));
         } catch (DeployRefusedException refused) {
             return refusal(refused);

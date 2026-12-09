@@ -681,7 +681,7 @@ class NodePoolWaitIT {
 
             PgConnection locker = lock("dlq");
             holdTheWorkPool(client, httpPort);
-            HttpResponse<String> undeployed = NodeIT.send(client, "DELETE", node.adminPort(), "/admin/packages/demo", new byte[0], "application/json");
+            HttpResponse<String> undeployed = NodeIT.send(client, "DELETE", node.adminPort(), "/admin/packages/demo?expect=any", new byte[0], "application/json");
             assertEquals(200, undeployed.statusCode(), "the undeploy needs nothing of the work pool: " + undeployed.body());
             assertEquals("demo", new JsonObject(undeployed.body()).getString("name"), "it names the package: " + undeployed.body());
             assertEquals(2, waitingOnALock(WORK), "it answered while the parks still held the work pool");
