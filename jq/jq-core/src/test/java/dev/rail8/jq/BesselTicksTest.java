@@ -42,6 +42,15 @@ class BesselTicksTest {
   }
 
   @Test
+  void jnTicksOncePer1024StepsOfItsContinuedFractionAndItsSum() {
+    // An order above the argument runs the backward recurrence: the continued fraction, its sum and the downward loop
+    // over the orders below. Both filters run the same downward loop; on 1 the fraction takes 1 term and its sum 2
+    // steps, on 9999999 the fraction takes 1 455 terms and its sum 1 456 steps, one tick each.
+    long shortFraction = fewestSteps(BEFORE + "jn(10000000; 1)");
+    assertThat(fewestSteps(BEFORE + "jn(10000000; 9999999)")).as("1 455 and 1 456 steps").isEqualTo(shortFraction + 2);
+  }
+
+  @Test
   void ynTicksOncePer1024StepsOfItsRecurrence() {
     long none = fewestSteps(BEFORE + "yn(2; 2000)");
     assertThat(fewestSteps(BEFORE + "yn(1024; 2000)")).as("1 023 steps").isEqualTo(none);

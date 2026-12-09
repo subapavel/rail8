@@ -571,7 +571,10 @@ final class Bessel {
     return sign > 0 ? b : -b;
   }
 
-  /** One tick on {@code state} at every {@link #STEPS_PER_TICK}th step of a loop, {@code step} counted from 1. */
+  /**
+   * One tick on {@code state} when {@code step} is a multiple of {@link #STEPS_PER_TICK}: a loop that passes each of its
+   * steps' numbers once, counting up or down, ticks once per that many steps.
+   */
   private static void tick(RunState state, int step) {
     if (step % STEPS_PER_TICK == 0) {
       state.tick();
