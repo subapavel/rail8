@@ -81,6 +81,8 @@ class DeploymentsRoundsTest {
     final Ticks ticks = new Ticks();
     final InMemoryMembership membership = new InMemoryMembership(rt.clock());
     final Recorded inputs = new Recorded(new OneNodeInputs(rt.clock()), rt.clock());
+    /** The pool's records over {@link #membership}; a case can hold the next save. */
+    final Ledger records = new Ledger(line -> {}, new InMemoryDeploymentStore(membership));
     Vertx vertx;
     GitRepos repos;
     Deployments deployments;
@@ -169,7 +171,7 @@ class DeploymentsRoundsTest {
         InMemoryWorkQueue queue = new InMemoryWorkQueue(rt.clock());
         Workers workers = new Workers();
         deployments = new Deployments(config, runtime, components, rt.clock(), rt.timer(), List.of(), List.of(), messages, new InMemoryDlq(), queue,
-                () -> 0L, new InMemoryDeploymentStore(membership), new SequentialIntake(messages, queue, workers, "node-1"), inputs,
+                () -> 0L, records, new SequentialIntake(messages, queue, workers, "node-1"), inputs,
                 new Targets(config.targets().defaults(), config.targets().overrides(), rt.timer()), () -> true, workers, WorkSignals.NONE,
                 new InMemoryCache(rt.clock(), InMemoryCache.MAX_ENTRIES, InMemoryCache.MAX_BYTES), 0, env, () -> 0L);
         env.connection("acme/erp/inbox", new ConnectionState.Values("tick", 1, Map.of("url", "rec://inbox"), Optional.empty()))
@@ -179,6 +181,7 @@ class DeploymentsRoundsTest {
     @AfterEach
     void close() throws Exception {
         doors.releaseAll();
+        records.releaseAll();
         OnVirtualThread.call(() -> {
             deployments.close();
             return null;
@@ -202,7 +205,12 @@ class DeploymentsRoundsTest {
 
     /** Moves the fake clock by {@code step} until {@code done}, at most ten steps, each given a moment to settle. */
     void advancedUntil(Duration step, BooleanSupplier done, String what) {
-        for (int i = 0; i < 10 && !done.getAsBoolean(); i++) {
+        advancedUntil(step, 10, done, what);
+    }
+
+    /** Moves the fake clock by {@code step} until {@code done}, at most {@code most} steps, each given a moment to settle. */
+    void advancedUntil(Duration step, int most, BooleanSupplier done, String what) {
+        for (int i = 0; i < most && !done.getAsBoolean(); i++) {
             rt.clock().advance(step);
             long settled = System.nanoTime() + Duration.ofMillis(200).toNanos();
             while (!done.getAsBoolean() && System.nanoTime() < settled) Thread.yield();
@@ -226,6 +234,29 @@ class DeploymentsRoundsTest {
         assertEquals(1, ticks.rounds.get(), "no round before the next slot");
         advancedUntil(Duration.ofSeconds(1), () -> doors.partner().sent().size() == 3, "the round of the next slot");
         assertEquals(2, ticks.rounds.get());
+    }
+
+    /**
+     * While the deploy saves its record the flow is shut and its input's barrier answers barred, also at the asks the clock's
+     * moves bring. Once the record is written the flow opens: its input asks again at once and the node's queue ticks as soon as
+     * it claims, so the first round is granted with the clock moved less than a barrier period since the opening.
+     */
+    @Test
+    void anInputBarredWhileItsFlowIsShutIsGrantedItsFirstRoundSoonAfterTheFlowOpens() throws Exception {
+        Ledger.Hold save = records.holdNextSave();
+        String commit = repos.commit(shop());
+        OnVirtualThread.Call<DeployResult> d = OnVirtualThread.start(() -> deployments.deploy("shop", commit, Deployments.ANY, TestActors.named("test")));
+        DeploymentsRedeployTest.reachedWhile(d, save.reached(), "the deploy saves its record");
+        for (int i = 0; i < 7; i++) {   // the input asks at the first move, and again a period later
+            rt.clock().advance(Duration.ofSeconds(1));
+            long settled = System.nanoTime() + Duration.ofMillis(200).toNanos();
+            while (System.nanoTime() < settled) Thread.yield();
+        }
+        assertEquals(0, inputs.granted.get(), "no round is granted while the flow is shut");
+        save.release();
+        OnVirtualThread.join(d);
+        advancedUntil(Duration.ofSeconds(1), 2, () -> inputs.granted.get() == 1, "the first round is granted within two seconds of the opening, not a barrier period later");
+        Spin.until(() -> ticks.rounds.get() == 1, "and runs");
     }
 
     @Test

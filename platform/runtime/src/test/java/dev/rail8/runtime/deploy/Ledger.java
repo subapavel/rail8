@@ -306,6 +306,11 @@ final class Ledger implements DeploymentStore {
         }
 
         @Override
+        public List<String> paused() {
+            return lock.paused();
+        }
+
+        @Override
         public Future<Void> close() {
             return lock.close();
         }

@@ -61,6 +61,8 @@ class HeldConsumerTest {
     /** What the barrier answers next; every ask counted. */
     final AtomicReference<Future<Optional<Duration>>> barrier = new AtomicReference<>(Future.succeededFuture(Optional.of(Duration.ZERO)));
     final AtomicInteger asked = new AtomicInteger();
+    /** The places a generation told the node's queue it starts claiming. */
+    final List<String> claimed = new CopyOnWriteArrayList<>();
     final List<Inner> built = new CopyOnWriteArrayList<>();
     final List<LogRecord> logged = new CopyOnWriteArrayList<>();
     final Logger logger = Logger.getLogger(HeldConsumer.class.getName());
@@ -103,6 +105,11 @@ class HeldConsumerTest {
         @Override
         public void claimsAgain(String place) {
             throw new AssertionError("a lasting holding runs no round");
+        }
+
+        @Override
+        public void claims(String place) {
+            claimed.add(place);
         }
 
         @Override
@@ -238,6 +245,27 @@ class HeldConsumerTest {
         assertFalse(g.claiming(), "not before the wait passed");
         clock.advance(Duration.ofSeconds(1));
         assertTrue(g.claiming(), "the wait passed: it claims");
+    }
+
+    @Test
+    void aBarredGenerationAsksAgainAtOnceWhenItsFlowOpensWithOneNextAskLeft() {
+        barrier.set(Future.succeededFuture(Optional.empty()));
+        HeldConsumer g = generation();
+        assertTrue(g.start().succeeded());
+        clock.advance(Duration.ZERO);
+        until(() -> asked.get() == 1 && timer.pending() == 1, "asked while its flow is shut: barred, the next ask a period later");
+        g.opened();
+        until(() -> asked.get() == 2 && timer.pending() == 1, "asked again at once, the clock not moved");
+        assertEquals(PERIOD, timer.nextDelay(), "still barred: one next ask, a period later, the earlier one cancelled");
+        barrier.set(Future.succeededFuture(Optional.of(Duration.ZERO)));
+        g.opened();
+        until(() -> asked.get() == 3 && (timer.pending() == 1 || g.claiming()), "asked again; the claim scheduled after its wait");
+        clock.advance(Duration.ZERO);
+        until(g::claiming, "it claims without the clock moving by a period");
+        assertEquals(List.of(PLACE), claimed, "and the node's queue ticks at once");
+        g.opened();
+        clock.advance(PERIOD);
+        assertEquals(3, asked.get(), "claiming, it asks nothing more");
     }
 
     @Test

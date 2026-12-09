@@ -190,6 +190,22 @@ class HoldingsTest {
     }
 
     @Test
+    void aTickAskedForIsSentAtOnceAndGrantsAPlaceClaimedSinceTheLastTick() {
+        members.inputs().put(P, "shop/orders", "r1", Mode.CONNECTION);
+        long a = join("n-a");
+        Runs runs = new Runs();
+        Holdings q = queue("n-a", a, gate, runs);
+        q.start();
+        assertEquals(List.of(List.of()), gate.claims, "the tick at start claims nothing");
+        runs.places.add(new Claim(P, "r1"));
+        q.tickNow();
+        assertEquals(2, gate.claims.size(), "a tick at once, the clock not moved");
+        assertEquals(1, runs.granted.size(), "it grants the place claimed since");
+        clock.advance(PERIOD);
+        assertEquals(3, gate.claims.size(), "the ticks of the period go on");
+    }
+
+    @Test
     void aGrantAnsweredAfterItsBoundIsIgnoredAndReleasedByTheNextTick() {
         members.inputs().put(P, "shop/orders", "r1", Mode.CONNECTION);
         long a = join("n-a");
