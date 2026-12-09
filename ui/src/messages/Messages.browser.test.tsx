@@ -1138,6 +1138,7 @@ describe('Messages', () => {
     const words = untaken.querySelector<HTMLElement>('.rail8-timeline-name > span')!;
     expect(words.textContent).toBe('Steps 2–3: branch Domestic, not taken by this message');
     expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth);
+    expect(words.getBoundingClientRect().height, 'on one line, across the room of the bars').toBeLessThan(parseFloat(getComputedStyle(words).lineHeight) * 1.5);
     await expect.element(table.getByText('By currency › Domestic')).toBeVisible();
     // the route draws what ran: the ways not taken are not on it
     expect(panel.getByRole('list', { name: 'Route of attempt 1' }).getByRole('listitem').elements().map((e) => e.textContent)).toEqual([
