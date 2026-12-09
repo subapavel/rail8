@@ -1161,6 +1161,7 @@ describe('Messages', () => {
     const table = panel.getByRole('table', { name: 'Steps of attempt 1' });
     await expect.element(table).toBeVisible();
     const cut = [timeline.element(), table.element()].map((e) => e.querySelector<HTMLElement>('.rail8-condition'));
+    expect(cut[0]!.closest('.rail8-ellipsis')!.textContent, 'after the number of its step').toMatch(/^1\s?By currency ›/);
     for (const e of cut) {
       expect(e?.textContent).toBe(condition);
       expect(e?.title).toBe(condition);
