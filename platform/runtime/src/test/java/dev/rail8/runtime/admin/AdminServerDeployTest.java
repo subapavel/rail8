@@ -675,16 +675,16 @@ class AdminServerDeployTest {
     }
 
     /**
-     * A router with branches in {@code runs}: its step gives {@code ways}, each way's path and labels, so a reader knows which
-     * numbers belong to which way; a step that is no such router gives none. The router's row, written under the path of the way
+     * A router with branches in {@code runs}: its step gives {@code ways}, each way's path, labels and the numbers of its steps,
+     * {@code first} to {@code end - 1}, so a reader knows which numbers belong to which way; a step that is no such router gives none. The router's row, written under the path of the way
      * it took, is read by that way's labels from the step labels document of its commit.
      */
     @Test
     void aMessageThroughARouterIsNamedByTheWayItTookAndRunsGivesTheRoutersWays() throws Exception {
         PackageDraft p = shop();
         JsonObject router = new JsonObject().put("type", "route").put("id", "r00001").put("name", "By currency").put("language", "conditions").put("routes", new JsonArray()
-                        .add(new JsonObject().put("id", "w00001").put("name", "Domestic").put("when", "/Invoice/Currency = 'CZK'").put("steps", new JsonArray()))
-                        .add(new JsonObject().put("id", "w00002").put("when", "/Invoice/Currency = 'EUR'").put("steps", new JsonArray())))
+                        .add(new JsonObject().put("id", "w00001").put("name", "Domestic").put("when", "/Invoice/Currency = 'CZK'").put("steps", send("s00001")))
+                        .add(new JsonObject().put("id", "w00002").put("when", "/Invoice/Currency = 'EUR'").put("steps", send("s00002").addAll(send("s00003")))))
                 .put("otherwise", new JsonObject().put("id", "w00003").put("steps", new JsonArray()));
         p.flowDoc("orders").put("steps", new JsonArray().add(router).addAll(PackageDraft.toPartner()));
         String commit = repos.commit(p);
@@ -698,13 +698,21 @@ class AdminServerDeployTest {
         assertEquals(domestic, m.getJsonArray("steps").getJsonObject(0).getJsonArray("labels"), "the decision's row reads as the router and the way it took");
         JsonArray steps = m.getJsonObject("runs").getJsonArray("steps");
         assertEquals(new JsonArray()
-                        .add(new JsonObject().put("path", "w00001").put("labels", domestic))
+                        .add(new JsonObject().put("path", "w00001").put("labels", domestic).put("first", 2).put("end", 3))
                         .add(new JsonObject().put("path", "w00002").put("labels", new JsonArray().add(named)
-                                .add(new JsonObject().putNull("name").put("way", "when").put("when", "/Invoice/Currency = 'EUR'"))))
-                        .add(new JsonObject().put("path", "w00003").put("labels", new JsonArray().add(named).add(new JsonObject().putNull("name").put("way", "otherwise")))),
+                                .add(new JsonObject().putNull("name").put("way", "when").put("when", "/Invoice/Currency = 'EUR'"))).put("first", 3).put("end", 5))
+                        .add(new JsonObject().put("path", "w00003").put("labels", new JsonArray().add(named).add(new JsonObject().putNull("name").put("way", "otherwise")))
+                                .put("first", 5).put("end", 5)),
                 steps.getJsonObject(1).getJsonArray("ways"), "the router's ways in order, the otherwise last");
         assertTrue(steps.stream().map(JsonObject.class::cast).filter(s -> s.getInteger("step") != 1).noneMatch(s -> s.containsKey("ways")),
                 "only the router gives ways: " + steps);
+    }
+
+    /** One step of id {@code id}: {@code to} the endpoint {@code partner}. */
+    private static JsonArray send(String id) {
+        JsonArray step = PackageDraft.toPartner();
+        step.getJsonObject(0).put("id", id);
+        return step;
     }
 
     /** The labels of a step outside any process: its {@code name} and {@code type}. */

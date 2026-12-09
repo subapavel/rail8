@@ -121,6 +121,8 @@ const pick = (phrase) => (page) => shown(page).getByRole('table', { name: 'Chang
 const end = (page) => page.evaluate(() => window.endSession());
 /** Opens the message `id` from its row on the Messages screen. */
 const message = (id) => (page) => shown(page).getByRole('table', { name: 'Messages' }).getByRole('button', { name: id, exact: true }).click();
+/** Scrolls the shown message's timeline to the top of the page. */
+const timeline = (page) => shown(page).getByRole('region', { name: 'Timeline', exact: true }).evaluate((region) => region.scrollIntoView({ block: 'start' }));
 /** The tree of the artifacts of the shown tab. */
 const tree = (page) => shown(page).getByRole('table', { name: 'Artifacts' });
 /** Opens the artifact `name` from the tree of the shown tab, or chooses the folder `name` in it. */
@@ -413,6 +415,12 @@ const SCENES = {
   'message-process': [visit('in'), menu('Messages'), fill('Message id', 'm-7f35'), press('Open')],
   'message-process-cs': [visit('in'), menu('Messages'), fill('Message id', 'm-7f35'), press('Open'), speak('Čeština')],
   'message-ru': [visit('in'), menu('Messages'), message('m-7f39'), speak('Русский')],
+  'message-way': [visit('in'), menu('Messages'), fill('Message id', 'm-7f34'), press('Open'), timeline],
+  'message-way-otherwise': [visit('in'), menu('Messages'), fill('Message id', 'm-7f33'), press('Open'), timeline],
+  'message-way-ended': [visit('in'), menu('Messages'), fill('Message id', 'm-7f32'), press('Open'), timeline],
+  'message-way-nested': [visit('in'), menu('Messages'), fill('Message id', 'm-7f31'), press('Open'), timeline],
+  'message-way-twins': [visit('in'), menu('Messages'), fill('Message id', 'm-7f30'), press('Open'), timeline],
+  'message-before-ways': [visit('in'), menu('Messages'), fill('Message id', 'm-7f2f'), press('Open'), timeline],
   'quick-open': [quick('order')],
   'quick-open-cs': [speak('Čeština'), quick('order')],
   folder: folder('mappings', 'order-id-copy'),
