@@ -13,6 +13,7 @@ import { FlowInspector, type InspectorView } from './FlowInspector';
 import { FlowPanel, type PanelEdit } from './FlowPanel';
 import { SimulationDialog } from './SimulationDialog';
 import { FlowsError, type FlowsApi, type StoredFlow } from './api';
+import { branchesOffer } from './branches';
 import { canvasGraph } from './canvasGraph';
 import { edit, EditRefused, follow, type Op } from './edit';
 import { readFlow } from './flowYaml';
@@ -419,6 +420,11 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
     const ops = copyStep(picture.ids ?? new Set(), step.path, step.form?.values ?? {});
     if (change(ops)) inspect([...step.path.slice(0, -1), index + 1]);
   };
+  // the route with a prop chosen turns into branches, or says why not; it stays chosen as the router it becomes
+  const branches = step === null || step.locked !== undefined ? null : branchesOffer(picture, value, step.path, texts);
+  const turn = () => {
+    if (branches !== null && 'turn' in branches) change(() => branches.turn());
+  };
   const createProcess = () => {
     if (newProcess === null) return;
     const name = newProcess.name;
@@ -460,6 +466,8 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
           up: index > 0,
           down: index >= 0 && index < length - 1,
           duplicate,
+          branches,
+          turn,
           ids: picture.ids ?? new Set(),
           lists: lists.map((l) => ({ path: l, label: listName(picture, l, texts) })),
           moveTo: (list) => {

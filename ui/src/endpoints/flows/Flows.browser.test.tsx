@@ -1247,6 +1247,50 @@ describe('Editing the branches of a router', () => {
   });
 });
 
+describe('Turning a route into branches', () => {
+  test('turns a route and the send by its prop after it into branches, each sending to its receiver, in one edit that Undo takes back', async () => {
+    const flows = fakeFlows();
+    await open(flows);
+    await button('Edit').click();
+    await nodeOf('Route').click();
+    await button('Turn into branches').click();
+    await expect.element(page.getByRole('table', { name: 'Branches' })).toBeVisible();
+    await expect.element(canvas().getByText('Otherwise', { exact: true }).first()).toBeVisible();
+    await expect.element(nodeOf('partner')).not.toBeInTheDocument();
+    await expect.element(nodeOf('Send to an endpoint').nth(1)).toBeVisible();
+    await button('Save').click();
+    expect(givenIds(lastSave(flows), invoice)).toBe(
+      invoice
+        .replace('    prop: PARTNER\n', '')
+        .replace(
+          "        set: domestic\n    otherwise: foreign\n",
+          "        id: new\n        steps:\n          - type: to\n            id: new\n            endpoint: partner-domestic\n" +
+            '    otherwise:\n      id: new\n      steps:\n        - type: to\n          id: new\n          endpoint: partner-foreign\n',
+        )
+        .replace('  - type: to\n    id: a00003\n    name: partner\n    byProp: PARTNER\n    endpoints:\n      domestic: partner-domestic\n      foreign: partner-foreign\n', ''),
+    );
+    // one Undo goes back to the route and its send
+    await button('Undo').click();
+    await expect.element(button('Undo')).toBeDisabled();
+    await expect.element(nodeOf('partner')).toBeVisible();
+    await expect.element(page.getByRole('table', { name: 'Branches' })).not.toBeInTheDocument();
+    await expect.element(button('Turn into branches')).toBeEnabled();
+  });
+
+  test('says why a route turns into no branches when a step stands between it and its send', async () => {
+    const between = invoice.replace('  - type: to\n    id: a00003\n', '  - type: filter\n    id: a00009\n    when: "true()"\n  - type: to\n    id: a00003\n');
+    await open(fakeFlows({ 'demo/flows/invoice.yaml': between }));
+    await button('Edit').click();
+    await nodeOf('Route').click();
+    await expect.element(button('Turn into branches')).toBeDisabled();
+    await button('Turn into branches').hover();
+    await expect.element(page.getByRole('tooltip').filter({ hasText: 'No send by PARTNER follows this route directly' })).toBeVisible();
+    // no other step offers it
+    await nodeOf('validate').click();
+    await expect.element(button('Turn into branches')).not.toBeInTheDocument();
+  });
+});
+
 describe('Removing what the picture shows', () => {
   test('removes a send whose receiver is chosen in the picture, as its line', async () => {
     const named = `schemaVersion: 2

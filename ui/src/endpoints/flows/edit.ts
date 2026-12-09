@@ -612,10 +612,17 @@ function rewrite(p: Parsed, path: Path, value: unknown): string {
   return splice(text, lineStart(text, dashAt), end, joined(itemLines(value, dash, offset, style), eol));
 }
 
-/** The operations that write `value` over the mapping or block list at `path` key by key or item by item, or null to write it whole. */
+/** Whether `value` holds a list, at any depth: then it cannot be written inside a mapping on one line. */
+const holdsList = (value: unknown): boolean => Array.isArray(value) || (isRecord(value) && Object.values(value).some(holdsList));
+
+/**
+ * The operations that write `value` over the mapping or block list at `path` key by key or item by item, or null to write it
+ * whole: over lines, for a mapping on one line that `value` cannot be written in.
+ */
 function changes(p: Parsed, path: Path, value: unknown): Op[] | null {
   const { node } = must(p, path);
   const old = at(p.value, path);
+  if (isMap(node) && node.flow === true && holdsList(value)) return null;
   if (isMap(node) && isRecord(old) && isRecord(value) && Object.keys(old).length > 0 && Object.keys(value).length > 0) {
     const ops: Op[] = [];
     for (const k of Object.keys(old)) if (!Object.hasOwn(value, k)) ops.push({ op: 'remove', path: [...path, k] });
