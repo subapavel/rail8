@@ -1,10 +1,11 @@
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusCircleOutlined } from '@ant-design/icons';
-import { Alert, Button, Flex, Form, Input, Select, Table, Tabs, Typography } from 'antd';
+import { Alert, Button, Flex, Form, Input, Select, Table, Tabs, Tooltip, Typography } from 'antd';
 import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { say, useText, type Texts } from '../../language';
 import { ActionIcon, RowActions, type RowAction } from '../../rows';
 import { FieldControl, helpTip } from '../FieldControl';
 import { RawOptions } from '../RawOptions';
+import type { BranchesOffer } from './branches';
 import type { Op } from './edit';
 import { addEntry, addOtherwise, addRow, addWay, copyWay, moveRow, removeRow, removeWay, renameEntry, setField, setKeys, stepsHeld } from './ops';
 import { FLOW_PARTS, STEP_KEYS, stepTabFields } from './steps';
@@ -29,6 +30,10 @@ export interface PanelEdit {
   remove: () => void;
   /** Copies the selected step right after it, the copy and every step in it with new ids. */
   duplicate: () => void;
+  /** Whether the selected step, a route with a prop, turns into branches, or why not; null for any other step. */
+  branches: BranchesOffer | null;
+  /** Turns the selected route into branches, when it does. */
+  turn: () => void;
   /** The ids of the steps and ways of the file, which a new one never takes. */
   ids: ReadonlySet<string>;
   /** Whether the selected step can move up, and down, in its list. */
@@ -843,6 +848,18 @@ function Panel({ title, settings, node, line, calls, laneCalls, problems, endpoi
           <Button size="small" icon={<ActionIcon name="duplicate" />} onClick={editable.duplicate}>
             {t('flows.panel.duplicate')}
           </Button>
+          {editable.branches !== null &&
+            ('why' in editable.branches ? (
+              <Tooltip title={editable.branches.why}>
+                <Button size="small" icon={<ActionIcon name="branches" />} disabled>
+                  {t('flows.turn')}
+                </Button>
+              </Tooltip>
+            ) : (
+              <Button size="small" icon={<ActionIcon name="branches" />} onClick={editable.turn}>
+                {t('flows.turn')}
+              </Button>
+            ))}
           <Button danger size="small" icon={<DeleteOutlined aria-hidden />} onClick={editable.remove}>
             {t('flows.panel.delete')}
           </Button>

@@ -215,6 +215,7 @@ Every action shows its icon, and one action has the same icon on every screen, i
 | Show | `EyeOutlined` |
 | Move up, Move down | `ArrowUpOutlined`, `ArrowDownOutlined` |
 | Duplicate | `CopyOutlined` |
+| Turn into branches | `BranchesOutlined` |
 
 The actions of a row are one `RowActions` in the last column:
 

@@ -3,6 +3,7 @@ import {
   ApiOutlined,
   ArrowDownOutlined,
   ArrowUpOutlined,
+  BranchesOutlined,
   CheckCircleOutlined,
   CheckOutlined,
   CloseCircleOutlined,
@@ -89,6 +90,7 @@ const ACTION_ICONS = {
   up: ArrowUpOutlined,
   down: ArrowDownOutlined,
   duplicate: CopyOutlined,
+  branches: BranchesOutlined,
 } satisfies Record<string, ComponentType<{ 'aria-hidden'?: boolean }>>;
 
 /** The name of an action that has an icon. */

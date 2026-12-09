@@ -6,6 +6,7 @@ import { Rail8Theme } from '../../theme';
 import { FlowCanvas } from './FlowCanvas';
 import { stepIcon } from './stepIcons';
 import { view } from './view';
+import { branchesOffer } from './branches';
 import { edit } from './edit';
 import { addStep, addWay, copyWay, moveRow, moveToList, removeWay } from './ops';
 import { parse } from 'yaml';
@@ -545,12 +546,37 @@ ${['a', 'b'].map((w, i) => `      - id: w0000${i + 1}\n        name: ${w.toUpper
   const moved = edit(copied, ...moveRow(['steps', 0, 'routes'], 3, 0));
   const removed = edit(moved, ...removeWay(routerOf(moved), ['steps', 0, 'routes', 2]), ...removeWay(routerOf(moved), ['steps', 0, 'otherwise']));
   const intoBranch = edit(blockWays, ...moveToList(view(blockWays, context, en), ['steps', 1], ['steps', 0, 'routes', 1, 'steps']));
+  // the flows Turn into branches leaves: a route with two rules and an otherwise, its send by prop after it, and a step
+  // after that or none
+  const byProp = (after: string) => flow(`  - type: route
+    id: r00001
+    name: By kind
+    prop: kind
+    routes:
+      - { when: /a, set: a }
+      - { when: /b, set: b }
+    otherwise: c
+  - type: to
+    id: a00001
+    name: send
+    byProp: kind
+    endpoints: { a: pa, b: pb, c: pc }
+${after}`);
+  const receivers = { ...context, endpoints: ['pa', 'pb', 'pc'].map(id => ({ id, path: `p/endpoints/${id}.yaml`, scheme: 'http', direction: 'out' as const })) };
+  const turned = (text: string) => {
+    const offer = branchesOffer(view(text, receivers, en), parse(text) as Record<string, unknown>, ['steps', 0], en);
+    if (offer === null || 'why' in offer) throw new Error('not offered');
+    return edit(text, ...offer.turn());
+  };
+  const turnedMiddle = turned(byProp('  - { type: log, id: a00004, name: after }\n'));
+  const turnedLast = turned(byProp(''));
   // each picture by its name, and a step whose tile shows once it is drawn
   for (const [title, text, step] of [['By currency', BY_CURRENCY, 'By currency'], ['By region', BY_REGION, 'By region'],
     ['By size', BY_PARTNER, 'By size'], ['a send in every way', everyWay, 'By kind'], ['two sends', twoSends, 'first'],
     ['a straight line', straight, 'first'], ['a router added last', lastRouter, 'Route'], ['a router added in the middle', midRouter, 'Route'],
     ['a step added to an empty branch', stepInBranch, 'log'], ['a branch added', added, 'By kind'], ['a branch copied', copied, 'By kind'],
-    ['a branch moved', moved, 'By kind'], ['branches removed', removed, 'By kind'], ['a step moved into a branch', intoBranch, 'after']] as const) {
+    ['a branch moved', moved, 'By kind'], ['branches removed', removed, 'By kind'], ['a step moved into a branch', intoBranch, 'after'],
+    ['a route turned into branches', turnedMiddle, 'after'], ['a route last in its list turned into branches', turnedLast, 'By kind']] as const) {
     for (const direction of ['horizontal', 'vertical'] as const) {
       it(`lays nothing a reader reads over anything else: ${title}, ${direction}`, async () => {
         const host = document.createElement('div');
