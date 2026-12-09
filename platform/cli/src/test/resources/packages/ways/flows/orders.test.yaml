@@ -1,0 +1,29 @@
+# Each way of orders' router: its mapping or stylesheet runs and its send is counted at its own mock; the otherwise sends nothing.
+schemaVersion: 2
+kind: test
+flow: orders
+mocks:
+  acme/erp/rest: { reply: fixtures/ack.xml }
+  globex/erp/rest: { reply: fixtures/ack.xml }
+cases:
+  - name: mapped
+    send: fixtures/orders.xml
+    expect:
+      status: 200
+      sent:
+        acme/erp/rest: { count: 1, equals: '<?xml version="1.0" encoding="UTF-8"?><Out><All>7</All><All>12</All></Out>' }
+        globex/erp/rest: { count: 0 }
+  - name: styled
+    send: fixtures/orders-o2.xml
+    expect:
+      status: 200
+      sent:
+        acme/erp/rest: { count: 0 }
+        globex/erp/rest: { count: 1, contains: '<Styled>o2</Styled>' }
+  - name: otherwise
+    send: fixtures/orders-o3.xml
+    expect:
+      status: 200
+      sent:
+        acme/erp/rest: { count: 0 }
+        globex/erp/rest: { count: 0 }
