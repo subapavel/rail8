@@ -72,6 +72,8 @@ class FlowBuilderSendDeadlineTest {
     static final Map<String, Object> PROBE = Map.of("type", "probe", "id", TestIds.named("probe"));
     static final Map<String, Object> TO = Map.of("type", "to", "id", TestIds.named("partner"), "name", "partner", "endpoint", "partner", "retryable", true);
     static final Map<String, Object> TICK = Map.of("type", "tick", "id", TestIds.named("slow"), "name", "slow");
+    /** A step that runs the world's {@link World#beforeSend} and passes the message on. */
+    static final Map<String, Object> HOOK = Map.of("type", "hook", "id", TestIds.named("hook"), "name", "hook");
     /** What {@link #TICK} takes of the message's time. */
     static final Duration TICKS = Duration.ofMillis(500);
     static final Map<String, EndpointConfig> ENDPOINTS = Map.of("partner", new EndpointConfig("partner", URI.create("partner://p:1/in"), Map.of()));
@@ -107,6 +109,8 @@ class FlowBuilderSendDeadlineTest {
         /** What the {@code to} threw at the probe step before it (after its retries). */
         final List<RuntimeException> seen = new CopyOnWriteArrayList<>();
         final List<FlowWorker> workers = new CopyOnWriteArrayList<>();
+        /** What {@link #HOOK} runs. */
+        volatile Runnable beforeSend = () -> { };
         /** Schedules of the flow's retry backoff (1 s) on the Runtime's timer, counted once pending. */
         final AtomicInteger backoffs = new AtomicInteger();
         final Runtime runtime;
@@ -134,7 +138,8 @@ class FlowBuilderSendDeadlineTest {
                 }
             });
             StepFactory tick = ParkingTest.factory("tick", s -> Stage.of(e -> { rt.clock().advance(TICKS); return e; }));
-            return new FlowBuilder(runtime, List.of(probe, tick), List.of(BuiltInStepsTest.HEADERS), ENDPOINTS)
+            StepFactory hook = ParkingTest.factory("hook", s -> Stage.of(e -> { beforeSend.run(); return e; }));
+            return new FlowBuilder(runtime, List.of(probe, tick, hook), List.of(BuiltInStepsTest.HEADERS), ENDPOINTS)
                     .recording(store, Meter.system()).queue(queue).dlq(dlq).targets(targets).fence(fence);
         }
 
@@ -355,23 +360,131 @@ class FlowBuilderSendDeadlineTest {
         FlowWorker worker = w.worker(b, def);
 
         Future<Integer> round = worker.poll();
-        DeadlinePartner.Call call = w.awaitCall(1);
-        fence.renewTo(T0);   // the fence's time runs out before the run's re-read of it is due
-        assertTrue(!call.remaining().isPositive(), "the producer finds no time left, the fence's: " + call.remaining());
-        fence.renewTo(T0.plusSeconds(600));   // a late renew opens the fence again
-        NackException cut = new NackException("deadline passed: the send was cut", true);
-        call.fail(cut);   // the producer's cut at the deadline it read lands only now
+        NackException cut = cutAtTheFence(w, fence, w.awaitCall(1));
         until(() -> !w.seen.isEmpty() || w.backoffs.get() > 0, () -> "the send's step failed or armed its retry: " + w.partner.calls);
         assertEquals(0, w.backoffs.get(), "no retry backoff armed for a send cut at the fence: " + w.seen);
         assertEquals(1, round.await(10, SECONDS), "the round ends at once, the clock unmoved");
         assertEquals(1, w.seen.size(), "the send's step failed once: " + w.seen);
         FencedException f = assertInstanceOf(FencedException.class, w.seen.get(0), "a send cut at the fence is fenced: " + w.seen.get(0));
         assertSame(cut, f.getCause(), "carrying the producer's failure as its cause");
+        BuiltInStepsTest.assertSaid(f, "send-failed-fenced");
         assertEquals(1, w.partner.calls.size(), "not retried, though the step is retryable with 3 attempts");
-        assertEquals(List.of(), w.queue.deferCalls(), "no failed attempt counted");
+        assertEquals(List.of(), w.queue.deferCalls(), "not deferred");
+        assertEquals(List.of(), w.queue.completeCalls(), "not completed");
         assertEquals(List.of(), w.dlqRows(), "not parked");
         assertEquals(1, w.rows.size(), "the item left unsettled for whoever runs it next");
         assertEquals(in.id(), w.rows.snapshot().get(0).messageId());
+    }
+
+    @Test
+    void aSendCutAtTheFenceIsRerunInDoubtAtTheItemsLeaseEnd() throws Exception {
+        World w = new World(16);
+        ClockFence fence = new ClockFence(w.rt.clock(), T0.plusSeconds(10));
+        FlowBuilder b = w.builder(fence);
+        FlowDefinition def = flow("at-least-once", "30s", List.of(PROBE, TO));
+        Envelope in = w.accept(b.delivery(def, NO_FILES));
+        FlowWorker worker = w.worker(b, def);
+
+        Future<Integer> round = worker.poll();
+        cutAtTheFence(w, fence, w.awaitCall(1));
+        assertEquals(1, round.await(10, SECONDS), "the round ends");
+        w.to(Duration.ofSeconds(1));   // the step's retry backoff would have passed by now
+        assertEquals(1, w.partner.calls.size(), "no retry of the step: the item waits for its lease");
+
+        w.to(LEASE.plusSeconds(1));   // past the item's lease: the worker's lease-end wake claims it, no poll of the test
+        DeadlinePartner.Call again = w.awaitCall(2);
+        assertEquals(in.id(), again.envelope().id(), "the rerun sends under the same message id");
+        List<WorkQueue.Item> handed = w.queue.claimsBy("n1").stream().filter(c -> c.items != null).flatMap(c -> c.items.stream()).toList();
+        assertEquals(2, handed.size(), "handed out twice: " + w.queue.claims());
+        assertEquals(2, handed.get(1).attempts(), "the rerun is a hand-out the queue counts");
+        assertEquals(1, handed.get(1).doubts(), "in doubt: the cut send may have reached the partner");
+        again.reply();
+        until(() -> w.rows.size() == 0 && worker.unsettled() == 0, () -> "the rerun completes the item: " + w.rows.snapshot());
+        assertEquals(List.of(), w.dlqRows());
+    }
+
+    @Test
+    void aSendCutAtTheMessageDeadlineWithTheFenceOpenIsAFailedAttempt() throws Exception {
+        World w = new World(16);
+        ClockFence fence = new ClockFence(w.rt.clock(), T0.plusSeconds(600));
+        Timer late = (delay, task) -> () -> true;   // the run's time limit never fires: the producer cuts at its deadline instead
+        FlowBuilder b = w.builder(fence).runs(new Runs(w.rt.clock(), late, LEASE));
+        FlowDefinition def = flow("at-least-once", "5s", List.of(PROBE, TO));
+        Envelope in = w.accept(b.delivery(def, NO_FILES));
+        FlowWorker worker = w.worker(b, def);
+
+        worker.poll();
+        DeadlinePartner.Call call = w.awaitCall(1);
+        w.rt.clock().set(T0.plusSeconds(5));
+        assertEquals(Duration.ZERO, call.remaining(), "the message's deadline leaves no time; the fence has 595 s");
+        call.fail(new NackException("deadline passed: the send was cut", true));
+        until(() -> w.backoffs.get() == 1, () -> "a failed attempt: its retry backoff armed, seen " + w.seen);
+        assertEquals(List.of(), w.seen, "not fenced");
+        for (int at = 6; at <= 8; at++) {   // each retry of the step finds the message's deadline passed and arms the next backoff
+            int armed = at - 5;
+            until(() -> w.backoffs.get() >= armed, () -> "backoff " + armed + " armed: " + w.backoffs.get());
+            w.to(Duration.ofSeconds(at));
+        }
+        until(() -> w.queue.deferCalls().size() == 1, () -> "the failed run deferred: " + w.seen);
+        assertInstanceOf(NackException.class, w.seen.get(0), "a retryable failure, not fenced: " + w.seen.get(0));
+        assertEquals(1, w.partner.calls.size(), "the retries never reached the partner past the deadline");
+        assertEquals(in.id(), w.rows.snapshot().get(0).messageId(), "the item deferred, not parked");
+        assertEquals(List.of(), w.dlqRows());
+    }
+
+    @Test
+    void aSendWhoseFenceRunsOutBetweenTheGateAndTheDeadlineIsNotStarted() throws Exception {
+        World w = new World(16);
+        ClockFence fence = new ClockFence(w.rt.clock(), T0.plusSeconds(600));
+        FlowBuilder b = w.builder(fence);
+        FlowDefinition def = flow("at-least-once", "30s", List.of(PROBE, HOOK, TO));
+        Envelope in = w.accept(b.delivery(def, NO_FILES));
+        FlowWorker worker = w.worker(b, def);
+        w.beforeSend = fence::closeAfterNextOpenRead;   // the gate finds the fence open, the deadline's read finds nothing left
+
+        assertEquals(1, worker.poll().await(10, SECONDS), "the round ends");
+        assertEquals(1, w.seen.size(), "the send's step failed once: " + w.seen);
+        FencedException f = assertInstanceOf(FencedException.class, w.seen.get(0), "the fence left the send no time: " + w.seen.get(0));
+        BuiltInStepsTest.assertSaid(f, "send-fenced");
+        assertEquals(List.of(), w.partner.calls, "the producer never called");
+        assertEquals(List.of(), w.partner.plainCalls, "nor send(e)");
+        assertEquals(0, w.backoffs.get(), "no retry backoff armed");
+        assertEquals(List.of(), w.dlqRows(), "not parked");
+        assertEquals(in.id(), w.rows.snapshot().get(0).messageId(), "the item left unsettled");
+    }
+
+    @Test
+    void aSendThatSucceedsAfterTheFenceLeftItNoTimeCompletes() throws Exception {
+        World w = new World(16);
+        ClockFence fence = new ClockFence(w.rt.clock(), T0.plusSeconds(10));
+        FlowBuilder b = w.builder(fence);
+        FlowDefinition def = flow("at-least-once", "30s", List.of(PROBE, TO));
+        w.accept(b.delivery(def, NO_FILES));
+        FlowWorker worker = w.worker(b, def);
+
+        Future<Integer> round = worker.poll();
+        DeadlinePartner.Call call = w.awaitCall(1);
+        fence.renewTo(T0);
+        assertTrue(!call.remaining().isPositive(), "fixture: the producer finds no time left, the fence's: " + call.remaining());
+        fence.renewTo(T0.plusSeconds(600));
+        call.reply();   // the partner answers before the producer cut its send
+        assertEquals(1, round.await(10, SECONDS));
+        until(() -> w.queue.completes().size() == 1, () -> "the item completed: " + w.queue.completeCalls());
+        assertEquals(List.of(), w.seen, "nothing failed");
+        assertEquals(0, w.rows.size());
+    }
+
+    /**
+     * The fence's time runs out before the run's re-read of it is due, the producer of {@code call} reads no time left from
+     * it, a late renew opens the fence again, and only then does the producer's cut land; answers that cut.
+     */
+    static NackException cutAtTheFence(World w, ClockFence fence, DeadlinePartner.Call call) {
+        fence.renewTo(T0);
+        assertTrue(!call.remaining().isPositive(), "the producer finds no time left, the fence's: " + call.remaining());
+        fence.renewTo(T0.plusSeconds(600));
+        NackException cut = new NackException("deadline passed: the send was cut", true);
+        call.fail(cut);
+        return cut;
     }
 
     @Test

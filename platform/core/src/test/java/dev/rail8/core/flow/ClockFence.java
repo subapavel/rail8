@@ -16,6 +16,7 @@ final class ClockFence implements Fence {
     private final Clock clock;
     private volatile Instant until;
     private volatile boolean superseded;
+    private volatile boolean closeAfterRead;
 
     ClockFence(Clock clock, Instant until) {
         this.clock = clock;
@@ -25,6 +26,18 @@ final class ClockFence implements Fence {
     void renewTo(Instant next) { until = next; }
 
     void supersede() { superseded = true; }
+
+    /** The fence's next read that finds it open closes it right after: that read answers open, the next ones closed. */
+    void closeAfterNextOpenRead() { closeAfterRead = true; }
+
+    @Override public boolean getAsBoolean() {
+        boolean open = openNanos() > 0;
+        if (open && closeAfterRead) {
+            closeAfterRead = false;
+            until = clock.instant();
+        }
+        return open;
+    }
 
     @Override public long openNanos() {
         return superseded ? 0 : Duration.between(clock.instant(), until).toNanos();
