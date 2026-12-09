@@ -120,6 +120,104 @@ class TestCommandCallsTest {
         assertEquals(0, ran.exit(), ran.toString());
     }
 
+    /**
+     * A package that holds both shapes: the flows of {@code schemaVersion: 1} that call each other through {@code direct}
+     * endpoints, beside a flow of {@code schemaVersion: 2} fed by {@code direct}. Every case deploys the whole package, and each
+     * test keys its calls as its own flows name them: the cases of both shapes run and pass.
+     */
+    @Test
+    void aPackageOfBothShapesRunsTheTestsOfEach() throws IOException {
+        Path pkg = CliRuns.copy(CALLS, tmp.resolve("calls"));
+        Files.writeString(pkg.resolve("flows/notice.yaml"), """
+                schemaVersion: 2
+                kind: flow
+                title: Notice
+                id: notice
+                version: 0.1.0
+                from:
+                  adapter: direct
+                  settings: { address: /notice }
+                delivery: { mode: sync }
+                limits: { maxBodyBytes: 1048576 }
+                steps:
+                  - type: to
+                    id: a00001
+                    name: partner
+                    adapter: http
+                    connection: acme/erp/rest
+                    settings: { path: /notice }
+                """);
+        Files.writeString(pkg.resolve("flows/notice.test.yaml"), """
+                schemaVersion: 2
+                kind: test
+                flow: notice
+                mocks:
+                  acme/erp/rest: { reply: fixtures/ack.xml }
+                cases:
+                  - name: called
+                    send: fixtures/order.xml
+                    expect:
+                      sent:
+                        acme/erp/rest: { count: 1, contains: "<Id>42</Id>" }
+                """);
+
+        Ran ran = run("test", pkg.toString());
+
+        assertEquals(List.of(
+                "PASS check: called (flow time 0ms)",
+                "PASS notice: called (flow time 0ms)",
+                "PASS order: the chain (flow time 50ms)",
+                "PASS order: archive down (flow time 2400ms)",
+                "PASS order: check mocked (flow time 50ms)",
+                "5 cases: 5 passed, 0 failed"), ran.outLines(), ran.toString());
+        assertEquals(0, ran.exit(), ran.toString());
+    }
+
+    /**
+     * A package of {@code schemaVersion: 1} flows that call each other through {@code direct} endpoints, over a dependency whose
+     * flow of {@code schemaVersion: 2} is fed by {@code direct}: the dependency deploys in every case, and the package's cases
+     * run and pass.
+     */
+    @Test
+    void aPackageOfSchemaVersion1OverADependencyOfSchemaVersion2RunsItsTests() throws IOException {
+        Path deps = tmp.resolve("deps");
+        Path common = DepsFixture.copy("common", deps.resolve("common"));
+        Files.createDirectories(common.resolve("flows"));
+        Files.writeString(common.resolve("flows/notice.yaml"), """
+                schemaVersion: 2
+                kind: flow
+                title: Notice
+                id: notice
+                version: 0.1.0
+                from:
+                  adapter: direct
+                  settings: { address: /notice }
+                delivery: { mode: sync }
+                limits: { maxBodyBytes: 1048576 }
+                steps:
+                  - type: to
+                    id: a00001
+                    name: partner
+                    adapter: http
+                    connection: acme/erp/rest
+                    settings: { path: /notice }
+                """);
+        DepsFixture.commit(common);
+        Path pkg = CliRuns.copy(CALLS, deps.resolve("calls"));
+        DepsFixture.manifest(pkg, "calls", "0.1.0", "common@1.2.0");
+        DepsFixture.lock(pkg, common);
+
+        Ran ran = run("test", pkg.toString());
+
+        assertEquals(List.of(
+                "PASS check: called (flow time 0ms)",
+                "PASS order: the chain (flow time 50ms)",
+                "PASS order: archive down (flow time 2400ms)",
+                "PASS order: check mocked (flow time 50ms)",
+                "4 cases: 4 passed, 0 failed"), ran.outLines(), ran.toString());
+        assertEquals(0, ran.exit(), ran.toString());
+    }
+
     /** The counts of a chain are the callees' too: a case that expects other ones fails, naming what each flow did. */
     @Test
     void aCalleesSendsAndRowsFailACaseThatExpectsOthers() throws IOException {

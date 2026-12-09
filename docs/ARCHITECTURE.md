@@ -655,7 +655,9 @@ in-memory adapter under its description, passes the same adapter contract suite.
   waits until no delivery of the node is in flight, so an at-most-once callee that waits on a timer,
   such as a retry's backoff, finishes before the case settles. A case's
   mock may stand in for a `direct` endpoint like any other. A test of a flow fed by `direct` sends
-  its fixture through a `direct` producer, as a caller at depth 0 would.
+  its fixture through a `direct` producer, as a caller at depth 0 would. A package or its dependencies may hold
+  flows of both `schemaVersion`s: each case deploys them all with the real adapter's forms, as a node does, and a test of
+  `schemaVersion: 1` names the `direct` endpoints of its version's flows by their ids.
 
 ### The command line
 

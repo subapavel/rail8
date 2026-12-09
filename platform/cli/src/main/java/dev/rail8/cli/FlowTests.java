@@ -160,16 +160,16 @@ final class FlowTests {
     private Map<String, Description> described;
     /** The adapter of each connection a flow of {@code schemaVersion: 2} of the package or of a dependency names, by key. */
     private final Map<String, String> adapters;
-    /** Whether a flow of {@code schemaVersion: 1} names an endpoint of {@code direct} ({@link #endpointCalls(List)}). */
-    private final boolean endpointCalls;
+    /** The {@code direct} endpoints the flows of {@code schemaVersion: 1} name: what keys their uses in a test of that version. */
+    private final Calls.Endpoints endpoints;
 
-    private FlowTests(Package pkg, Path root, List<String> schemes, Plugins plugins, Map<String, String> adapters, boolean endpointCalls) {
+    private FlowTests(Package pkg, Path root, List<String> schemes, Plugins plugins, Map<String, String> adapters, Calls.Endpoints endpoints) {
         this.pkg = pkg;
         this.root = root;
         this.schemes = schemes;
         this.plugins = plugins;
         this.adapters = Map.copyOf(adapters);
-        this.endpointCalls = endpointCalls;
+        this.endpoints = endpoints;
     }
 
     /**
@@ -196,7 +196,7 @@ final class FlowTests {
             Package pkg = checked.pkg().orElseThrow();
             List<Package> packages = packages(pkg, checked.dependencies());
             FlowTests run = new FlowTests(pkg, dir.toAbsolutePath().normalize(), checked.schemes().stream().sorted().toList(), plugins,
-                    adapters(packages), endpointCalls(packages));
+                    adapters(packages), endpoints(packages));
             List<Doc> docs = run.docs(dir);
             List<String> problems = run.problems(docs);
             if (!problems.isEmpty()) return problems(problems, out);
@@ -256,26 +256,38 @@ final class FlowTests {
     }
 
     /**
-     * Whether a flow of {@code schemaVersion: 1} of {@code packages} names an endpoint of {@code direct}: only then does a case of
-     * a test of {@code schemaVersion: 1} key its calls by endpoint, so that a flow of {@code schemaVersion: 2} beside it, which
-     * calls by address, still deploys.
+     * The {@code direct} endpoints the flows of {@code schemaVersion: 1} of {@code packages} name: the one each is fed by, and
+     * those each sends through, by a prop or not, by address. A case of a test of {@code schemaVersion: 1} keys these flows'
+     * uses by these ids, and every other use, such as one of a flow of {@code schemaVersion: 2}, by its address.
      */
-    private static boolean endpointCalls(List<Package> packages) {
+    private static Calls.Endpoints endpoints(List<Package> packages) {
+        Map<String, String> fedBy = new TreeMap<>();
+        Map<String, Map<String, String>> sendsTo = new TreeMap<>();
         for (Package p : packages) {
-            for (JsonObject flow : p.flows().values()) {
+            Map<String, JsonObject> declared = p.endpoints();
+            for (Map.Entry<String, JsonObject> f : p.flows().entrySet()) {
+                JsonObject flow = f.getValue();
                 if (Package.schemaVersion(flow) != 1) continue;
-                List<Object> named = new ArrayList<>();
-                named.add(flow.getJsonObject("from", new JsonObject()).getValue("endpoint"));
+                String id = p.name() + "/" + f.getKey();
+                Object from = flow.getJsonObject("from", new JsonObject()).getValue("endpoint");
+                address(declared, from).ifPresent(a -> fedBy.put(id, (String) from));
                 for (Package.WrittenStep step : Package.writtenSteps(flow)) {
+                    List<Object> named = new ArrayList<>();
                     named.add(step.entry().getValue("endpoint"));
                     named.addAll(step.entry().getJsonObject("endpoints", new JsonObject()).getMap().values());
-                }
-                for (Object id : named) {
-                    if (id instanceof String s && p.endpoints().get(s) instanceof JsonObject endpoint && DIRECT.equals(endpoint.getString("scheme"))) return true;
+                    for (Object name : named) {
+                        address(declared, name).ifPresent(a -> sendsTo.computeIfAbsent(id, k -> new TreeMap<>()).putIfAbsent(a, (String) name));
+                    }
                 }
             }
         }
-        return false;
+        return new Calls.Endpoints(fedBy, sendsTo);
+    }
+
+    /** The address of the endpoint of {@code declared} (by id) that {@code name} names, when it is one of {@code direct}. */
+    private static Optional<String> address(Map<String, JsonObject> declared, Object name) {
+        return name instanceof String s && declared.get(s) instanceof JsonObject endpoint && DIRECT.equals(endpoint.getString("scheme"))
+                ? Optional.of(String.valueOf(endpoint.getJsonObject("config", new JsonObject()).getValue("address"))) : Optional.empty();
     }
 
     /** The adapter of each connection the flows of {@code schemaVersion: 2} of {@code packages} name, by key. */
@@ -469,7 +481,7 @@ final class FlowTests {
                 return Verdict.failed(Duration.ZERO, "feed refused: flow '" + doc.flow() + "': " + Cli.oneLine(malformed.getMessage()));
             }
         }
-        Calls calls = standIns.containsKey(DIRECT) ? new Calls(direct(rt, timer), doc.byConnection() || !endpointCalls, standIns.get(DIRECT),
+        Calls calls = standIns.containsKey(DIRECT) ? new Calls(direct(rt, timer), doc.byConnection() ? Calls.Endpoints.NONE : endpoints, standIns.get(DIRECT),
                 behaviours.fieldNames().stream().filter(endpoint -> scheme(endpoint).equals(DIRECT)).collect(Collectors.toSet()), rt.blobs(), rt.ids()) : null;
         Door door = calls != null && scheme.equals(DIRECT) ? calls
                 : standIns.containsKey(scheme) ? Door.of(standIns.get(scheme), flow) : Door.of(mocks.get(scheme));
