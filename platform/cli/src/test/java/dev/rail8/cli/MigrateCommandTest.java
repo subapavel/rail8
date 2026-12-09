@@ -30,7 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * override names, each a system and a connection per endpoint a flow sends through or polls, each with a name for people, its
  * instance name left to enter. A map of systems names a system's key and name. A problem writes nothing. A step of any flow
  * of the package that has no id gets a new one, unique in its file; an id it has is kept. A flow it keeps that is called through
- * {@code direct} by a flow it moves is named with its caller and what to do, on a {@code warning: } line.
+ * {@code direct} by a flow it moves, or that calls one it moves, is named with the other flow and what to do, on a
+ * {@code warning: } line.
  */
 class MigrateCommandTest {
 
@@ -188,6 +189,79 @@ class MigrateCommandTest {
 
         Ran tested = run("test", pkg.toString());
         assertEquals(0, tested.exit(), "check moved by hand, a route with one way per receiver: " + tested);
+        assertFalse(tested.out().contains("FAIL"), tested.toString());
+    }
+
+    /**
+     * A copy of the package {@code calls} whose flow {@code order}, which calls {@code check} and {@code archive} through
+     * {@code direct}, chooses the receiver of its send to {@code archive} by a prop, so that migrate keeps it; its test counts the
+     * route's row.
+     */
+    Path callsWithAKeptCaller() throws IOException {
+        Path pkg = CliRuns.copy(FIXTURES.resolve("calls"), work.resolve("calls"));
+        Path order = pkg.resolve("flows/order.yaml");
+        Files.writeString(order, Files.readString(order).replace("  - { type: to, id: a00003, name: archive, endpoint: call-archive }\n", """
+                  - { type: route, id: a00004, prop: ARCHIVE, routes: [{ when: "/Ack", set: main }] }
+                  - { type: to, id: a00003, name: archive, byProp: ARCHIVE, endpoints: { main: call-archive } }
+                """));
+        Path test = pkg.resolve("flows/order.test.yaml");
+        Files.writeString(test, Files.readString(test).replace("steps: 4", "steps: 5"));
+        return pkg;
+    }
+
+    @Test
+    void aKeptFlowThatCallsAMovedFlowThroughDirectIsNamedWithWhatItCalls() throws IOException {
+        Path pkg = callsWithAKeptCaller();
+
+        Ran ran = run("migrate", pkg.toString(), "--config", work.resolve("config").toString());
+
+        assertEquals(0, ran.exit(), ran.toString());
+        assertEquals(1, yaml(pkg.resolve("flows/order.yaml")).get("schemaVersion"), "order is kept");
+        assertEquals(2, yaml(pkg.resolve("flows/check.yaml")).get("schemaVersion"), "check, which order calls, moves");
+        assertEquals(2, yaml(pkg.resolve("flows/archive.yaml")).get("schemaVersion"), "archive, which order calls by a prop, moves");
+        assertEquals(List.of(
+                        "warning: flows/order.yaml, which stays at schemaVersion 1, calls flows/check.yaml through direct at /check, and flows/check.yaml"
+                                + " is now at schemaVersion 2: rail8 test fails until both are at schemaVersion 2. Move flows/order.yaml by hand: make its send"
+                                + " that chooses the receiver by a prop a route with one way per receiver, each way with its own send.",
+                        "warning: flows/order.yaml, which stays at schemaVersion 1, calls flows/archive.yaml through direct at /archive, and flows/archive.yaml"
+                                + " is now at schemaVersion 2: rail8 test fails until both are at schemaVersion 2. Move flows/order.yaml by hand: make its send"
+                                + " that chooses the receiver by a prop a route with one way per receiver, each way with its own send."),
+                ran.out().lines().filter(l -> l.startsWith("warning: ")).toList(), "one line for each flow order calls, by a prop or not: " + ran);
+        Ran tested = run("test", pkg.toString());
+        assertEquals(1, tested.exit(), "what the warning says: " + tested);
+    }
+
+    @Test
+    void theMoveTheWarningNamesForAKeptCallerLetsThePackagePassItsTests() throws IOException {
+        Path pkg = callsWithAKeptCaller();
+        assertEquals(0, run("migrate", pkg.toString(), "--config", work.resolve("config").toString()).exit());
+
+        Files.writeString(pkg.resolve("flows/order.yaml"), """
+                schemaVersion: 2
+                kind: flow
+                title: Order
+                id: order
+                version: 0.1.0
+                from: { adapter: http, settings: { address: /order } }
+                delivery: { mode: sync }
+                recording: { level: all, payload: keep }
+                limits: { maxBodyBytes: 1048576 }
+                steps:
+                  - { type: extractKey, id: a00001, name: orderId, key: orderId, xpath: /Order/Id }
+                  - { type: to, id: a00002, name: check, adapter: direct, settings: { address: /check } }
+                  - type: route
+                    id: a00004
+                    routes:
+                      - id: w00001
+                        when: "/Ack"
+                        steps: [{ type: to, id: a00003, name: archive, adapter: direct, settings: { address: /archive } }]
+                """);
+        Path test = pkg.resolve("flows/order.test.yaml");
+        Files.writeString(test, Files.readString(test).replace("schemaVersion: 1", "schemaVersion: 2").replace("call-check:", "direct:/check:")
+                .replace("call-archive:", "direct:/archive:").replace(" partner:", " partner/http:").replace(" archive:", " archive/http:"));
+
+        Ran tested = run("test", pkg.toString());
+        assertEquals(0, tested.exit(), "order moved by hand, a route with one way per receiver: " + tested);
         assertFalse(tested.out().contains("FAIL"), tested.toString());
     }
 
