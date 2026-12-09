@@ -558,6 +558,15 @@ were written at the call: a `filter` ends the message, a `route` sets its prop f
 flow, a `split` runs the rest of the flow once per part, and an `extractKey` may set the key that
 `partitionBy` reads. `retryable` and `recording` belong to each inner step.
 
+- A `process` step takes only `type`, `id`, `name` and `process`.
+- A process may call another process. A process that calls itself, directly or through others, is
+  refused. At most 8 processes run inside each other; a deeper chain of calls is refused.
+- A flow with more than 1024 steps once its processes are expanded is refused.
+- A process that no step calls is allowed, and checked as if it were called.
+- A process's name starts with a lower-case letter, then letters, digits, `_` and `-`, at most 64 characters. A problem found while the flow file is read
+  names its step as `processes.<process>.steps[<i>]`. A step that fails to build is named by its
+  number in the run and its labels, as in `step 'enrich › map' (step 2, xslt)`.
+
 ### Routers with branches
 
 A `route` without `prop` is a router with branches: up to 64 ways, each with an id, an optional name,
@@ -595,15 +604,6 @@ inside a way is that step's own row, recorded and parked at that step; the route
 A step is the last when nothing can follow it, so the last step of a way that ends the run is a last
 step; a router never is. The flow as the node runs it (`runs` in `GET /admin/messages/{id}`) gives a
 router's ways with their paths and labels, so the numbers of each way can be told apart.
-
-- A `process` step takes only `type`, `id`, `name` and `process`.
-- A process may call another process. A process that calls itself, directly or through others, is
-  refused. At most 8 processes run inside each other; a deeper chain of calls is refused.
-- A flow with more than 1024 steps once its processes are expanded is refused.
-- A process that no step calls is allowed, and checked as if it were called.
-- A process's name starts with a lower-case letter, then letters, digits, `_` and `-`, at most 64 characters. A problem found while the flow file is read
-  names its step as `processes.<process>.steps[<i>]`. A step that fails to build is named by its
-  number in the run and its labels, as in `step 'enrich › map' (step 2, xslt)`.
 
 ### Calls between flows
 
