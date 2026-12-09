@@ -127,7 +127,7 @@ export const OPERATIONS: readonly Operation[] = [
   { name: 'systems.read', request: (f) => get(`/admin/config/systems/${f.system}`), action: 'config.read', allowed: 404 },
   {
     name: 'systems.createPartner',
-    request: (f) => post('/admin/config/parties/-/create', { name: f.party, description: null }),
+    request: (f) => post('/admin/config/parties/-/create', { name: f.party }),
     action: 'config.parties',
     allowed: 201,
   },

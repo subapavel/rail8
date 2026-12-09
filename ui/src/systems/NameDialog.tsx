@@ -132,7 +132,7 @@ export function NameDialog({ api, list, kind, objectKey, system, title, onClose 
     setSending(true);
     setRefused(null);
     try {
-      if (objectKey === undefined) await api.createPartner({ name: named, description: described });
+      if (objectKey === undefined) await api.createPartner({ name: named, ...(described === null ? {} : { description: described }) });
       else {
         const moves = system !== undefined && partner !== (system.party?.key ?? NO_PARTNER);
         await api.name(kind, objectKey, { expect: etag, name: named, description: described, ...(moves ? { party: partner === NO_PARTNER ? null : partner } : {}) });
