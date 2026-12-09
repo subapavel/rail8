@@ -8,21 +8,28 @@ import { conditionOf, duration, ownStepWords, processOf, stepWords, type Account
 
 /**
  * A step's own name as {@link ownStepWords} gives it, with the condition that names a router's way cut to its room and
- * given whole when pointed at, as the flow's picture shows it; with `process`, also the process it ran inside.
+ * given whole when pointed at, as the flow's picture shows it; with `numbered`, after the step's number; with `process`,
+ * also the process it ran inside.
  */
-export function OwnStepName({ step, process = false }: { step: Labelled; process?: boolean }) {
+export function OwnStepName({ step, numbered = false, process = false }: { step: Labelled; numbered?: boolean; process?: boolean }) {
   const texts = useText();
   const parts = conditionOf(texts, step);
+  const number = numbered && <Typography.Text type="secondary">{step.step}</Typography.Text>;
   const name =
     parts === null ? (
-      ownStepWords(texts, step)
-    ) : (
       <>
-        {parts.router === null ? null : `${parts.router} › `}
+        {number}
+        {numbered && ' '}
+        {ownStepWords(texts, step)}
+      </>
+    ) : (
+      <span className="rail8-named">
+        {number}
+        {parts.router !== null && <span>{parts.router} ›</span>}
         <span className="rail8-condition" title={parts.condition}>
           {parts.condition}
         </span>
-      </>
+      </span>
     );
   const calls = process ? processOf(texts, step) : null;
   return calls === null ? name : texts.rich('messages.step.inProcess', { name, process: calls });
@@ -162,11 +169,7 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
         label: ingress
           ? t('messages.timeline.ingress', { step: step.step, at })
           : t('messages.timeline.step', { step: step.step, name: stepWords(texts, step), outcome, at, took }),
-        name: (
-          <>
-            <Typography.Text type="secondary">{step.step}</Typography.Text> <OwnStepName step={step} process />
-          </>
-        ),
+        name: <OwnStepName step={step} numbered process />,
         tag: step.outcome === 'OK' ? null : <StateTag status={step.outcome === 'FAILED' ? 'error' : 'default'} text={outcome} />,
         took: ingress ? '-' : took,
         bar: { nanos: step.wallNanos, outcome: step.outcome as Outcome | undefined, style: { background: colours[step.outcome] } as CSSProperties },

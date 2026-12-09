@@ -1166,6 +1166,10 @@ describe('Messages', () => {
       expect(e?.title).toBe(condition);
       expect(getComputedStyle(e!).textOverflow).toBe('ellipsis');
       expect(e!.scrollWidth).toBeGreaterThan(e!.clientWidth);
+      // it ends inside its room, so what is cut is its own end, and a part of it shows, not only an ellipsis
+      const box = e!.getBoundingClientRect();
+      expect(box.right).toBeLessThanOrEqual(e!.closest('.rail8-ellipsis, td')!.getBoundingClientRect().right + 0.5);
+      expect(box.width).toBeGreaterThan(100);
     }
   });
 

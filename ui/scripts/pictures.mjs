@@ -123,6 +123,7 @@ const end = (page) => page.evaluate(() => window.endSession());
 const message = (id) => (page) => shown(page).getByRole('table', { name: 'Messages' }).getByRole('button', { name: id, exact: true }).click();
 /** Scrolls the shown message's timeline to the top of the page. */
 const timeline = (page) => shown(page).getByRole('region', { name: 'Timeline', exact: true }).evaluate((region) => region.scrollIntoView({ block: 'start' }));
+const stepsTable = (page) => shown(page).getByRole('table', { name: 'Steps of attempt 1', exact: true }).evaluate((table) => table.scrollIntoView({ block: 'start' }));
 /** The tree of the artifacts of the shown tab. */
 const tree = (page) => shown(page).getByRole('table', { name: 'Artifacts' });
 /** Opens the artifact `name` from the tree of the shown tab, or chooses the folder `name` in it. */
@@ -419,6 +420,7 @@ const SCENES = {
   'message-way-otherwise': [visit('in'), menu('Messages'), fill('Message id', 'm-7f33'), press('Open'), timeline],
   'message-way-ended': [visit('in'), menu('Messages'), fill('Message id', 'm-7f32'), press('Open'), timeline],
   'message-way-nested': [visit('in'), menu('Messages'), fill('Message id', 'm-7f31'), press('Open'), timeline],
+  'message-way-nested-table': [visit('in'), menu('Messages'), fill('Message id', 'm-7f31'), press('Open'), stepsTable],
   'message-way-twins': [visit('in'), menu('Messages'), fill('Message id', 'm-7f30'), press('Open'), timeline],
   'message-way-unknown': [visit('in'), menu('Messages'), fill('Message id', 'm-7f2e'), press('Open'), timeline],
   'message-before-ways': [visit('in'), menu('Messages'), fill('Message id', 'm-7f2f'), press('Open'), timeline],
