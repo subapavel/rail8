@@ -25,9 +25,11 @@ export interface Fixture {
   token: string;
   /** The installation's ceiling of a token's days, which `tokens.setCeiling` sets again as it is. */
   ceiling: number;
-  /** A message id the node recorded no message under, and a package the node does not run. */
+  /** A message id the node recorded no message under. */
   message: string;
+  /** A package the scenario deployed, without flows, and the commit the pool records for it. */
   package: string;
+  packageCommit: string;
   /** The secret the secrets' operations create, overwrite and delete. */
   secret: string;
   /** The name of the party `systems.createPartner` creates. */
@@ -162,9 +164,9 @@ export const OPERATIONS: readonly Operation[] = [
 
   {
     name: 'packages.undeploy',
-    request: (f) => ({ method: 'DELETE', path: `/admin/packages/${f.package}?expect=any` }),
+    request: (f) => ({ method: 'DELETE', path: `/admin/packages/${f.package}?expect=${f.packageCommit}` }),
     action: 'package.undeploy',
-    allowed: 404,
+    allowed: 200,
     screen: false,
   },
 ];

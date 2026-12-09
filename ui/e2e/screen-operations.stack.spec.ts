@@ -1,6 +1,9 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { OPERATIONS, type Fixture, type Sent } from './screenOperations';
-import { servedPort } from './stack-workspace';
+import { deployWorkspace, servedPort } from './stack-workspace';
 
 // Every operation of the screens the UI's server shows, and each route it passes that no screen sends yet, sent through
 // that server outside development to the quickstart's node: a caller allowed its action gets the node's answer, and a
@@ -35,7 +38,8 @@ const f: Fixture = {
   token: '',
   ceiling: 0,
   message: '00000000000000000000000000',
-  package: `e2e-${run}-absent`,
+  package: 'e2e-operations',
+  packageCommit: '',
   secret: `e2e-${run}-operations`,
   party: `E2E ${run} operations`,
   system: `ops${run}`,
@@ -46,6 +50,27 @@ const f: Fixture = {
   from: new Date(Date.now() - 3_600_000).toISOString(),
   to: new Date().toISOString(),
 };
+
+/**
+ * A repository of the package `f.package`, without flows, made afresh in the quickstart's working folder with one commit,
+ * whose id it returns.
+ */
+function packageRepository(): string {
+  const repository = join(deployWorkspace, f.package);
+  rmSync(repository, { recursive: true, force: true });
+  mkdirSync(repository, { recursive: true });
+  writeFileSync(
+    join(repository, 'package.yaml'),
+    `schemaVersion: 1\nkind: package\ntitle: Operations scenario\nname: ${f.package}\nversion: 0.1.0\ndescription: The package the operations scenario undeploys.\ndependencies: []\n`,
+  );
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repository, stdio: 'pipe' }).toString().trim();
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'Stack Scenario');
+  git('config', 'user.email', 'stack@example.com');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'Start the operations scenario package');
+  return git('rev-parse', 'HEAD');
+}
 
 /** Sends `sent` as `caller`'s page sends it. */
 function send(caller: Caller, sent: Sent) {
@@ -98,6 +123,21 @@ test.beforeAll(async () => {
     if (kind === 'systems') f.systemEtag = etag;
     else f.connectionEtag = etag;
   }
+  // the package the undeploy removes, deployed over whatever an earlier run left
+  f.packageCommit = packageRepository();
+  const deployed = await send(allowed, { method: 'POST', path: '/admin/deploy', body: { repository: f.package, commit: f.packageCommit, expect: 'any' } });
+  expect(deployed.status(), await deployed.text()).toBe(200);
+});
+
+test('an undeploy through the UI server that expects another commit is refused with the one the pool records, and the package stays', async () => {
+  const other = '0'.repeat(40);
+  const stale = await send(allowed, { method: 'DELETE', path: `/admin/packages/${f.package}?expect=${other}` });
+  expect([stale.status(), await stale.json()]).toEqual([
+    412,
+    expect.objectContaining({ code: 'undeploy-stale', replaces: f.packageCommit, values: { package: f.package, expect: other, records: f.packageCommit } }),
+  ]);
+  const packages = await send(allowed, { method: 'GET', path: '/admin/packages' });
+  expect(((await packages.json()) as { items: { name: string }[] }).items.map((item) => item.name)).toContain(f.package);
 });
 
 test.afterAll(async () => {
