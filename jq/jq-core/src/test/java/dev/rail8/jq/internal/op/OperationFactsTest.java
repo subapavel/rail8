@@ -98,7 +98,8 @@ class OperationFactsTest {
           "nearbyint", "rint", "round", "significand", "sin", "sinh", "sqrt", "tan", "tanh", "trunc", "atan2(.;.)",
           "copysign(.;.)", "drem(.;.)", "fdim(.;.)", "fmax(.;.)", "fmin(.;.)", "fmod(.;.)", "hypot(.;.)",
           "ldexp(.;.)", "nextafter(.;.)", "nexttoward(.;.)", "pow(.;.)", "remainder(.;.)", "scalb(.;.)",
-          "scalbln(.;.)", "fma(.;.;.)",
+          "scalbln(.;.)", "fma(.;.;.)", "gamma", "j0", "j1", "jn(.;.)", "lgamma", "lgamma_r", "tgamma", "y0", "y1",
+          "yn(.;.)",
           ".a", ".a?", ".\"a\"", ".[.]", ".[.]?", ".[0]", ".[\"a\"]", ".[null]", ".[0]?", ".[\"a\"]?", ".[1:2]",
           ".[.:.]", ".[1:2]?", ".[.:.]?", ".[]", ".[]?", STEP_RUN, INDEX_RUN, SLICE_RUN,
           ". + .", ". - .", ". * .", ". / .", ". % .", "-.", ". == .", ". != .", ". < .", ". > .", ". <= .",
@@ -186,7 +187,8 @@ class OperationFactsTest {
           "drem", "erf", "erfc", "exp", "exp10", "exp2", "expm1", "fabs", "fdim", "floor", "fma", "fmax", "fmin",
           "fmod", "frexp", "hypot", "ldexp", "log", "log10", "log1p", "log2", "logb", "modf", "nearbyint",
           "nextafter", "nexttoward", "pow", "remainder", "rint", "round", "scalb", "scalbln", "significand", "sin",
-          "sinh", "sqrt", "tan", "tanh", "trunc"
+          "sinh", "sqrt", "tan", "tanh", "trunc", "gamma", "j0", "j1", "jn", "lgamma", "lgamma_r", "tgamma", "y0",
+          "y1", "yn"
         }) {
       expected.put(fresh, false);
     }

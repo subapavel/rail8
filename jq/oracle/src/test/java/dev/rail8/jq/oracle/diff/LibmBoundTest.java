@@ -26,9 +26,11 @@ class LibmBoundTest {
           Map.entry("atan", 1L), Map.entry("atan2", 1L), Map.entry("atanh", 0L), Map.entry("cbrt", 2L),
           Map.entry("cos", 1L), Map.entry("cosh", 1L), Map.entry("erf", 1L), Map.entry("erfc", 2L),
           Map.entry("exp", 1L), Map.entry("exp10", 1L), Map.entry("exp2", 1L), Map.entry("expm1", 1L),
-          Map.entry("hypot", 1L), Map.entry("log", 1L), Map.entry("log10", 1L), Map.entry("log1p", 0L),
-          Map.entry("log2", 1L), Map.entry("pow", 1L), Map.entry("sin", 1L), Map.entry("sinh", 1L),
-          Map.entry("tan", 1L), Map.entry("tanh", 0L));
+          Map.entry("gamma", 92L), Map.entry("hypot", 1L), Map.entry("j0", 4L), Map.entry("j1", 2L), Map.entry("jn", 8L),
+          Map.entry("lgamma", 92L), Map.entry("lgamma_r", 92L), Map.entry("log", 1L), Map.entry("log10", 1L),
+          Map.entry("log1p", 0L), Map.entry("log2", 1L), Map.entry("pow", 1L), Map.entry("sin", 1L), Map.entry("sinh", 1L),
+          Map.entry("tan", 1L), Map.entry("tanh", 0L), Map.entry("tgamma", 292L), Map.entry("y0", 4L), Map.entry("y1", 3L),
+          Map.entry("yn", 4L));
 
   @Test
   void eachComputedFunctionStaysAtItsMeasuredBound() {

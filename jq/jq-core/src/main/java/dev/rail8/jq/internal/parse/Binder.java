@@ -178,7 +178,7 @@ final class Binder {
     PATH("path", 1),
     MODIFY("_modify", 2),
     ASSIGN("_assign", 2),
-    // libm.h's functions but the Bessel and gamma families: MathNatives builds them.
+    // libm.h's functions: MathNatives builds them.
     ACOS("acos", 0),
     ACOSH("acosh", 0),
     ASIN("asin", 0),
@@ -206,8 +206,14 @@ final class Binder {
     FMIN("fmin", 2),
     FMOD("fmod", 2),
     FREXP("frexp", 0),
+    GAMMA("gamma", 0),
     HYPOT("hypot", 2),
+    J0("j0", 0),
+    J1("j1", 0),
+    JN("jn", 2),
     LDEXP("ldexp", 2),
+    LGAMMA("lgamma", 0),
+    LGAMMA_R("lgamma_r", 0),
     LOG("log", 0),
     LOG10("log10", 0),
     LOG1P("log1p", 0),
@@ -229,7 +235,11 @@ final class Binder {
     SQRT("sqrt", 0),
     TAN("tan", 0),
     TANH("tanh", 0),
+    TGAMMA("tgamma", 0),
     TRUNC("trunc", 0),
+    Y0("y0", 0),
+    Y1("y1", 0),
+    YN("yn", 2),
     ;
 
     private final String signature;
