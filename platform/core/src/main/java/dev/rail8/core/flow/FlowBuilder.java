@@ -115,8 +115,9 @@ import java.util.stream.Collectors;
  * messages another node now owns. A {@link Fence} also bounds the worker's sends in time: the deadline is the earlier of
  * the message's and the fence's, and a timer at the fence's end re-reads it and fails the run's wait with a
  * {@link FencedException} once it is closed. The item is then left unsettled, and the abandoned send keeps its permit
- * until its own future settles. A producer failure that lands while the fence is closed becomes a
- * {@link FencedException} carrying it. A worker's failed run is deferred or parked only while the same fence is open;
+ * until its own future settles. A producer failure that lands while the fence is closed, or after the fence left the send no
+ * time, becomes a {@link FencedException} carrying it: the send may have reached the partner, so the item is left unsettled
+ * and its rerun is in doubt. A worker's failed run is deferred or parked only while the same fence is open;
  * when it is closed, the item is left unsettled, with no defer and no DLQ row ({@link FlowWorker}). A sync or
  * at-most-once run is never fenced, because no other node takes it over.
  *
@@ -998,9 +999,10 @@ public final class FlowBuilder {
      * {@link FencedException} before the producer is called. With a message bound the producer gets
      * {@code send(e, call, d)}, an adapter's send part {@code send(e, use, d)}: {@code d} is the time left until the message's
      * deadline — the earlier of that and what the fence has left when {@code fence} is a {@link Fence} — re-read at each
-     * {@code remaining()}; no time left fails the send with a retryable {@link NackException} and the producer is not called.
+     * {@code remaining()}; no time left fails the send with a retryable {@link NackException} and the producer is not called,
+     * or with a {@link FencedException} when it was the fence that left none while the message still had time.
      * Without a message bound it gets {@code send(e, call)}, or {@code send(e, use)}. With a {@link Fence} the run stops waiting once the fence closes ({@link FencedWait}) and a producer failure landing while
-     * it is closed is a {@link FencedException} with that failure as its cause; the permit is held until the producer's own
+     * it is closed, or after the fence left the send no time, is a {@link FencedException} with that failure as its cause; the permit is held until the producer's own
      * future settles. Under the permit a stopped run fails the send with a {@link RunStoppedException} before the producer is
      * called, and a send it starts is watched by the run, which returns only once that send has settled. Otherwise what the
      * send fails with comes out as is.
@@ -1011,12 +1013,10 @@ public final class FlowBuilder {
             Runs.Run run = Runs.current();
             FencedWait wait = bound == null ? null : new FencedWait(bound, timer, e.id(), to);
             Supplier<Future<Envelope>> send = () -> {
-                if (!fence.getAsBoolean()) {
-                    throw new FencedException(to.said("send-fenced", "message {message} not sent to ", ": the node's fence is closed (D-101 (2)); "
-                            + "its item is left to whoever runs it next", e.id()));
-                }
-                Deadline d = context == null ? null : deadline(context.deadline());
+                if (!fence.getAsBoolean()) throw notSent(e);
+                Deadline d = context == null ? null : deadline(context.deadline(), wait);
                 if (d != null && !d.remaining().isPositive()) {
+                    if (wait != null && wait.leftNoTime()) throw notSent(e);
                     return Future.failedFuture(new NackException(to.said("send-deadline-passed", "message {message} not sent to ",
                             ": its deadline passed (D-113)", e.id()), true));
                 }
@@ -1041,13 +1041,25 @@ public final class FlowBuilder {
             }
         }
 
-        /** The time left until {@code until} on the clock, the earlier of that and the fence's when bounded by one; live. */
-        private Deadline deadline(Instant until) {
+        /** The failure of a send of {@code e} not started because the node's fence is closed. */
+        private FencedException notSent(Envelope e) {
+            return new FencedException(to.said("send-fenced", "message {message} not sent to ", ": the node's fence is closed (D-101 (2)); "
+                    + "its item is left to whoever runs it next", e.id()));
+        }
+
+        /**
+         * The time left until {@code until} on the clock, the earlier of that and the fence's when bounded by one; live. A read
+         * that answers no time left from the fence while the message still has time marks {@code wait}: the send was left no
+         * time by the fence.
+         */
+        private Deadline deadline(Instant until, FencedWait wait) {
             if (bound == null) return () -> Duration.between(clock.instant(), until);
             return () -> {
                 Duration message = Duration.between(clock.instant(), until);
                 Duration fenced = Duration.ofNanos(bound.openNanos());
-                return message.compareTo(fenced) <= 0 ? message : fenced;
+                if (message.compareTo(fenced) <= 0) return message;
+                if (!fenced.isPositive() && message.isPositive()) wait.markLeftNoTime();
+                return fenced;
             };
         }
     }
@@ -1058,7 +1070,9 @@ public final class FlowBuilder {
      * open (renewed meanwhile) is re-armed, and a closed one fails the wait with a {@link FencedException}: the run stops
      * waiting for a send that may outlive the fence, while the producer's own future goes on, keeping the target's permit,
      * until it settles. A producer answer that settles first ends the wait with it and cancels the re-read; a failure that
-     * lands while the fence is closed becomes a {@link FencedException} carrying it.
+     * lands while the fence is closed, or after the send's deadline answered no time left from the fence ({@link #leftNoTime}),
+     * becomes a {@link FencedException} carrying it, also when the fence was renewed meanwhile: the producer cut its send at
+     * the fence. One wait serves one send.
      */
     private static final class FencedWait {
         private final Fence fence;
@@ -1067,6 +1081,7 @@ public final class FlowBuilder {
         private final To to;
         private final Promise<Envelope> out = Promise.promise();
         private Timer.Cancellable armed;   // guarded by this: the re-read pending, the latest one scheduled
+        private volatile boolean leftNoTime;   // set by the send's deadline, read when the send settles
 
         FencedWait(Fence fence, Timer timer, String messageId, To to) {
             this.fence = fence;
@@ -1081,6 +1096,16 @@ public final class FlowBuilder {
             synchronized (this) {
                 armed = next;
             }
+        }
+
+        /** Marks the send as left no time by the fence; called from whichever thread reads its deadline. */
+        void markLeftNoTime() {
+            leftNoTime = true;
+        }
+
+        /** Whether the send's deadline answered no time left from the fence while the message still had time. */
+        boolean leftNoTime() {
+            return leftNoTime;
         }
 
         /** Cancels the pending re-read, if one was armed: the send settled, or never started (no time left: never armed). */
@@ -1109,7 +1134,7 @@ public final class FlowBuilder {
                 disarm();
                 if (settled.succeeded()) {
                     out.tryComplete(settled.result());
-                } else if (fence.getAsBoolean()) {
+                } else if (fence.getAsBoolean() && !leftNoTime) {
                     out.tryFail(settled.cause());
                 } else {
                     Phrase failed = to.said("send-failed-fenced", "message {message}: its send to ", " failed while the node's fence was "
