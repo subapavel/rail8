@@ -144,6 +144,9 @@
     },
     "endpointStep": {
       "$ref": "#/$defs/step",
+      "allOf": [ { "if": { "properties": { "type": { "const": "route" } } },
+                   "then": { "properties": { "routes": { "items": { "properties": { "steps": { "items": { "$ref": "#/$defs/endpointStep" } } } } },
+                                             "otherwise": { "properties": { "steps": { "items": { "$ref": "#/$defs/endpointStep" } } } } } } } ],
       "if": { "properties": { "type": { "const": "to" } } },
       "then": { "properties": { "retryOn": { "$ref": "#/$defs/retryOn" } },
                 "anyOf": [ { "required": ["endpoint"], "properties": { "endpoint": { "$ref": "#/$defs/slug" } } },
@@ -151,6 +154,9 @@
     },
     "sendStep": {
       "$ref": "#/$defs/step",
+      "allOf": [ { "if": { "properties": { "type": { "const": "route" } } },
+                   "then": { "properties": { "routes": { "items": { "properties": { "steps": { "items": { "$ref": "#/$defs/sendStep" } } } } },
+                                             "otherwise": { "properties": { "steps": { "items": { "$ref": "#/$defs/sendStep" } } } } } } } ],
       "if": { "properties": { "type": { "const": "to" } } },
       "then": {
         "required": ["adapter"],

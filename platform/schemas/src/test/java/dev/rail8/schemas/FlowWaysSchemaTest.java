@@ -77,6 +77,33 @@ class FlowWaysSchemaTest {
         assertTrue(r.problems().stream().anyMatch(p -> p.path().equals(path)), what + ": a problem at " + path + ", got " + r);
     }
 
+    /** A send step inside a way, in a way of a nested router, and in the otherwise is checked as at the flow's top, in each schemaVersion. */
+    @ParameterizedTest(name = "schemaVersion {0}: {1} at {3}")
+    @CsvSource(delimiter = '|', value = {
+            "1|a send without its endpoint in a way|{ type: route, id: r00001, routes: [{ id: w00001, when: /a, steps: [{ type: to, id: a00001 }] }] }|/steps/0/routes/0/steps/0",
+            "1|a send without its endpoint in the otherwise|{ type: route, id: r00001, routes: [{ id: w00001, when: /a, steps: [] }], otherwise: { id: w00002, steps: [{ type: to, id: a00001 }] } }|/steps/0/otherwise/steps/0",
+            "1|a send naming an adapter in a way|{ type: route, id: r00001, routes: [{ id: w00001, when: /a, steps: [{ type: to, id: a00001, adapter: http }] }] }|/steps/0/routes/0/steps/0",
+            "2|a send without its adapter in a way|{ type: route, id: r00001, routes: [{ id: w00001, when: /a, steps: [{ type: to, id: a00001, endpoint: partner }] }] }|/steps/0/routes/0/steps/0",
+            "2|a send without its adapter in a nested router's way|{ type: route, id: r00001, routes: [{ id: w00001, when: /a, steps: [{ type: route, id: r00002, routes: [{ id: w00002, when: /b, steps: [{ type: to, id: a00001 }] }] }] }] }|/steps/0/routes/0/steps/0/routes/0/steps/0",
+            "2|a send without its adapter in the otherwise|{ type: route, id: r00001, routes: [{ id: w00001, when: /a, steps: [] }], otherwise: { id: w00002, steps: [{ type: to, id: a00001 }] } }|/steps/0/otherwise/steps/0",
+    })
+    void aSendInAWayIsCheckedAsItsFlowsSendsAre(int version, String what, String step, String path) {
+        String from = version == 1 ? "{ endpoint: http-in }" : "{ adapter: http }";
+        Schemas.Report r = Schemas.FLOW.validate(Documents.yaml("""
+                schemaVersion: %d
+                kind: flow
+                title: Orders
+                id: orders
+                version: 1.0.0
+                from: %s
+                delivery: { mode: sync }
+                limits: { maxBodyBytes: 1024 }
+                steps: [ %s ]
+                """.formatted(version, from, step)));
+        assertFalse(r.valid(), what + " must be invalid");
+        assertTrue(r.problems().stream().anyMatch(p -> p.path().equals(path)), what + ": a problem at " + path + ", got " + r);
+    }
+
     @Test
     void aRouterHoldsAtMost64Ways() {
         Schemas.Report r = flowWith("[{ type: route, id: r00001, routes: " + ways(65) + " }]");

@@ -232,7 +232,7 @@ class FlowBuilderWaysTest {
         Map<String, Object> big = Map.of("limits", Map.of("maxBodyBytes", 2 * FakeRuntime.DEFAULT_TREE_LIMIT));
         IllegalStateException refused = assertThrows(IllegalStateException.class, () -> b.build(flow("sync",
                 List.of(router("r00001", "R", List.of(way("w00001", "A", "cur=CZK", split), way("w00002", "B", "cur=EUR")), null), step("x00001", "whole")), null, big), NO_FILES));
-        assertTrue(refused.getMessage().contains("x00001") || refused.getMessage().contains("whole"), refused.getMessage());
+        assertTrue(refused.getMessage().startsWith("step 'whole' (step 3, whole) needs the whole body"), refused.getMessage());
         b.build(flow("sync", List.of(router("r00001", "R", List.of(way("w00001", "A", "cur=CZK", split),
                 way("w00002", "B", "cur=EUR", step("s00002", "split", "language", "lines", "xpath", "\\n"))), null), step("x00001", "whole")), null, big), NO_FILES);
         b.build(flow("sync", List.of(split, router("r00001", "R", List.of(way("w00001", "A", "cur=CZK"), way("w00002", "B", "cur=EUR")), null), step("x00001", "whole")), null, big), NO_FILES);

@@ -31,9 +31,12 @@ const known = (then: Then) => {
   };
 };
 
+/** A type of two forms, told apart by an `if`, as the editor describes it: `route`'s form with a prop. */
+const form = (then: Then & { if?: unknown; then?: Then }): Then => (then.if === undefined ? then : then.then!);
+
 /** What the flow schema says of each step type it knows; `to` as a flow of schemaVersion 1 writes it. */
 const typed = new Map([
-  ...(schema.$defs.step!.allOf as { if: { properties: { type: { const: string } } }; then: Then }[]).map(({ if: when, then }) => [when.properties.type.const, known(then)] as const),
+  ...(schema.$defs.step!.allOf as { if: { properties: { type: { const: string } } }; then: Then }[]).map(({ if: when, then }) => [when.properties.type.const, known(form(then))] as const),
   ['to', known(schema.$defs.endpointStep!.then as Then)] as const,
 ]);
 
