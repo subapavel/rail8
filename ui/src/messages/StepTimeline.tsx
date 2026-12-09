@@ -7,9 +7,9 @@ import type { Outcome, Recording, Runs } from './admin';
 import { conditionOf, duration, ownStepWords, processOf, stepWords, type Account, type Labelled, type Row, type WaitReason } from './progress';
 
 /**
- * A step's own name as {@link ownStepWords} gives it, with the condition that names a router's way cut to its room and
- * given whole when pointed at, as the flow's picture shows it; with `numbered`, after the step's number; with `process`,
- * also the process it ran inside.
+ * A step's own name as {@link ownStepWords} gives it, with the condition that names a router's branch cut to its room
+ * and given whole when pointed at, as the flow's picture shows it; with `numbered`, after the step's number; with
+ * `process`, also the process it ran inside.
  */
 export function OwnStepName({ step, numbered = false, process = false }: { step: Labelled; numbered?: boolean; process?: boolean }) {
   const texts = useText();

@@ -120,7 +120,7 @@
   "messages.unrecorded.steps": "{count, plural, =1 {Krok {steps} nezaznamenán} other {Kroky {steps} nezaznamenány}}",
   "messages.unrecorded.why": "Kroky označené jako nezaznamenané vynechává nastavení záznamu toku.",
   "messages.unrecorded.whyLevel": "Nastavení záznamu toku, které zaznamenává {level, select, all {každý krok} ends {jeho příchod, poslední krok a kroky, které selžou nebo zprávu odfiltrují} errors {jen kroky, které selžou} other {nic}}, vynechává kroky označené jako nezaznamenané.",
-  "messages.untaken": "{count, plural, =1 {Krok {steps}} other {Kroky {steps}}}: {branches, plural, =1 {větev} other {větve}} {ways}, kudy tato zpráva nešla",
+  "messages.untaken": "{count, plural, =1 {Krok {steps}} other {Kroky {steps}}}: {branches, plural, =1 {větev {ways}, kterou} other {větve {ways}, kterými}} tato zpráva nešla",
   "messages.wait.between": "Mezi kroky",
   "messages.wait.retry": "Čeká na opakování",
   "messages.wait.worker": "Uloženo, čeká na workera",
