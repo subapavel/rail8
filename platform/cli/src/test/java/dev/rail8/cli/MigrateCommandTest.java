@@ -29,7 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Outside the package, a folder of the configuration's import files for the base values and one for each environment an
  * override names, each a system and a connection per endpoint a flow sends through or polls, each with a name for people, its
  * instance name left to enter. A map of systems names a system's key and name. A problem writes nothing. A step of any flow
- * of the package that has no id gets a new one, unique in its file; an id it has is kept.
+ * of the package that has no id gets a new one, unique in its file; an id it has is kept. A flow it keeps that is called through
+ * {@code direct} by a flow it moves is named with its caller and what to do, on a {@code warning: } line.
  */
 class MigrateCommandTest {
 
@@ -98,6 +99,8 @@ class MigrateCommandTest {
             assertTrue(ran.out().contains("flows/" + flow + ".yaml"), "the output names the flow it kept: " + ran);
         }
 
+        assertFalse(ran.out().contains("warning: "), "no flow it keeps is called through direct: " + ran);
+
         assertEquals(List.of("connection/partner-domestic/http.yaml", "connection/partner-foreign/http.yaml", "connection/sftp-inbox/sftp.yaml",
                 "system/partner-domestic.yaml", "system/partner-foreign.yaml", "system/sftp-inbox.yaml"), List.copyOf(files(config.resolve("base")).keySet()));
         assertEquals(files(config.resolve("base")).keySet(), files(config.resolve("prod")).keySet(), "each environment's folder is complete");
@@ -120,6 +123,29 @@ class MigrateCommandTest {
         Ran tested = run("test", pkg.toString());
         assertEquals(0, tested.exit(), tested.toString());
         assertFalse(tested.out().contains("FAIL"), tested.toString());
+    }
+
+    @Test
+    void aKeptFlowCalledThroughDirectByAMovedFlowIsNamedWithItsCaller() throws IOException {
+        Path pkg = CliRuns.copy(FIXTURES.resolve("calls"), work.resolve("calls"));
+        Path check = pkg.resolve("flows/check.yaml");
+        Files.writeString(check, Files.readString(check).replace("  - { type: to, id: a00001, name: partner, endpoint: partner }\n", """
+                  - { type: route, id: a00002, prop: PARTNER, routes: [{ when: "/Order/Id", set: main }] }
+                  - { type: to, id: a00001, name: partner, byProp: PARTNER, endpoints: { main: partner } }
+                """));
+
+        Ran ran = run("migrate", pkg.toString(), "--config", work.resolve("config").toString());
+
+        assertEquals(0, ran.exit(), ran.toString());
+        assertEquals(1, yaml(check).get("schemaVersion"), "check is kept");
+        assertEquals(2, yaml(pkg.resolve("flows/order.yaml")).get("schemaVersion"), "order, which calls check and archive, moves");
+        assertEquals(2, yaml(pkg.resolve("flows/archive.yaml")).get("schemaVersion"), "archive moves");
+        assertEquals(List.of("warning: flows/order.yaml, now at schemaVersion 2, calls flows/check.yaml through direct at /check, and flows/check.yaml"
+                        + " stays at schemaVersion 1: rail8 test fails until both are at schemaVersion 2. Move flows/check.yaml by hand: make its send"
+                        + " that chooses the receiver by a prop a route with one way per receiver, each way with its own send."),
+                ran.out().lines().filter(l -> l.startsWith("warning: ")).toList(), "one line for the pair, none for archive, which moved: " + ran);
+        Ran tested = run("test", pkg.toString());
+        assertEquals(1, tested.exit(), "what the warning says: " + tested);
     }
 
     @Test

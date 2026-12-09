@@ -266,7 +266,8 @@ bin/rail8 deploy demo HEAD --expect "$deployed"
 A package of your own whose flows name endpoint files (`schemaVersion: 1`) moves with `rail8 migrate`. It rewrites each
 flow and its tests in place at `schemaVersion: 2`, changing only the lines that name an endpoint, and keeps the endpoint
 files: it deletes nothing. A flow whose send step chooses its receiver by a prop is kept as it is, and the command says
-so. Each step without an id gets one. Outside the package it writes the configuration's import files: a folder `base` with the endpoints' values, and one
+so. When a flow it moves calls a kept flow through `direct`, it warns: move the kept flow by hand, as `rail8 test` fails on
+the package until you do. Each step without an id gets one. Outside the package it writes the configuration's import files: a folder `base` with the endpoints' values, and one
 for each environment an endpoint's override names. Each holds a system and a connection for each endpoint a flow sends
 through or polls, named after the endpoint; secrets stay `secret://` references. At the repository root, with your
 package in `~/rail8-workspace/orders`:
