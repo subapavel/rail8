@@ -72,6 +72,17 @@ function stepParts(texts: Texts, { step, labels }: Labelled): { own: string; cal
   };
 }
 
+/**
+ * The parts of a router's row whose way has no name and so is named by its condition, which a screen shows cut: the
+ * router's words, null when its labels give none, and the condition; null for any other step.
+ */
+export function conditionOf(texts: Texts, { step, labels }: Labelled): { router: string | null; condition: string } | null {
+  const last = labels?.at(-1);
+  const router = labels?.at(-2);
+  if (step === 0 || last === undefined || !('way' in last) || last.name !== null || last.when === undefined || router === undefined) return null;
+  return { router: labelWords(texts, router), condition: last.when };
+}
+
 /** The processes a step ran inside, as one name, outermost first; null for a step of the flow's own steps. */
 export function processOf(texts: Texts, step: Labelled): string | null {
   const { calls } = stepParts(texts, step);

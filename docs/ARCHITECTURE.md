@@ -1622,8 +1622,9 @@ after its parent's step. With the flow as the node runs it now, a line names its
 recording, and which attempts ran that version when not all did; the steps not recorded by an attempt that ran it are
 named, and the recording that left them out too when they run under the flow's own. A router with branches writes its row
 under the way it took, so the row shows as "<router> › <way>". In an attempt that ran the flow as the node runs it now, the
-steps of the ways it did not take did not run: a row names those ways as not on the message's way, never as not recorded,
-and the route leaves them out. The way taken is the one under whose path the router's row is recorded, else the one a
+steps of the ways it did not take did not run: a row names those branches as not taken by the message, never as not
+recorded, across the room of the bars, and the route leaves them out. A branch with no name shows its condition cut to a
+room of its own, whole when pointed at, as the flow's picture shows it. The way taken is the one under whose path the router's row is recorded, else the one a
 recorded step lies in, told by the numbers of each way's steps that the flow as the node runs it gives, so two ways of one
 name are told apart; when neither is recorded, a row says it is not recorded which branch the message took. The node
 keeps the ways of no other version, so an attempt that ran another version (a deploy with no origin, or one before a
