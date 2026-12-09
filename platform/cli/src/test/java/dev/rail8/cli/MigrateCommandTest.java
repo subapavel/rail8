@@ -125,14 +125,24 @@ class MigrateCommandTest {
         assertFalse(tested.out().contains("FAIL"), tested.toString());
     }
 
-    @Test
-    void aKeptFlowCalledThroughDirectByAMovedFlowIsNamedWithItsCaller() throws IOException {
+    /**
+     * A copy of the package {@code calls} whose flow {@code check}, fed by {@code direct} at {@code /check} and called by
+     * {@code order}, chooses its receiver by a prop, so that migrate keeps it.
+     */
+    Path callsWithAKeptCallee() throws IOException {
         Path pkg = CliRuns.copy(FIXTURES.resolve("calls"), work.resolve("calls"));
         Path check = pkg.resolve("flows/check.yaml");
         Files.writeString(check, Files.readString(check).replace("  - { type: to, id: a00001, name: partner, endpoint: partner }\n", """
                   - { type: route, id: a00002, prop: PARTNER, routes: [{ when: "/Order/Id", set: main }] }
                   - { type: to, id: a00001, name: partner, byProp: PARTNER, endpoints: { main: partner } }
                 """));
+        return pkg;
+    }
+
+    @Test
+    void aKeptFlowCalledThroughDirectByAMovedFlowIsNamedWithItsCaller() throws IOException {
+        Path pkg = callsWithAKeptCallee();
+        Path check = pkg.resolve("flows/check.yaml");
 
         Ran ran = run("migrate", pkg.toString(), "--config", work.resolve("config").toString());
 
@@ -146,6 +156,37 @@ class MigrateCommandTest {
                 ran.out().lines().filter(l -> l.startsWith("warning: ")).toList(), "one line for the pair, none for archive, which moved: " + ran);
         Ran tested = run("test", pkg.toString());
         assertEquals(1, tested.exit(), "what the warning says: " + tested);
+    }
+
+    @Test
+    void theMoveTheWarningNamesLetsThePackagePassItsTests() throws IOException {
+        Path pkg = callsWithAKeptCallee();
+        assertEquals(0, run("migrate", pkg.toString(), "--config", work.resolve("config").toString()).exit());
+
+        Files.writeString(pkg.resolve("flows/check.yaml"), """
+                schemaVersion: 2
+                kind: flow
+                title: Check
+                id: check
+                version: 0.1.0
+                from: { adapter: direct, settings: { address: /check } }
+                delivery: { mode: sync }
+                recording: { level: all, payload: keep }
+                limits: { maxBodyBytes: 1048576 }
+                steps:
+                  - type: route
+                    id: a00002
+                    routes:
+                      - id: w00001
+                        when: "/Order/Id"
+                        steps: [{ type: to, id: a00001, name: partner, adapter: http, connection: partner/http, maxReplyBytes: 1048576 }]
+                """);
+        Path test = pkg.resolve("flows/check.test.yaml");
+        Files.writeString(test, Files.readString(test).replace("schemaVersion: 1", "schemaVersion: 2").replace("partner:", "partner/http:"));
+
+        Ran tested = run("test", pkg.toString());
+        assertEquals(0, tested.exit(), "check moved by hand, a route with one way per receiver: " + tested);
+        assertFalse(tested.out().contains("FAIL"), tested.toString());
     }
 
     @Test
