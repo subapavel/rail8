@@ -70,9 +70,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The intake's group commit — saves waiting while a group is in flight share one transaction on one connection, in the save's
- * turns (BEGIN awaited, the rows, the abandoned check, COMMIT alone). A failed group answers nothing from its transaction; one
- * whose statement failed re-runs each surviving member alone, one rolled back at the last check for members decided or no longer
- * held re-runs the others together; a refused COMMIT fails every member; a lost COMMIT keeps every member open until its xid's
+ * turns (BEGIN awaited, the rows, the last check, COMMIT alone). A failed group answers nothing from its transaction; one rolled
+ * back at the last check for members decided or no longer held runs the others again together; one whose BEGIN failed or whose
+ * statement failed for no member's data (a lost connection, a deadlock) runs them again together once; any other failed statement,
+ * or a second such failure in a row, runs each member again alone; a refused COMMIT fails every member; a lost COMMIT keeps every member open until its xid's
  * {@code pg_xact_status} is known; a decided member is dropped at take and after the connection (nothing sent for it), a
  * member decided before the check rolls the group back; a full backlog fails Overloaded.
  *
@@ -473,6 +474,379 @@ class PgIntakeGroupIT {
         assertEquals(3, sent(mark, "BEGIN"), "the group and two rounds of the rest: " + wire.since(mark));
         assertEquals(1, sent(mark, "COMMIT"), "only the last round commits: " + wire.since(mark));
         assertEquals(List.of(), List.copyOf(intake.openSaves()), "no save left open");
+    }
+
+    /** {@code id}'s save under partition {@code partition} whose exclusive input answers {@code holds}, called on a virtual thread. */
+    Future<String> callHeld(String id, String partition, BooleanSupplier holds) throws Exception {
+        return OnVirtualThread.join(OnVirtualThread.start(() -> {
+            Envelope e = arrive(id);
+            return intake.save(e, JournalWorld.ingress(e), FLOW, partition, true, undecided(), holds);
+        }));
+    }
+
+    static void busy(Future<String> save) {
+        assertTrue(settled(save).failed(), "a member whose input lost its place fails: " + save);
+        assertEquals(Refused.Reason.BUSY, assertInstanceOf(Refused.class, save.cause(), save.cause().toString()).reason());
+    }
+
+    /** The relayed connections the statements sent after {@code mark} whose head is {@code head} came on, in send order. */
+    List<Integer> connsOf(int mark, String head) {
+        List<Integer> conns = new ArrayList<>();
+        for (PgWire.Sent s : wire.since(mark)) {
+            if (s.type() == 'Q' && s.sql() != null && s.sql().trim().equalsIgnoreCase(head)) conns.add(s.conn());
+        }
+        return conns;
+    }
+
+    /**
+     * The round after a group rolled back at its last check runs on the same connection, passed on directly: no connect between
+     * the rounds, and the backend that committed the plug inserts the others' rows.
+     */
+    @Test
+    void theNextRoundRunsOnTheSameBackend() throws Exception {
+        open(group(64, 1), 2);
+        logTransactions();
+        List<String> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        intake = new PgIntake(counted, logging(committing(), events), a.blobs, a.messages, a.queue, timer, group(64, 1));
+        sql("create table pidlog(id text not null, pid int not null)");
+        sql("create function log_pid() returns trigger language plpgsql as $$ begin insert into pidlog values (new.id, pg_backend_pid()); return null; end $$");
+        sql("create trigger log_pid after insert on work for each row execute function log_pid()");
+        Plug plug = plug("m-plug");
+        Future<String> first = call("m-1", undecided());
+        Future<String> fenced = callHeld("m-fenced", "K-1", () -> false);
+        Future<String> last = call("m-3", undecided());
+
+        int mark = wire.mark();
+        unplug(plug);
+        saved(first, "m-1");
+        saved(last, "m-3");
+        busy(fenced);
+        assertEquals(txOf("m-1"), txOf("m-3"), "the others committed together");
+        assertEquals(List.of("connect 1"), events, "one connection for the plug and both rounds: no connect between the rounds");
+        assertEquals(1, new java.util.HashSet<>(connsOf(mark, "BEGIN")).size(), "both rounds' BEGINs on one relayed connection: " + wire.since(mark));
+        List<Integer> pids = new ArrayList<>();
+        for (Row r : db.pool().query("select pid from pidlog order by id").execute().await()) pids.add(r.getInteger(0));
+        assertEquals(3, pids.size(), "the plug's, m-1's and m-3's items committed: " + pids);
+        assertEquals(1, new java.util.HashSet<>(pids).size(), "one backend inserted them all: " + pids);
+    }
+
+    /**
+     * A statement failing with an error reply of a class that names no member's data (a deadlock, 40P01, raised for m-2's item)
+     * runs the group again together once, where it saves; failing so twice in a row, each member runs again alone after it, where
+     * each saves.
+     */
+    @ParameterizedTest
+    @CsvSource({"1, 2, 1, 3", "2, 5, 3, 6"})
+    void aDeadlockRunsTheGroupAgainTogetherOnceThenEachAlone(int deadlocks, int begins, int commits, int reruns) throws Exception {
+        open(group(64, 1), 2);
+        logTransactions();
+        sql("create sequence deadlocks");
+        sql("create function deadlock_m2() returns trigger language plpgsql as $$ begin "
+                + "if new.id = 'm-2' and nextval('deadlocks') <= " + deadlocks + " then raise exception 'deadlock by the test' using errcode = '40P01'; end if; "
+                + "return new; end $$");
+        sql("create trigger deadlock_m2 before insert on work for each row execute function deadlock_m2()");
+        Plug plug = plug("m-plug");
+        Map<String, Future<String>> members = new LinkedHashMap<>();
+        for (String id : List.of("m-1", "m-2", "m-3")) members.put(id, call(id, undecided()));
+
+        int mark = wire.mark();
+        unplug(plug);
+        members.forEach((id, save) -> saved(save, id));
+        for (String id : members.keySet()) savedWhole(id);
+        if (deadlocks == 1) assertEquals(txOf("m-1"), txOf("m-3"), "together again: one transaction");
+        else assertNotEquals(txOf("m-1"), txOf("m-3"), "each alone after the second failure");
+        assertEquals(begins, sent(mark, "BEGIN"), wire.since(mark).toString());
+        assertEquals(commits, sent(mark, "COMMIT"), wire.since(mark).toString());
+        assertEquals(reruns, intake.groupStats().reruns(), "every member of every later round");
+        assertEquals(List.of(), List.copyOf(intake.openSaves()), "no save left open");
+    }
+
+    /**
+     * A statement whose connection is lost (the relay cuts the client at m-1's item) runs the group again together, once, on
+     * another connection, once the lost session's backend ended; lost twice in a row, each member runs again alone after it.
+     */
+    @ParameterizedTest
+    @CsvSource({"1, 2, 1, 3", "2, 5, 3, 6"})
+    void aLostConnectionRunsTheGroupAgainTogetherOnceThenEachAlone(int cuts, int begins, int commits, int reruns) throws Exception {
+        open(group(64, 1), 2);
+        logTransactions();
+        Plug plug = plug("m-plug");
+        Map<String, Future<String>> members = new LinkedHashMap<>();
+        for (String id : List.of("m-1", "m-2", "m-3")) members.put(id, call(id, undecided()));
+        AtomicReference<PgWire.Sent> firstCut = new AtomicReference<>();
+        PgWire.Held cut1 = wire.holdNext(s -> {
+            boolean item = s.type() == 'E' && s.sql() != null && s.sql().startsWith("insert into work");
+            if (item) firstCut.set(s);
+            return item;
+        });
+        PgWire.Held cut2 = cuts < 2 ? null : wire.holdNext(s -> s.type() == 'E' && s.sql() != null && s.sql().startsWith("insert into work")
+                && firstCut.get() != null && s.conn() != firstCut.get().conn());
+        try {
+            int mark = wire.mark();
+            unplug(plug);
+            cut1.awaitReached();
+            cut1.cut();
+            if (cut2 != null) {
+                cut2.awaitReached();
+                cut2.cut();
+            }
+            members.forEach((id, save) -> saved(save, id));
+            for (String id : members.keySet()) savedWhole(id);
+            if (cuts == 1) assertEquals(txOf("m-1"), txOf("m-3"), "together again: one transaction");
+            else assertNotEquals(txOf("m-1"), txOf("m-3"), "each alone after the second loss");
+            assertEquals(begins, sent(mark, "BEGIN"), wire.since(mark).toString());
+            assertEquals(commits, sent(mark, "COMMIT"), wire.since(mark).toString());
+            List<Integer> conns = connsOf(mark, "BEGIN");
+            assertNotEquals(conns.get(0), conns.get(1), "the round after a lost connection runs on another: " + conns);
+            assertEquals(reruns, intake.groupStats().reruns(), "every member of every later round");
+        } finally {
+            cut1.releaseQuietly();
+            if (cut2 != null) cut2.releaseQuietly();
+        }
+    }
+
+    /**
+     * A failed BEGIN — whatever its class — names no member: the group runs again together once, on another connection, where it
+     * saves; failing twice in a row, each member runs again alone; a group of one whose BEGIN fails twice fails with that cause,
+     * nothing of it saved.
+     */
+    @ParameterizedTest
+    @CsvSource({"3, 1, 2, 1, 3", "3, 2, 5, 3, 6", "1, 1, 2, 1, 1", "1, 2, 2, 0, 1"})
+    void aFailedBeginRunsTheGroupAgainTogetherOnceThenEachAlone(int size, int failures, int begins, int commits, int reruns) throws Exception {
+        open(group(64, 1), 2);
+        logTransactions();
+        Plug plug = plug("m-plug");
+        List<String> ids = size == 1 ? List.of("m-1") : List.of("m-1", "m-2", "m-3");
+        Map<String, Future<String>> members = new LinkedHashMap<>();
+        for (String id : ids) members.put(id, call(id, undecided()));
+        for (int i = 0; i < failures; i++) wire.errorInsteadOf(PgWire.query("BEGIN"), "XX000", "a BEGIN refused by the test");
+
+        int mark = wire.mark();
+        unplug(plug);
+        if (size == 1 && failures == 2) {
+            failedWith(members.get("m-1"), "m-1", "a BEGIN refused by the test");
+            nothingOf("m-1");
+            stillLocal("m-1");
+        } else {
+            members.forEach((id, save) -> saved(save, id));
+            for (String id : ids) savedWhole(id);
+        }
+        if (size == 3 && failures == 1) assertEquals(txOf("m-1"), txOf("m-3"), "together again: one transaction");
+        if (size == 3 && failures == 2) assertNotEquals(txOf("m-1"), txOf("m-3"), "each alone after the second failure");
+        assertEquals(begins, sent(mark, "BEGIN"), wire.since(mark).toString());
+        assertEquals(commits, sent(mark, "COMMIT"), wire.since(mark).toString());
+        List<Integer> conns = connsOf(mark, "BEGIN");
+        assertNotEquals(conns.get(0), conns.get(1), "the round after a failed BEGIN runs on another connection: " + conns);
+        assertEquals(reruns, intake.groupStats().reruns(), "every member of every later round");
+        assertEquals(List.of(), List.copyOf(intake.openSaves()), "no save left open");
+    }
+
+    /**
+     * A member decided while the next round waits at an advisory lock inside its transaction fails abandoned at that round's check;
+     * the round rolls back and the rest commit together, without it. Staged by m-3's second item insert waiting on the lock.
+     */
+    @Test
+    void aMemberDecidedWhileTheNextRoundWaitsIsLeftOut() throws Exception {
+        open(group(64, 1), 2);
+        logTransactions();
+        sql("create sequence m3_tries");
+        sql("create function hold_m3() returns trigger language plpgsql as $$ begin "
+                + "if new.id = 'm-3' and nextval('m3_tries') = 2 then perform pg_advisory_xact_lock_shared(4343); end if; return new; end $$");
+        sql("create trigger hold_m3 before insert on work for each row execute function hold_m3()");
+        SqlConnection gate = db.pool().getConnection().await();
+        closing.add(() -> gate.close().await());
+        gate.query("select pg_advisory_lock(4343)").execute().await();
+        Plug plug = plug("m-plug");
+        Promise<Void> answer = Promise.promise();
+        Future<String> first = call("m-1", undecided());
+        Future<String> fenced = callHeld("m-fenced", "K-1", () -> false);
+        Future<String> decided = call("m-2", answer.future());
+        Future<String> last = call("m-3", undecided());
+
+        int mark = wire.mark();
+        unplug(plug);
+        SegmentSweepIT.until(() -> lockWaiters() == 1, () -> "the second round waits at m-3's item");
+        busy(fenced);
+        answer.complete();   // decided while the second round's transaction is open
+        gate.query("select pg_advisory_unlock(4343)").execute().await();
+
+        saved(first, "m-1");
+        saved(last, "m-3");
+        failedWith(decided, "m-2", "abandoned");
+        nothingOf("m-2");
+        stillLocal("m-2");
+        nothingOf("m-fenced");
+        assertEquals(txOf("m-1"), txOf("m-3"), "the rest committed together");
+        assertEquals(3, sent(mark, "BEGIN"), "the group, the round m-2 was decided in, the last round: " + wire.since(mark));
+        assertEquals(1, sent(mark, "COMMIT"), "only the last round commits: " + wire.since(mark));
+        assertEquals(3 + 2, intake.groupStats().reruns(), "three ran again after the first round, two after the second");
+        assertEquals(List.of(), List.copyOf(intake.openSaves()), "no save left open");
+    }
+
+    /**
+     * A failed ROLLBACK after the last check refused a member drops the connection: the next round's BEGIN goes on another one,
+     * once the old session's backend — still in its transaction, holding the key's lock — ended, and the others save together.
+     */
+    @Test
+    void aFailedRollbackSendsTheNextRoundToAnotherConnection() throws Exception {
+        open(group(64, 1), 2);
+        logTransactions();
+        Plug plug = plug("m-plug");
+        Future<String> first = call("m-1", undecided());
+        Future<String> fenced = callHeld("m-fenced", "K-1", () -> false);
+        Future<String> last = call("m-3", undecided());
+        PgWire.ErrorReply rollback = wire.errorInsteadOf(PgWire.query("ROLLBACK"), "08006", "a ROLLBACK lost, by the test");
+
+        int mark = wire.mark();
+        unplug(plug);
+        rollback.awaitDone();
+        saved(first, "m-1");
+        saved(last, "m-3");
+        busy(fenced);
+        nothingOf("m-fenced");
+        assertEquals(txOf("m-1"), txOf("m-3"), "the others committed together");
+        List<Integer> conns = connsOf(mark, "BEGIN");
+        assertEquals(2, conns.size(), "the group and the others' round: " + wire.since(mark));
+        assertNotEquals(conns.get(0), conns.get(1), "the next round on another connection: " + conns);
+        assertEquals(List.of(), List.copyOf(intake.openSaves()), "no save left open");
+    }
+
+    /** Two members of one partition key, on either side of a member refused at the check, commit in call order in the next round. */
+    @Test
+    void sameKeyMembersAroundARefusedOneKeepCallOrderInTheNextRound() throws Exception {
+        open(group(64, 1), 2);
+        logTransactions();
+        Plug plug = plug("m-plug");
+        Future<String> before = call(arrive("m-d"), "P-1", undecided());
+        Future<String> fenced = callHeld("m-fenced", "P-1", () -> false);
+        Future<String> after = call(arrive("m-a"), "P-1", undecided());
+
+        unplug(plug);
+        saved(before, "m-d");
+        saved(after, "m-a");
+        busy(fenced);
+        assertEquals(List.of("m-d", "m-a"), workIn("P-1"), "the partition's items in call order");
+        assertEquals(txOf("m-d"), txOf("m-a"), "in one transaction");
+    }
+
+    /**
+     * A round whose connection was dropped (its ROLLBACK's reply an error) waits for a commit place at the front of the line: a
+     * place freed goes to it before a newer group that waited first, and that newer group still saves. Two places: one held by a
+     * dropped session whose end the case gates, the other by the group's own dropped session, each gated in turn.
+     */
+    @Test
+    void aRoundWaitingForAConnectionIsServedBeforeANewerGroup() throws Exception {
+        open(group(64, 2), 2);
+        logTransactions();
+        List<Promise<Void>> gates = List.of(Promise.promise(), Promise.promise());
+        AtomicInteger terminations = new AtomicInteger();
+        intake = new PgIntake(terminationsWaiting(counted, () -> gates.get(terminations.getAndIncrement()).future()), committing(), a.blobs,
+                a.messages, a.queue, timer, group(64, 2));
+        sql("create function stage() returns trigger language plpgsql as $$ begin "
+                + "if new.id = 'm-0' then raise exception 'refused by the test'; end if; "
+                + "if new.id = 'm-3' then perform pg_advisory_xact_lock_shared(4343); end if; return new; end $$");
+        sql("create trigger stage before insert on work for each row execute function stage()");
+        SqlConnection gate = db.pool().getConnection().await();
+        closing.add(() -> gate.close().await());
+        gate.query("select pg_advisory_lock(4343)").execute().await();
+        try {
+            PgWire.ErrorReply dropFirst = wire.errorReplyTo(PgWire.query("ROLLBACK"), "08006", "a ROLLBACK reply lost, by the test");
+            failedWith(call(arrive("m-0"), "K-0", undecided()), "m-0", "refused by the test");   // its session dropped: one place held
+            dropFirst.awaitDone();
+            Plug plug = plug("m-plug", "K-9");   // the other place
+            Future<String> first = call("m-1", undecided());
+            Future<String> fenced = callHeld("m-fenced", "K-1", () -> false);
+            Future<String> last = call("m-3", undecided());
+            clock.advance(WINDOW);   // the group takes the second slot and waits for a place
+            unplug(plug);   // the plug's connection goes to the group, which waits at m-3's item
+            SegmentSweepIT.until(() -> lockWaiters() == 1, () -> "the group waits at m-3's item");
+            Future<String> newer = call(arrive("m-newer"), "K-2", undecided());
+            clock.advance(WINDOW);   // the newer group takes the first slot and waits for a place
+            SegmentSweepIT.until(() -> waiting() == 1, () -> "the newer group waits for a place");
+            PgWire.ErrorReply dropGroup = wire.errorReplyTo(PgWire.query("ROLLBACK"), "08006", "a ROLLBACK reply lost, by the test");
+            gate.query("select pg_advisory_unlock(4343)").execute().await();
+            dropGroup.awaitDone();
+            busy(fenced);
+            SegmentSweepIT.until(() -> waiting() == 2, () -> "the next round waits for a place too");
+            gates.get(0).complete();   // the first dropped session ended: one place freed
+
+            saved(first, "m-1");
+            saved(last, "m-3");
+            saved(newer, "m-newer");
+            assertEquals(txOf("m-1"), txOf("m-3"), "the others committed together");
+            long roundsLast = count(db.pool(), "select max(n) from txlog where id in ('m-1', 'm-3')");
+            long newerFirst = count(db.pool(), "select min(n) from txlog where id = 'm-newer'");
+            assertTrue(roundsLast < newerFirst, "the next round's rows before the newer group's: " + roundsLast + " < " + newerFirst);
+        } finally {
+            gates.forEach(g -> g.tryComplete());
+        }
+    }
+
+    /**
+     * A round waiting for a commit place whose every member is decided meanwhile gives up its place: each fails as abandoned, and
+     * the place freed opens no connection for it.
+     */
+    @Test
+    void aRoundWhoseMembersAllDecidedWhileItWaitsGivesUpItsPlace() throws Exception {
+        open(group(64, 1), 2);
+        List<String> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Promise<Void> terminating = Promise.promise();
+        intake = new PgIntake(terminationsWaiting(counted, terminating.future()), logging(committing(), events), a.blobs, a.messages, a.queue,
+                timer, group(64, 1));
+        try {
+            Plug plug = plug("m-plug");
+            Promise<Void> answer = Promise.promise();
+            Future<String> first = call("m-1", answer.future());
+            Future<String> fenced = callHeld("m-fenced", "K-1", () -> false);
+            PgWire.ErrorReply rollback = wire.errorReplyTo(PgWire.query("ROLLBACK"), "08006", "a ROLLBACK reply lost, by the test");
+            unplug(plug);
+            rollback.awaitDone();
+            busy(fenced);
+            SegmentSweepIT.until(() -> waiting() == 1, () -> "the next round waits for the one place");
+            answer.complete();
+            terminating.complete();
+
+            failedWith(first, "m-1", "abandoned");
+            assertTrue(causes(first.cause()).stream().noneMatch(c -> c.contains("every save of the group was refused")), "never as unwanted: " + causes(first.cause()));
+            SegmentSweepIT.until(() -> held() == 0, () -> "the place freed: " + events);
+            assertEquals(List.of("connect 1"), events, "no connection for a round given up: " + events);
+            nothingOf("m-1");
+            stillLocal("m-1");
+        } finally {
+            terminating.tryComplete();
+        }
+    }
+
+    /** The intake's rounds and groups waiting for a commit place now. */
+    int waiting() {
+        try {
+            return ((java.util.Collection<?>) field(intake, "waiting")).size();
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /**
+     * A COMMIT answered with an error of a class that, on a statement, names no member is never followed by a run again: the
+     * commit was sent, so every member fails, out of the open saves once its transaction's status is known, and nothing re-runs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"40001", "08006", "57014"})
+    void aFailedCommitNeverRunsTheGroupAgain(String sqlState) throws Exception {
+        open(group(64, 1), 2);
+        Plug plug = plug("m-plug");
+        Map<String, Future<String>> members = new LinkedHashMap<>();
+        for (String id : List.of("m-1", "m-2")) members.put(id, call(id, undecided()));
+        PgWire.ErrorReply commit = wire.errorInsteadOf(PgWire.query("COMMIT"), sqlState, "a COMMIT failed, by the test");
+
+        int mark = wire.mark();
+        unplug(plug);
+        commit.awaitDone();
+        members.forEach((id, save) -> failedWith(save, id, "a COMMIT failed, by the test"));
+        SegmentSweepIT.until(() -> List.copyOf(intake.openSaves()).isEmpty(), () -> "settled once the session ended: aborted");
+        for (String id : members.keySet()) nothingOf(id);
+        assertEquals(1, sent(mark, "BEGIN"), "no round after a COMMIT was sent: " + wire.since(mark));
+        assertEquals(0, intake.groupStats().reruns(), "nothing ran again");
     }
 
     /** A refused group COMMIT fails every member — none re-run — with nothing of any committed and every body still local. */
@@ -1486,11 +1860,17 @@ class PgIntakeGroupIT {
     }
 
     /** {@code real}, whose terminations of a backend ({@code pg_terminate_backend}) are sent only once {@code gate} completed. */
-    @SuppressWarnings("unchecked")
     static Pool terminationsWaiting(Pool real, Future<Void> gate) {
+        return terminationsWaiting(real, () -> gate);
+    }
+
+    /** {@code real}, each of whose terminations of a backend ({@code pg_terminate_backend}) is sent only once the next of {@code gates} completed. */
+    @SuppressWarnings("unchecked")
+    static Pool terminationsWaiting(Pool real, Supplier<Future<Void>> gates) {
         return proxy(Pool.class, (method, args) -> {
             Object result = invoke(method, real, args);
             if (!method.getName().equals("preparedQuery") || !((String) args[0]).startsWith("select pg_terminate_backend")) return result;
+            Future<Void> gate = gates.get();
             return proxy(io.vertx.sqlclient.PreparedQuery.class, (queryMethod, queryArgs) -> queryMethod.getName().equals("execute") && queryArgs != null
                     ? gate.compose(open -> {
                         try {
