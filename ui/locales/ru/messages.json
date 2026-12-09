@@ -120,7 +120,7 @@
   "messages.unrecorded.steps": "{count, plural, =1 {Шаг {steps} не записан} other {Шаги {steps} не записаны}}",
   "messages.unrecorded.why": "Шаги, отмеченные как не записанные, опущены настройками записи потока.",
   "messages.unrecorded.whyLevel": "Настройка записи потока, которая записывает {level, select, all {каждый шаг} ends {его поступление, последний шаг и шаги, которые завершились сбоем или отфильтровали сообщение} errors {только шаги со сбоем} other {ничего}}, опускает шаги, отмеченные как не записанные.",
-  "messages.untaken": "{count, plural, =1 {Шаг {steps}} other {Шаги {steps}}} не на пути этого сообщения ({ways})",
+  "messages.untaken": "{count, plural, =1 {Шаг {steps}} other {Шаги {steps}}}: {branches, plural, =1 {ветвь {ways}, по которой} other {ветви {ways}, по которым}} это сообщение не прошло",
   "messages.wait.between": "Между шагами",
   "messages.wait.retry": "Ожидает повтора",
   "messages.wait.worker": "Сохранено, ожидает исполнителя",

@@ -120,7 +120,7 @@
   "messages.unrecorded.steps": "{count, plural, =1 {Schritt {steps} nicht aufgezeichnet} other {Schritte {steps} nicht aufgezeichnet}}",
   "messages.unrecorded.why": "Die Aufzeichnungseinstellungen des Flows lassen die als nicht aufgezeichnet markierten Schritte aus.",
   "messages.unrecorded.whyLevel": "Die Aufzeichnung des Flows, die {level, select, all {jeden Schritt} ends {seine Ankunft, seinen letzten Schritt und die Schritte, die fehlschlagen oder filtern,} errors {nur die Schritte, die fehlschlagen,} other {nichts}} aufzeichnet, lässt die als nicht aufgezeichnet markierten Schritte aus.",
-  "messages.untaken": "{count, plural, =1 {Schritt {steps}} other {Schritte {steps}}} nicht auf dem Weg dieser Nachricht ({ways})",
+  "messages.untaken": "{count, plural, =1 {Schritt {steps}} other {Schritte {steps}}}: {branches, plural, =1 {Zweig {ways}, den} other {Zweige {ways}, die}} diese Nachricht nicht nahm",
   "messages.wait.between": "Zwischen Schritten",
   "messages.wait.retry": "Wartet auf die Wiederholung",
   "messages.wait.worker": "Gespeichert, wartet auf einen Worker",

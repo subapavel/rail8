@@ -4,7 +4,29 @@ import { say, useText, type Message, type Texts } from '../language';
 import { StateTag } from '../rows';
 import { labelWords } from '../stepLabels';
 import type { Outcome, Recording, Runs } from './admin';
-import { duration, stepWords, type Account, type Row, type WaitReason } from './progress';
+import { conditionOf, duration, ownStepWords, processOf, stepWords, type Account, type Labelled, type Row, type WaitReason } from './progress';
+
+/**
+ * A step's own name as {@link ownStepWords} gives it, with the condition that names a router's way cut to its room and
+ * given whole when pointed at, as the flow's picture shows it; with `process`, also the process it ran inside.
+ */
+export function OwnStepName({ step, process = false }: { step: Labelled; process?: boolean }) {
+  const texts = useText();
+  const parts = conditionOf(texts, step);
+  const name =
+    parts === null ? (
+      ownStepWords(texts, step)
+    ) : (
+      <>
+        {parts.router === null ? null : `${parts.router} › `}
+        <span className="rail8-condition" title={parts.condition}>
+          {parts.condition}
+        </span>
+      </>
+    );
+  const calls = process ? processOf(texts, step) : null;
+  return calls === null ? name : texts.rich('messages.step.inProcess', { name, process: calls });
+}
 
 /** The points of the axis, as parts of the message's duration. */
 const TICKS = [0, 0.25, 0.5, 0.75, 1];
@@ -66,7 +88,7 @@ export function unrecordedWords(texts: Texts, row: Extract<Row, { kind: 'unrecor
 export function wayWords(texts: Texts, row: Extract<Row, { kind: 'untaken' | 'unknownWay' }>): string {
   if (row.kind === 'unknownWay') return texts.t('messages.unknownWay', { router: stepWords(texts, row.router), ...counted(texts, row.steps) });
   const ways = row.ways.map((way) => labelWords(texts, way.labels.at(-1)!) ?? '');
-  return texts.t('messages.untaken', { ways: texts.intl.formatList(ways), ...counted(texts, row.steps) });
+  return texts.t('messages.untaken', { ways: texts.intl.formatList(ways), branches: ways.length, ...counted(texts, row.steps) });
 }
 
 /** The steps a row says were not recorded, or null when it says none. */
@@ -142,7 +164,7 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
           : t('messages.timeline.step', { step: step.step, name: stepWords(texts, step), outcome, at, took }),
         name: (
           <>
-            <Typography.Text type="secondary">{step.step}</Typography.Text> {stepWords(texts, step)}
+            <Typography.Text type="secondary">{step.step}</Typography.Text> <OwnStepName step={step} process />
           </>
         ),
         tag: step.outcome === 'OK' ? null : <StateTag status={step.outcome === 'FAILED' ? 'error' : 'default'} text={outcome} />,
@@ -153,7 +175,7 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
     if (row.kind === 'untaken' || row.kind === 'unknownWay') {
       // steps that did not run, or whose way is not known: no time, so no bar
       const words = wayWords(texts, row);
-      return { label: words, name: <Typography.Text type="secondary">{words}</Typography.Text>, tag: null, took: '-', bar: null };
+      return { label: words, name: <Typography.Text type="secondary">{words}</Typography.Text>, tag: null, took: '-', bar: null, wide: true };
     }
     const words = spanWords(texts, row, waits);
     const timed = row.nanos > 0;
@@ -225,15 +247,15 @@ export function StepTimeline({ accounted, waits, outcomes, runs }: StepTimelineP
             </div>
             <ol className="rail8-timeline" aria-label={t('messages.timeline.attempt', { attempt })}>
               {drawn.map((row, i) => {
-                const { label, name, tag, took, bar } = described(row, start, attempt);
+                const { label, name, tag, took, bar, wide = false } = described(row, start, attempt);
                 return (
                   <Tooltip key={row.kind === 'step' ? `step-${row.step.step}-${i}` : `${row.kind}-${i}`} title={label} trigger={['hover', 'focus']}>
                     <li className="rail8-timeline-row" tabIndex={0} aria-label={label}>
-                      <Flex gap="small" align="center" className="rail8-timeline-name">
+                      <Flex gap="small" align="center" className={wide ? 'rail8-timeline-name rail8-timeline-wide' : 'rail8-timeline-name'}>
                         <span className="rail8-ellipsis">{name}</span>
                         {tag}
                       </Flex>
-                      <div className="rail8-timeline-track">
+                      <div className="rail8-timeline-track" hidden={wide}>
                         {bar && (
                           <div
                             className={row.kind === 'unrecorded' ? 'rail8-timeline-bar rail8-timeline-unrecorded' : 'rail8-timeline-bar'}
