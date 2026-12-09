@@ -10,6 +10,8 @@ import io.vertx.core.streams.ReadStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.crypto.SecretKey;
 import java.io.IOException;
@@ -229,12 +231,18 @@ class TieredBlobStoreBackpressureTest {
                 "pause 2 was resumed once, by its own re-check on the attach thread — the sink decided while it was being entered: " + events);
     }
 
-    @Test
-    void beforeTheAttachStartAndTheReCheckDoNotBothResumeAPauseTheSourceIsStillEntering(@TempDir Path dir) throws Exception {
+    /**
+     * Whether the source is paused again after pause 1 is up to the scheduler: the sink may keep up with the rest of the body.
+     * A body of three chunks is never paused again (after pause 1 the queue holds at most the third chunk); the full body
+     * usually is.
+     */
+    @ParameterizedTest
+    @ValueSource(longs = {3 * CHUNK, SIZE})
+    void beforeTheAttachStartAndTheReCheckDoNotBothResumeAPauseTheSourceIsStillEntering(long size, @TempDir Path dir) throws Exception {
         HeldKey key = new HeldKey(false);   // the sink cannot open before the test says
         openOnExit.add(key.gate);
         TieredBlobStore s = store(dir, key);
-        OwnThreadStream source = ownThread(SIZE, CHUNK);
+        OwnThreadStream source = ownThread(size, CHUNK);
         source.holdPause(1);   // pause 1, on the source thread: held before it takes effect
         CountDownLatch decided = latch();
         AtomicInteger hookCalls = new AtomicInteger();
@@ -258,11 +266,11 @@ class TieredBlobStoreBackpressureTest {
         List<HeldStream.Event> events = List.copyOf(source.events);
         assertEquals(source.pauses.get(), source.resumes.get(), "every pause matched by exactly one resume: " + events);
         assertNoResumeWithoutAPauseBetween(events);
-        assertEquals(List.of(new HeldStream.Event("resume", SOURCE)), resumesBeforeNextPause(events, storePause(events, 1)),
+        assertEquals(List.of(new HeldStream.Event("resume", SOURCE)), resumesUntilNextPause(events, storePause(events, 1)),
                 "pause 1 was resumed once, by its own re-check on the source thread — start() on the attach thread must not resume it too: "
                         + events);
-        assertEquals(SIZE, write.result().size());
-        assertEquals(GeneratedReadStream.expectedHash(TieredBlobStoreTest.HASHER, SIZE), write.result().hash());
+        assertEquals(size, write.result().size());
+        assertEquals(GeneratedReadStream.expectedHash(TieredBlobStoreTest.HASHER, size), write.result().hash());
     }
 
     @Test
