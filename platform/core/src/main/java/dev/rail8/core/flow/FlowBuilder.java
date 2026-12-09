@@ -72,6 +72,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 
 /**
  * Builds a {@link Pipeline} from a {@link FlowDefinition}: one {@link Stage} per configured step, either a built-in
@@ -685,9 +686,8 @@ public final class FlowBuilder {
             try {
                 conditions.add(predicate(step, way.when().get(), resources));
             } catch (IllegalArgumentException refused) {
-                List<String> chain = new ArrayList<>(way.labels().stream().map(StepConfig.Label::text).toList());
-                chain.set(chain.size() - 1, way.labels().getLast().name().or(way::cut).orElse(FlowDefinition.WHEN));
-                throw new IllegalArgumentException("way '" + String.join(" › ", chain) + "' of " + step + ": its condition '" + way.when().get()
+                String chain = way.labels().stream().map(StepConfig.Label::text).collect(Collectors.joining(" › "));
+                throw new IllegalArgumentException("way '" + chain + "' of " + step + ": its condition '" + way.when().get()
                         + "' is refused: " + refused.getMessage(), refused);
             }
         }

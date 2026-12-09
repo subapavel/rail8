@@ -806,6 +806,22 @@ class AdminServerDeployTest {
         assertEquals(List.of(), deployments.flows());
     }
 
+    /** A flow refused in a router's way is 422 with a line naming the router and the way, an unnamed way by its condition cut. */
+    @Test
+    void aRefusalInAnUnnamedWayIs422WithTheWayNamedByItsCondition() throws Exception {
+        PackageDraft p = shop();
+        JsonObject way = new JsonObject().put("id", "r00001").put("when", "/Invoice/Currency\n   = 'CZK'").put("steps", new JsonArray());
+        JsonObject router = new JsonObject().put("type", "route").put("id", "r00001").put("name", "By currency").put("routes", new JsonArray().add(way));
+        p.flowDoc("orders").put("steps", new JsonArray().add(router).addAll(PackageDraft.toPartner()));
+
+        Answer refused = deploy(p);
+
+        assertJson(422, refused, "INVALID");
+        assertTrue(refused.json().getJsonArray("problems").stream().map(String.class::cast).anyMatch(l -> l.contains("('By currency › /Invoice/Currency = 'CZK'')")),
+                "a line names the router and the way by its condition cut: " + refused.json());
+        assertEquals(List.of(), deployments.flows());
+    }
+
     @Test
     void eachRefusalKindMapsToItsStatusAndBody() throws Exception {
         assertError(400, post(port, "", body("Shop!", "main")), "BAD_REQUEST: a repository name");

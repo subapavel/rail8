@@ -13,6 +13,7 @@ import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.dlq.Parking;
 import dev.rail8.core.dlq.Parked;
 import dev.rail8.core.dlq.ParkedException;
+import dev.rail8.core.pattern.Route;
 import dev.rail8.core.queue.InMemoryWorkQueue;
 import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.core.record.Recorder;
@@ -22,6 +23,8 @@ import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.buffer.Buffer;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -332,6 +335,20 @@ class FlowBuilderWaysTest {
                 List.of(router("r00001", "By currency", List.of(way("w00001", "Domestic", "cur=CZK"), way("w00002", "Foreign", "nonsense")), null))), NO_FILES));
         assertTrue(refused.getMessage().contains("By currency › Foreign"), refused.getMessage());
         assertTrue(refused.getMessage().contains("nonsense"), refused.getMessage());
+        String unnamed = assertThrows(IllegalArgumentException.class, () -> builder().build(flow("sync",
+                List.of(router("r00001", "By currency", List.of(way("w00001", null, "nonsense")), null))), NO_FILES)).getMessage();
+        assertTrue(unnamed.startsWith("way 'By currency › nonsense' of step 'By currency' (step 1, route)"), unnamed);
+    }
+
+    @Test
+    void aFailureInAnUnnamedWayNamesTheWayByItsConditionInTheStoredText() {
+        Envelope e = message("CZK");
+        List<Map<String, Object>> steps = List.of(router("r00001", "R", List.of(way("w00001", null, "cur=CZK",
+                step("v00001", "validate", "name", "Check", "language", "w", "required", "cur=EUR"))), null));
+        ParkedException failure = assertThrows(ParkedException.class, () -> builder().build(flow("at-least-once", steps), NO_FILES).apply(e));
+        Parked row = dlq.get(e.id()).await().orElseThrow();
+        assertTrue(row.error().contains("R › cur=CZK › Check"), row.error());
+        assertTrue(failure.getMessage().contains("R › cur=CZK › Check"), failure.getMessage());
     }
 
     @Test
@@ -356,14 +373,26 @@ class FlowBuilderWaysTest {
 
     /** The class whose wrapper each stage is, read from the name of the lambda's class. */
     static List<Class<?>> outermost(List<Stage> stages) {
-        return stages.stream().<Class<?>>map(s -> {
-            String name = s.getClass().getName();
-            try {
-                return Class.forName(name.substring(0, name.indexOf("$$Lambda")));
-            } catch (ClassNotFoundException e) {
-                throw new AssertionError(name, e);
+        return stages.stream().<Class<?>>map(s -> chain(s).getFirst()).toList();
+    }
+
+    /** The classes a stage is built of, outermost first: its own class, then each stage it holds, depth first. */
+    static List<Class<?>> chain(Object stage) {
+        List<Class<?>> classes = new ArrayList<>();
+        Class<?> c = stage.getClass();
+        String name = c.getName();
+        try {
+            classes.add(name.contains("$$Lambda") ? Class.forName(name.substring(0, name.indexOf("$$Lambda"))) : c);
+            for (Field f : c.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers()) || !Stage.class.isAssignableFrom(f.getType()) && f.getType() != Object.class) continue;
+                f.setAccessible(true);
+                Object held = f.get(stage);
+                if (held instanceof Stage) classes.addAll(chain(held));
             }
-        }).toList();
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(name, e);
+        }
+        return classes;
     }
 
     @Test
@@ -373,8 +402,12 @@ class FlowBuilderWaysTest {
                 "otherwise", "o"), mark("a00002"));
         FlowDefinition plain = flow("sync", steps);
         assertEquals(3, b.built(plain, NO_FILES, () -> true, true).steps().size(), "Pipeline.of over one stage per step, as before");
-        assertEquals(List.of(Recorder.class, Recorder.class, Recorder.class), outermost(b.built(plain, NO_FILES, () -> true, true).steps()));
+        List<Class<?>> mark = List.of(Recorder.class, Runs.class, FlowBuilder.class, FlowSecrets.class, Stage.class);
+        List<Class<?>> route = List.of(Recorder.class, Runs.class, FlowBuilder.class, Route.class);
+        assertEquals(List.of(mark, route, mark), b.built(plain, NO_FILES, () -> true, true).steps().stream().map(FlowBuilderWaysTest::chain).toList(),
+                "each step the same stages in the same order: the recorder, the run's guard, the numbering, then the step");
         assertEquals(List.of(Parking.class, Parking.class, Parking.class), outermost(b.built(flow("at-least-once", steps), NO_FILES, () -> true, true).steps()));
+        assertEquals(route, chain(b.built(flow("at-least-once", steps), NO_FILES, () -> true, true).steps().get(1)).subList(1, 5));
         assertEquals(List.of(StepEvent.class, StepEvent.class, StepEvent.class), outermost(builder().stepEvents(true).built(plain, NO_FILES, () -> true, true).steps()));
         Envelope e = message("CZK");
         Envelope out = b.build(plain, NO_FILES).apply(e);

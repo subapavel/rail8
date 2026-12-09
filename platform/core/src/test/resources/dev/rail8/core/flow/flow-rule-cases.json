@@ -1,5 +1,5 @@
 {
- "comment": "Cases of the rules of step ids, step names, process calls and the ways of routes, run by the node's flow loader and by the flow editor's view, so that the two judge alike. Each case: the steps and processes of a flow, and the problems the editor finds, each at its path in the file. The node refuses a flow with problems at the place of one of them, and loads one without.",
+ "comment": "Cases of the rules of step ids, step names, process calls and the ways of routes, run by the node's flow loader and by the flow editor's view, so that the two judge alike. Each case: the steps and processes of a flow, and the problems the editor finds, each at its path in the file. The node refuses a flow with problems at the place of one of them, and loads one without. A case with a run also gives each step of the loaded flow as <number> <path> <labels>, which the node checks: the editor numbers no step in a way yet. Each cut: a way's condition and the text that names the way when it has no name.",
  "cases": [
   {
    "name": "names need not be unique",
@@ -2179,6 +2179,235 @@
      "message": "Calls and ways lie inside each other at most 8 deep, and this way goes deeper"
     }
    ]
+  },
+  {
+   "name": "the steps of ways are numbered depth first, and a way adds no element to a path",
+   "steps": [
+    {
+     "type": "xsd",
+     "id": "a00001",
+     "schema": "flows/a.xsd",
+     "name": "Check"
+    },
+    {
+     "type": "route",
+     "id": "r00001",
+     "name": "By currency",
+     "routes": [
+      {
+       "id": "w00001",
+       "name": "Domestic",
+       "when": "/a",
+       "steps": [
+        {
+         "type": "xsd",
+         "id": "a00002",
+         "schema": "flows/a.xsd",
+         "name": "Domestic map"
+        },
+        {
+         "type": "xsd",
+         "id": "a00003",
+         "schema": "flows/a.xsd"
+        }
+       ]
+      },
+      {
+       "id": "w00002",
+       "when": "/b = 'x'\n  and /c",
+       "steps": [
+        {
+         "type": "xsd",
+         "id": "a00004",
+         "schema": "flows/a.xsd"
+        }
+       ]
+      },
+      {
+       "id": "w00003",
+       "when": "/d",
+       "steps": []
+      }
+     ],
+     "otherwise": {
+      "id": "w00004",
+      "steps": [
+       {
+        "type": "xsd",
+        "id": "a00005",
+        "schema": "flows/a.xsd"
+       }
+      ]
+     }
+    },
+    {
+     "type": "xsd",
+     "id": "a00006",
+     "schema": "flows/a.xsd"
+    }
+   ],
+   "problems": [],
+   "run": [
+    "1 a00001 Check",
+    "2 r00001 By currency",
+    "3 a00002 By currency › Domestic › Domestic map",
+    "4 a00003 By currency › Domestic › xsd",
+    "5 a00004 By currency › /b = 'x' and /c › xsd",
+    "6 a00005 By currency › Otherwise › xsd",
+    "7 a00006 xsd"
+   ]
+  },
+  {
+   "name": "a process in a way runs at its place, and a router in a process called twice has a path for each call",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "/a",
+       "steps": [
+        {
+         "type": "process",
+         "id": "c00001",
+         "process": "enrich"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "process",
+     "id": "c00002",
+     "process": "enrich"
+    }
+   ],
+   "processes": {
+    "enrich": {
+     "steps": [
+      {
+       "type": "route",
+       "id": "r00002",
+       "name": "Inner",
+       "routes": [
+        {
+         "id": "w00002",
+         "when": "/b",
+         "steps": [
+          {
+           "type": "xsd",
+           "id": "a00001",
+           "schema": "flows/a.xsd"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "xsd",
+       "id": "a00002",
+       "schema": "flows/a.xsd"
+      }
+     ]
+    }
+   },
+   "problems": [],
+   "run": [
+    "1 r00001 route",
+    "2 c00001/r00002 route › /a › enrich › Inner",
+    "3 c00001/a00001 route › /a › enrich › Inner › /b › xsd",
+    "4 c00001/a00002 route › /a › enrich › xsd",
+    "5 c00002/r00002 enrich › Inner",
+    "6 c00002/a00001 enrich › Inner › /b › xsd",
+    "7 c00002/a00002 enrich › xsd"
+   ]
+  },
+  {
+   "name": "a router nests in a way",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "name": "Outer",
+     "routes": [
+      {
+       "id": "w00001",
+       "name": "A",
+       "when": "/a",
+       "steps": [
+        {
+         "type": "route",
+         "id": "r00002",
+         "name": "Inner",
+         "routes": [
+          {
+           "id": "w00002",
+           "when": "/b",
+           "steps": [
+            {
+             "type": "xsd",
+             "id": "a00001",
+             "schema": "flows/a.xsd"
+            }
+           ]
+          }
+         ],
+         "otherwise": {
+          "id": "w00003",
+          "steps": [
+           {
+            "type": "xsd",
+            "id": "a00002",
+            "schema": "flows/a.xsd"
+           }
+          ]
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "problems": [],
+   "run": [
+    "1 r00001 Outer",
+    "2 r00002 Outer › A › Inner",
+    "3 a00001 Outer › A › Inner › /b › xsd",
+    "4 a00002 Outer › A › Inner › Otherwise › xsd"
+   ]
+  }
+ ],
+ "cuts": [
+  {
+   "name": "a short condition stays",
+   "condition": "/Invoice/Currency = 'CZK'",
+   "cut": "/Invoice/Currency = 'CZK'"
+  },
+  {
+   "name": "each run of spaces, tabs and line breaks is one space, and the ends are trimmed",
+   "condition": "  /a = 'x'\r\n\tand  /b = 'y' \n",
+   "cut": "/a = 'x' and /b = 'y'"
+  },
+  {
+   "name": "exactly 100 code points stay",
+   "condition": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "cut": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "name": "101 code points are cut to 99 and an ellipsis",
+   "condition": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "cut": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…"
+  },
+  {
+   "name": "a surrogate pair is never split",
+   "condition": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀😀bbbbbbbbbb",
+   "cut": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀…"
+  },
+  {
+   "name": "100 pairs stay",
+   "condition": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "cut": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
   }
  ]
 }
