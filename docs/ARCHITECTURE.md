@@ -515,7 +515,7 @@ to `9`, the first a letter, unique in the flow file. The editor gives it when it
 never changes it, so nobody types one. A flow with a step that has no id, one of another form or one
 that another step has too is refused. The editor gives such a step a new id when the flow is opened
 for editing (of two steps with one id, the later in the file), as an edit the person saves;
-`rail8 migrate` gives ids to the steps of a package written before. A step's path is the ids from the
+`rail8 migrate` gives ids to the steps of a package written before, and to the ways of its routers. A step's path is the ids from the
 outermost call of a process to the step, joined by `/`.
 
 A step may have a `name`: text for people, at most 100 characters, with no space at either end and no

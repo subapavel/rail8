@@ -814,8 +814,10 @@ public final class Package {
 
     /**
      * The step entries of the flow document {@code flow} as written, each once: its {@code steps}, then the steps of each process
-     * under {@code processes}, in file order, whether a step calls the process or not. An entry that is not an object is left out
-     * (the flow schema refuses it).
+     * under {@code processes}, in file order, whether a step calls the process or not. A router with branches (a {@code route}
+     * without {@code prop}) is followed by the steps of its ways in turn, its {@code routes} in order and its {@code otherwise}
+     * last, each way's the same way down: depth first, as the flow numbers them. An entry that is not an object is left out (the
+     * flow schema refuses it).
      */
     public static List<WrittenStep> writtenSteps(JsonObject flow) {
         List<WrittenStep> written = new ArrayList<>();
@@ -831,7 +833,15 @@ public final class Package {
     private static void add(List<WrittenStep> written, Optional<String> process, Object steps) {
         if (!(steps instanceof JsonArray list)) return;
         for (Object entry : list) {
-            if (entry instanceof JsonObject step) written.add(new WrittenStep(process, step));
+            if (!(entry instanceof JsonObject step)) continue;
+            written.add(new WrittenStep(process, step));
+            if (!"route".equals(step.getValue("type"))) continue;   // a route with prop holds no steps: its schema refuses them
+            if (step.getValue("routes") instanceof JsonArray ways) {
+                for (Object way : ways) {
+                    if (way instanceof JsonObject w) add(written, process, w.getValue("steps"));
+                }
+            }
+            if (step.getValue("otherwise") instanceof JsonObject otherwise) add(written, process, otherwise.getValue("steps"));
         }
     }
 

@@ -1,0 +1,45 @@
+# An order over http, taken by its id: o1 is mapped and sent to acme, o2 styled and sent to globex, any other answered as it came.
+schemaVersion: 2
+kind: flow
+title: Orders
+id: orders
+version: 0.1.0
+from:
+  adapter: http
+  settings: { address: /orders }
+delivery: { mode: sync }
+limits: { maxBodyBytes: 1048576 }
+steps:
+  - type: route
+    id: r00001
+    name: By order
+    routes:
+      - id: w00001
+        name: Mapped
+        when: "/Orders/Order/Id = 'o1'"
+        steps:
+          - type: mapping
+            id: a00001
+            name: toList
+            mapping: mappings/orders-to-list.mapping.json
+          - type: to
+            id: a00002
+            name: acme
+            adapter: http
+            connection: acme/erp/rest
+            settings: { path: /orders }
+      - id: w00002
+        name: Styled
+        when: "/Orders/Order/Id = 'o2'"
+        steps:
+          - type: xslt
+            id: a00003
+            name: style
+            stylesheet: maps/styled.xsl
+          - type: to
+            id: a00004
+            name: globex
+            adapter: http
+            connection: globex/erp/rest
+            settings: { path: /orders }
+    otherwise: { id: w00003, steps: [] }
