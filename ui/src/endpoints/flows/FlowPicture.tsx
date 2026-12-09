@@ -174,7 +174,7 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
   const searchable = useMemo(() => {
     if (!drawn?.view.readable) return [];
     return canvasGraph(drawn.view, false, false).nodes.flatMap((item) =>
-      item.original && item.original.kind !== 'end' && item.original.kind !== 'group' ? [{ value: item.id, label: item.label, path: item.original.path }] : [],
+      item.original && item.original.kind !== 'end' && item.original.kind !== 'pass' && item.original.kind !== 'group' ? [{ value: item.id, label: item.label, path: item.original.path }] : [],
     );
   }, [drawn]);
 

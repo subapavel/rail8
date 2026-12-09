@@ -73,6 +73,8 @@ export const BUILT_IN: Readonly<Record<string, StepType>> = {
       },
       field('otherwise', msg('flows.field.route.otherwise'), 'text', msg('flows.help.route.otherwise'), { emptyAllowed: true }),
     ],
+    // found only in a route without a prop, whose routes and otherwise are ways
+    stepLists: [['routes', '*', 'steps'], ['otherwise', 'steps']],
     detail: 'prop',
   },
   filter: {

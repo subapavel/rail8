@@ -197,3 +197,40 @@ steps:
     expect(ending('cs')).toEqual(['konec']);
   });
 });
+
+describe('the flow canvas graph of a router with ways', () => {
+  const routed = (ways: string, after: string) => view(`schemaVersion: 1
+kind: flow
+title: Invoices
+id: invoices
+from: { endpoint: incoming }
+steps:
+  - type: route
+    id: r00001
+    routes:
+${ways}${after}`, { endpoints: [], flows: [], steps: [] }, en);
+  const domestic = '      - { id: w00001, name: Domestic, when: /a, steps: [{ type: to, id: a00001, endpoint: domestic }] }\n';
+
+  it("keeps an empty way's point as a station of its own column, between the router and the step it joins", () => {
+    const graph = canvasGraph(routed(`${domestic}      - { id: w00002, name: Foreign, when: /b, steps: [{ type: to, id: a00002, endpoint: foreign }] }\n    otherwise: { id: w00003, steps: [] }\n`, '  - { type: to, id: a00003, endpoint: archive }\n'), true, false);
+    const byId = new Map(graph.nodes.map(n => [n.id, n]));
+    const pass = byId.get('/steps/0/otherwise/steps#pass')!;
+    expect(pass).toMatchObject({ role: 'station', parentId: FLOW_FRAME });
+    expect(pass.x).toBeGreaterThan(byId.get('/steps/0/routes/1/steps/0')!.x);
+    expect(pass.y).toBeGreaterThan(byId.get('/steps/0')!.y);
+    expect(pass.y).toBeLessThan(byId.get('/steps/1')!.y);
+    expect(graph.edges.filter(e => e.source === pass.id || e.target === pass.id).map(e => [e.source, e.target, e.label, e.insertAt])).toEqual([
+      ['/steps/0', pass.id, 'Otherwise', ['steps', 0, 'otherwise', 'steps', 0]],
+      [pass.id, '/steps/1', undefined, undefined],
+    ]);
+  });
+
+  it('connects the final send of each way of a router last in the flow to its receiver, as a final send of the line', () => {
+    const graph = canvasGraph(routed(`${domestic}    otherwise: { id: w00002, steps: [{ type: to, id: a00002, endpoint: foreign }] }\n`, ''), false, false);
+    expect(graph.nodes.some(n => n.id === '/steps#end')).toBe(false);
+    expect(graph.edges.filter(e => e.target.startsWith('receiver:')).map(e => [e.source, e.label, e.insertAt, e.deliverySide])).toEqual([
+      ['/steps/0/routes/0/steps/0', 'end', ['steps', 0, 'routes', 0, 'steps', 1], undefined],
+      ['/steps/0/otherwise/steps/0', 'end', ['steps', 0, 'otherwise', 'steps', 1], undefined],
+    ]);
+  });
+});

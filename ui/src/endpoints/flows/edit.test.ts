@@ -417,6 +417,20 @@ steps:
   });
 });
 
+describe('the lists of steps of a route', () => {
+  const head = 'schemaVersion: 1\nkind: flow\ntitle: X\nid: x\nfrom: { endpoint: http-in }\nsteps:\n';
+
+  it('finds the steps of each way and of the otherwise of a route with ways, an empty one too', () => {
+    const text = `${head}  - type: route\n    id: r00001\n    routes:\n      - { id: w00001, when: /a, steps: [{ type: to, id: a00001, endpoint: e }] }\n      - { id: w00002, when: /b, steps: [] }\n    otherwise: { id: w00003, steps: [{ type: to, id: a00002, endpoint: e }] }\n`;
+    expect(stepLists(parse(text))).toEqual([['steps'], ['steps', 0, 'routes', 0, 'steps'], ['steps', 0, 'routes', 1, 'steps'], ['steps', 0, 'otherwise', 'steps']]);
+  });
+
+  it('finds none in a route with a prop, even one that holds steps', () => {
+    const text = `${head}  - type: route\n    id: r00001\n    prop: P\n    routes:\n      - { when: /a, set: x, steps: [{ type: to, id: a00001, endpoint: e }] }\n    otherwise: y\n`;
+    expect(stepLists(parse(text))).toEqual([['steps']]);
+  });
+});
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The property test: random series of operations on every file.
 

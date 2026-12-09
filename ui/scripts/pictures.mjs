@@ -371,6 +371,8 @@ const SCENES = {
     hover((page) => page.getByRole('table', { name: 'Pravidla', exact: true }).getByRole('button', { name: 'Odebrat', exact: true }).locator('..'))],
   'flow-receiver-remove': [...orders, press('Edit'), press('Inspect partner-foreign'), hover((page) => page.getByRole('button', { name: 'Delete selected', exact: true }))],
   'flow-receiver-remove-cs': [...orders, speak('Čeština'), press('Upravit'), press('Prohlédnout partner-foreign'), hover((page) => page.getByRole('button', { name: 'Smazat vybrané', exact: true }))],
+  'flow-ways': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-currency')],
+  'flow-ways-ends': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-region')],
   'flow-de': [...orders, speak('Deutsch')],
   'flow-cs': [...orders, speak('Čeština')],
   'flow-ru': [...orders, speak('Русский')],

@@ -15,15 +15,18 @@ const valueAt = (value: unknown, keys: readonly string[]) => keys.reduce<unknown
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** The edge of `view` that enters the way of a route whose list of steps is at `list`, when it is one. */
+const wayAt = (view: FlowView, list: Path) => view.edges.find((e) => e.kind === 'choice' && e.insertAt !== undefined && samePath(e.insertAt.slice(0, -1), list));
+
 /**
  * The operations that add a step of `type` at `at`, an edge's `insertAt`, with `settings`. Its keys come in this order:
  * `type`, `id`, `name` when `settings` gives one, its own settings in the order of `fields` (the fields of its form), any
- * other settings, `retryable`, `recording`. A step of the flow's list or of a process's gets a new id from `draw`, one
- * no step of the file has; a step inside a step gets none.
+ * other settings, `retryable`, `recording`. A step of the flow's list, of a process's or of a way of a route gets a new
+ * id from `draw`, one no step of the file has; a step inside another step gets none.
  */
 export function addStep(view: FlowView, at: Path, type: string, settings: Record<string, unknown> = {}, fields: readonly string[] = [], draw: Draw = randomDraw): Op[] {
   const list = at.slice(0, -1);
-  const ofFlow = list.length === 1 || (list.length === 3 && list[0] === 'processes');
+  const ofFlow = list.length === 1 || (list.length === 3 && list[0] === 'processes') || wayAt(view, list) !== undefined;
   return [{ op: 'add', path: at, value: stepValue(ofFlow ? freshId(view.ids ?? new Set(), draw) : undefined, type, settings, fields) }];
 }
 
@@ -115,7 +118,8 @@ export const moveToList = (view: FlowView, from: Path, list: Path): Op[] => [{ o
 
 /**
  * Where a step added at `at` in `view` goes, in the words of `texts`: after the step before it, by that step's name, or
- * as the first step of the flow's main line or of its process, by the process's name.
+ * as the first step of the flow's main line, of its process, by the process's name, or of a way of a route, by the
+ * words its edge names it by.
  */
 export function insertPlace(view: FlowView, at: Path, { t }: Texts): string {
   const list = at.slice(0, -1);
@@ -123,7 +127,9 @@ export function insertPlace(view: FlowView, at: Path, { t }: Texts): string {
   const before = typeof index === 'number' && index > 0 ? stepsIn(view, list).find((n) => n.path.at(-1) === index - 1) : undefined;
   if (before !== undefined) return t('flows.add.after', { name: before.label });
   const lane = view.nodes.find((n) => n.kind === 'lane' && samePath(n.path, list));
-  return lane === undefined ? t('flows.add.first') : t('flows.add.firstOf', { name: lane.label });
+  if (lane !== undefined) return t('flows.add.firstOf', { name: lane.label });
+  const way = wayAt(view, list);
+  return way === undefined ? t('flows.add.first') : t('flows.add.firstOfWay', { name: way.label ?? '' });
 }
 
 const processesOf = (flow: Record<string, unknown>) => (isRecord(flow.processes) ? Object.keys(flow.processes) : []);

@@ -1,11 +1,11 @@
 import { isSeq } from 'yaml';
-import { matching } from './edit';
+import { listsInside } from './edit';
 import { readFlow, yamlFindings } from './flowYaml';
 import { layout, type Block } from './layout';
 import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, GROUPS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, stepTabFields, UNDESCRIBED, type StepType } from './steps';
 import { stepKind } from '../../stepLabels';
 import { idsOf, isStepId } from './stepIds';
-import { holdsWays, MAX_NESTING, MAX_WAYS, waysOf, type Way } from './ways';
+import { cutCondition, holdsWays, MAX_NESTING, MAX_WAYS, waysOf, type Way } from './ways';
 import { adapterForm, checkSettings, settingsFields } from './adapterForm';
 import { adapterTitle, byTitle } from '../../adapterTitles';
 import { componentText, ENGLISH } from '../componentTexts';
@@ -31,6 +31,7 @@ const SIZE = {
   destination: { width: 200, height: 48 },
   flow: { width: 200, height: 48 },
   end: { width: 120, height: 32 },
+  pass: { width: 120, height: 32 },
 } as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -39,6 +40,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 export const pointer = (path: Path) => path.map((s) => `/${String(s).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
 
 const within = (path: Path, prefix: Path) => prefix.length <= path.length && prefix.every((s, i) => path[i] === s);
+const samePath = (a: Path, b: Path) => a.length === b.length && within(a, b);
 
 /** The keys of a send of schemaVersion 2 that are its adapter's, drawn on the line to its receiver. */
 const LINE_KEYS = ['adapter', 'connection', 'settings', 'maxReplyBytes'];
@@ -156,8 +158,8 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     problems.push({ path: ['schemaVersion'], message: t('flows.view.schemaVersion.readOnly', { version }) });
   }
 
-  // the lists of steps: the flow's, each process's, those inside a step whose type holds lists of steps, and the steps of
-  // each way of a route, followed at most one deeper than the node allows; a way's list may be empty
+  // the lists of steps: the flow's, each process's, and those inside a step whose type holds lists of steps; those of a
+  // route are the steps of its ways, followed at most one deeper than the node allows, and a way's list may be empty
   const processes = isRecord(flow.processes) ? flow.processes : {};
   if (flow.processes !== undefined && !isRecord(flow.processes)) problems.push({ path: ['processes'], message: t('flows.view.processes') });
   const processNames = Object.keys(processes);
@@ -171,22 +173,19 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     const list: StepList = { path, items, owner, way };
     lists.push(list);
     items.forEach((item, i) => {
-      if (isRecord(item) && ways <= MAX_NESTING) {
-        for (const w of waysOf(item, [...path, i])) if (isRecord(w.value)) collect([...w.path, 'steps'], w.value.steps, owner, ways + 1, true);
-      }
-      const type = isRecord(item) && typeof item.type === 'string' ? types[item.type] : undefined;
-      for (const pattern of type?.stepLists ?? []) {
-        for (const at of matching(item, pattern, [])) {
-          const inner = [...path, i, ...at];
-          if (inner.length > MAX_PATH) {
-            problems.push({ path: inner, message: t('flows.edit.deepPath', { max: MAX_PATH }) });
-            continue;
-          }
-          const before = lists.length;
-          collect(inner, at.reduce<unknown>((v, s) => (v as Record<string | number, unknown>)[s], item), owner, ways);
-          const made = lists[before];
-          if (made !== undefined) nested.set(pointer([...path, i]), [...(nested.get(pointer([...path, i])) ?? []), made]);
+      if (!isRecord(item)) return;
+      const route = holdsWays(item);
+      if (route && ways > MAX_NESTING) return;
+      for (const at of listsInside(item, types)) {
+        const inner = [...path, i, ...at];
+        if (!route && inner.length > MAX_PATH) {
+          problems.push({ path: inner, message: t('flows.edit.deepPath', { max: MAX_PATH }) });
+          continue;
         }
+        const before = lists.length;
+        collect(inner, at.reduce<unknown>((v, s) => (v as Record<string | number, unknown>)[s], item), owner, route ? ways + 1 : ways, route);
+        const made = lists[before];
+        if (made !== undefined) nested.set(pointer([...path, i]), [...(nested.get(pointer([...path, i])) ?? []), made]);
       }
     });
   };
@@ -327,7 +326,6 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     items.forEach((item, i) => {
       if (!isRecord(item)) return;
       const path = [...at, i];
-      for (const inner of nested.get(pointer(path)) ?? []) most = Math.max(most, nesting(inner.items, inner.path, calling, depth));
       if (holdsWays(item)) {
         for (const way of waysOf(item, path)) {
           if (!isRecord(way.value)) continue;
@@ -339,6 +337,7 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         }
         return;
       }
+      for (const inner of nested.get(pointer(path)) ?? []) most = Math.max(most, nesting(inner.items, inner.path, calling, depth));
       const call = entries.get(pointer(path));
       if (call?.calls === undefined) return;
       const process = call.calls;
@@ -667,19 +666,33 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const edge = (source: string, target: string, kind: FlowEdge['kind'], extra: Pick<FlowEdge, 'label' | 'insertAt'> = {}) => {
     edges.push({ id: `${source}->${target}`, source, target, kind, ...extra });
   };
-  /** Where an edge leaves from, and of which kind it is. */
-  type Exit = { from: string; kind: FlowEdge['kind']; label?: string };
+  /**
+   * Where an edge leaves from, and of which kind it is; with `insertAt`, where a step dropped on it is added, in place of
+   * the place of the node it leads into, null for none.
+   */
+  type Exit = { from: string; kind: FlowEdge['kind']; label?: string; insertAt?: Path | null };
   const join = (exits: Exit[], target: string, insertAt?: Path) => {
     for (const exit of exits) {
+      const at = exit.insertAt !== undefined ? exit.insertAt : exit.kind === 'choice' ? undefined : insertAt;
       edge(exit.from, target, exit.kind, {
         ...(exit.label === undefined ? {} : { label: exit.label }),
-        ...(insertAt === undefined || exit.kind === 'choice' ? {} : { insertAt }),
+        ...(at === undefined || at === null ? {} : { insertAt: at }),
       });
     }
   };
 
-  /** The blocks of the list at `path` from its item `from` on, drawn in `parent`; `exits` lead into its first node. */
-  const drawList = (list: StepList, from: number, exits: Exit[], parent: string | undefined): Block[] => {
+  /** What names the way `value` of a route on its edge: its name, else its condition cut, else the words for an otherwise. */
+  const wayLabel = (value: Record<string, unknown>, conditioned: boolean) => {
+    if (typeof value.name === 'string' && value.name !== '') return value.name;
+    return conditioned ? cutCondition(typeof value.when === 'string' ? value.when : '') : t('flows.field.route.otherwise');
+  };
+
+  /**
+   * The blocks of the list at `path` from its item `from` on, drawn in `parent`; `exits` lead into its first node. With
+   * `end`, the list ends in its end node, unless nothing leads there; else the exits of its last node are given back, for
+   * the way of a route they are, to join what follows the route.
+   */
+  const drawList = (list: StepList, from: number, exits: Exit[], parent: string | undefined, end = true): { blocks: Block[]; exits: Exit[] } => {
     const blocks: Block[] = [];
     let into = exits;
     for (let i = from; i < list.items.length; i++) {
@@ -705,6 +718,35 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       };
       const detail = detailKey !== undefined && typeof value[detailKey] === 'string' ? cut(String(value[detailKey])) : undefined;
       join(into, id, path);
+
+      // a route with ways: a fork below it, a column for each way in its order, then the otherwise, each entered by an
+      // edge that names the way; each column joins what follows the route, but one that ends; an empty way is a straight
+      // edge through a point of its column
+      if (type === 'route' && holdsWays(value)) {
+        const n = node(base);
+        blocks.push({ kind: 'node', node: n });
+        const columns: Block[] = [];
+        const open: Exit[] = [];
+        for (const way of waysOf(value, path)) {
+          if (!isRecord(way.value)) continue;
+          const label = wayLabel(way.value, way.conditioned);
+          const at = [...way.path, 'steps'];
+          const steps = lists.find((l) => samePath(l.path, at));
+          if (steps === undefined || steps.items.length === 0) {
+            const pass = node({ id: `${pointer(at)}#pass`, kind: 'pass', path: at, label, ...(parent === undefined ? {} : { parent }), ...SIZE.pass });
+            edge(n.id, pass.id, 'choice', { label, ...(steps === undefined ? {} : { insertAt: [...at, 0] }) });
+            columns.push({ kind: 'node', node: pass });
+            open.push({ from: pass.id, kind: 'join', insertAt: null });
+            continue;
+          }
+          const drawn = drawList(steps, 0, [{ from: n.id, kind: 'choice', label, insertAt: [...at, 0] }], parent, false);
+          columns.push({ kind: 'column', blocks: drawn.blocks });
+          open.push(...drawn.exits.map((e) => ({ ...e, kind: 'join' as const, insertAt: e.insertAt !== undefined ? e.insertAt : [...at, steps.items.length] })));
+        }
+        blocks.push({ kind: 'fork', columns });
+        into = open;
+        continue;
+      }
 
       if (type === 'route') {
         const rules = Array.isArray(value.routes) ? value.routes : [];
@@ -813,9 +855,11 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         const exitsHere: Exit[] = [];
         for (const branch of inner) {
           const label = branch.path.slice(path.length, -1).join(' ');
-          const column = drawList(branch, 0, [{ from: n.id, kind: 'choice', label }], parent);
+          const column = drawList(branch, 0, [{ from: n.id, kind: 'choice', label }], parent).blocks;
           columns.push({ kind: 'column', blocks: column });
-          exitsHere.push({ from: `${pointer(branch.path)}#end`, kind: 'join' });
+          // a branch that ends has no end of its own to join from
+          const last = `${pointer(branch.path)}#end`;
+          if (nodes.some((made) => made.id === last)) exitsHere.push({ from: last, kind: 'join' });
         }
         blocks.push({ kind: 'fork', columns });
         into = exitsHere;
@@ -825,13 +869,15 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       if (splitXpath !== null && splitXpath !== undefined) {
         const frameId = `${id}#each`;
         const frame = node({ id: frameId, kind: 'group', path, label: t('flows.view.eachPart', { xpath: cut(splitXpath) }), ...(parent === undefined ? {} : { parent }), width: 0, height: 0 });
-        const rest = drawList(list, i + 1, [{ from: n.id, kind: 'each' }], frameId);
-        blocks.push({ kind: 'frame', node: frame, inner: { kind: 'column', blocks: rest } });
-        return blocks;
+        const rest = drawList(list, i + 1, [{ from: n.id, kind: 'each' }], frameId, end);
+        blocks.push({ kind: 'frame', node: frame, inner: { kind: 'column', blocks: rest.blocks } });
+        return { blocks, exits: rest.exits };
       }
-      into = [{ from: n.id, kind: 'next' }];
+      // an end ends the message where it stands: nothing follows it
+      into = type === 'end' ? [] : [{ from: n.id, kind: 'next' }];
     }
-    const end = node({
+    if (!end || (into.length === 0 && list.items.length > from)) return { blocks, exits: into };
+    const last = node({
       id: `${pointer(list.path)}#end`,
       kind: 'end',
       path: list.path,
@@ -839,9 +885,9 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       ...(parent === undefined ? {} : { parent }),
       ...SIZE.end,
     });
-    join(into, end.id, [...list.path, list.items.length]);
-    blocks.push({ kind: 'node', node: end });
-    return blocks;
+    join(into, last.id, [...list.path, list.items.length]);
+    blocks.push({ kind: 'node', node: last });
+    return { blocks, exits: [] };
   };
 
   /** The node of the flow `flow` that the node `caller` calls, beside it. */
@@ -889,13 +935,13 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   });
   const main = lists.find((l) => l.owner === null && l.path.length === 1);
   const lanes: Block[] = [];
-  lanes.push({ kind: 'column', blocks: [{ kind: 'node', node: fromNode }, ...(main === undefined ? [] : drawList(main, 0, [{ from: fromNode.id, kind: 'next' }], undefined))] });
+  lanes.push({ kind: 'column', blocks: [{ kind: 'node', node: fromNode }, ...(main === undefined ? [] : drawList(main, 0, [{ from: fromNode.id, kind: 'next' }], undefined).blocks)] });
   for (const name of processNames) {
     const list = lists.find((l) => l.owner === name && l.path.length === 3);
     if (list === undefined) continue;
     const laneId = pointer(list.path);
     const lane = node({ id: laneId, kind: 'lane', path: list.path, label: name, width: 0, height: 0 });
-    lanes.push({ kind: 'frame', node: lane, inner: { kind: 'column', blocks: drawList(list, 0, [], laneId) } });
+    lanes.push({ kind: 'frame', node: lane, inner: { kind: 'column', blocks: drawList(list, 0, [], laneId).blocks } });
   }
 
   if (nodes.length > MAX_NODES) {

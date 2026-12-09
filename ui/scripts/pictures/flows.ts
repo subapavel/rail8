@@ -129,7 +129,111 @@ steps:
     connection: acme/erp/rest
     settings: { path: /archive }
 `;
+/** A flow whose router has two named branches and an empty otherwise, each joining the send to the ERP after it. */
+export const BY_CURRENCY = `schemaVersion: 1
+kind: flow
+title: Invoices by currency
+id: invoices-by-currency
+version: 1.0.0
+description: Send each invoice to the partner of its currency, then to the ERP.
+from: { endpoint: orders-in }
+delivery: { mode: sync }
+limits: { maxBodyBytes: 1048576 }
+steps:
+  - type: xsd
+    id: b00001
+    name: validate
+    schema: schemas/order.xsd
+  - type: route
+    id: b00002
+    name: By currency
+    routes:
+      - id: b00003
+        name: Domestic
+        when: "/Invoice/Currency = 'CZK'"
+        steps:
+          - type: xslt
+            id: b00004
+            name: toDomestic
+            stylesheet: flows/orders.xsl
+          - type: to
+            id: b00005
+            name: domestic partner
+            endpoint: partner-domestic
+      - id: b00006
+        name: Foreign
+        when: "/Invoice/Currency = 'EUR'"
+        steps:
+          - type: to
+            id: b00007
+            name: foreign partner
+            endpoint: partner-foreign
+    otherwise:
+      id: b00008
+      steps: []
+  - type: to
+    id: b00009
+    name: erp
+    endpoint: erp-out
+`;
+/**
+ * A flow that ends in a router: a branch that ends the message, a branch with a router of its own whose unnamed branch
+ * has a condition too long to show whole, and an otherwise.
+ */
+export const BY_REGION = `schemaVersion: 1
+kind: flow
+title: Invoices by region
+id: invoices-by-region
+version: 1.0.0
+description: Drop test invoices, and send the others to the partner of their region.
+from: { endpoint: orders-in }
+delivery: { mode: sync }
+limits: { maxBodyBytes: 1048576 }
+steps:
+  - type: route
+    id: c00001
+    name: By region
+    routes:
+      - id: c00002
+        name: Test
+        when: "/Invoice/Test = 'true'"
+        steps:
+          - type: end
+            id: c00003
+            name: drop
+      - id: c00004
+        name: Abroad
+        when: "/Invoice/Currency != 'CZK'"
+        steps:
+          - type: route
+            id: c00005
+            name: By country
+            routes:
+              - id: c00006
+                when: "/Invoice/Buyer/Address/Country = 'DE' or /Invoice/Buyer/Address/Country = 'AT' or /Invoice/Buyer/Address/Country = 'CH'"
+                steps:
+                  - type: to
+                    id: c00007
+                    name: foreign partner
+                    endpoint: partner-foreign
+            otherwise:
+              id: c00008
+              steps:
+                - type: to
+                  id: c00009
+                  name: domestic partner
+                  endpoint: partner-domestic
+    otherwise:
+      id: c00010
+      steps:
+        - type: to
+          id: c00011
+          name: erp
+          endpoint: erp-out
+`;
 const FLOWS: Record<string, string> = {
+  'orders/flows/invoices-by-currency.yaml': BY_CURRENCY,
+  'orders/flows/invoices-by-region.yaml': BY_REGION,
   'orders/flows/orders.yaml': ORDERS,
   'orders/flows/invoices.yaml': INVOICES,
   'orders/flows/archive.yaml': ARCHIVE,
@@ -173,7 +277,7 @@ export function pictureFlows(packages: PackagesApi, unfinished = false): FlowsAp
     }),
     // the flow of schemaVersion 2 and the invoices flow as a folder that could be written shows them, so that their editor
     // opens: on the sender's schedule, and on the dialog that adds a step
-    read: async (path) => ({ file: { path, text: await textOf(path), editable: [INVOICE_OUT, INVOICES, ORDERS].includes(FLOWS[path] ?? ''), context }, etag: '"1"' }),
+    read: async (path) => ({ file: { path, text: await textOf(path), editable: [INVOICE_OUT, INVOICES, ORDERS, BY_CURRENCY, BY_REGION].includes(FLOWS[path] ?? ''), context }, etag: '"1"' }),
     readUnder: async (folder) => {
       const { artifacts } = await packages.artifacts(folder.split('/')[0]!, 'work');
       const paths = new Set([...Object.keys(FLOWS), ...artifacts.filter((a) => a.kind === 'flow').map((a) => a.path)]);
