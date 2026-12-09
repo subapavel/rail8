@@ -408,7 +408,7 @@
   "flows.turn": "Převést na větve",
   "flows.turn.most": "Směrování má nejvýše {max} větví; toto směrování má {count} pravidel",
   "flows.turn.named": "Prop {prop} používá i jiný krok, {step}",
-  "flows.turn.noSend": "Převod potřebuje, aby krok hned za tímto směrováním bylo odeslání, jehož příjemce volí jeho pravidla, a to tady není",
+  "flows.turn.noSend": "Převod vyžaduje, aby hned za tímto směrováním následovalo odeslání, jehož příjemce volí pravidla tohoto směrování; tady tomu tak není",
   "flows.turn.problems": "Nejprve opravte problémy tohoto směrování a jeho odeslání",
   "flows.undo": "Zpět",
   "flows.undo.hint": "Vrátit poslední změnu",
