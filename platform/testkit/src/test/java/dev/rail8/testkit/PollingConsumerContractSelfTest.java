@@ -147,7 +147,10 @@ class PollingConsumerContractSelfTest {
         boolean roundOnTheTimersThread;
         /** Broken: stop() completes at once, whatever is in flight, so before the removal of the file in flight (which waits for the stop). */
         boolean stopAtOnce;
-        /** Broken: stop() completes once the answer in flight is in, before that file's removal (which waits for the stop). */
+        /**
+         * Broken: stop() completes once the answer in flight is in, before that file's removal (which waits for the stop). A stop
+         * while the round has taken no file yet (a round that finds the partner down, still ending) waits for the round.
+         */
         boolean stopBeforeTheRemoval;
         /** Broken: stop() leaves the rounds running: the timer is not cancelled and the rounds deliver on. */
         boolean stopLeavesTheRounds;
@@ -329,14 +332,15 @@ class PollingConsumerContractSelfTest {
                     if (next != null) next.cancel();
                     inFlight = round;
                 }
+                Future<Ack> answer = answerInFlight;
                 if (inFlight == null) {
                     stopped.tryComplete();
                 } else if (stopAtOnce) {
                     stoppedOne = this;
                     stopped.tryComplete();
-                } else if (stopBeforeTheRemoval) {
+                } else if (stopBeforeTheRemoval && answer != null) {   // none before the round took a file: it waits for the round
                     stoppedOne = this;
-                    answerInFlight.onComplete(done -> stopped.tryComplete());
+                    answer.onComplete(done -> stopped.tryComplete());
                 } else {
                     inFlight.future().onComplete(done -> stopped.tryComplete());
                 }
