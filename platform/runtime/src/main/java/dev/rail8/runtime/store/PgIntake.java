@@ -22,6 +22,7 @@ import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.pgclient.PgConnectOptions;
+import io.vertx.pgclient.PgException;
 import io.vertx.sqlclient.Pool;
 import io.vertx.sqlclient.Row;
 import io.vertx.sqlclient.RowSet;
@@ -37,6 +38,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -81,33 +83,50 @@ import java.util.function.Supplier;
  * came: BEGIN alone; the rows — the records as one insert into messages and one
  * into message_keys, then each member's item and kept ref in call order (so one partition's items keep the call order) — the
  * kept ref of a body keyed by another message before its item, which copies it; then,
- * after the {@code abandoned} check, COMMIT alone. A failed statement of a turn fails the turn with its own cause (the first
- * failed in the turn's order, never a later statement's aborted transaction) and the transaction rolls back.
+ * after the last check, COMMIT alone. A failed statement of a turn fails the turn with its own cause (the first failed in the
+ * turn's order, never a later statement's aborted transaction) and the transaction rolls back.
  *
  * <p>{@code abandoned} — the delivery's answer — drops a member whose answer is decided when its group is taken and
- * again once the group's connection came: it fails as abandoned, nothing sent for it. After the rows every member is
- * asked once more, just before the commit; one complete rolls the group back. Its completion also ends the wait of the body's
- * record for room under {@code RAIL8_JOURNAL_PENDING_BYTES} ({@link TieredBlobStore#forced(dev.rail8.api.BlobKey, Future)}:
+ * again once the group's connection came: it fails as abandoned, nothing sent for it. Its completion also ends the wait of the
+ * body's record for room under {@code RAIL8_JOURNAL_PENDING_BYTES} ({@link TieredBlobStore#forced(dev.rail8.api.BlobKey, Future)}:
  * retryable, nothing reserved).
  *
- * <p>{@code holds}, for a message of an exclusive input, is asked right after that last {@code abandoned} check: false rolls the
- * group back and fails that member with {@link Intake#notHeld()}, never run again; the others run again alone.
+ * <p><b>The last check</b>. After the rows, just before the commit, every member is asked once, in call order: {@code abandoned}
+ * first, then — for a message of an exclusive input, unless its answer is decided — {@code holds}. The check does not stop at the
+ * first that fails. A decided member fails as abandoned; one whose input no longer holds its place fails with {@link
+ * Intake#notHeld()}, never asked or run again.
  *
  * <p>Commit connections. Each group runs on a connection the intake owns ({@link #connecting}), never one of a pool. A connection
  * counts from its connect until its session is known over, and at most {@link NodeConfig.IntakeGroup#concurrency} count at once: a
- * group finding none free waits for one handed back or freed. A connection serves the next group only after its transaction's
- * COMMIT or ROLLBACK answered success; any other end (a failed BEGIN, statement or ROLLBACK, a failed COMMIT, a throw, its socket
+ * group finding none free waits for one handed back or freed. A connection serves the next round or group only after its
+ * transaction's COMMIT or ROLLBACK answered success; any other end (a failed BEGIN, statement or ROLLBACK, a failed COMMIT, a throw, its socket
  * closed by the server or by its silence bound) drops it: its socket closed at once, never waiting for a ROLLBACK, never used
  * again, so a session that may still hold its transaction never serves another group. Such a session is over once its backend —
  * asked when it connected — is terminated from the pool and has exited; a clean one, once its socket closed. A connection the server closed while it waited is never
  * handed to a group. A failed connect fails the group's saves, retryable; the next connect waits a backoff from {@link
  * #BACKOFF_FIRST}, doubled per failure in a row, at most {@link #BACKOFF_MAX}, and a group meanwhile fails at once with that failure.
  *
+ * <p><b>Rounds</b>. One transaction of a group's members is a round; the group's first transaction is its first round, and every
+ * round of a group keeps the group's writer slot. A round that rolls back before its commit answers nothing from its transaction,
+ * gives every hand-off slot it reserved back, and its members still open run again ({@link GroupStats#reruns}), in call order:
+ * <ul>
+ * <li>members that failed the last check are answered there; every other member runs again together as the next round;</li>
+ * <li>a failed BEGIN, or a statement whose failure names no member's data — no error reply of the server (the connection lost,
+ * its socket closed by its silence bound, a throw), or an error reply of SQLSTATE class 08, 40, 53 or 57 — runs the members again
+ * together once; a group of one too;</li>
+ * <li>any other failed statement (a kept ref's check, a member's data, a trigger, a constraint), or a second such failure in a row
+ * — counted from the last round rolled back at its check — runs each member again alone, one after the other, so a poison member
+ * never fails its neighbours; a run alone, and a round of one that fails here, fails with its own cause.</li>
+ * </ul>
+ * The next round runs on the round's connection when its ROLLBACK answered success and the connection is still usable, else on
+ * the next commit connection, asked at the front of the waiting line: its members are the oldest. A round waiting for one whose
+ * every member was decided meanwhile gives up its place, each member failing as abandoned. A member is in one transaction at a
+ * time and is never run again once its commit was sent. Each round of a check answers at least one member, and a member runs in
+ * at most 2·64 + 1 transactions; the bound that matters is its own deadline: a member decided meanwhile fails at the next
+ * round's start, or at its check, and is never committed.
+ *
  * <p>Outcomes. Once the commit is acknowledged each member has its ref indexed and its local copy gone, then its save
- * succeeds with its own id; a throw in one member's bookkeeping is logged and changes no answer, for the commit landed. A group that fails before its commit (a statement, a kept ref's check, a member abandoned at the
- * check) answers nothing from its transaction: a group of one fails with the cause; in a larger one each member whose
- * answer is decided fails as abandoned and every other member runs again alone, in a transaction of its own ({@link
- * GroupStats#reruns}), so a poison member never fails its neighbours. An error reply to the commit whose SQLSTATE is of a
+ * succeeds with its own id; a throw in one member's bookkeeping is logged and changes no answer, for the commit landed. An error reply to the commit whose SQLSTATE is of a
  * class a commit is refused with ({@link PgTx#commitRefused}), whatever language the server writes its messages in, is
  * checked, as some of those classes also come after a commit landed: a member's ingress record inserted by the transaction
  * whose id their items' inserts answered, there, the group is saved as an acknowledged commit is, except that no slot runs its
@@ -157,8 +176,9 @@ public final class PgIntake implements Intake {
     private static final Timer NO_WINDOW = (delay, task) -> { throw new IllegalStateException("a group of one has no window"); };
 
     /**
-     * The intake's groups since it was built, for the tests and the bench: groups taken (a group of one counts), their
-     * members and the bytes they weighed, and the members run again alone after their group failed.
+     * The intake's groups since it was built, for the tests and the bench: groups taken by the writer (a group of one counts), their
+     * members and the bytes they weighed — never the later rounds — and {@code reruns}, every member of every later round of a group,
+     * together or alone (two rounds that each refuse one member of a group of four count 3 + 2).
      *
      * @since 0.1
      */
@@ -225,12 +245,51 @@ public final class PgIntake implements Intake {
         Group(List<Member> members) { this.members = members; }
     }
 
-    /** A group that rolled back before its commit, carrying the cause out: nothing is answered from its transaction. */
+    /**
+     * A round that rolled back before its commit, carrying the cause out: nothing is answered from its transaction. {@code refused}:
+     * the members that failed the last check, each with its own failure (empty when a statement or BEGIN failed); {@code noMember}:
+     * the failure names no member's data (a failed BEGIN, a failure that is no error reply of the server, or an error reply of a
+     * class in {@link #NO_MEMBER_CLASSES}).
+     */
     private static final class RolledBack extends RuntimeException {
-        private RolledBack(Throwable cause) {
+        private final transient Map<Member, Throwable> refused;
+        private final boolean noMember;
+
+        private RolledBack(Throwable cause, Map<Member, Throwable> refused, boolean noMember) {
             super("rolled back before the commit", cause, false, false);
+            this.refused = refused;
+            this.noMember = noMember;
         }
     }
+
+    /** The members that failed a round's last check, each with its own failure, in call order. */
+    private static final class Checked extends RuntimeException {
+        private final transient Map<Member, Throwable> refused;
+
+        private Checked(Map<Member, Throwable> refused) {
+            super("a member failed the last check before the commit", refused.values().iterator().next(), false, false);
+            this.refused = refused;
+        }
+    }
+
+    /**
+     * How a round that failed before its commit for no refused member runs its members again: once together after a failure
+     * that names no member, then each alone; a run alone fails with its own cause.
+     */
+    private enum Rerun {
+        /** A failure that names no member runs the members again together, once. */
+        TOGETHER,
+        /** That together run was taken: the next failure runs each member alone. */
+        TAKEN,
+        /** A member run alone: any failure is its own. */
+        ALONE
+    }
+
+    /**
+     * The SQLSTATE classes of an error reply that names no member's data: connection (08), transaction rollback such as a deadlock
+     * or a serialization failure (40), insufficient resources (53), operator intervention such as a cancel or a shutdown (57).
+     */
+    static final Set<String> NO_MEMBER_CLASSES = Set.of("08", "40", "53", "57");
 
     /** A commit the server refused, confirmed aborted by its transaction's status, carrying the refusal out. */
     private static final class Refused extends RuntimeException {
@@ -521,7 +580,8 @@ public final class PgIntake implements Intake {
 
     /**
      * The writer's sink: {@code batch} as a group, answering each member — never failing, never blocking (the window fires on an
-     * event loop). A member whose answer is decided is dropped first, nothing asked for it.
+     * event loop). A member whose answer is decided is dropped first, nothing asked for it. The future completes once every round
+     * of the group ended, so the group keeps its writer slot until then.
      */
     private Future<Void> run(List<Member> batch) {
         List<Member> open = new ArrayList<>(batch.size());
@@ -534,60 +594,136 @@ public final class PgIntake implements Intake {
         members.add(open.size());
         for (Member m : open) bytes.add(m.weight());
         if (open.isEmpty()) return Future.succeededFuture();
-        return committer(() -> open.stream().anyMatch(m -> !m.taken().get())).transform(got -> {   // each member taken once a connection came; one refused while it waited is left out
+        return committer(() -> open.stream().anyMatch(m -> !m.taken().get()), false).transform(got -> {   // each member taken once a connection came; one refused while it waited is left out
             List<Member> took = new ArrayList<>(open.size());
             for (Member m : open) if (m.taken().compareAndSet(false, true)) took.add(m);
             if (took.isEmpty()) {
                 if (got.succeeded()) handedBack(got.result(), true);
                 return Future.succeededFuture();
             }
-            return on(got, took);
+            return round(got, took, Rerun.TOGETHER, List.of());
         });
     }
 
-    /** {@code taken}, run again, as one transaction on a connection of its own, its decided members dropped before and after the connection came. */
-    private Future<Void> group(List<Member> taken) {
-        List<Member> undropped = undropped(taken);
-        if (undropped.isEmpty()) return Future.succeededFuture();
-        return committer(() -> true).transform(got -> on(got, undropped));
-    }
-
     /**
-     * {@code undropped} as one transaction on the connection {@code got}; a failed connect fails every save with its failure,
-     * retryable as any failed save, none run again here.
+     * One round of a group: {@code members} as one transaction on the connection {@code got}, its decided members dropped first;
+     * then {@code rest}, each alone, one after the other. A failed connect fails every member and every one of {@code rest} with its
+     * failure, retryable as any failed save. A round whose every member was decided while it waited for its connection gave up its
+     * place: each fails as abandoned. A round that rolled back before its commit goes on as {@link #rolledBack} says; one whose
+     * commit failed is {@linkplain #notCommitted not committed}, never run again.
      */
-    private Future<Void> on(AsyncResult<SqlConnection> got, List<Member> undropped) {
+    private Future<Void> round(AsyncResult<SqlConnection> got, List<Member> members, Rerun rerun, List<Member> rest) {
         if (got.failed()) {
-            for (Member m : undropped) fail(m, got.cause());
+            if (got.cause() == UNWANTED) {   // asked only while a member is undropped, which none is once decided: each is decided
+                for (Member m : members) fail(m, abandoned(m));
+                return alone(null, rest);
+            }
+            for (Member m : members) fail(m, got.cause());
+            for (Member m : rest) fail(m, got.cause());
             return Future.succeededFuture();
         }
         SqlConnection conn = got.result();
-        Group g = new Group(undropped(undropped));
-        if (g.members.isEmpty()) {
-            handedBack(conn, true);
-            return Future.succeededFuture();
-        }
+        Group g = new Group(undropped(members));
+        if (g.members.isEmpty()) return alone(kept(conn, true, !rest.isEmpty()), rest);
         return Future.<Void>succeededFuture().compose(start -> transaction(conn, g))   // a throw too ends here, unclean
-                .transform(outcome -> {   // the connection handed back or dropped first; then the members answered, out of the open saves first
-                    handedBack(conn, g.clean);
-                    if (outcome.succeeded()) return answered(g);
-                    if (outcome.cause() instanceof RolledBack rolledBack) {
-                        Future<Void> rerun = failed(g.members, rolledBack.getCause());   // answered (or run again) first
-                        cancelSlots(g, false);   // nothing of the group landed; a member run again alone reserves anew
-                        return rerun;
+                .transform(outcome -> {   // the connection kept, handed back or dropped first; then the members answered, out of the open saves first
+                    if (outcome.succeeded()) {
+                        SqlConnection next = kept(conn, true, !rest.isEmpty());
+                        answered(g);
+                        return alone(next, rest);
                     }
+                    if (outcome.cause() instanceof RolledBack rolledBack) return rolledBack(conn, g, rolledBack, rerun, rest);
+                    SqlConnection next = kept(conn, g.clean, !rest.isEmpty());
                     if (outcome.cause() instanceof Refused refused) notCommitted(g, refused.getCause(), false);
                     else notCommitted(g, outcome.cause(), true);
-                    return Future.succeededFuture();
+                    return alone(next, rest);
                 });
     }
 
     /**
-     * A commit connection: one a group handed back clean, else a new one while fewer than {@link #committers} are held, else
-     * the first one handed back or freed while the group is still {@code wanted} (a save of it not refused). While a failed
-     * connect's backoff runs, the failure of that connect, connecting nothing.
+     * {@code g}, rolled back on {@code conn} before its commit, answers nothing from its transaction; every slot of it is given
+     * back before any member runs again, and the next round, if any, runs on {@code conn} when its ROLLBACK answered success:
+     * <ul>
+     * <li>a member run alone fails with its own cause, and the chain goes on with {@code rest};</li>
+     * <li>members that failed the last check fail with their own failure, for good, and every other member runs again together,
+     * a failure naming no member allowed its together run again;</li>
+     * <li>a failure that names no member runs every member again together, once in a row;</li>
+     * <li>any other failure, or a second one naming no member in a row, runs each member again alone, in call order — a group of
+     * one fails with its cause.</li>
+     * </ul>
      */
-    private Future<SqlConnection> committer(BooleanSupplier wanted) {
+    private Future<Void> rolledBack(SqlConnection conn, Group g, RolledBack rolledBack, Rerun rerun, List<Member> rest) {
+        if (rerun == Rerun.ALONE) {
+            SqlConnection next = kept(conn, g.clean, !rest.isEmpty());
+            for (Member m : g.members) fail(m, rolledBack.refused.getOrDefault(m, rolledBack.getCause()));
+            cancelSlots(g, false);
+            return alone(next, rest);
+        }
+        if (!rolledBack.refused.isEmpty()) {
+            List<Member> others = new ArrayList<>(g.members.size());
+            for (Member m : g.members) if (!rolledBack.refused.containsKey(m) && !m.answer().future().isComplete()) others.add(m);
+            SqlConnection next = kept(conn, g.clean, !others.isEmpty());
+            rolledBack.refused.forEach(PgIntake::fail);
+            cancelSlots(g, false);
+            return others.isEmpty() ? Future.succeededFuture() : again(next, others, Rerun.TOGETHER, List.of());
+        }
+        if (rerun == Rerun.TOGETHER && rolledBack.noMember) {
+            SqlConnection next = kept(conn, g.clean, true);
+            cancelSlots(g, false);
+            return again(next, g.members, Rerun.TAKEN, List.of());
+        }
+        if (g.members.size() == 1) {
+            handedBack(conn, g.clean);
+            fail(g.members.getFirst(), rolledBack.getCause());
+            cancelSlots(g, false);
+            return Future.succeededFuture();
+        }
+        SqlConnection next = kept(conn, g.clean, true);
+        cancelSlots(g, false);
+        return again(next, List.of(g.members.getFirst()), Rerun.ALONE, g.members.subList(1, g.members.size()));
+    }
+
+    /** The first of {@code rest} run alone on {@code conn} (null: the next commit connection), then the others; none: done. */
+    private Future<Void> alone(@Nullable SqlConnection conn, List<Member> rest) {
+        if (rest.isEmpty()) return Future.succeededFuture();
+        return again(conn, List.of(rest.getFirst()), Rerun.ALONE, rest.subList(1, rest.size()));
+    }
+
+    /**
+     * {@code members} run again as the next round of their group ({@link GroupStats#reruns}), on {@code conn} when the chain kept
+     * it, else on the next commit connection, asked at the front of the waiting line while a member is undropped.
+     */
+    private Future<Void> again(@Nullable SqlConnection conn, List<Member> members, Rerun rerun, List<Member> rest) {
+        reruns.add(members.size());
+        Future<SqlConnection> got = conn != null ? Future.succeededFuture(conn) : committer(() -> members.stream().anyMatch(m -> !m.dropped()), true);
+        return got.transform(next -> round(next, members, rerun, rest));
+    }
+
+    /**
+     * {@code conn}, after a round, kept for the group's next round when {@code more} follow, its transaction ended {@code clean} and
+     * it is still usable (the intake open, its session neither ending nor gone); else handed back — dropped when not clean — and null.
+     */
+    private @Nullable SqlConnection kept(SqlConnection conn, boolean clean, boolean more) {
+        if (more && clean) {
+            owning.lock();
+            try {
+                Session session = live.get(conn);
+                if (!closed && session != null && !session.ending) return conn;
+            } finally {
+                owning.unlock();
+            }
+        }
+        handedBack(conn, clean);
+        return null;
+    }
+
+    /**
+     * A commit connection: one a group handed back clean, else a new one while fewer than {@link #committers} are held, else
+     * the first one handed back or freed while the group is still {@code wanted} (a save of it not refused), waiting at the end
+     * of the line — at its {@code front} for a group's later round, whose members are the oldest. While a failed connect's backoff
+     * runs, the failure of that connect, connecting nothing.
+     */
+    private Future<SqlConnection> committer(BooleanSupplier wanted, boolean front) {
         owning.lock();
         try {
             SqlConnection ready = idle.pollFirst();
@@ -599,7 +735,8 @@ public final class PgIntake implements Intake {
             if (last != null) return Future.failedFuture(last.cause());
             if (held >= committers) {
                 Promise<SqlConnection> queued = Promise.promise();
-                waiting.addLast(new Waiter(queued, wanted));
+                if (front) waiting.addFirst(new Waiter(queued, wanted));
+                else waiting.addLast(new Waiter(queued, wanted));
                 return queued.future();
             }
             held++;
@@ -831,19 +968,22 @@ public final class PgIntake implements Intake {
     }
 
     /**
-     * {@code g} in one transaction on {@code conn}: committed when no member is abandoned at the check; else (a failed
-     * statement or a member found abandoned) rolled back and failed {@link RolledBack} with the cause. A failed commit is read
-     * by {@link #failedCommit}; the call that sends it throwing is no reply of the server and may have handed it on first: it
-     * fails with {@link InDoubt} once the transaction id is known (a member naming a record), else with its own failure.
+     * {@code g} in one transaction on {@code conn}: committed when every member passes the last check; else rolled back and failed
+     * {@link RolledBack}: with the members that failed the check, or with the cause of a failed BEGIN or statement, which names no
+     * member when it is a failed BEGIN or {@link #namesNoMember}. A failed commit is read by {@link #failedCommit}; the call that
+     * sends it throwing is no reply of the server and may have handed it on first: it fails with {@link InDoubt} once the
+     * transaction id is known (a member naming a record), else with its own failure.
      */
     private Future<Void> transaction(SqlConnection conn, Group g) {
         return conn.begin().transform(began -> {
-            if (began.failed()) return Future.<Void>failedFuture(new RolledBack(began.cause()));
+            if (began.failed()) return Future.<Void>failedFuture(new RolledBack(began.cause(), Map.of(), true));
             return Future.<Void>succeededFuture().compose(start -> writes(conn, g))
                     .transform(done -> {
                         if (done.failed()) return began.result().rollback().transform(rolled -> {
                             g.clean = rolled.succeeded();
-                            return Future.<Void>failedFuture(new RolledBack(done.cause()));
+                            return Future.<Void>failedFuture(done.cause() instanceof Checked checked
+                                    ? new RolledBack(checked.getCause(), checked.refused, false)
+                                    : new RolledBack(done.cause(), Map.of(), namesNoMember(done.cause())));
                         });
                         Future<Void> commit;
                         try {
@@ -912,8 +1052,9 @@ public final class PgIntake implements Intake {
      * The rows turn over the members, once their flows are admitted ({@link PgWorkQueue#admit}): their records' inserts, then each
      * one's item and kept ref — a {@link #shared} body's kept ref
      * before its item, which copies it; a record forced for a flow keeping its input kept after its item — each sent before any
-     * reply; then the abandoned check on each. Fails with the first failed statement's cause in that order, or with the first
-     * member found abandoned.
+     * reply; then the last check, asking each member once, in call order, whether its answer is decided and else whether its input
+     * still holds its place. Fails with the first failed statement's cause in that order, or with {@link Checked} naming every
+     * member that failed the check.
      */
     private Future<Void> writes(SqlClient tx, Group g) {
         List<Future<?>> replies = new ArrayList<>(2 + 2 * g.members.size());
@@ -932,12 +1073,23 @@ public final class PgIntake implements Intake {
             if (!shared && m.keepInput() && m.durable() != null && m.durable().ref() != null) replies.add(m.durable().keepIn(tx));
         }
         return Future.join(replies).compose(written -> {
-            for (Member m : g.members) {
-                if (m.abandoned().isComplete()) return Future.failedFuture(abandoned(m));
-                if (m.notHeld()) return Future.failedFuture(Intake.notHeld());
+            Map<Member, Throwable> refused = new LinkedHashMap<>();
+            for (Member m : g.members) {   // each asked once: a decided member is not asked whether its input holds
+                if (m.abandoned().isComplete()) refused.put(m, abandoned(m));
+                else if (m.notHeld()) refused.put(m, Intake.notHeld());
             }
-            return Future.succeededFuture();
+            return refused.isEmpty() ? Future.<Void>succeededFuture() : Future.<Void>failedFuture(new Checked(refused));
         });
+    }
+
+    /**
+     * Whether {@code failure}, a statement's, names no member's data: it is no error reply of the server (the connection lost, the
+     * socket closed by its silence bound, a throw), or an error reply of a class in {@link #NO_MEMBER_CLASSES}.
+     */
+    static boolean namesNoMember(Throwable failure) {
+        if (!(failure instanceof PgException reply)) return true;
+        String state = reply.getSqlState();
+        return state != null && state.length() == 5 && NO_MEMBER_CLASSES.contains(state.substring(0, 2));
     }
 
     /**
@@ -1070,31 +1222,6 @@ public final class PgIntake implements Intake {
             LOG.log(System.Logger.Level.WARNING, "the body of message " + m.arrived().id() + " of flow " + m.flow() + " failed to take its "
                     + "commit; the message is saved and answered: " + thrown, thrown);
         }
-    }
-
-    /**
-     * {@code group} rolled back before its commit with {@code cause}: a group of one fails with it; in a larger one each member
-     * {@link Member#dropped} fails as abandoned and every other runs again alone, one after the other, each in its own transaction.
-     */
-    private Future<Void> failed(List<Member> group, Throwable cause) {
-        if (group.size() == 1) {
-            fail(group.getFirst(), cause);
-            return Future.succeededFuture();
-        }
-        Future<Void> next = Future.succeededFuture();
-        for (Member m : group) {
-            if (m.dropped()) {
-                fail(m, abandoned(m));
-                continue;
-            }
-            if (m.notHeld()) {   // its input lost its place: refused, never run again
-                fail(m, Intake.notHeld());
-                continue;
-            }
-            reruns.increment();
-            next = next.compose(previous -> group(List.of(m)));
-        }
-        return next;
     }
 
     /**
