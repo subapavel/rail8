@@ -1554,7 +1554,14 @@ before its first recorded step ran and were not recorded: the line before it say
 attempts. Nothing else is said of the steps before an attempt's first recorded step: a message a split made starts
 after its parent's step. With the flow as the node runs it now, a line names its steps after the arrival and its
 recording, and which attempts ran that version when not all did; the steps not recorded by an attempt that ran it are
-named, and the recording that left them out too when they run under the flow's own. The Payloads card lists the payload after every step; a kept one opens
+named, and the recording that left them out too when they run under the flow's own. A router with branches writes its row
+under the way it took, so the row shows as "<router> › <way>". In an attempt that ran the flow as the node runs it now, the
+steps of the ways it did not take did not run: a row names those ways as not on the message's way, never as not recorded,
+and the route leaves them out. The way taken is the one under whose path the router's row is recorded, else the one a
+recorded step lies in, told by the numbers of each way's steps that the flow as the node runs it gives, so two ways of one
+name are told apart; when neither is recorded, a row says it is not recorded which branch the message took. The node
+keeps the ways of no other version, so an attempt that ran another version (a deploy with no origin, or one before a
+redeploy) still counts the steps of the ways it did not take as not recorded. The Payloads card lists the payload after every step; a kept one opens
 in its row (its first MiB), read only then, and its size in the step's row opens it there too. A step of a process
 the flow calls, recorded as `<call>/<step>`, shows by its own name: in the tables with "in process <call>" beneath it,
 and on one line, in the route, the error above the cards and the timeline, as "<step> (in process <call>)"; the calls of
@@ -1844,7 +1851,7 @@ named token, or the emergency key. The rules are those of `docs/USERS-AND-ROLES.
 | `GET /admin/message-status-counts?from=…&to=…` | how many rows the list shows for `flow`, `key` and `step` are completed, failed, running and cancelled, with `since`: null when every number is exact, else the arrival of the oldest row counted |
 | `GET /admin/messages?key=…` | find messages by business key, each as `{id, flow}` |
 | `GET /admin/messages?flow=…&step=…` | find a flow's messages that passed the step of a path, newest first, each as `{id, flow}` |
-| `GET /admin/messages/{id}` | a message's steps with their times, each with its `path` and `labels` (part 4), and the lines their code logged; `flowTitle` and `packageTitle`, the titles of its flow and package as this node runs them, null when it runs no such flow; `connections`, each connection a step sent through by its name, its system's and its party's; `runs`, the flow as this node runs it now (its package version, commit, delivery and recording, each step's number, path, labels and recording, and for a router with branches its `ways`, each with its path and labels) with the message's attempts recorded under that package version and commit, null when the flow is not deployed here; and `attemptsStartAt`: `arrival`, as every later attempt runs the message again from its arrival, or `split` for a child a split made, which its parent's later attempt makes again |
+| `GET /admin/messages/{id}` | a message's steps with their times, each with its `path` and `labels` (part 4), and the lines their code logged; `flowTitle` and `packageTitle`, the titles of its flow and package as this node runs them, null when it runs no such flow; `connections`, each connection a step sent through by its name, its system's and its party's; `runs`, the flow as this node runs it now (its package version, commit, delivery and recording, each step's number, path, labels and recording, and for a router with branches its `ways`, each with its path, labels and the numbers of its steps, `first` to `end - 1`) with the message's attempts recorded under that package version and commit, null when the flow is not deployed here; and `attemptsStartAt`: `arrival`, as every later attempt runs the message again from its arrival, or `split` for a child a split made, which its parent's later attempt makes again |
 | `GET /admin/messages/{id}/steps/{n}/body` | the body after step `n` |
 | `GET /admin/messages/{id}/audit` | who retried, cancelled or viewed the body of a message, and how, newest first |
 | `GET /admin/audit?user=…&action=…&from=…&to=…` | the whole audit (administrator), newest first, 50 rows a page by default and 500 at most, narrowed by a user's name, an action and a time (`from` included, `to` left out) |

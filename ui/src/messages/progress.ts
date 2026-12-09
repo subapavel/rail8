@@ -1,6 +1,6 @@
 import type { Texts } from '../language';
 import { labelWords } from '../stepLabels';
-import type { ConnectionNames, Outcome, StepRecord, Timeline } from './admin';
+import type { ConnectionNames, Outcome, Runs, StepRecord, Timeline, Way } from './admin';
 
 /** The recorded steps of one attempt, in step order. */
 export interface Attempt {
@@ -54,13 +54,17 @@ export type Labelled = Pick<StepRecord, 'step' | 'labels'>;
 
 /**
  * A step's words in their parts: its own, and those of the calls of the processes it ran inside, outermost first; a router
- * and its way that the step stands in are no calls. Step 0, the arrival, is named in words; a step the node keeps no labels
- * for, or whose labels give no words, by its number.
+ * and its way that the step stands in are no calls. A router's row, whose labels end in the way it took, is named by the
+ * router and that way. Step 0, the arrival, is named in words; a step the node keeps no labels for, or whose labels give no
+ * words, by its number.
  */
 function stepParts(texts: Texts, { step, labels }: Labelled): { own: string; calls: string[] } {
   if (step === 0) return { own: texts.t('messages.step.arrival'), calls: [] };
   const all = labels ?? [];
-  const own = all.length === 0 ? null : labelWords(texts, all.at(-1)!);
+  const last = all.at(-1);
+  const router = last !== undefined && 'way' in last ? all.at(-2) : undefined;
+  const words = router === undefined ? null : labelWords(texts, router);
+  const own = last === undefined ? null : words === null ? labelWords(texts, last) : `${words} › ${labelWords(texts, last)}`;
   const calls = all.slice(0, -1).flatMap((label) => ('type' in label && label.type === 'process' ? [labelWords(texts, label)] : []));
   return {
     own: own ?? texts.t('messages.step.numbered', { step }),
@@ -116,13 +120,77 @@ export type WaitReason = 'worker' | 'retry' | 'between';
 /**
  * A row of an attempt's timeline, each at `at`, the nanoseconds from the start of the message's arrival: a recorded step;
  * the time from the end of the row before it to the start of the next step, which before a retry may also hold steps
- * `then` that the retry ran and did not record; or the steps `from` to `to` that ran but were not recorded, with the time
- * from the end of the recorded step before them to the start of the one after them.
+ * `then` that the retry ran and did not record; the steps that ran but were not recorded, between the recorded steps
+ * `before` and `after`, with the time from the end of the one to the start of the other; the steps of `ways`, ways of
+ * routers with branches that the message did not take, which did not run; or the steps of the ways of `router`, of which
+ * the message took one and it is not recorded which. Every list of steps is in order.
  */
 export type Row =
   | { kind: 'step'; step: StepRecord; at: number }
-  | { kind: 'wait'; reason: WaitReason; at: number; nanos: number; then?: { from: number; to: number } }
-  | { kind: 'unrecorded'; from: number; to: number; at: number; nanos: number };
+  | { kind: 'wait'; reason: WaitReason; at: number; nanos: number; then?: number[] }
+  | { kind: 'unrecorded'; steps: number[]; before: number; after: number; at: number; nanos: number }
+  | { kind: 'untaken'; steps: number[]; ways: Way[]; at: number }
+  | { kind: 'unknownWay'; steps: number[]; router: Labelled; at: number };
+
+/** Why a step's number did not run, or may not have: it lies in `way`, a way of `router` not taken, or with no way in a way of `router`, whose way taken is not known. */
+interface Mark {
+  router: Runs['steps'][number];
+  way?: Way;
+}
+
+/**
+ * The routers with branches of the flow that `attempt` ran, each with the numbers of its ways' steps, or null when they are
+ * not known. They are known only for an attempt that ran `runs`, the flow as the node runs it now: the node keeps the ways
+ * of no other version.
+ */
+function routersOf(runs: Runs | null | undefined, attempt: number): Runs['steps'] | null {
+  return runs?.attempts.includes(attempt) ? runs.steps.filter((s) => (s.ways ?? []).length > 0) : null;
+}
+
+/**
+ * The numbers that an attempt which recorded `recorded` did not run, or may not have, given the `routers` with branches of
+ * the flow it ran: for each router, the way taken is the one under whose path its row is recorded, else the one a recorded
+ * step lies in; the steps of each other way are marked with the router and their way, and when no way is known to be
+ * taken, the steps of every way with the router alone. A router in a way already marked keeps that way's mark.
+ */
+function wayMarks(recorded: readonly StepRecord[], routers: Runs['steps']): Map<number, Mark> {
+  const marks = new Map<number, Mark>();
+  for (const router of routers) {
+    const ways = router.ways ?? [];
+    const taken =
+      ways.find((w) => recorded.some((s) => s.step === router.step && s.path === w.path)) ??
+      ways.find((w) => recorded.some((s) => s.step >= w.first && s.step < w.end));
+    for (const way of ways) {
+      if (way === taken) continue;
+      for (let n = way.first; n < way.end; n++) if (!marks.has(n)) marks.set(n, taken === undefined ? { router } : { router, way });
+    }
+  }
+  return marks;
+}
+
+/** The numbers `from` to `to`, in order; none when `to` is less than `from`. */
+const numbers = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
+
+/**
+ * The rows of the marked numbers among `gap`, one for each run of consecutive numbers of one router: in its ways not taken,
+ * naming them, or in its ways when the way taken is not known.
+ */
+function markedRows(gap: number[], marks: Map<number, Mark>, at: number): Extract<Row, { kind: 'untaken' | 'unknownWay' }>[] {
+  const rows: { mark: Mark; row: Extract<Row, { kind: 'untaken' | 'unknownWay' }> }[] = [];
+  for (const n of gap) {
+    const mark = marks.get(n);
+    if (mark === undefined) continue;
+    const previous = rows.at(-1);
+    if (previous !== undefined && previous.row.steps.at(-1) === n - 1 && previous.mark.router === mark.router && (previous.mark.way === undefined) === (mark.way === undefined)) {
+      previous.row.steps.push(n);
+      if (previous.row.kind === 'untaken' && !previous.row.ways.includes(mark.way!)) previous.row.ways.push(mark.way!);
+    } else {
+      const row = mark.way === undefined ? { kind: 'unknownWay' as const, steps: [n], router: mark.router, at } : { kind: 'untaken' as const, steps: [n], ways: [mark.way], at };
+      rows.push({ mark, row });
+    }
+  }
+  return rows.map(({ row }) => row);
+}
 
 /** A message's whole duration, row by row. */
 export interface Account {
@@ -141,12 +209,15 @@ export const WAIT_SHOWN_NANOS = 100_000;
  * The rows of `steps` with the waits between them that matter: a wait before the first step of a later attempt always, any
  * other wait when it is at least {@link WAIT_SHOWN_NANOS} and 1% of the duration. Steps run in the order of their numbers,
  * so a number missing between two recorded steps of one attempt is a step that ran and was not recorded: it always has its
- * row. Of the steps before an attempt's first recorded step, only a later attempt that `startsAt` the arrival says
- * something: it runs from step 1, so its steps before the first recorded one ran and were not recorded, and the wait before
- * it holds them. Nothing is said of the first attempt's (a message a split made starts after its parent's step) nor of a
- * split's. The wall times, the waits, the time around the steps not recorded and the other time add up to the duration.
+ * row. In an attempt that ran `runs`, the flow as the node runs it now, a missing number in a way of a router with branches
+ * that the message did not take did not run, and has a row that says so; one in the ways of a router whose way taken is
+ * not known has a row that says that. Of the steps before an attempt's first recorded step, only a later attempt that
+ * `startsAt` the arrival says something: it runs from step 1, so its steps before the first recorded one, the ways not
+ * taken aside, ran and were not recorded, and the wait before it holds them. Nothing is said of the first attempt's (a
+ * message a split made starts after its parent's step) nor of a split's. The wall times, the waits, the time around the
+ * steps not recorded and the other time add up to the duration.
  */
-export function account(steps: readonly StepRecord[], startsAt?: Timeline['attemptsStartAt']): Account {
+export function account(steps: readonly StepRecord[], startsAt?: Timeline['attemptsStartAt'], runs?: Runs | null): Account {
   const attempts = byAttempt(steps);
   const ordered = attempts.flatMap((a) => a.steps);
   const arrival = ordered.find((s) => s.attempt === 1 && s.step === 0) ?? ordered[0];
@@ -163,21 +234,30 @@ export function account(steps: readonly StepRecord[], startsAt?: Timeline['attem
   let shown = 0;
   const rows = attempts.map(({ attempt, steps: recorded }) => {
     const out: Row[] = [];
+    const routers = routersOf(runs, attempt);
+    const marks = routers === null ? new Map<number, Mark>() : wayMarks(recorded, routers);
     recorded.forEach((step, i) => {
       if (previous !== undefined) {
         const at = since(previous) + previous.wallNanos;
         const nanos = nanosBetween(previous.startedAt, step.startedAt) - previous.wallNanos;
         const retry = i === 0;
-        if (!retry && step.step > previous.step + 1) {
-          out.push({ kind: 'unrecorded', from: previous.step + 1, to: step.step - 1, at, nanos: Math.max(0, nanos) });
+        const gap = retry ? [] : numbers(previous.step + 1, step.step - 1);
+        const unrecorded = gap.filter((n) => !marks.has(n));
+        const then = retry && startsAt === 'arrival' ? numbers(1, step.step - 1).filter((n) => !marks.has(n)) : [];
+        const marked: Extract<Row, { steps: number[] }>[] = markedRows(gap, marks, at);
+        if (unrecorded.length > 0) {
+          // the time between the recorded steps is the time of the steps not recorded, placed among the ways by its first step
+          const place = marked.findIndex((r) => r.steps[0]! > unrecorded[0]!);
+          marked.splice(place < 0 ? marked.length : place, 0, { kind: 'unrecorded', steps: unrecorded, before: previous.step, after: step.step, at, nanos: Math.max(0, nanos) });
           shown += Math.max(0, nanos);
-        } else if (retry && startsAt === 'arrival' && step.step > 1) {
-          out.push({ kind: 'wait', reason: 'retry', at, nanos: Math.max(0, nanos), then: { from: 1, to: step.step - 1 } });
+        } else if (then.length > 0) {
+          out.push({ kind: 'wait', reason: 'retry', at, nanos: Math.max(0, nanos), then });
           shown += Math.max(0, nanos);
         } else if (nanos > 0 && (retry || nanos >= threshold)) {
           out.push({ kind: 'wait', reason: retry ? 'retry' : previous.step === 0 ? 'worker' : 'between', at, nanos });
           shown += nanos;
         }
+        out.push(...marked);
       }
       out.push({ kind: 'step', step, at: since(step) });
       shown += step.wallNanos;

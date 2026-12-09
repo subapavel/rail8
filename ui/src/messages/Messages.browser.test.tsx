@@ -204,6 +204,35 @@ const allLevel: Timeline = {
 /** m-7 as read from a node that runs its flow deployed from no repository, so no attempt is known to have run it. */
 const noCommit: Timeline = { ...known, id: 'm-9', runs: runsNow([], null) };
 
+/** A router with branches, step 1, whose first two ways have one name: only their paths and their numbers tell them apart. */
+const router: StepLabel = { name: 'By currency', type: 'route' };
+const domestic = (path: string, first: number, end: number) => ({ path, labels: [router, { name: 'Domestic', way: 'when' as const }], first, end });
+
+/**
+ * Recorded at the level ends through the router of step 1, as the node runs it now: the decision under the path of the
+ * second way named Domestic, whose steps 4 and 5 ran without a record, and the last step after the ways; the first way's
+ * steps 2 and 3 did not run, and the otherwise has no steps.
+ */
+const throughRouter: Timeline = {
+  id: 'm-15',
+  flow: 'demo/orders',
+  attemptsStartAt: 'arrival',
+  runs: {
+    ...runsNow([1]),
+    steps: ['ingress', 'route', 'map home', 'send home', 'map abroad', 'send abroad', 'archive'].map((name, n) => ({
+      step: n,
+      ...labelled(n, name),
+      ...(n === 1 ? { labels: [router], ways: [domestic('w1', 2, 4), domestic('w2', 4, 6), { path: 'w3', labels: [router, { name: null, way: 'otherwise' as const }], first: 6, end: 6 }] } : {}),
+      recording: { level: 'ends', payload: 'keep' },
+    })),
+  },
+  steps: [
+    step(1, 0, 'ingress', { wallNanos: 0 }),
+    step(1, 1, 'route', { path: 'w2', labels: domestic('w2', 4, 6).labels, startedAt: '2026-11-17T10:01:00.001Z' }),
+    step(1, 6, 'archive', { startedAt: '2026-11-17T10:01:00.010Z' }),
+  ],
+};
+
 /** m-1's audit, newest first: a view of a payload by a session, a retry by a token, and on the next page a row from before users. */
 const audited: Audited[] = [
   { id: 9, at: '2026-11-17T10:05:00Z', action: 'message.body.view', actor: 'anna', via: 'session', credential: '0123456789abcdef', detail: { step: 1, remote: '10.0.0.7' } },
@@ -244,7 +273,9 @@ const timedOut: Timeline = {
 
 /** An admin API over the two messages above, listed newest first a page at a time; every call can be replaced in a test. */
 function fakeApi(overrides: Partial<AdminApi> = {}): AdminApi {
-  const byId = new Map([failedTwice, delivered, waited, throughConnection, throughOthers, ends, errorsOnly, known, otherVersion, noCommit, allLevel, timedOut, inProcesses, byLabels].map((t) => [t.id, t]));
+  const byId = new Map(
+    [failedTwice, delivered, waited, throughConnection, throughOthers, ends, errorsOnly, known, otherVersion, noCommit, allLevel, timedOut, inProcesses, byLabels, throughRouter].map((t) => [t.id, t]),
+  );
   return {
     list: vi.fn(async (_query: ListQuery, after?: string) =>
       after === undefined
@@ -1071,6 +1102,35 @@ describe('Messages', () => {
     // the retry ran steps 1 and 2 without recording them, which the flow as the node runs it now names
     expect(await route('m-7', 2)).toEqual(['validate', 'map', 'send']);
     expect(await route('m-5', 1)).toEqual(['Steps 1–2 not recorded', 'send']);
+  });
+
+  test("names a router's row by the router and the way it took, and the steps of the ways not taken as not on its way, never as not recorded", async () => {
+    render(fakeApi());
+    await page.getByRole('textbox', { name: 'Message id' }).fill('m-15');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: 'm-15' });
+    const timeline = panel.getByRole('list', { name: 'Timeline of attempt 1' });
+    await expect.element(timeline).toBeVisible();
+    expect(timeline.getByRole('listitem').elements().map((item) => item.getAttribute('aria-label'))).toEqual([
+      'Step 0: the arrival, at 0 ns',
+      'Saved, waiting for a worker: starts at 0 ns, takes 1.0 ms',
+      'Step 1 By currency › Domestic, OK: starts at 1.0 ms, takes 2.5 ms',
+      "Steps 2–3 not on this message's way (Domestic)",
+      'Steps 4–5 not recorded (map abroad and send abroad), between step 1 and step 6: 6.5 ms',
+      'Step 6 archive, OK: starts at 10.0 ms, takes 2.5 ms',
+    ]);
+    const table = panel.getByRole('table', { name: 'Steps of attempt 1' });
+    await expect.element(table.getByText("Steps 2–3 not on this message's way (Domestic)")).toBeVisible();
+    await expect.element(table.getByText('By currency › Domestic')).toBeVisible();
+    // the route draws what ran: the ways not taken are not on it
+    expect(panel.getByRole('list', { name: 'Route of attempt 1' }).getByRole('listitem').elements().map((e) => e.textContent)).toEqual([
+      'By currency › Domestic',
+      'map abroad',
+      'send abroad',
+      'archive',
+    ]);
+    const text = panel.element().textContent ?? '';
+    for (const wrong of ['2–3 not recorded', '2–5', 'map home', 'w1', 'w2']) expect(text).not.toContain(wrong);
   });
 
   test('names a step of a process the flow calls by its own name and the process, outermost first, never as call/step', async () => {

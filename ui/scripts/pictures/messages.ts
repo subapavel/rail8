@@ -17,6 +17,35 @@ const LABELS: Record<string, StepLabel[]> = {
   ],
 };
 
+/** The routers of the orders that go by their currency, and the ways of each, as their labels name them. */
+const BY_CURRENCY: StepLabel = { name: 'By currency', type: 'route' };
+const BY_CUSTOMER: StepLabel = { name: null, type: 'route' };
+const WAYS: Record<string, StepLabel[]> = {
+  domestic: [BY_CURRENCY, { name: 'Domestic', way: 'when' }],
+  eu: [BY_CURRENCY, { name: 'EU', way: 'when' }],
+  other: [BY_CURRENCY, { name: null, way: 'otherwise' }],
+  // a second way of the same name as the first
+  domestic2: [BY_CURRENCY, { name: 'Domestic', way: 'when' }],
+  key: [...[BY_CURRENCY, { name: 'Domestic', way: 'when' } as StepLabel], BY_CUSTOMER, { name: null, way: 'when', when: "/Order/Customer/@tier = 'key'" }],
+  standard: [...[BY_CURRENCY, { name: 'Domestic', way: 'when' } as StepLabel], BY_CUSTOMER, { name: null, way: 'otherwise' }],
+};
+for (const [name, labels] of Object.entries({
+  route: [BY_CURRENCY],
+  'map domestic': [...WAYS.domestic!, { name: 'Map to the domestic format', type: 'xslt' }],
+  'send domestic': [...WAYS.domestic!, { name: 'Send to the domestic ERP', type: 'to' }],
+  'skip zero': [...WAYS.eu!, { name: 'Skip zero amounts', type: 'filter' }],
+  'map eu': [...WAYS.eu!, { name: 'Map to the EU format', type: 'xslt' }],
+  'send eu': [...WAYS.eu!, { name: 'Send to the EU hub', type: 'to' }],
+  review: [...WAYS.other!, { name: 'Send for review', type: 'to' }],
+  'map slovak': [...WAYS.domestic2!, { name: 'Map to the Slovak format', type: 'xslt' }],
+  'send slovak': [...WAYS.domestic2!, { name: 'Send to the Slovak ERP', type: 'to' }],
+  customer: [...WAYS.domestic!, BY_CUSTOMER],
+  priority: [...WAYS.key!, { name: 'Send to the priority queue', type: 'to' }],
+  standard: [...WAYS.standard!, { name: 'Send to the standard queue', type: 'to' }],
+  archive: [{ name: 'Archive the order', type: 'to' }],
+} satisfies Record<string, StepLabel[]>))
+  LABELS[name] = labels;
+
 /** The path and labels of step `n` written `name` here; the arrival, step 0, has neither. */
 const labelled = (n: number, name: string): Pick<StepRecord, 'path' | 'labels'> =>
   n === 0 ? { path: '', labels: null } : { path: name.split('/').map((_, i) => `a${n}${i}x7q`).join('/'), labels: LABELS[name]! };
@@ -51,6 +80,38 @@ const ordersNow = (level: Recording['level'], attempts: number[]): Runs => ({
   steps: ['ingress', 'validate', 'map', 'send'].map((name, n) => ({ step: n, ...labelled(n, name), recording: { level: n === 0 ? 'all' : level, payload: 'keep' } })),
   attempts,
 });
+
+/** A way of a router here, whose labels {@link WAYS} holds under `name`, with the numbers of its steps, `first` to `end - 1`. */
+const way = (name: string, first: number, end: number) => ({ path: `w${name}9k`, labels: WAYS[name]!, first, end });
+
+/**
+ * The orders flow as the node runs it now with a router by currency after its validation, recording at `level`, a version
+ * that `attempts` ran: the router's ways, by their names in `ways`, each with the names of its steps, the router at a way's
+ * name `customer` holding a router of its own; then the archive.
+ */
+const routedNow = (level: Recording['level'], attempts: number[], ways: Record<string, string[]>): Runs => {
+  const names = ['ingress', 'validate', 'route'];
+  const routers: Record<number, Runs['steps'][number]['ways']> = { 2: [] };
+  for (const [name, steps] of Object.entries(ways)) {
+    const first = names.length;
+    for (const step of steps) {
+      if (step === 'customer') {
+        const at = names.push(step) - 1;
+        names.push('priority', 'standard');
+        routers[at] = [way('key', at + 1, at + 2), way('standard', at + 2, at + 3)];
+      } else names.push(step);
+    }
+    routers[2]!.push(way(name, first, names.length));
+  }
+  names.push('archive');
+  return {
+    ...ordersNow(level, attempts),
+    steps: names.map((name, n) => ({ step: n, ...labelled(n, name), recording: { level: n === 0 ? 'all' : level, payload: 'keep' }, ...(routers[n] ? { ways: routers[n] } : {}) })),
+  };
+};
+
+/** The ways of the router by currency of most orders here: Domestic, EU, which skips an order of no amount, and the otherwise. */
+const CURRENCIES = { domestic: ['map domestic', 'send domestic'], eu: ['skip zero', 'map eu', 'send eu'], other: ['review'] };
 
 /** The titles of the flow of every message here, and the names of the connection its sends go through. */
 const NAMED = {
@@ -138,6 +199,70 @@ const inProcesses: Timeline = {
   ],
 };
 
+/** Step `n`, named `name` here, of an order through a router, `ms` milliseconds after its arrival at 09:30:00, under `path` when given. */
+const routed = (n: number, name: string, ms: number, extra: Partial<StepRecord> = {}): StepRecord =>
+  step(n, name, `2026-11-23T09:30:00.${String(ms * 1000).padStart(6, '0')}Z`, 'OK', null, undefined, { wallNanos: n === 0 ? 0 : 1_600_000 + n * 200_000, ...extra });
+
+/** Step 2, the router by currency, recorded under the path of its way `name`. */
+const decided = (name: string, ms: number) => routed(2, 'route', ms, { path: way(name, 0, 0).path, labels: WAYS[name]!, wallNanos: 300_000 });
+
+/** An order in Czech crowns, which took the way Domestic, recorded at every step: the EU's steps and the otherwise's did not run. */
+const domestic: Timeline = {
+  id: 'm-7f34',
+  flow: 'demo/orders',
+  ...NAMED,
+  runs: routedNow('all', [1], CURRENCIES),
+  attemptsStartAt: 'arrival',
+  steps: [routed(0, 'ingress', 0), routed(1, 'validate', 1), decided('domestic', 4), routed(3, 'map domestic', 5), routed(4, 'send domestic', 8), routed(9, 'archive', 21)],
+};
+
+/** An order in no currency the router knows, which took the otherwise, recorded at every step. */
+const otherwise: Timeline = {
+  ...domestic,
+  id: 'm-7f33',
+  steps: [routed(0, 'ingress', 0), routed(1, 'validate', 1), decided('other', 4), routed(8, 'review', 5), routed(9, 'archive', 18)],
+};
+
+/** An order in euros of no amount, which the EU's way ended, recorded at the level ends: its arrival, the decision and the step that ended it. */
+const ended: Timeline = {
+  ...domestic,
+  id: 'm-7f32',
+  runs: routedNow('ends', [1], CURRENCIES),
+  steps: [routed(0, 'ingress', 0), decided('eu', 4), routed(5, 'skip zero', 5, { outcome: 'FILTERED' })],
+};
+
+/** An order in Czech crowns of a key customer: the router of the way Domestic sent it to the priority queue, recorded at every step. */
+const nested: Timeline = {
+  ...domestic,
+  id: 'm-7f31',
+  runs: routedNow('all', [1], { domestic: ['map domestic', 'customer'], eu: ['map eu', 'send eu'], other: ['review'] }),
+  steps: [
+    routed(0, 'ingress', 0),
+    routed(1, 'validate', 1),
+    decided('domestic', 4),
+    routed(3, 'map domestic', 5),
+    routed(4, 'customer', 8, { path: way('key', 0, 0).path, labels: WAYS.key!, wallNanos: 200_000 }),
+    routed(5, 'priority', 9),
+    routed(10, 'archive', 19),
+  ],
+};
+
+/** An order of the flow whose router has two ways named Domestic, the second for Slovak orders, which it took; recorded at the level ends. */
+const twins: Timeline = {
+  ...domestic,
+  id: 'm-7f30',
+  runs: routedNow('ends', [1], { domestic: ['map domestic', 'send domestic'], domestic2: ['map slovak', 'send slovak'], other: ['review'] }),
+  steps: [routed(0, 'ingress', 0), decided('domestic2', 4), routed(8, 'archive', 19)],
+};
+
+/** An order recorded at the level ends before its flow had a router, by a version of it that the node no longer runs. */
+const beforeWays: Timeline = {
+  ...domestic,
+  id: 'm-7f2f',
+  runs: routedNow('ends', [], CURRENCIES),
+  steps: [step(0, 'ingress', '2026-11-20T08:12:31Z', 'OK', null, undefined, { wallNanos: 0 }), step(3, 'send', '2026-11-20T08:12:31.0139Z', 'OK', null, 'acme/erp/rest', { wallNanos: 36_700_000 })],
+};
+
 const listed = (id: string, status: Listed['status'], startedAt: string, order: string): Listed => ({
   id,
   flow: 'demo/orders',
@@ -184,15 +309,17 @@ function countsOf(answer: CountsAnswer): AdminApi['counts'] {
 /**
  * The messages of the pictures: a few recent orders, one in each status, each with its business key; the failed one
  * failed at its last step twice and has an audit, the others have none; and, opened by their ids, an order of which only
- * the arrival and the last step were recorded, and an order whose steps ran in processes its flow calls. The counts by status are those rows' unless `answer`
- * says otherwise.
+ * the arrival and the last step were recorded, an order whose steps ran in processes its flow calls, and orders through a
+ * router by currency: down a named way, the otherwise, a way that ended it, a router nested in a way, one of two ways of
+ * one name, and one recorded before the flow had the router. The counts by status are those rows' unless `answer` says
+ * otherwise.
  */
 export function pictureMessages(answer: CountsAnswer = 'exact'): AdminApi {
   return {
     list: async (query) => ({ items: rowsOf(query).filter((row) => query.status === undefined || row.status === query.status), next: null }),
     counts: countsOf(answer),
     flows: async () => [{ id: 'demo/orders', title: 'Orders to the partner', packageTitle: 'Demo' }],
-    timeline: async (id) => [orders, delivered, sparse, inProcesses].find((t) => t.id === id) ?? null,
+    timeline: async (id) => [orders, delivered, sparse, inProcesses, domestic, otherwise, ended, nested, twins, beforeWays].find((t) => t.id === id) ?? null,
     payload: async () => ({ contentType: 'application/json', text: '{"order":"A-7"}', complete: true }),
     restart: async (id) => ({ id, attempt: 2 }),
     texts: async () => null,
