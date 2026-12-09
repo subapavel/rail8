@@ -61,6 +61,8 @@ class HeldConsumerTest {
     /** What the barrier answers next; every ask counted. */
     final AtomicReference<Future<Optional<Duration>>> barrier = new AtomicReference<>(Future.succeededFuture(Optional.of(Duration.ZERO)));
     final AtomicInteger asked = new AtomicInteger();
+    /** The thread of each ask, which asks the barrier. */
+    final List<Thread> askers = new CopyOnWriteArrayList<>();
     /** The places a generation told the node's queue it starts claiming. */
     final List<String> claimed = new CopyOnWriteArrayList<>();
     final List<Inner> built = new CopyOnWriteArrayList<>();
@@ -175,6 +177,7 @@ class HeldConsumerTest {
     HeldConsumer generation() {
         return new HeldConsumer(FLOW, NODE, PLACE, REVISION, places, () -> {
             asked.incrementAndGet();
+            askers.add(Thread.currentThread());
             return barrier.get();
         }, open -> {
             Inner c = shape.apply(new Inner(built.size() + 1));
@@ -245,6 +248,22 @@ class HeldConsumerTest {
         assertFalse(g.claiming(), "not before the wait passed");
         clock.advance(Duration.ofSeconds(1));
         assertTrue(g.claiming(), "the wait passed: it claims");
+    }
+
+    @Test
+    void anAnswerInFlightWhenTheFlowOpensIsSupersededAndLeavesOneNextAsk() {
+        Promise<Optional<Duration>> answer = Promise.promise();
+        barrier.set(answer.future());
+        HeldConsumer g = generation();
+        assertTrue(g.start().succeeded());
+        clock.advance(Duration.ZERO);
+        until(() -> asked.get() == 1, "the first ask waits for its answer");
+        g.opened();
+        until(() -> asked.get() == 2, "asked again at once");
+        answer.complete(Optional.empty());
+        askers.forEach(t -> until(() -> t.getState() == Thread.State.TERMINATED, "an ask ended"));
+        assertEquals(1, timer.pending(), "one next ask: the answer of the ask the opening superseded schedules nothing");
+        assertEquals(PERIOD, timer.nextDelay());
     }
 
     @Test
@@ -493,6 +512,7 @@ class HeldConsumerTest {
     void anInnerThatBuildsNothingFailsTheGenerationAndReleases() {
         HeldConsumer g = claiming(new HeldConsumer(FLOW, NODE, PLACE, REVISION, places, () -> {
             asked.incrementAndGet();
+            askers.add(Thread.currentThread());
             return barrier.get();
         }, open -> {
             throw new IllegalArgumentException("the connection cannot serve");
@@ -510,6 +530,7 @@ class HeldConsumerTest {
         java.util.concurrent.CountDownLatch fail = new java.util.concurrent.CountDownLatch(1);
         HeldConsumer g = claiming(new HeldConsumer(FLOW, NODE, PLACE, REVISION, places, () -> {
             asked.incrementAndGet();
+            askers.add(Thread.currentThread());
             return barrier.get();
         }, open -> {
             building.countDown();
