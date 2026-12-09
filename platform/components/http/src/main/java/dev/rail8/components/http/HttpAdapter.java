@@ -447,10 +447,10 @@ public final class HttpAdapter implements Receives, Sends {
         /**
          * One send, bounded by the message's deadline: a path refused fails it before the deadline is read; no time left — no
          * request, a retryable Nack; else the request's connect timeout, which bounds the wait for a pooled connection, is
-         * {@code timeoutMs}, and a timer at what is left re-reads the deadline: time left again (it grew), it is re-armed; none, the send is cut — the
-         * request reset (one not yet obtained is reset unsent), no reply stored once the cut fires while the reply is still
-         * streaming (a reply already received whole may still be stored: a race), the send failed with the same retryable Nack
-         * as a {@code timeoutMs} one. A timer that refuses the cut fails the send with its own exception, nothing sent. The timer
+         * {@code timeoutMs}, and a timer at what is left re-reads the deadline: time left again (it grew), it is re-armed;
+         * none, the send is cut — the request reset (one not yet obtained is reset unsent), no reply stored once the cut fires
+         * while the reply is still streaming (a reply already received whole may still be stored: a race), the send failed with
+         * the same retryable Nack as a {@code timeoutMs} one. A timer that refuses the cut fails the send with its own exception, nothing sent. The timer
          * is cancelled once the send settles.
          */
         @Override

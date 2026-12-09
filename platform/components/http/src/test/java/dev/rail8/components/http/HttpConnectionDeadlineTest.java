@@ -41,8 +41,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@link NackException} as a cut send, whether the deadline is far or near; a send with no time left sends no request; a send
  * cut while it still waits for a pooled connection is reset unsent when the connection comes — the partner never sees it; a
  * send waits for a pooled connection while its live deadline leaves time, however little it had when it started, and one
- * whose wait reaches its deadline is cut, meeting no retry condition; a timer that refuses the cut fails the send and sends nothing; a re-read that fires after its send settled (its cancel came
- * too late) arms no other; a send is cut on Vert.x timers as on the fake one.
+ * whose wait reaches its deadline is cut, meeting no retry condition; a timer that refuses the cut fails the send and sends
+ * nothing; a re-read that fires after its send settled (its cancel came too late) arms no other; a send is cut on Vert.x
+ * timers as on the fake one.
  */
 @Timeout(60)
 class HttpConnectionDeadlineTest {
@@ -184,6 +185,7 @@ class HttpConnectionDeadlineTest {
             AtomicReference<Instant> until = new AtomicReference<>(rt.clock().instant().plusMillis(1));
             Future<Envelope> waiting = p.send(tagged("second"), null, 4096, () -> Duration.between(rt.clock().instant(), until.get()));
             until.set(rt.clock().instant().plusSeconds(60));   // its deadline grows, as a renewed fence's does
+            rt.clock().advance(Duration.ofMillis(1));   // the cut's re-read at the millisecond finds the minute: it re-arms
             vertx.timer(100, TimeUnit.MILLISECONDS).await();   // real time well past the millisecond the send had when it started
             assertFalse(waiting.isComplete(), "still waiting for the connection, its deadline a minute away: " + waiting.cause());
 
