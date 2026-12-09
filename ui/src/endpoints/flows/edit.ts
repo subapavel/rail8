@@ -3,18 +3,20 @@ import { yamlFindings, type Lock } from './flowYaml';
 import { currentLanguage, textsIn, type Values } from '../../language';
 import { BUILT_IN, type StepType } from './steps';
 import type { Path } from './types';
-import { holdsWays } from './ways';
+import { holdsWays, MAX_NESTING } from './ways';
 
 /**
  * A change to a file: an operation of JSON Patch on a path into the file's value. `add` sets a member of a mapping, or
  * inserts into a list at an index (the length appends); `move` moves an item of a list to an index of a list, counted
- * after the removal, or renames a key of a mapping in place.
+ * after the removal, or renames a key of a mapping in place; `copy` inserts a copy of an item of a list at an index of a
+ * list.
  */
 export type Op =
   | { op: 'add'; path: Path; value: unknown }
   | { op: 'replace'; path: Path; value: unknown }
   | { op: 'remove'; path: Path }
-  | { op: 'move'; from: Path; path: Path };
+  | { op: 'move'; from: Path; path: Path }
+  | { op: 'copy'; from: Path; path: Path };
 
 /** Why an edit was refused; nothing was changed. */
 export class EditRefused extends Error {
@@ -24,9 +26,13 @@ export class EditRefused extends Error {
   }
 }
 
-/** The most operations in one edit, the deepest path, and the longest line of a new step written on one line. */
+/**
+ * The most operations in one edit, the deepest path, and the longest line of a new step written on one line. A path
+ * reaches 32 deep, and each way of a route around it adds 4 (`[i, 'routes', j, 'steps']`), one more way than the node
+ * allows.
+ */
 const MAX_OPS = 256;
-const MAX_PATH = 32;
+const MAX_PATH = 32 + 4 * (MAX_NESTING + 1);
 const MAX_LINE = 100;
 
 /** The text of `id` in the language the UI shows now. */
@@ -115,6 +121,10 @@ function patched(value: unknown, op: Op): unknown {
       const last = op.path.at(-1)!;
       if (Array.isArray(parent)) parent.splice(last as number, 1);
       else delete (parent as Record<string, unknown>)[last as string];
+      return root;
+    }
+    case 'copy': {
+      (holder(op.path) as unknown[]).splice(op.path.at(-1) as number, 0, structuredClone(at(root, op.from)));
       return root;
     }
     case 'move': {
@@ -219,6 +229,14 @@ export function matching(value: unknown, pattern: readonly string[], here: Path)
     return [];
   }
   return isRecord(value) && head !== undefined && Object.hasOwn(value, head) ? matching(value[head], rest, [...here, head]) : [];
+}
+
+/** Whether the list of steps at `list` in `value` is the steps of a way of a route: the one list of steps that may be empty. */
+function ofWay(value: unknown, list: Path): boolean {
+  const n = list.length;
+  if (list[n - 1] !== 'steps') return false;
+  const route = list[n - 2] === 'otherwise' ? at(value, list.slice(0, -2)) : list[n - 3] === 'routes' && typeof list[n - 2] === 'number' ? at(value, list.slice(0, -3)) : undefined;
+  return isRecord(route) && holdsWays(route);
 }
 
 const lineStart = (text: string, pos: number) => text.lastIndexOf('\n', pos - 1) + 1;
@@ -442,12 +460,16 @@ function newItem(p: Parsed, seq: YAMLSeq, index: number, value: unknown, dash: n
   return joined(itemLines(value, dash, offset, style), p.eol);
 }
 
-/** Inserts into the block list at `listPath`, at `index`, a new item `value`, or the text of an item moved there with its dash at `movedDash`. */
-function insertItem(p: Parsed, listPath: Path, index: number, item: { value: unknown } | { moved: string; movedDash: number }): string {
+/** A new item, or the text of an item moved or copied, its dash at `movedDash`. */
+type Item = { value: unknown } | { moved: string; movedDash: number };
+
+/** Inserts into the block list at `listPath`, at `index`, `item`; into an empty list `[]`, as {@link fillEmpty} does. */
+function insertItem(p: Parsed, listPath: Path, index: number, item: Item, types: Readonly<Record<string, StepType>>): string {
   const { node } = must(p, listPath);
   if (!isSeq(node)) return refuse('flows.edit.notList', { place: placeOf(listPath) });
   guard(p, [], [listPath]);
-  if (node.flow === true || node.items.length === 0) return refuse('flows.edit.oneLine', { place: placeOf(listPath) });
+  if (node.items.length === 0) return fillEmpty(p, listPath, index, item, types);
+  if (node.flow === true) return refuse('flows.edit.oneLine', { place: placeOf(listPath) });
   const n = node.items.length;
   if (!Number.isInteger(index) || index < 0 || index > n) return refuse('flows.edit.noPlace', { place: placeOf(listPath), index });
   const dash = column(p.text, dashOf(node, 0));
@@ -457,6 +479,33 @@ function insertItem(p: Parsed, listPath: Path, index: number, item: { value: unk
   // a blank line the item took below it goes above it at the end of a list
   if (index === n && /\n[ \t]*\r?\n$/.test(moved)) moved = `${p.eol}${moved.slice(0, moved.lastIndexOf('\n', moved.length - 2) + 1)}`;
   return splice(p.text, pos, pos, moved);
+}
+
+/**
+ * Writes `item` as the first item of the empty list at `listPath`, written `[]` as the value of a key: as a block list
+ * below the key, its dashes `seqOffset` past it, the comment after `[]` kept on the key's line. A mapping on one line
+ * that holds the list is first written over lines, each of its keys on a line of its own.
+ */
+function fillEmpty(p: Parsed, listPath: Path, index: number, item: Item, types: Readonly<Record<string, StepType>>): string {
+  if (index !== 0) return refuse('flows.edit.noPlace', { place: placeOf(listPath), index });
+  const { node, holder } = must(p, listPath);
+  if (holder === null || !('map' in holder) || !isSeq(node) || node.range === undefined || node.range === null) return refuse('flows.edit.oneLine', { place: placeOf(listPath) });
+  if (holder.map.flow === true) {
+    const mapPath = listPath.slice(0, -1);
+    return fillEmpty(read(rewrite(p, mapPath, at(p.value, mapPath)), p.eol, types), listPath, index, item, types);
+  }
+  const { text, eol } = p;
+  const pair = holder.map.items[holder.index]!;
+  const dash = column(text, keyStart(pair)) + p.seqOffset;
+  let lines: string;
+  if ('value' in item) lines = joined(itemLines(item.value, dash, 2, { unit: p.unit, seqOffset: p.seqOffset, eol }), eol);
+  else {
+    lines = reindent(item.moved, dash - item.movedDash);
+    // a blank line the item took below it is left behind
+    if (/\n[ \t]*\r?\n$/.test(lines)) lines = lines.slice(0, lines.lastIndexOf('\n', lines.length - 2) + 1);
+  }
+  const after = contentLineEnd(text, node.range[1]);
+  return splice(splice(text, after, after, lines), colonOf(pair), node.range[1], '');
 }
 
 /** `text`, whole lines, shifted right by `delta` spaces, or left by as many as each line has. */
@@ -606,9 +655,9 @@ function checkPath(path: Path) {
 
 /** The text with `op` applied, read; refused when it would not read back as the value with `op` applied. */
 function apply(p: Parsed, raw: Op, types: Readonly<Record<string, StepType>>): Parsed {
-  const op = (raw.op === 'remove' || raw.op === 'move' ? raw : { ...raw, value: clean(raw.value) }) as Op;
+  const op = (raw.op === 'remove' || raw.op === 'move' || raw.op === 'copy' ? raw : { ...raw, value: clean(raw.value) }) as Op;
   checkPath(op.path);
-  const target = op.op === 'move' ? op.from : op.path;
+  const target = op.op === 'move' || op.op === 'copy' ? op.from : op.path;
   checkPath(target);
   if (target.length === 0) {
     if (op.op !== 'add' && op.op !== 'replace') return refuse('flows.edit.fileItself');
@@ -623,7 +672,7 @@ function apply(p: Parsed, raw: Op, types: Readonly<Record<string, StepType>>): P
   if (op.op === 'add') {
     if (isSeq(parent)) {
       if (typeof last !== 'number') return refuse('flows.edit.addIndex', { place: placeOf(parentPath) });
-      return checked(p, insertItem(p, parentPath, last, { value: op.value }), patched(p.value, op), types);
+      return checked(p, insertItem(p, parentPath, last, { value: op.value }, types), patched(p.value, op), types);
     }
     if (typeof last !== 'string') return refuse('flows.edit.addKey', { place: placeOf(parentPath) });
     if (exists) return apply(p, { op: 'replace', path: op.path, value: op.value }, types);
@@ -651,25 +700,38 @@ function apply(p: Parsed, raw: Op, types: Readonly<Record<string, StepType>>): P
       const index = op.path.at(-1);
       if (typeof index !== 'number') return refuse('flows.edit.moveIndex');
       guard(p, [op.from], [parentPath]);
-      if (parent.items.length === 1) {
+      // the only step of a way leaves it empty, `[]`; the only item of any other list stays
+      const emptied = parent.items.length === 1;
+      if (emptied && !ofWay(p.value, parentPath)) {
         const steps = stepLists(p.value, types).some((l) => samePath(l, parentPath));
         return steps ? refuse('flows.edit.keepsStep', { place: placeOf(parentPath) }) : refuse('flows.edit.keepsItem', { place: placeOf(parentPath) });
       }
       const span = itemSpan(p, parent, last as number);
-      const removed = read(splice(p.text, span.start, span.end, ''), p.eol, types);
+      const removed = read(emptied ? rewrite(p, parentPath, []) : splice(p.text, span.start, span.end, ''), p.eol, types);
       const moved = { moved: p.text.slice(span.start, span.end), movedDash: column(p.text, span.dash) };
-      return checked(p, insertItem(removed, op.path.slice(0, -1), index, moved), patched(p.value, op), types);
+      return checked(p, insertItem(removed, op.path.slice(0, -1), index, moved, types), patched(p.value, op), types);
+    }
+    case 'copy': {
+      const index = op.path.at(-1);
+      if (!isSeq(parent) || typeof index !== 'number') return refuse('flows.edit.copyItem');
+      guard(p, [op.from], [op.path.slice(0, -1)]);
+      const span = itemSpan(p, parent, last as number);
+      const copied = { moved: p.text.slice(span.start, span.end), movedDash: column(p.text, span.dash) };
+      return checked(p, insertItem(p, op.path.slice(0, -1), index, copied, types), patched(p.value, op), types);
     }
   }
 }
 
-/** `text` read, refused when it does not read as `expected`, or when it leaves a list of steps empty that was not before. */
+/**
+ * `text` read, refused when it does not read as `expected`, or when it leaves a list of steps empty that was not before,
+ * but the steps of a way.
+ */
 function checked(p: Parsed, text: string, expected: unknown, types: Readonly<Record<string, StepType>>): Parsed {
   const next = read(text, p.eol, types);
   if (!sameOrdered(next.value, expected)) refuse('flows.edit.editReadBack');
   const before = new Set(stepLists(p.value, types).filter((l) => (at(p.value, l) as unknown[]).length === 0).map((l) => JSON.stringify(l)));
   for (const list of stepLists(next.value, types)) {
-    if ((at(next.value, list) as unknown[]).length === 0 && !before.has(JSON.stringify(list))) refuse('flows.edit.keepsStep', { place: placeOf(list) });
+    if ((at(next.value, list) as unknown[]).length === 0 && !before.has(JSON.stringify(list)) && !ofWay(next.value, list)) refuse('flows.edit.keepsStep', { place: placeOf(list) });
   }
   return next;
 }
@@ -686,7 +748,7 @@ function calls(value: unknown, types: Readonly<Record<string, StepType>>): { pro
  * text the one before made, and answers the new text, or throws {@link EditRefused} and changes nothing. The text it
  * answers reads as the file's value with the ops applied, keys in order, and only the bytes of the spans the ops touch
  * differ: the comments, blank lines, quoting, line ends and indentation of the rest stay. In a flow it refuses an op that
- * leaves a list of steps empty, and removing a process that a step still calls.
+ * leaves a list of steps empty, but the steps of a way of a route, and removing a process that a step still calls.
  */
 export function editor(types: Readonly<Record<string, StepType>> = BUILT_IN) {
   return (text: string, ...ops: Op[]): string => {
@@ -744,6 +806,9 @@ export function follow(path: Path, ops: readonly Op[]): Path | null {
         break;
       case 'move':
         current = startsWith(p, op.from) ? [...op.path, ...p.slice(op.from.length)] : shiftIn(shiftOut(p, op.from), op.path);
+        break;
+      case 'copy':
+        current = shiftIn(p, op.path);
         break;
     }
   }

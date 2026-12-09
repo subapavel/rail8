@@ -6,12 +6,13 @@ import { ActionIcon, RowActions, type RowAction } from '../../rows';
 import { FieldControl, helpTip } from '../FieldControl';
 import { RawOptions } from '../RawOptions';
 import type { Op } from './edit';
-import { addEntry, addRow, moveRow, removeRow, renameEntry, setField, setKeys } from './ops';
+import { addEntry, addOtherwise, addRow, addWay, copyWay, moveRow, removeRow, removeWay, renameEntry, setField, setKeys, stepsHeld } from './ops';
 import { FLOW_PARTS, STEP_KEYS, stepTabFields } from './steps';
 import { stepKind } from '../../stepLabels';
 import type { FlowNode, FlowProblem, Path, StepField, StepForm, ValueField } from './types';
 import { RetryOnField } from './RetryOnField';
 import { pointer } from './view';
+import { holdsWays } from './ways';
 
 /** What the panel may change while the flow is edited. */
 export interface PanelEdit {
@@ -26,6 +27,10 @@ export interface PanelEdit {
   move: (by: -1 | 1) => void;
   /** Deletes the selected step. */
   remove: () => void;
+  /** Copies the selected step right after it, the copy and every step in it with new ids. */
+  duplicate: () => void;
+  /** The ids of the steps and ways of the file, which a new one never takes. */
+  ids: ReadonlySet<string>;
   /** Whether the selected step can move up, and down, in its list. */
   up: boolean;
   down: boolean;
@@ -185,6 +190,107 @@ function ListTable({
         <Button type="link" icon={<PlusCircleOutlined aria-hidden />} onClick={() => edit.change(addRow(step, values, field.name, newRow(field.item)))}>
           {t('flows.panel.addRow')}
         </Button>
+      )}
+      <Problems problems={inside(problems, at)} />
+    </Form.Item>
+  );
+}
+
+/**
+ * The ways of a router as a table: one row per way, by its name and its condition, with how many steps it holds, then
+ * its otherwise. While the flow is edited a way's name and condition change in place, and a way is added at the end,
+ * moved up or down, copied, and removed with its steps, after a question when it holds any; never the last way with a
+ * condition, whose Remove says why not. An otherwise is added when the router has none.
+ */
+function WaysTable({
+  field,
+  values,
+  at,
+  problems,
+  edit,
+}: {
+  field: Extract<StepField, { type: 'list' }>;
+  values: Record<string, unknown>;
+  at: Path;
+  problems: FlowProblem[];
+  edit?: PanelEdit;
+}) {
+  const texts = useText();
+  const { t } = texts;
+  const routes = Array.isArray(values.routes) ? (values.routes as unknown[]) : [];
+  const otherwise = isRecord(values.otherwise) ? values.otherwise : undefined;
+  const router = at.slice(0, -1);
+  const label = labelOf(texts, field);
+  type Row = { key: number; way: unknown; path: Path };
+  const rows: Row[] = [...routes.map((way, i) => ({ key: i, way, path: [...at, i] })), ...(otherwise === undefined ? [] : [{ key: -1, way: otherwise, path: [...router, 'otherwise'] }])];
+  // the question asked before a way with steps goes: by its number and name, or as the otherwise
+  const question = ({ key, way }: Row) => {
+    const count = stepsHeld(way);
+    if (count === 0) return {};
+    const name = isRecord(way) && typeof way.name === 'string' && way.name !== '' ? way.name : undefined;
+    const title =
+      key < 0
+        ? t('flows.panel.otherwise.remove', { count })
+        : name === undefined
+          ? t('flows.panel.way.remove', { number: key + 1, count })
+          : t('flows.panel.way.removeNamed', { number: key + 1, name, count });
+    return { confirm: { title } };
+  };
+  const actions = (row: Row): RowAction[] => {
+    const i = row.key;
+    const remove: RowAction = {
+      key: 'remove', icon: 'delete', label: t('flows.panel.row.remove'), danger: true, run: () => void edit?.change(() => removeWay(values, row.path)),
+      ...question(row),
+      ...(i >= 0 && routes.length <= 1 ? { may: t('flows.ways.last') } : {}),
+    };
+    if (i < 0) return [remove];
+    return [
+      ...(i > 0 ? [{ key: 'up', icon: 'up' as const, label: t('flows.panel.up'), rare: true, run: () => void edit?.change(moveRow(at, i, i - 1)) }] : []),
+      ...(i < routes.length - 1 ? [{ key: 'down', icon: 'down' as const, label: t('flows.panel.down'), rare: true, run: () => void edit?.change(moveRow(at, i, i + 1)) }] : []),
+      { key: 'duplicate', icon: 'duplicate', label: t('flows.panel.duplicate'), rare: true, run: () => void edit?.change(() => copyWay(edit.ids, row.path, row.way)) },
+      remove,
+    ];
+  };
+  const cell = (f: StepField) => (_: unknown, row: Row) => {
+    const way = isRecord(row.way) ? row.way : {};
+    if (row.key < 0 && f.name === 'when') return <Typography.Text type="secondary">{t('flows.field.route.otherwise')}</Typography.Text>;
+    const number = row.key < 0 ? routes.length + 1 : row.key + 1;
+    return (
+      <Cell
+        field={f}
+        value={way[f.name]}
+        label={t('flows.panel.way.cell', { name: labelOf(texts, f), row: number })}
+        problem={inside(problems, [...row.path, f.name]).length > 0}
+        {...(edit === undefined || !isRecord(row.way)
+          ? {}
+          : { onChange: (next: unknown) => edit.change(setField(row.path, way, f.name, next, f.required), pointer([...row.path, f.name])) })}
+      />
+    );
+  };
+  return (
+    <Form.Item label={label} tooltip={helpTip(texts, label, say(texts, field.help))}>
+      <Table
+        aria-label={label}
+        size="small"
+        pagination={false}
+        dataSource={rows}
+        columns={[
+          ...field.item.map((f) => ({ title: labelOf(texts, f), key: f.name, render: cell(f) })),
+          { title: t('flows.panel.way.steps'), key: 'steps', render: (_: unknown, { way }: Row) => stepsHeld(way) },
+          ...(edit === undefined ? [] : [{ title: t('flows.panel.rowActions'), key: 'actions', render: (_: unknown, row: Row) => <RowActions actions={actions(row)} /> }]),
+        ]}
+      />
+      {edit !== undefined && (
+        <Flex gap="small" wrap>
+          <Button type="link" icon={<PlusCircleOutlined aria-hidden />} onClick={() => edit.change(() => addWay(edit.ids, router, values))}>
+            {t('flows.panel.way.add')}
+          </Button>
+          {otherwise === undefined && (
+            <Button type="link" icon={<PlusCircleOutlined aria-hidden />} onClick={() => edit.change(() => addOtherwise(edit.ids, router, values))}>
+              {t('flows.panel.otherwise.add')}
+            </Button>
+          )}
+        </Flex>
       )}
       <Problems problems={inside(problems, at)} />
     </Form.Item>
@@ -389,6 +495,7 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
         if (f.type !== 'list' && f.type !== 'map' && f.hidden === true) return null;
         const path = [...at, ...f.name.split('.')];
         const value = f.name.split('.').reduce<unknown>((v, k) => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>)[k] : undefined), values);
+        if (f.type === 'list' && f.name === 'routes' && holdsWays(values)) return <WaysTable key={f.name} field={f} values={values} at={path} problems={problems} {...(edit === undefined ? {} : { edit })} />;
         if ((f.type === 'list' || f.type === 'map') && (value === undefined || value === null)) {
           return (
             <Form.Item key={f.name} label={labelOf(texts, f)} tooltip={helpTip(texts, labelOf(texts, f), say(texts, f.help))}>
@@ -457,6 +564,8 @@ function StepTabs({ node, form, kind, problems, edit }: { node: FlowNode; form: 
   // a send's retryOn is on its own tab while it can be shown there
   const own = Object.fromEntries(Object.entries(form.values).filter(([k]) => !STEP_KEYS.has(k) && (k !== 'retryOn' || form.retry === undefined)));
   const described = new Set(form.settings.fields.map((f) => f.name));
+  // a router's table of branches holds its otherwise as its last row
+  if (holdsWays(form.values)) described.add('otherwise');
   const undescribed = Object.fromEntries(Object.entries(own).filter(([k]) => !described.has(k)));
   // the problems in the place of a hidden field that no field shown holds, such as a key of the adapter's settings that no field describes
   const pathOf = (f: StepField) => [...form.path, ...f.name.split('.')];
@@ -730,6 +839,9 @@ function Panel({ title, settings, node, line, calls, laneCalls, problems, endpoi
           </Button>
           <Button size="small" icon={<ArrowDownOutlined aria-hidden />} disabled={!editable.down} onClick={() => editable.move(1)}>
             {t('flows.panel.down')}
+          </Button>
+          <Button size="small" icon={<ActionIcon name="duplicate" />} onClick={editable.duplicate}>
+            {t('flows.panel.duplicate')}
           </Button>
           <Button danger size="small" icon={<DeleteOutlined aria-hidden />} onClick={editable.remove}>
             {t('flows.panel.delete')}

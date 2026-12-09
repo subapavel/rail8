@@ -289,7 +289,7 @@ describe('edit, what it refuses', () => {
     expect(refusal(flow, { op: 'add', path: ['kind'], value: () => 1 })).toBe('a value of the kind function cannot be written');
     expect(refusal(flow, { op: 'replace', path: [], value: {} })).toBe('the whole file is written only when it is new');
     expect(refusal(flow, ...Array.from({ length: 257 }, () => ({ op: 'replace', path: ['kind'], value: 'flow' }) as Op))).toBe('an edit holds at most 256 operations');
-    expect(refusal(flow, { op: 'add', path: Array.from({ length: 33 }, () => 'a'), value: 1 })).toBe('a path is at most 32 steps deep');
+    expect(refusal(flow, { op: 'add', path: Array.from({ length: 69 }, () => 'a'), value: 1 })).toBe('a path is at most 68 steps deep');
     expect(refusal('kind: flow\nid: [unclosed\n', { op: 'remove', path: ['kind'] })).toMatch(/^the file is not YAML/);
   });
 
@@ -428,6 +428,106 @@ describe('the lists of steps of a route', () => {
   it('finds none in a route with a prop, even one that holds steps', () => {
     const text = `${head}  - type: route\n    id: r00001\n    prop: P\n    routes:\n      - { when: /a, set: x, steps: [{ type: to, id: a00001, endpoint: e }] }\n    otherwise: y\n`;
     expect(stepLists(parse(text))).toEqual([['steps']]);
+  });
+});
+
+describe('the steps of a way, edited', () => {
+  const text = `schemaVersion: 1
+kind: flow
+title: Ways
+id: ways
+from: { endpoint: http-in }
+steps:
+  - type: route
+    id: r00001
+    name: By currency
+    routes:
+      - id: w00001
+        name: Domestic
+        when: "/Invoice/Currency = 'CZK'"
+        steps:
+          # map it first
+          - type: xslt
+            id: a00001
+            stylesheet: maps/domestic.xsl
+      - id: w00002
+        when: /b
+        steps: []   # nothing yet
+    otherwise: { id: w00003, steps: [] }
+  - type: to
+    id: a00002
+    endpoint: partner-domestic
+`;
+  const way = (n: number): Path => ['steps', 0, 'routes', n, 'steps'];
+  const otherwise: Path = ['steps', 0, 'otherwise', 'steps'];
+
+  it('inserts into an empty way as a list below its key, keeping the comment after it', () => {
+    const out = edit(text, { op: 'add', path: [...way(1), 0], value: { type: 'to', id: 'a00003', endpoint: 'partner-foreign' } });
+    expect(hunk(text, out)).toBe('@@ line 21\n-        steps: []   # nothing yet\n+        steps:   # nothing yet\n+          - type: to\n+            id: a00003\n+            endpoint: partner-foreign\n');
+    expect(view(out, demo, en).nodes.find((n) => n.id === '/steps/0')?.locked).toBeUndefined();
+  });
+
+  it('writes the way on one line over several lines when a step is inserted into it, the rest as it stands', () => {
+    const out = edit(text, { op: 'add', path: [...otherwise, 0], value: { type: 'to', id: 'a00003', endpoint: 'partner-foreign' } });
+    expect(hunk(text, out)).toBe(
+      '@@ line 22\n-    otherwise: { id: w00003, steps: [] }\n+    otherwise:\n+      id: w00003\n+      steps:\n+        - type: to\n+          id: a00003\n+          endpoint: partner-foreign\n',
+    );
+  });
+
+  it('does not lock a router whose way is an empty list written []', () => {
+    expect(view(text, demo, en).nodes.find((n) => n.id === '/steps/0')?.locked).toBeUndefined();
+  });
+
+  it('empties a way, and no other list of steps', () => {
+    const out = edit(text, { op: 'remove', path: [...way(0), 0] });
+    expect(hunk(text, out)).toBe('@@ line 14\n-        steps:\n-          # map it first\n-          - type: xslt\n-            id: a00001\n-            stylesheet: maps/domestic.xsl\n+        steps: []\n');
+    expect(attempt(() => edit(text, { op: 'remove', path: ['steps', 1] }, { op: 'remove', path: ['steps', 0] }))).toEqual(new EditRefused('steps keeps at least one step'));
+  });
+
+  it('moves a step between a way and the line, keeping its id and its comment, an emptied way and an empty one too', () => {
+    const out = edit(text, { op: 'move', from: [...way(0), 0], path: [...way(1), 0] });
+    expect(parse(out)).toEqual(
+      (() => {
+        const v = parse(text) as { steps: { routes: { steps: unknown[] }[] }[] };
+        v.steps[0]!.routes[1]!.steps = v.steps[0]!.routes[0]!.steps;
+        v.steps[0]!.routes[0]!.steps = [];
+        return v;
+      })(),
+    );
+    expect(out).toContain('        steps: []\n      - id: w00002\n        when: /b\n        steps:   # nothing yet\n          # map it first\n          - type: xslt\n            id: a00001\n');
+    const out2 = edit(text, { op: 'move', from: ['steps', 1], path: [...otherwise, 0] });
+    expect(out2).toContain('    otherwise:\n      id: w00003\n      steps:\n        - type: to\n          id: a00002\n          endpoint: partner-domestic\n');
+    expect((parse(out2) as { steps: unknown[] }).steps).toHaveLength(1);
+    const back = edit(out2, { op: 'move', from: [...otherwise, 0], path: ['steps', 1] });
+    expect(back).toContain('      steps: []\n  - type: to\n    id: a00002\n    endpoint: partner-domestic\n');
+  });
+
+  it('copies a step and a way with its comments to the place given', () => {
+    const out = edit(text, { op: 'copy', from: ['steps', 0, 'routes', 0], path: ['steps', 0, 'routes', 1] });
+    expect(hunk(text, out)).toBe(
+      "@@ line 19\n+      - id: w00001\n+        name: Domestic\n+        when: \"/Invoice/Currency = 'CZK'\"\n+        steps:\n+          # map it first\n+          - type: xslt\n+            id: a00001\n+            stylesheet: maps/domestic.xsl\n",
+    );
+    const copied = edit(text, { op: 'copy', from: [...way(0), 0], path: [...way(1), 0] });
+    expect((parse(copied) as { steps: { routes: { steps: unknown[] }[] }[] }).steps[0]!.routes.map((r) => r.steps.length)).toEqual([1, 1]);
+    expect(follow(['steps', 0, 'routes', 1], [{ op: 'copy', from: ['steps', 0, 'routes', 0], path: ['steps', 0, 'routes', 1] }])).toEqual(['steps', 0, 'routes', 2]);
+  });
+
+  it('edits a step in ways nested as deep as the node allows, past the depth of other paths', () => {
+    const depth = 8;
+    let inner = '- { type: xslt, id: a00001, stylesheet: x.xsl }';
+    let routes = '';
+    for (let level = depth; level >= 1; level--) {
+      const pad = ' '.repeat(2 + (level - 1) * 6);
+      routes = `${pad}- type: route\n${pad}  id: r0000${level}\n${pad}  routes:\n${pad}    - id: w0000${level}\n${pad}      when: /a\n${pad}      steps:\n${level === depth ? `${pad}        ${inner}\n` : routes}`;
+    }
+    inner = `schemaVersion: 1\nkind: flow\ntitle: Deep\nid: deep\nfrom: { endpoint: http-in }\nsteps:\n${routes}`;
+    const step: Path = ['steps', ...Array.from({ length: depth }, () => [0, 'routes', 0, 'steps']).flat()];
+    const deepest = [...step, 0];
+    expect(deepest.length).toBeGreaterThan(32);
+    const out = edit(inner, { op: 'add', path: [...deepest, 'name'], value: 'Deepest' }, { op: 'add', path: [...step, 1], value: { type: 'xslt', id: 'a00002', stylesheet: 'y.xsl' } });
+    expect(valueAt(parse(out), [...deepest, 'name'])).toBe('Deepest');
+    expect(valueAt(parse(out), [...step, 1, 'id'])).toBe('a00002');
+    expect(stepLists(parse(out))).toContainEqual(step);
   });
 });
 

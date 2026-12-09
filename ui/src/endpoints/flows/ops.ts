@@ -3,6 +3,7 @@ import { STEP_KEYS, PROCESS_NAME } from './steps';
 import { freshId, idsOf, randomDraw, type Draw } from './stepIds';
 import { currentLanguage, textsIn, type Texts } from '../../language';
 import type { FlowContext, FlowNode, FlowView, Path } from './types';
+import { holdsWays, MAX_WAYS, waysOf } from './ways';
 
 /** A process's name, and the id of an endpoint a call creates, is at most this long. */
 const MAX_NAME = 64;
@@ -27,7 +28,19 @@ const wayAt = (view: FlowView, list: Path) => view.edges.find((e) => e.kind === 
 export function addStep(view: FlowView, at: Path, type: string, settings: Record<string, unknown> = {}, fields: readonly string[] = [], draw: Draw = randomDraw): Op[] {
   const list = at.slice(0, -1);
   const ofFlow = list.length === 1 || (list.length === 3 && list[0] === 'processes') || wayAt(view, list) !== undefined;
-  return [{ op: 'add', path: at, value: stepValue(ofFlow ? freshId(view.ids ?? new Set(), draw) : undefined, type, settings, fields) }];
+  const taken = new Set(view.ids ?? []);
+  const id = ofFlow ? freshId(taken, draw) : undefined;
+  if (id !== undefined) taken.add(id);
+  // a router from the palette holds ways: one whose condition is still to be written, and an otherwise
+  const own = type === 'route' && Object.keys(settings).length === 0 ? waysOfNewRouter(taken, draw) : settings;
+  return [{ op: 'add', path: at, value: stepValue(id, type, own, fields) }];
+}
+
+/** The ways of a router the palette adds: one way with an empty `when` and an `otherwise`, each with no steps and a new id from `draw`. */
+function waysOfNewRouter(taken: Set<string>, draw: Draw): Record<string, unknown> {
+  const way = freshId(taken, draw);
+  taken.add(way);
+  return { routes: [{ id: way, when: '', steps: [] }], otherwise: { id: freshId(taken, draw), steps: [] } };
 }
 
 /** The steps of the list at `list`, in its order. */
@@ -110,8 +123,28 @@ export function setKeys(step: Path, before: Record<string, unknown>, after: Reco
   return ops;
 }
 
-/** The lists of steps of the view: the flow's own, then each process's lane, by path. */
-export const stepListsOf = (view: FlowView): Path[] => [['steps'], ...view.nodes.filter((n) => n.kind === 'lane').map((n) => n.path)];
+/**
+ * The lists of steps of the view: the flow's own, then each process's lane, then the steps of each way of a router, in
+ * the order of the file, by path.
+ */
+export const stepListsOf = (view: FlowView): Path[] => [
+  ['steps'],
+  ...view.nodes.filter((n) => n.kind === 'lane').map((n) => n.path),
+  ...view.edges.filter((e) => e.kind === 'choice' && e.insertAt !== undefined).map((e) => e.insertAt!.slice(0, -1)),
+];
+
+/** The router whose way's steps are the list at `list`, when it is one. */
+const routerOf = (view: FlowView, list: Path): FlowNode | undefined => {
+  const at = list.at(-2) === 'otherwise' ? list.slice(0, -2) : list.slice(0, -3);
+  return view.nodes.find((n) => n.kind === 'step' && samePath(n.path, at));
+};
+
+/** The name of the list of steps at `list` in `view`, in the words of `texts`: the flow's, a process's, or a way's with its router's. */
+export function listName(view: FlowView, list: Path, { t }: Texts): string {
+  if (list.length === 1) return t('flows.list.ownSteps');
+  if (list.length === 3 && list[0] === 'processes') return t('flows.list.process', { name: String(list[1]) });
+  return t('flows.list.way', { way: wayAt(view, list)?.label ?? '', router: routerOf(view, list)?.label ?? '' });
+}
 
 /** The operations that move the step at `from` to the end of the list of steps at `list`, another list than its own. */
 export const moveToList = (view: FlowView, from: Path, list: Path): Op[] => [{ op: 'move', from, path: [...list, stepsIn(view, list).length] }];
@@ -119,7 +152,7 @@ export const moveToList = (view: FlowView, from: Path, list: Path): Op[] => [{ o
 /**
  * Where a step added at `at` in `view` goes, in the words of `texts`: after the step before it, by that step's name, or
  * as the first step of the flow's main line, of its process, by the process's name, or of a way of a route, by the
- * words its edge names it by.
+ * words its edge names it by, or by its number when it has neither a name nor a condition.
  */
 export function insertPlace(view: FlowView, at: Path, { t }: Texts): string {
   const list = at.slice(0, -1);
@@ -129,8 +162,16 @@ export function insertPlace(view: FlowView, at: Path, { t }: Texts): string {
   const lane = view.nodes.find((n) => n.kind === 'lane' && samePath(n.path, list));
   if (lane !== undefined) return t('flows.add.firstOf', { name: lane.label });
   const way = wayAt(view, list);
-  return way === undefined ? t('flows.add.first') : t('flows.add.firstOfWay', { name: way.label ?? '' });
+  if (way === undefined) return t('flows.add.first');
+  // a way with neither a name nor a condition yet is told by its number
+  const number = list.at(-3) === 'routes' ? (list.at(-2) as number) : -1;
+  const routes = routerOf(view, list)?.form?.values.routes;
+  const value = number >= 0 && Array.isArray(routes) ? routes[number] : undefined;
+  if (isRecord(value) && !written(value.name) && !written(value.when)) return t('flows.add.firstOfUnconditioned', { number: number + 1 });
+  return t('flows.add.firstOfWay', { name: way.label ?? '' });
 }
+
+const written = (value: unknown) => typeof value === 'string' && value !== '';
 
 const processesOf = (flow: Record<string, unknown>) => (isRecord(flow.processes) ? Object.keys(flow.processes) : []);
 
@@ -237,3 +278,74 @@ export function callOf(context: Pick<FlowContext, 'endpoints'>, path: string, ca
   const text = edit('', { op: 'add', path: [], value: { schemaVersion: 1, kind: 'endpoint', id, scheme: 'direct', direction: 'out', config: { address } } });
   return { endpoint: id, create: { path: `${folder}${id}.yaml`, text } };
 }
+
+/**
+ * The operations that add a way to the router at `route`, whose keys are `values`, at the end of its routes: a new id
+ * from `draw` that `ids`, the ids of the file, does not hold, an empty condition, which is a problem until it is
+ * written, and no steps. Refused with {@link EditRefused} when the router holds the most ways.
+ */
+export function addWay(ids: ReadonlySet<string>, route: Path, values: Record<string, unknown>, draw: Draw = randomDraw): Op[] {
+  const routes = Array.isArray(values.routes) ? values.routes : undefined;
+  if ((routes?.length ?? 0) >= MAX_WAYS) throw new EditRefused(textsIn(currentLanguage()).t('flows.ways.most', { max: MAX_WAYS }));
+  const way = { id: freshId(ids, draw), when: '', steps: [] };
+  return routes === undefined ? [{ op: 'add', path: [...route, 'routes'], value: [way] }] : [{ op: 'add', path: [...route, 'routes', routes.length], value: way }];
+}
+
+/**
+ * The operations that add an otherwise to the router at `route`, whose keys are `values`: a new id from `draw` and no
+ * steps. Refused with {@link EditRefused} when it has one.
+ */
+export function addOtherwise(ids: ReadonlySet<string>, route: Path, values: Record<string, unknown>, draw: Draw = randomDraw): Op[] {
+  if (isRecord(values.otherwise)) throw new EditRefused(textsIn(currentLanguage()).t('flows.ways.hasOtherwise'));
+  return [{ op: 'add', path: [...route, 'otherwise'], value: { id: freshId(ids, draw), steps: [] } }];
+}
+
+/**
+ * The operations that remove the way at `way`, with its steps, from the router whose keys are `values`: one of its
+ * routes, or its otherwise. Refused with {@link EditRefused} for its last route: a router holds at least one.
+ */
+export function removeWay(values: Record<string, unknown>, way: Path): Op[] {
+  if (way.at(-2) === 'routes' && (!Array.isArray(values.routes) || values.routes.length <= 1)) throw new EditRefused(textsIn(currentLanguage()).t('flows.ways.last'));
+  return [{ op: 'remove', path: way }];
+}
+
+/** How many steps the way `value` takes with it, or the router `value` with its ways, those in the ways of its routers too. */
+export function stepsHeld(value: unknown): number {
+  if (!isRecord(value)) return 0;
+  const inList = (list: unknown): number => (Array.isArray(list) ? list.reduce<number>((n, step) => n + 1 + stepsHeld(step), 0) : 0);
+  if (holdsWays(value)) return waysOf(value, []).reduce((n, way) => n + (isRecord(way.value) ? inList(way.value.steps) : 0), 0);
+  return value.type === undefined ? inList(value.steps) : 0;
+}
+
+/** The places of the ids the step `step` at `at` holds, in the order of the file: its own, and those of its ways. */
+const stepIds = (step: unknown, at: Path): Path[] =>
+  isRecord(step) ? [...(Object.hasOwn(step, 'id') ? [[...at, 'id']] : []), ...waysOf(step, at).flatMap((way) => wayIds(way.value, way.path))] : [];
+
+/** The places of the ids the way `way` at `at` holds, in the order of the file: its own, and those of its steps. */
+const wayIds = (way: unknown, at: Path): Path[] =>
+  isRecord(way)
+    ? [...(Object.hasOwn(way, 'id') ? [[...at, 'id']] : []), ...(Array.isArray(way.steps) ? way.steps.flatMap((step, i) => stepIds(step, [...at, 'steps', i])) : [])]
+    : [];
+
+/** The operations that copy the item at `from` right after it, giving each id `places` finds in the copy a new one from `draw`. */
+function copied(ids: ReadonlySet<string>, from: Path, value: unknown, draw: Draw, places: (value: unknown, at: Path) => Path[]): Op[] {
+  const to = [...from.slice(0, -1), (from.at(-1) as number) + 1];
+  const taken = new Set(ids);
+  return [
+    { op: 'copy', from, path: to },
+    ...places(value, to).map((path): Op => {
+      const id = freshId(taken, draw);
+      taken.add(id);
+      return { op: 'add', path, value: id };
+    }),
+  ];
+}
+
+/**
+ * The operations that copy the step at `path`, whose keys are `value`, right after it in its list: the copy, its ways
+ * and every step in them get new ids from `draw`, ones `ids`, the ids of the file, does not hold.
+ */
+export const copyStep = (ids: ReadonlySet<string>, path: Path, value: unknown, draw: Draw = randomDraw): Op[] => copied(ids, path, value, draw, stepIds);
+
+/** The operations that copy the way at `path` of a router's routes right after it, as {@link copyStep} copies a step. */
+export const copyWay = (ids: ReadonlySet<string>, path: Path, value: unknown, draw: Draw = randomDraw): Op[] => copied(ids, path, value, draw, wayIds);

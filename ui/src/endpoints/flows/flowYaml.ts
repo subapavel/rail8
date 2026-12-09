@@ -57,7 +57,7 @@ export interface Lock {
 }
 
 /**
- * The locks of the file and the problems of its YAML: anchors, aliases, tags, merge keys, lists on one line, mappings in
+ * The locks of the file and the problems of its YAML: anchors, aliases, tags, merge keys, lists on one line but `[]`, mappings in
  * braces over several lines and complex keys lock the node that holds them. The node reads an alias as the anchor's name,
  * as text, and a merge key as a key of its own, so each of those is a problem too. A key used twice is a problem and
  * locks its mapping. The node reads YAML 1.1 but keeps yes, no, on, off, y and n as text, and reads numbers with colons
@@ -77,7 +77,9 @@ export function yamlFindings(doc: Document.Parsed, text: string, problems: FlowP
     if (node.anchor !== undefined) locks.push({ path, holds: 'anchor', name: node.anchor, kind: 'anchor' });
     if (node.tag !== undefined) locks.push({ path, holds: 'tag', name: doc.directives?.tagString(node.tag) ?? node.tag, kind: 'tag' });
     if (isSeq(node)) {
-      if (node.flow === true) locks.push({ path, holds: 'list', kind: 'flow', covers: true });
+      // an empty list on one line, `[]`, holds nothing the editor could lose: it is written over lines once it gets an item
+      const empty = node.items.length === 0 && node.range !== undefined && node.range !== null && !text.slice(node.range[0], node.range[1]).includes('\n');
+      if (node.flow === true && !empty) locks.push({ path, holds: 'list', kind: 'flow', covers: true });
       node.items.forEach((item, i) => visit(item, isSeq(twin) ? twin.items[i] : undefined, [...path, i]));
     } else if (isMap(node)) {
       const range = node.range;

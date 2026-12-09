@@ -1103,6 +1103,191 @@ const lastSave = (flows: FlowsApi) => vi.mocked(flows.save).mock.lastCall?.[1] ?
 const givenIds = (saved: string, before: string) =>
   saved.replace(/^(\s*(?:- )?id: )([a-z][a-z0-9]{5})$/gm, (line, key: string, id: string) => (before.includes(`id: ${id}\n`) ? line : `${key}new`));
 
+/** A flow whose router has a named branch with a step, an unnamed branch with none, an otherwise with none, and a comment. */
+const branched = `${invoice.slice(0, invoice.indexOf('steps:'))}steps:
+  - type: route
+    id: r00001
+    name: By currency
+    routes:
+      # the home market
+      - id: w00001
+        name: Domestic
+        when: "/Invoice/Currency = 'CZK'"
+        steps:
+          - type: to
+            id: a00001
+            name: partner
+            endpoint: partner-domestic
+      - id: w00002
+        when: /b
+        steps: []   # nothing yet
+    otherwise:
+      id: w00003
+      steps: []
+${handOver}`;
+
+describe('Editing the branches of a router', () => {
+  const ways = () => page.getByRole('table', { name: 'Branches' });
+  const row = (n: number) => ways().getByRole('row').nth(n);
+
+  test('adds a branch whose condition is a problem until written, names and moves it, keeping the comments of the file', async () => {
+    const flows = fakeFlows({ 'demo/flows/invoice.yaml': branched });
+    await open(flows);
+    await button('Edit').click();
+    await nodeOf('By currency').click();
+    await expect.element(page.getByRole('textbox', { name: 'Name of branch 1' })).toHaveValue('Domestic');
+    await expect.element(page.getByRole('textbox', { name: 'Condition of branch 1' })).toHaveValue("/Invoice/Currency = 'CZK'");
+    await expect.element(row(1).getByRole('cell', { name: '1', exact: true })).toBeVisible();
+    await expect.element(row(3).getByText('Otherwise', { exact: true })).toBeVisible();
+    // the table holds the otherwise too, so no raw settings show it again
+    await expect.element(page.getByRole('textbox', { name: 'Settings' })).not.toBeInTheDocument();
+    await button('Add branch').click();
+    await expect.element(page.getByRole('textbox', { name: 'Condition of branch 3' })).toHaveAttribute('aria-invalid', 'true');
+    await expect.element(canvas().getByText('Branch 3', { exact: true }).first()).toBeVisible();
+    await expect.element(button('Add a step: First step of branch 3, which has no condition yet')).toBeInTheDocument();
+    await page.getByRole('textbox', { name: 'Condition of branch 3' }).fill('/c');
+    await page.getByRole('textbox', { name: 'Name of branch 3' }).fill('Third');
+    await expect.element(canvas().getByText('Third', { exact: true }).first()).toBeVisible();
+    await row(3).getByRole('button', { name: 'More actions' }).click();
+    await opened(page.getByRole('menuitem', { name: 'Move up' }));
+    await page.getByRole('menuitem', { name: 'Move up' }).click();
+    await expect.element(page.getByRole('textbox', { name: 'Name of branch 2' })).toHaveValue('Third');
+    await button('Save').click();
+    expect(givenIds(lastSave(flows), branched)).toBe(
+      branched.replace('      - id: w00002\n', '      - id: new\n        when: /c\n        steps: []\n        name: Third\n      - id: w00002\n'),
+    );
+  });
+
+  test('removes a branch with its steps after asking, an empty one at once, and never the last branch with a condition', async () => {
+    const flows = fakeFlows({ 'demo/flows/invoice.yaml': branched });
+    await open(flows);
+    await button('Edit').click();
+    await nodeOf('By currency').click();
+    await row(1).getByRole('button', { name: 'Remove', exact: true }).click();
+    const question = page.getByRole('tooltip').filter({ hasText: 'Remove branch 1, Domestic, and the step in it?' });
+    await opened(question.getByRole('button', { name: 'Remove' }));
+    await question.getByRole('button', { name: 'Remove' }).click();
+    await expect.element(nodeOf('partner')).not.toBeInTheDocument();
+    // the otherwise holds no step: it goes at once
+    await row(2).getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect.element(row(2)).not.toBeInTheDocument();
+    await expect.element(button('Add otherwise')).toBeVisible();
+    await expect.element(row(1).getByRole('button', { name: 'Remove', exact: true })).toBeDisabled();
+    await button('Save').click();
+    expect(lastSave(flows)).toBe(branched.replace(/ {6}# the home market\n[\s\S]*?(?= {6}- id: w00002)/, '').replace('    otherwise:\n      id: w00003\n      steps: []\n', ''));
+    await button('Add otherwise').click();
+    await expect.element(row(2).getByText('Otherwise', { exact: true })).toBeVisible();
+    // back through Add otherwise and both removals, the save between them too
+    for (let i = 0; i < 3; i++) await button('Undo').click();
+    await expect.element(button('Undo')).toBeDisabled();
+    await expect.element(nodeOf('partner')).toBeVisible();
+  });
+
+  test('duplicates a branch, and a router, with new ids for them, their branches and every step in them', async () => {
+    const flows = fakeFlows({ 'demo/flows/invoice.yaml': branched });
+    await open(flows);
+    await button('Edit').click();
+    await nodeOf('By currency').click();
+    await row(1).getByRole('button', { name: 'More actions' }).click();
+    await opened(page.getByRole('menuitem', { name: 'Duplicate' }));
+    await page.getByRole('menuitem', { name: 'Duplicate' }).click();
+    await expect.element(canvas().getByText('partner', { exact: true }).nth(1)).toBeVisible();
+    await button('Save').click();
+    // the copy takes the comment above the branch with it
+    const domestic = branched.slice(branched.indexOf('      # the home market\n'), branched.indexOf('      - id: w00002\n'));
+    expect(givenIds(lastSave(flows), branched)).toBe(branched.replace(domestic, `${domestic}${domestic.replace(/id: [a-z0-9]{6}/g, 'id: new')}`));
+    expect(new Set(lastSave(flows).match(/id: [a-z0-9]{6}$/gm)).size).toBe(lastSave(flows).match(/id: [a-z0-9]{6}$/gm)!.length);
+    await button('Duplicate').click();
+    await expect.element(nodeOf('By currency').nth(1)).toBeVisible();
+    await button('Save').click();
+    const ids = lastSave(flows).match(/id: [a-z0-9]{6}$/gm)!;
+    // the router, its three branches and their two steps, twice; and the step after them
+    expect(ids).toHaveLength(15);
+    expect(new Set(ids).size).toBe(15);
+  });
+
+  test('adds a router from the palette with a branch to write and an otherwise, and a step into its empty branch', async () => {
+    const flows = fakeFlows();
+    await open(flows);
+    await button('Edit').click();
+    await button('Add a step: After the step validate').click();
+    await opened(page.getByRole('menuitem', { name: /^route/ }));
+    await page.getByRole('menuitem', { name: /^route/ }).click();
+    await expect.element(page.getByRole('table', { name: 'Branches' })).toBeVisible();
+    await expect.element(page.getByRole('textbox', { name: 'Condition of branch 1' })).toHaveAttribute('aria-invalid', 'true');
+    await button('Add a step: First step of branch 1, which has no condition yet').click();
+    await opened(page.getByRole('menuitem', { name: /^filter/ }));
+    await page.getByRole('menuitem', { name: /^filter/ }).click();
+    await expect.element(page.getByRole('heading', { name: 'Filter', level: 2 })).toBeVisible();
+    await button('Add a step: First step of the branch Otherwise').click();
+    await opened(page.getByRole('menuitem', { name: /^filter/ }));
+    await page.getByRole('menuitem', { name: /^filter/ }).click();
+    await button('Save').click();
+    expect(givenIds(lastSave(flows), invoice)).toBe(
+      invoice.replace(
+        '  - type: route\n    id: a00002\n',
+        '  - type: route\n    id: new\n    routes:\n      - id: new\n        when: ""\n        steps:\n          - type: filter\n            id: new\n    otherwise:\n      id: new\n      steps:\n        - type: filter\n          id: new\n  - type: route\n    id: a00002\n',
+      ),
+    );
+  });
+
+  test('moves a step into a branch, named by the branch and its router, and out of it again', async () => {
+    const flows = fakeFlows({ 'demo/flows/invoice.yaml': branched });
+    await open(flows);
+    await button('Edit').click();
+    await nodeOf('hand-over').click();
+    await chooseOption(page.getByRole('combobox', { name: 'Move to the end of' }), 'branch /b of By currency');
+    await button('Save').click();
+    expect(lastSave(flows)).toBe(branched.replace(handOver, '').replace('        steps: []   # nothing yet\n', `        steps:   # nothing yet\n${handOver.replace(/^/gm, '        ').replace(/ +$/, '')}`));
+    await chooseOption(page.getByRole('combobox', { name: 'Move to the end of' }), 'the flow’s steps');
+    // a router never moves into its own branches: the flow's steps hold it, and it holds every other list
+    await nodeOf('By currency').click();
+    await expect.element(page.getByRole('heading', { name: 'By currency', level: 2 })).toBeVisible();
+    await expect.element(page.getByRole('combobox', { name: 'Move to the end of' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Removing what the picture shows', () => {
+  test('removes a send whose receiver is chosen in the picture, as its line', async () => {
+    const named = `schemaVersion: 2
+kind: flow
+title: Invoice
+id: invoice
+version: 0.2.0
+from: { adapter: sftp, connection: billing/sftp }
+delivery: { mode: at-least-once }
+limits: { maxBodyBytes: 1048576 }
+steps:
+  - type: xsd
+    id: a00020
+    name: validate
+    schema: flows/invoice.xsd
+  - type: to
+    id: a00021
+    name: partner
+    adapter: http
+    connection: acme/erp/rest
+`;
+    const systems = vi.fn(async () => [
+      { key: 'acme/erp', name: 'erp', party: { key: 'acme', name: 'acme' }, connections: [{ key: 'acme/erp/rest', name: 'rest', adapter: 'http' }] },
+      { key: 'billing', name: 'billing', party: null, connections: [{ key: 'billing/sftp', name: 'sftp', adapter: 'sftp' }] },
+    ]);
+    const ingress = vi.fn(async () => ({ names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {} }));
+    const flows = fakeFlows({ 'demo/flows/invoice.yaml': named }, { systems, ingress });
+    await open(flows);
+    await button('Edit').click();
+    await canvas().getByRole('button', { name: 'Inspect erp (acme) › rest' }).click();
+    await expect.element(page.getByRole('region', { name: 'Flow properties' }).getByText('Receiver adapter', { exact: true }).first()).toBeVisible();
+    await button('Delete selected').click();
+    await expect.element(nodeOf('erp (acme) › rest')).not.toBeInTheDocument();
+    await button('Save').click();
+    expect(lastSave(flows)).toBe(named.slice(0, named.indexOf('  - type: to\n')));
+    // the sender's line is never removed
+    await canvas().getByRole('button', { name: 'Inspect billing › sftp' }).click();
+    await expect.element(button('Delete selected')).toBeDisabled();
+  });
+});
+
 describe('Editing the rest of a flow', () => {
   test("adds, changes, moves and removes the rows of a list field, and renames a map field's key in place", async () => {
     const flows = fakeFlows();
