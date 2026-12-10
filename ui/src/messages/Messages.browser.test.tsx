@@ -1267,7 +1267,7 @@ describe('the Messages screen with the chosen message beside its list', () => {
     await expect.element(list().getByRole('button', { name: 'm-1' })).toHaveAttribute('aria-pressed', 'true');
     expect(headers()).toEqual(['Message']);
     const first = list().getByRole('row').nth(1);
-    for (const part of ['m-1', 'Orders to the partner in Demo', 'Failed', 'Nov 19, 2026, 07:50 UTC', '2.5 ms'])
+    for (const part of ['m-1', 'Orders to the partner in Demo', 'Failed', 'Nov 19, 2026, 07:50 UTC', '2.5 ms', 'order=A-7'])
       await expect.element(first.getByText(part, { exact: true })).toBeVisible();
     // the flow stays a filter while its column is left out
     await expect.element(page.getByRole('form', { name: 'Filters' }).getByRole('combobox', { name: 'Flow' })).toBeVisible();
@@ -1333,14 +1333,18 @@ describe('the Messages screen with the chosen message beside its list', () => {
     await expect.element(chosen().getByRole('heading', { name: 'Message m-1' })).toBeVisible();
   });
 
-  test('closes the chosen message, which gives the list the whole screen and every column again', async () => {
-    render(fakeApi());
-    await list().getByRole('button', { name: 'm-1' }).click();
-    await expect.element(chosen().getByRole('heading', { name: 'Message m-1' })).toBeVisible();
+  test('closes the chosen message, which gives the list the whole screen and every column again, the closed row in view', async () => {
+    render(fakeApi({ list: async () => longList() }));
+    const last = list().getByRole('button', { name: 'm-2' });
+    await expect.element(last).toBeInTheDocument();
+    last.element().scrollIntoView({ block: 'center' });
+    await last.click();
+    await expect.element(chosen().getByRole('heading', { name: 'Message m-2' })).toBeVisible();
     await chosen().getByRole('button', { name: 'Close' }).click();
     await expect.element(chosen()).not.toBeInTheDocument();
     expect(headers()).toEqual(EVERY_COLUMN);
-    await expect.element(list().getByRole('button', { name: 'm-1' })).toHaveAttribute('aria-pressed', 'false');
+    await expect.element(last).toHaveAttribute('aria-pressed', 'false');
+    await expect.element(last).toBeInViewport();
     expect(page.getByRole('tab').elements()).toHaveLength(1);
   });
 
