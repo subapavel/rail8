@@ -12,8 +12,17 @@ cases:
     send: fixtures/sample-invoice.xml
     expect:
       sent:
-        partner-domestic: { xpath: /PartnerInvoice/@number, equals: "4711" }
+        partner-domestic: { count: 1, xpath: /PartnerInvoice/@number, equals: "4711" }
+        partner-foreign: { count: 0 }
       keys: { invoiceId: "4711" }
+      steps: 6
+  - name: foreign invoice
+    send: fixtures/foreign-invoice.xml
+    expect:
+      sent:
+        partner-foreign: { count: 1, xpath: /PartnerInvoice/@currency, equals: "EUR" }
+        partner-domestic: { count: 0 }
+      keys: { invoiceId: "4712" }
       steps: 6
   - name: partner down
     send: fixtures/sample-invoice.xml

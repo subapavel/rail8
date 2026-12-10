@@ -14,7 +14,17 @@ cases:
       status: 202
       sent:
         partner-domestic: { count: 1, xpath: /PartnerInvoice/@number, equals: "4711" }
+        partner-foreign: { count: 0 }
       keys: { invoiceId: "4711" }
+      dlq: 0
+  - name: foreign invoice
+    send: fixtures/foreign-invoice.xml
+    expect:
+      status: 202
+      sent:
+        partner-foreign: { count: 1, xpath: /PartnerInvoice/@currency, equals: "EUR" }
+        partner-domestic: { count: 0 }
+      keys: { invoiceId: "4712" }
       dlq: 0
   - name: partner down
     send: fixtures/sample-invoice.xml

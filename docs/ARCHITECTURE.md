@@ -484,12 +484,21 @@ steps:
   - { type: xsd, id: a00001, schema: flows/invoice.xsd }
   - { type: extractKey, id: a00002, key: invoiceId, xpath: /Invoice/Id }
   - type: route
-    id: a00010
-    prop: PARTNER
-    routes: [{ when: "/Invoice/Currency = 'CZK'", set: domestic }]
-    otherwise: foreign
-  - { type: xslt, id: a00003, stylesheet: flows/invoice-to-partner.xsl }
-  - { type: to, id: a00004, byProp: PARTNER, endpoints: { domestic: partner-domestic, foreign: partner-foreign } }
+    id: a00003
+    name: By currency
+    routes:
+      - id: b00001
+        name: Domestic
+        when: "/Invoice/Currency = 'CZK'"
+        steps:
+          - { type: xslt, id: a00004, name: toDomestic, stylesheet: flows/invoice-to-partner.xsl }
+          - { type: to, id: a00005, name: domestic partner, endpoint: partner-domestic, retryable: true }
+    otherwise:
+      id: b00002
+      name: Foreign
+      steps:
+        - { type: xslt, id: a00006, name: toForeign, stylesheet: flows/invoice-to-partner.xsl }
+        - { type: to, id: a00007, name: foreign partner, endpoint: partner-foreign, retryable: true }
 ```
 
 Built-in step types: `to`, `route`, `filter`, `extractKey`, `validate`, `split`, `process`. Shipped
@@ -583,11 +592,11 @@ a condition and its own steps, and an optional `otherwise` without a condition.
       steps:
         - type: xslt
           id: a00004
-          name: toPartner
+          name: toDomestic
           stylesheet: flows/invoice-to-partner.xsl
         - type: to
           id: a00005
-          name: partner
+          name: domestic partner
           endpoint: partner-domestic
           retryable: true
   otherwise:
@@ -596,24 +605,25 @@ a condition and its own steps, and an optional `otherwise` without a condition.
     steps:
       - type: xslt
         id: a00006
-        name: toPartner
+        name: toForeign
         stylesheet: flows/invoice-to-partner.xsl
       - type: to
         id: a00007
-        name: partner
+        name: foreign partner
         endpoint: partner-foreign
         retryable: true
 ```
 
-This is the end of the demo package's `invoice-sync` flow written with branches: it replaces the flow's `prop` route, its
-one mapping and its send by prop. The package validates, and `rail8 test` passes a case for each branch, each
-with the receiver's mock (`partner-domestic` or `partner-foreign`) receiving the message. A router that is last in its list
+This is the end of the demo package's `invoice-sync` and `invoice-async` flows. The package validates, and `rail8 test`
+passes a case for each branch, each with the receiver's mock (`partner-domestic` or `partner-foreign`) receiving the
+message and the other's receiving none. A router that is last in its list
 needs no step after it: each way's last send ends its message.
 
 The message takes the first way whose condition holds, else the `otherwise`; with neither it fails at
 the router. A way that runs off its last step goes on with the step after the router, or, when the
 router is last in its list, wherever that list goes on (the end of the run, or the step after the call
-of a process). An empty way goes straight on. A `route` with `prop` is unchanged.
+of a process). An empty way goes straight on. A `route` with `prop`, the older form, which sets a prop that a later `to`
+with `byProp` chooses its endpoint by, is unchanged and stays supported; the demo's flows use the router with branches.
 
 Steps are numbered depth first: the router, the steps of each way in order, the `otherwise`'s, then the
 step after the router, so a run's numbers rise with gaps over the ways not taken. A way adds nothing to
