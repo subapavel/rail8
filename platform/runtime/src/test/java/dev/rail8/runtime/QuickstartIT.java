@@ -157,8 +157,8 @@ class QuickstartIT {
      * The quickstart's path: the demo committed in the working folder deploys at {@code HEAD}, and the node's answer names its
      * flows; the node lists the package under the repository and the commit, holding exactly the commit's files at their
      * package-relative paths ({@code .gitattributes} among them, {@code .git} not); a CZK invoice POSTed to the demo's door comes
-     * back with the echo's answer; the admin API finds the message by its key, shows the six steps of invoice-sync, and serves
-     * the partner step's recorded body — the answer the caller got.
+     * back with the echo's answer; the admin API finds the message by its key, shows the six steps of invoice-sync that ran, the
+     * router's row under its branch Domestic, and serves the domestic partner step's recorded body — the answer the caller got.
      */
     @Test
     void theDemoCommittedInTheWorkingFolderDeploysAndACzkInvoiceGetsTheEchosAnswerAndItsTimeline() throws Exception {
@@ -190,23 +190,26 @@ class QuickstartIT {
         for (Object s : timeline.getJsonArray("steps")) {
             JsonObject step = (JsonObject) s;
             names.add(step.getInteger("step") == 0 ? "arrival" : NodeIT.ownName(step));
-            if ("partner".equals(NodeIT.ownName(step))) partnerStep = step.getInteger("step");
+            if ("domestic partner".equals(NodeIT.ownName(step))) partnerStep = step.getInteger("step");
         }
-        assertEquals(List.of("arrival", "validate", "extractKey", "route", "toPartner", "partner"), names, "the steps of invoice-sync: " + timeline.encode());
+        assertEquals(List.of("arrival", "validate", "extractKey", "Domestic", "toDomestic", "domestic partner"), names, "the steps of invoice-sync: " + timeline.encode());
+        assertEquals(5, partnerStep, "the domestic partner is step 5, as the quickstart's curl reads it: " + timeline.encode());
         HttpResponse<String> body = get(node.adminPort(), "/admin/messages/" + timeline.getString("id") + "/steps/" + partnerStep + "/body");
         assertEquals(200, body.statusCode(), body.body());
         assertEquals(answer.body(), body.body(), "the partner step recorded the echo's answer, the one the caller got");
     }
 
-    /** A foreign invoice is routed to partner-foreign ({@code /echo-foreign}): the echo answers that path too. */
+    /**
+     * A foreign invoice takes the router's branch Foreign to partner-foreign ({@code /echo-foreign}): the echo answers that path too,
+     * and the timeline numbers the branch's steps after the Domestic branch's, 6 and 7.
+     */
     @Test
     void aForeignInvoiceGetsTheEchosAnswerFromEchoForeign() throws Exception {
         int echoPort = startTheEcho();
         commit(demoCopy(echoPort));
         HttpResponse<String> deployed = deploy("demo", "HEAD", "none");
         assertEquals(200, deployed.statusCode(), "fixture: the demo deploys: " + deployed.body());
-        String invoice = new String(replaced(Files.readAllBytes(DEMO.resolve("fixtures/sample-invoice.xml")),
-                Map.of("<Id>4711</Id>", "<Id>4712</Id>", "<Currency>CZK</Currency>", "<Currency>EUR</Currency>")), StandardCharsets.UTF_8);
+        String invoice = Files.readString(DEMO.resolve("fixtures/foreign-invoice.xml"));
 
         HttpResponse<String> answer = post(node.httpPort(), "/http/in", invoice);
 
@@ -214,6 +217,9 @@ class QuickstartIT {
         assertPartnersAnswer(answer.body(), "4712", "EUR");
         JsonObject timeline = timelineOf("4712");
         assertEquals("demo/invoice-sync", timeline.getString("flow"), timeline.encode());
+        List<String> steps = timeline.getJsonArray("steps").stream().map(JsonObject.class::cast)
+                .map(s -> s.getInteger("step") + " " + (s.getInteger("step") == 0 ? "arrival" : NodeIT.ownName(s))).toList();
+        assertEquals(List.of("0 arrival", "1 validate", "2 extractKey", "3 Foreign", "6 toForeign", "7 foreign partner"), steps, timeline.encode());
     }
 
     /**

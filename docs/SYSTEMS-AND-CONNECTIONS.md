@@ -168,7 +168,7 @@ Each branch refuses the keys of the others, so a stray `by` beside `connection` 
   own called through `direct`.
 
 ```yaml
-# examples/demo/flows/invoice-async.yaml, schemaVersion 2: only from and the last step differ from today's file
+# a flow that routes by a prop, the older form, at schemaVersion 2: only from and the last step differ from its schemaVersion 1 file
 schemaVersion: 2
 kind: flow
 title: Invoice to the partner, accepted first

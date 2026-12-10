@@ -6,8 +6,8 @@
 +    required: Amount > 0
 
 === add a to step last
-{"op":"add","path":["steps",5],"value":{"type":"to","id":"naaaaa","endpoint":"partner-domestic"}}
-@@ line 54
+{"op":"add","path":["steps",3],"value":{"type":"to","id":"naaaaa","endpoint":"partner-domestic"}}
+@@ line 65
 +  - type: to
 +    id: naaaaa
 +    endpoint: partner-domestic
@@ -21,34 +21,34 @@
 -    schema: flows/invoice.xsd
 
 === move the last step first
-{"op":"move","from":["steps",4],"path":["steps",0]}
-@@ line 27
-+  - type: to
-+    id: a00005
-+    name: partner
-+    retryable: true
-+    byProp: PARTNER
-+    endpoints:
-+      domestic: partner-domestic
-+      foreign: partner-foreign
-@@ line 46
--  - type: to
--    id: a00005
--    name: partner
--    retryable: true
--    byProp: PARTNER
--    endpoints:
--      domestic: partner-domestic
--      foreign: partner-foreign
-
-=== move the first step last
-{"op":"move","from":["steps",0],"path":["steps",4]}
+{"op":"move","from":["steps",2],"path":["steps",0]}
 @@ line 27
 -  - type: xsd
 -    id: a00001
 -    name: validate
 -    schema: flows/invoice.xsd
-@@ line 54
+-  - type: extractKey
+-    id: a00002
+-    key: invoiceId
+-    xpath: /Invoice/Id
+@@ line 65
++  - type: xsd
++    id: a00001
++    name: validate
++    schema: flows/invoice.xsd
++  - type: extractKey
++    id: a00002
++    key: invoiceId
++    xpath: /Invoice/Id
+
+=== move the first step last
+{"op":"move","from":["steps",0],"path":["steps",2]}
+@@ line 27
+-  - type: xsd
+-    id: a00001
+-    name: validate
+-    schema: flows/invoice.xsd
+@@ line 65
 +  - type: xsd
 +    id: a00001
 +    name: validate
@@ -85,6 +85,6 @@
 
 === add a rule to the first route
 {"op":"add","path":["steps",2,"routes",1],"value":{"when":"true()","set":"other"}}
-@@ line 41
+@@ line 52
 +      - when: true()
 +        set: other

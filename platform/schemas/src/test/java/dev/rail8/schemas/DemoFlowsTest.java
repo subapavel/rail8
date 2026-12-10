@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -105,6 +106,30 @@ class DemoFlowsTest {
         assertEquals("invoiceId", async.getString("partitionBy"), "invoices of one id are delivered in order");
     }
 
+    /** The router with branches: CZK invoices go to the domestic partner, every other one to the foreign, each way mapping and sending. */
+    @Test
+    void invoiceSyncEndsInARouterWithADomesticAndAForeignWay() throws IOException {
+        JsonObject flow = flow("invoice-sync");
+        assertEquals(List.of("xsd", "extractKey", "route"), stepTypes(flow), "validate, key, route; the key is read before the router");
+        JsonObject router = flow.getJsonArray("steps").getJsonObject(2);
+        assertFalse(router.containsKey("prop"), "a router with branches, not a route by prop");
+        JsonArray routes = router.getJsonArray("routes");
+        assertEquals(1, routes.size());
+        JsonObject domestic = routes.getJsonObject(0);
+        JsonObject foreign = router.getJsonObject("otherwise");
+        assertEquals("Domestic", domestic.getString("name"));
+        assertEquals("/Invoice/Currency = 'CZK'", domestic.getString("when"));
+        assertEquals("Foreign", foreign.getString("name"));
+        assertEquals(List.of("xslt", "to"), stepTypes(domestic));
+        assertEquals(List.of("xslt", "to"), stepTypes(foreign));
+        assertEquals("partner-domestic", domestic.getJsonArray("steps").getJsonObject(1).getString("endpoint"));
+        assertEquals("partner-foreign", foreign.getJsonArray("steps").getJsonObject(1).getString("endpoint"));
+        Set<String> names = new HashSet<>();
+        for (JsonObject way : List.of(domestic, foreign)) {
+            way.getJsonArray("steps").forEach(step -> assertTrue(names.add(((JsonObject) step).getString("name")), "distinct step names: " + step));
+        }
+    }
+
     /** The demo's keyed flows, none of which states anything about failures: an ordered flow always stops behind a failed message. */
     @Test
     void theKeyedDemoFlowsStateNoFailureBehaviour() throws IOException {
@@ -160,7 +185,8 @@ class DemoFlowsTest {
         JsonArray steps = flow.getJsonArray("steps");
         assertEquals("invoiceId", steps.getJsonObject(1).getString("key"));
         assertEquals("/Invoice/Id", steps.getJsonObject(1).getString("xpath"));
-        assertEquals(flow("invoice-sync").getJsonArray("steps").getJsonObject(3).getString("stylesheet"),
+        JsonObject domestic = flow("invoice-sync").getJsonArray("steps").getJsonObject(2).getJsonArray("routes").getJsonObject(0);
+        assertEquals(domestic.getJsonArray("steps").getJsonObject(0).getString("stylesheet"),
                 steps.getJsonObject(2).getString("stylesheet"), "the same stylesheet as the http flows");
         assertEquals("http", steps.getJsonObject(3).getString("adapter"));
         assertEquals("acme/erp/rest", steps.getJsonObject(3).getString("connection"));
@@ -245,14 +271,17 @@ class DemoFlowsTest {
     void invoiceAsyncTestsHaveAHappyPathAnd503ThatEndsInTheDlqAfterTheRetries() throws IOException {
         JsonObject doc = testDoc("invoice-async.test.yaml");
         assertEquals("invoice-async", doc.getString("flow"));
-        assertEquals(2, doc.getJsonArray("cases").size(), "a happy path and a partner down");
-        JsonObject happy = caseWith(doc, c -> !partnerDown(c), "with the partner up");
-        assertEquals("fixtures/sample-invoice.xml", happy.getString("send"));
-        JsonObject expect = happy.getJsonObject("expect");
-        assertEquals(202, expect.getInteger("status"), "accepted after the durable save");
-        assertEquals("4711", expect.getJsonObject("keys").getString("invoiceId"));
-        assertEquals(1, expect.getJsonObject("sent").getJsonObject("partner-domestic").getInteger("count"), "sent once");
-        assertEquals(0, expect.getInteger("dlq", 0));
+        assertEquals(3, doc.getJsonArray("cases").size(), "a happy path for each branch of the router and a partner down");
+        for (String[] branch : List.of(new String[] {"fixtures/sample-invoice.xml", "4711", "partner-domestic", "partner-foreign"},
+                new String[] {"fixtures/foreign-invoice.xml", "4712", "partner-foreign", "partner-domestic"})) {
+            JsonObject happy = caseWith(doc, c -> !partnerDown(c) && branch[0].equals(c.getString("send")), "sending " + branch[0]);
+            JsonObject expect = happy.getJsonObject("expect");
+            assertEquals(202, expect.getInteger("status"), "accepted after the durable save");
+            assertEquals(branch[1], expect.getJsonObject("keys").getString("invoiceId"));
+            assertEquals(1, expect.getJsonObject("sent").getJsonObject(branch[2]).getInteger("count"), branch[2] + " is sent it once");
+            assertEquals(0, expect.getJsonObject("sent").getJsonObject(branch[3]).getInteger("count"), branch[3] + " is sent nothing");
+            assertEquals(0, expect.getInteger("dlq", 0));
+        }
         JsonObject down = caseWith(doc, DemoFlowsTest::partnerDown, "with the partner failing 503");
         assertEquals(1, down.getJsonObject("expect").getInteger("dlq"), "parked once");
         assertEquals(retriesPerPolicy("invoice-async"), down.getJsonObject("expect").getInteger("retries"),

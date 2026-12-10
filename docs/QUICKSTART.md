@@ -159,9 +159,11 @@ With `RAIL8_READ_ONLY=true` the forms only show the files, as on a server.
 
 To see the demo flows as pictures, open `demo` on **Packages**, choose its **Artifacts** tab and, in the Flows card, a
 flow, such as `invoice-sync`, or find it with Ctrl+K. Its tab draws the flow from
-left to right inside a labelled frame: the system that calls it arrives on the left, then each step, the fork of a `to`
-by prop into its endpoints, a call of another flow beside the step that makes it, and the receiving systems outside the
-frame. The frame can be resized and collapsed; collapsed, the connections to the outside stay visible. **Find step**
+left to right inside a labelled frame: the system that calls it arrives on the left, then each step, a router's
+branches side by side, each with its own steps (`invoice-sync`'s router By currency forks into Domestic, which maps with
+`toDomestic` and sends with `domestic partner` to `partner-domestic`, and Foreign, which maps with `toForeign` and sends
+with `foreign partner` to `partner-foreign`), a call of another flow beside the step that makes it, and the receiving
+systems outside the frame. The frame can be resized and collapsed; collapsed, the connections to the outside stay visible. **Find step**
 in the toolbar jumps to a step or a receiver by its name. Choose a step and its properties open in a panel below the
 canvas; choose the flow's frame or empty canvas and the panel shows the flow's own settings. Drag the separator, or use
 its arrow keys, to change the panel's height, and minimize, maximize or restore it with its buttons. An endpoint opens in
@@ -258,6 +260,22 @@ deployed=$(git -C ~/rail8-workspace/demo rev-parse HEAD)   # the commit the node
 cp examples/demo/flows/*.yaml ~/rail8-workspace/demo/flows/
 cp examples/demo/greeting/greet.yaml ~/rail8-workspace/demo/greeting/
 git -C ~/rail8-workspace/demo add -A && git -C ~/rail8-workspace/demo commit -qm 'Every step has an id'
+bin/rail8 deploy demo HEAD --expect "$deployed"
+```
+
+### The router with branches in the demo's invoice flows, once
+
+The demo's flows `invoice-sync` and `invoice-async` end in a router with branches, Domestic and Foreign, each with its
+own mapping and send. A working copy of the demo made before then still routes them by a prop and sends by that prop.
+Copy the two flows, their tests and the foreign invoice they test into it, commit and deploy, once, at the repository
+root. This replaces those files with the demo's, and drops any edits of your own in them.
+
+```sh
+deployed=$(git -C ~/rail8-workspace/demo rev-parse HEAD)   # the commit the node runs
+cp examples/demo/flows/invoice-sync.yaml examples/demo/flows/invoice-sync.test.yaml ~/rail8-workspace/demo/flows/
+cp examples/demo/flows/invoice-async.yaml examples/demo/flows/invoice-async.test.yaml ~/rail8-workspace/demo/flows/
+cp examples/demo/fixtures/foreign-invoice.xml ~/rail8-workspace/demo/fixtures/
+git -C ~/rail8-workspace/demo add -A && git -C ~/rail8-workspace/demo commit -qm 'The invoice flows end in a router with branches'
 bin/rail8 deploy demo HEAD --expect "$deployed"
 ```
 
@@ -359,8 +377,9 @@ files, then commit them and deploy `demo` again as above.
 curl -X POST --data-binary @examples/demo/fixtures/sample-invoice.xml -H 'Content-Type: application/xml' localhost:8080/http/in
 ```
 
-The flow validates the invoice, keys it by `invoiceId`, routes it by currency, maps it with XSLT and sends it to the
-party; the party's answer is the reply, the invoice as mapped: `<PartnerInvoice number="4711" currency="CZK">…`.
+The flow validates the invoice, keys it by `invoiceId` and routes it by currency: its router By currency takes the branch
+Domestic for a CZK invoice, which maps it with XSLT and sends it to the domestic party, and the branch Foreign for any
+other. The party's answer is the reply, the invoice as mapped: `<PartnerInvoice number="4711" currency="CZK">…`.
 
 In the UI open **Messages**. It opens on the messages of the last hour, newest first: the invoice is the top row, with
 its start, the flow `demo/invoice-sync`, the status Completed, its duration and its business key `invoiceId=4711`.
@@ -368,8 +387,9 @@ Above the list, the time range (the last 15 minutes, hour, 24 hours or 7 days), 
 as they are chosen; a key name and value narrow it with **Search**, which also reads the list again up to now. Just above the list, a strip counts the messages the list shows by
 status: the invoice is counted under Completed, and Failed shows 0. Choosing a count shows only the messages in that status;
 choosing it again shows them all. Type `invoiceId` and `4711` and Search: only the invoice is left. Open it by its
-id: its timeline lists the arrival and the steps `validate`, Extract a key, Route, `toPartner` and `partner` (a step with no
-name in its flow file is shown by the title of its type), and each step shows the payload it recorded. The same through the admin API:
+id: its timeline lists the arrival and the steps `validate`, Extract a key, By currency › Domestic, `toDomestic` and
+`domestic partner` (a step with no name in its flow file is shown by the title of its type), then the steps of the
+branch Foreign as not taken by this message, and each step shows the payload it recorded. The same through the admin API:
 
 ```sh
 auth="Authorization: Bearer $RAIL8_TOKEN"   # the account deploy, with the operator and message-bodies roles given in First run
@@ -380,14 +400,17 @@ curl -H "$auth" "localhost:8081/admin/messages?from=$from&to=$(date -u +%FT%TZ)&
 curl -H "$auth" "localhost:8081/admin/message-status-counts?from=$from&to=$(date -u +%FT%TZ)"   # {"completed":1,"failed":0,"running":0,"cancelled":0,"since":null}: by status
 curl -H "$auth" "localhost:8081/admin/message-status-counts?from=$from&to=$(date -u +%FT%TZ)&key=invoiceId:4711"   # {"completed":1,…,"since":null}: the rows of the list with that key
 curl -H "$auth" 'localhost:8081/admin/messages?key=invoiceId:4711'    # the messages with that key, at any time: {"items":[{"id":"<id>","flow":"demo/invoice-sync"}],"next":null}
-curl -H "$auth" localhost:8081/admin/messages/<id>/steps/5/body       # the payload after step 5: the partner's answer
+curl -H "$auth" localhost:8081/admin/messages/<id>/steps/5/body       # the payload after step 5, domestic partner: the partner's answer
 ```
 
 The list's statuses are completed, failed (parked after its retries, or a step of its latest run failed), running (an
 at-least-once message queued, waiting for its retry or running) and cancelled (ended by an operator). A message is
 listed by the start of its arrival, so a flow whose recording level is `errors` or `off` lists none.
 
-A foreign invoice takes the other route: `sed -e 's/4711/4712/' -e 's/CZK/EUR/' examples/demo/fixtures/sample-invoice.xml | curl -X POST --data-binary @- -H 'Content-Type: application/xml' localhost:8080/http/in`.
+A foreign invoice takes the branch Foreign: `curl -X POST --data-binary @examples/demo/fixtures/foreign-invoice.xml -H 'Content-Type: application/xml' localhost:8080/http/in`.
+Its timeline lists the steps of the branch Domestic as not taken, then By currency › Foreign, `toForeign` and
+`foreign partner`, and the payload after step 7 (`.../steps/7/body`) is the partner's answer: steps are numbered through
+every branch, so a run's numbers skip the branch it did not take.
 
 The flow `demo/invoice-async` takes the same invoice at least once: it answers `202` after saving it, and a worker sends it on.
 
@@ -396,7 +419,8 @@ curl -i -X POST --data-binary @examples/demo/fixtures/sample-invoice.xml -H 'Con
 ```
 
 In **Messages** choose the flow `demo/invoice-async`: the invoice is its top row, Completed once the worker has sent it to the
-partner. Its timeline lists the arrival and the steps `validate`, Extract a key, Route, `toPartner` and `partner`.
+partner. Its timeline lists the arrival and the steps `validate`, Extract a key, By currency › Domestic, `toDomestic` and
+`domestic partner`.
 
 The flow `demo/sftp-invoice` takes a file dropped in the inbox of the stack's SFTP server (user `demo`, password `demo`). Drop one:
 
