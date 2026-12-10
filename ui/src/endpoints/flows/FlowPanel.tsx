@@ -115,8 +115,6 @@ function Cell({ field, value, label, problem, onChange }: { field: StepField; va
   );
 }
 
-/** The new row of a list field: each required field of an item, empty. */
-
 /**
  * The ways of a router as a table: one row per way, by its name and its condition, with how many steps it holds, then
  * its otherwise. While the flow is edited a way's name and condition change in place, and a way is added at the end,
