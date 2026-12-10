@@ -144,7 +144,6 @@ interface FlowNode {
   label: string;        // the step's name, else its default name (the process a call calls, else the title of its type)
   defaultName: boolean; // true when label is the default: shown dimmed, never written
   detail?: string;      // 'flows/invoice.xsd', 'partner-domestic · http', 'calls flow order-partner'
-  rows?: string[];      // a route's rules, at most 8
   opens?: { flow: string } | { endpoint: string };   // a file of the working folder the node links to
   x: number; y: number; width: number; height: number;   // whole numbers, from the layout only
   parent?: string;      // the lane or frame the node is drawn in
@@ -658,11 +657,12 @@ listed. It is behind the same browser rule and token as every other `/admin` rou
 | A flow file | 1 MiB |
 | Files listed | 1,000 |
 | Nodes drawn | 2,048 |
-| Rules shown on a route's node | 8 |
+| Rules shown on a route's node | none: a route has no rules, its branches are drawn as columns |
+| A branch's condition as the label of its edge | 100 characters |
 | Branches of a router | 64 |
 | Names listed in a node's `runsAs` | 8 |
 | Levels of process calls and branches counted | 8 |
-| A path | 32 steps deep |
+| A path | 68 steps deep: 32, and 4 more for each of up to 9 levels of router branches |
 | Operations in one `edit` | 256 |
 | Undo | 100 texts |
 
