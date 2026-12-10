@@ -266,7 +266,7 @@ class FlowDefinitionWaysTest {
     @Test
     void theFormsAreNotMixed() {
         String set = refusal(List.of(router("r00001", null, List.of(Map.of("id", "w00001", "when", "/a", "set", "x", "steps", List.of())), null)));
-        assertTrue(set.startsWith("steps[0].routes[0].set") && set.contains("set belongs to a route with prop"), set);
+        assertTrue(set.startsWith("steps[0].routes[0].set") && set.contains("set belongs to a router with prop"), set);
         assertTrue(refusal(List.of(step("a00001", "route", "prop", "P", "routes", List.of(Map.of("when", "/a", "set", "x", "steps", List.of())))))
                 .startsWith("steps[0].routes[0].steps"), "steps in a prop route");
         assertTrue(refusal(List.of(step("a00001", "route", "prop", "P", "routes", List.of(Map.of("when", "/a", "set", "x")), "otherwise", way("w00001", null, null))))

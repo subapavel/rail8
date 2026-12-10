@@ -187,7 +187,7 @@ class FlowBuilderWaysTest {
         List<Map<String, Object>> steps = List.of(router("r00001", "R", List.of(way("w00001", "A", "cur=CZK", mark("a00001"))), null), mark("a00002"));
         Envelope usd = message("USD");
         RuntimeException failure = assertThrows(IllegalStateException.class, () -> builder().build(flow("sync", steps), NO_FILES).apply(usd));
-        assertTrue(failure.getMessage().contains("no route matched"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("no branch matched for R "), failure.getMessage());
         assertEquals(List.of("1 r00001 FAILED"), rows(usd));
 
         Envelope parked = message("USD");
