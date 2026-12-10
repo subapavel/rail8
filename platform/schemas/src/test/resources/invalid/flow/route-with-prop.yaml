@@ -1,0 +1,10 @@
+# expect: /steps/0/prop
+schemaVersion: 1
+kind: flow
+title: A flow
+id: f
+version: 1.0.0
+from: { endpoint: e }
+delivery: { mode: sync }
+limits: { maxBodyBytes: 10 }
+steps: [ { type: route, id: a00001, name: r, prop: P, routes: [ { when: "true()", set: a } ], otherwise: b } ]

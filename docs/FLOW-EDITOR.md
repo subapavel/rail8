@@ -282,7 +282,7 @@ path by hand:
   with its send. The receiver of a send by prop is a `remove` of its entry in `endpoints`, and of the
   whole send when it is the last entry.
 - **Setting a field.** Emptying an optional field removes its key. A required field keeps its key, and
-  empty text is its value: a route's rule with `set: ""` sets the prop to empty.
+  empty text is its value, and the check then reports it: a `setProp`'s `set` is a problem while it is empty, since it holds 1 to 256 characters.
 - **Renaming a process** (from the stage "the rest"). A `move` of its key within `processes`, which keeps
   its place and comments, and a `replace` of `process` in every call of it. It is refused when the new
   name is no process name or is taken. It warns that the unnamed calls are shown by the new name, while
@@ -313,11 +313,10 @@ preview and markers are local to the open editor. Preparing an input does not ex
   process that no step calls is drawn too.
 - **`from`.** The top node: the inbound endpoint's id and scheme, and the address of a `direct` one.
 - **A step** is a node with its label and type, and one setting as its detail, such as a stylesheet.
-- **`route` with `prop`.** One node in the line of steps, listing its rules (`when → set`, `otherwise`)
-  and the prop it sets. The flow does not fork at this route: a message goes on to the next step, except
-  that a message no rule matches fails there when the route has no `otherwise`. It only sets a prop, which
-  a later `to` reads.
-- **`route` without `prop`, a router with branches.** A node in the line with a fork below it: one column
+- **`setProp`.** One node in the line of steps, with the prop it sets and its constant or expression as the
+  detail. The flow does not fork at this step: a message goes on to the next step. It only sets a prop,
+  which a later `to` reads.
+- **`route`, a router with branches.** A node in the line with a fork below it: one column
   for each branch, in the file's order, then the `otherwise`. The branches are the picture's "branches";
   the file calls them ways.
   - Each column is entered by a `choice` edge labelled with the branch's name, else its condition with
@@ -334,11 +333,15 @@ preview and markers are local to the open editor. Preparing an input does not ex
   `endpoints`, side by side in the file's order, each reached by a `choice` edge:
   - The edge is labelled with the prop's value.
   - It also carries a condition, but only where the file makes it certain. Walking back from the `to`
-    in its own list, the first `route` that sets the prop must have an `otherwise`. No step between them
-    may be a `process` call or a step of a module or plugin, since each of those may set a prop. Then
-    the edge reads that route's `when` for the value, or "otherwise". With such a route, a value it sets
-    that no entry covers is a destination with a problem, and an entry it never sets is marked "never
-    taken".
+    in its own list, the nearest `setProp` of that prop with `set` is the one that decides. No step between
+    them may be a `process` call or a step of a module or plugin, since each of those may set a prop. Then
+    only the entry for that value is taken and the others are marked "never taken"; a value no entry covers
+    is a destination with a problem. When the `setProp` has `value`, the expression is shown once above the
+    fork and the edges carry no condition. The same labels stand when a router with branches comes right
+    before the send and each of its branches is one `setProp` of that prop with `set`.
+  - A `to` with `byProp` whose prop no `setProp` of the file sets gets a notice, "no step of this flow sets
+    PARTNER: a setProp before the send sets it". It never blocks a save or a deploy, since a custom step or
+    an adapter may set the prop.
   - Every destination joins the step after the `to`, as the flow goes on with the reply.
 - **A call of another flow.** A `to` whose endpoint has the scheme `direct` and an address that a flow
   of the working folder serves has a `calls` edge to a `flow` node beside it. That node shows the flow
@@ -422,17 +425,16 @@ description stays as it is; these two types are the UI's own, for step forms onl
 
 A step needs at least one row of each such table: the only row's Remove is disabled and says so.
 
-A text field marked `emptyAllowed` takes empty text as a value, and the check accepts it there: a route's
-`set` and `otherwise` are such fields, as the node takes them empty.
+A text field marked `emptyAllowed` takes empty text as a value, and the check accepts it there. A `setProp`'s `set` is not such a field: the node refuses it empty.
 
 Both are shown read-only until the stage "the rest", which edits them. A row's change is an `add`,
 `replace`, `remove` or `move` on its path, as any other field's.
 
 The description of a step comes from one of these sources:
 
-1. **Built-in steps** (`to`, `route`, `filter`, `extractKey`, `validate`, `split`, `process`).
+1. **Built-in steps** (`to`, `route`, `setProp`, `filter`, `extractKey`, `validate`, `split`, `process`).
    - They are described in the UI, with the `language` of their expressions where the node takes one
-     (`route`, `filter`, `extractKey`, `validate`, `split`).
+     (`route`, `setProp`, `filter`, `extractKey`, `validate`, `split`).
    - The choices of `to`'s `endpoint` and of `process`'s `process` are filled from the context and the
      file.
    - A test checks these descriptions against the flow schema and the node's rules: the keys each type
@@ -506,9 +508,13 @@ editor can break, as it meets them while it draws:
 - **References.** A step names an endpoint of the package and a process of the flow. A `direct`
   endpoint's address is one that a flow serves.
 - **Processes.** No process calls itself, and calls and branches nest at most 8 deep.
-- **Branches.** A router without `prop` holds 1 to 64 branches, each a mapping with its `id`, its `when` (the
-  `otherwise` has none) and its `steps`; a `set` in a branch, `steps` in a route with `prop`, and `retryable`
-  on a router with branches are problems.
+- **Branches.** A router holds 1 to 64 branches, each a mapping with its `id`, its `when` (the
+  `otherwise` has none) and its `steps`; a `set` in a branch and `retryable` on a router are problems. A
+  `route` with `prop`, the form of earlier versions, is a problem too: the step is marked with the node's sentence
+  and deleting it is offered. Nothing is converted.
+- **Set prop.** A `setProp` step takes `prop` and exactly one of `set` and `value`; `language` and `default`
+  go only with `value`. Its form offers the prop, then a choice between a constant and an expression with its
+  language and default. The help says that the default answers "nothing selected or empty", never "several".
 - **Keys.** A built-in type's required keys are there. A key no field describes is a problem only where
   the type closes its keys: a `process` call takes no key but `type`, `name` and `process`, and a step
   of a module or plugin no key that its `configSchema` closes out with `additionalProperties: false`.
@@ -558,14 +564,14 @@ on the flow, which leaves editing open.
 
 ## Steps inside a step
 
-A router with branches, a `route` without `prop`, holds a list of steps for each of its branches and for its
+A router with branches, a `route`, holds a list of steps for each of its branches and for its
 `otherwise`. The editor is built so that steps inside a step need little of their own:
 
 - **Lists of steps are found, not named.** `view` and `edit` know a list of steps by its path:
   `['steps']`, `['processes', 'enrich', 'steps']`, `['steps', 3, 'routes', 0, 'steps']`,
   `['steps', 3, 'otherwise', 'steps']`. Which keys of a step hold lists of steps is part of the built-in
   step's description in the UI (`stepLists`, patterns such as `['routes', '*', 'steps']`); only a `route`
-  without `prop` has them. `view` walks every list it finds, to any depth within the limits. What holds for
+  has them. `view` walks every list it finds, to any depth within the limits. What holds for
   a list holds for a nested one: a step's span and its comments, new and moved steps, default names and
   unique ids. A list is never left empty, with one exception: a branch's steps may be `[]`, a branch that
   goes straight on to the step after the router.
@@ -577,7 +583,7 @@ A router with branches, a `route` without `prop`, holds a list of steps for each
     branches and for every step inside.
   - A branch without an id, or whose id another step or branch has, is a problem, and Edit gives it a new
     id as it does a step, the later of two in the file.
-- **Drawing.** As "Layout" says for `route` without `prop`: a fork below the router, one column for each
+- **Drawing.** As "Layout" says for `route`: a fork below the router, one column for each
   branch, each entered by a `choice` edge, all joining the step after it. This is the fork a `to` by prop
   draws, with a column of steps where a destination stands.
 - **Editing.** The properties of a router show its branches in a table, and the `otherwise` as its last row.

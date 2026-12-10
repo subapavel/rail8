@@ -36,7 +36,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -49,13 +48,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The cases in {@code flow-rule-cases.json}, which the flow editor's view runs too: the rules of step ids, step names, process calls
- * and the ways of routes, and the cut of a way's condition.
+ * The cases in {@code flow-rule-cases.json}, which the flow editor's view runs too: the rules of step ids, step names, process calls,
+ * the ways of routes and setProp, and the cut of a way's condition.
  * A case without problems loads, with each step numbered, at its path and labelled as its run says when it has one; a case with
  * problems is refused, and the refusal starts with the place of one of them, as the node writes a place
  * ({@code processes.enrich.steps[1].name}).
- * A turn of a route with prop into branches, which the editor makes, runs every message of its case through the flow before and
- * after, and each reaches the same receivers in the same order, or fails in both.
+ * The flow of a fork the editor labels loads, and each message of its case reaches the receivers its case names, or fails.
  */
 class FlowRuleCasesTest {
 
@@ -102,7 +100,10 @@ class FlowRuleCasesTest {
                 () -> assertEquals(c.getString("cut"), FlowDefinition.cut(c.getString("condition")))));
     }
 
-    /** The language {@code header} of the turns' conditions: {@code name=value} holds when the message's header {@code name} is {@code value}. */
+    /**
+     * The language {@code header} of the forks: {@code name=value} holds when the message's header {@code name} is {@code value}, and
+     * the value of {@code name} is that header's.
+     */
     static final Expressions HEADER = new Expressions() {
         @Override public String language() { return "header"; }
         @Override public Predicate<Envelope> predicate(String expression, StepResources resources) {
@@ -111,6 +112,9 @@ class FlowRuleCasesTest {
             return e -> expression.substring(eq + 1).equals(e.headers().get(expression.substring(0, eq)));
         }
         @Override public Function<Envelope, Optional<String>> value(String expression, StepResources resources) { return e -> e.header(expression); }
+        @Override public Function<Envelope, List<String>> values(String expression, int max, StepResources resources) {
+            return e -> e.header(expression).map(List::of).orElse(List.of());
+        }
         @Override public BodyKind bodyKind() { return BodyKind.STREAM; }
     };
 
@@ -133,7 +137,7 @@ class FlowRuleCasesTest {
         @Override public Future<Health> health() { return Future.succeededFuture(Health.up()); }
     }
 
-    /** The flow of a turn's case: its {@code steps} and {@code processes} in the demo flow. */
+    /** The flow of a fork's case: its {@code steps} and {@code processes} in the demo flow. */
     static Map<String, Object> flowOf(JsonObject c) {
         Map<String, Object> doc = new HashMap<>(FlowDefinitionTest.demo());
         doc.put("steps", c.getJsonArray("steps").getList());
@@ -150,12 +154,6 @@ class FlowRuleCasesTest {
         });
         if (value instanceof List<?> l) l.forEach(v -> valuesOf(v, key, within, into));
         return into;
-    }
-
-    /** What stands at {@code path} in {@code value}. */
-    static Object at(Object value, List<?> path) {
-        for (Object segment : path) value = segment instanceof Number n ? ((List<?>) value).get(n.intValue()) : ((Map<?, ?>) value).get(segment);
-        return value;
     }
 
     /**
@@ -180,26 +178,14 @@ class FlowRuleCasesTest {
     }
 
     @TestFactory
-    Stream<DynamicTest> everyTurnIntoBranchesRunsEachMessageAsTheRouteDid() throws IOException {
-        return cases().getJsonArray("turns").stream().map(JsonObject.class::cast).map(c -> DynamicTest.dynamicTest(c.getString("name"), () -> {
-            Map<String, Object> before = flowOf(c);
-            assertDoesNotThrow(() -> FlowDefinition.from(before), "the flow before the turn loads");
-            if (!c.containsKey("turned")) return;
-            Map<String, Object> after = flowOf(c.getJsonObject("turned"));
-            // the send after the route goes, every other id stays, and each id the turn adds is a new one
-            List<Object> route = c.getJsonArray("route").getList();
-            List<Object> send = new ArrayList<>(route);
-            send.set(send.size() - 1, ((Number) route.getLast()).intValue() + 1);
-            Set<String> old = valuesOf(before, "id", null, new TreeSet<>());
-            old.remove((String) ((Map<?, ?>) at(before, send)).get("id"));
-            Set<String> kept = valuesOf(after, "id", null, new TreeSet<>());
-            kept.retainAll(valuesOf(before, "id", null, new TreeSet<>()));
-            assertEquals(old, kept, "the ids of the flow after the turn that it had before");
+    Stream<DynamicTest> everyForkTheEditorLabelsLoadsAndSendsEachMessageWhereTheLabelsSay() throws IOException {
+        return cases().getJsonArray("forks").stream().map(JsonObject.class::cast).map(c -> DynamicTest.dynamicTest(c.getString("name"), () -> {
+            Map<String, Object> doc = flowOf(c);
+            assertDoesNotThrow(() -> FlowDefinition.from(doc), "the node loads the flow, whatever the editor notes about it");
             for (Object m : c.getJsonArray("messages")) {
                 JsonObject message = (JsonObject) m;
                 List<String> sent = message.getValue("sent") == null ? null : message.getJsonArray("sent").getList().stream().map(String::valueOf).toList();
-                assertEquals(sent, run(before, message), "before the turn: " + message.getJsonObject("headers"));
-                assertEquals(sent, run(after, message), "after the turn: " + message.getJsonObject("headers"));
+                assertEquals(sent, run(doc, message), "the receivers of " + message.getJsonObject("headers"));
             }
         }));
     }

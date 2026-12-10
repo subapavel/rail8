@@ -157,7 +157,7 @@ Each branch refuses the keys of the others, so a stray `by` beside `connection` 
 - **Computed**: `by` is an expression (see below) whose value is one of the keys of `connections`, each naming a
   connection, so the deploy knows every connection a step can reach. A value that is not a key of `connections` fails the
   send as invalid. Today's `byProp: PARTNER` is `by: ${prop.PARTNER}`. Settings that differ per receiver are expressions
-  over a prop that a `route` step sets. A step that determines several receivers is the `receivers` step below.
+  over a prop that a `setProp` step sets. A step that determines several receivers is the `receivers` step below.
 - **By agreement**: `agreement` is reserved and refused until party communication designs it.
 - **No connection**: the last branch, only for the platform's internal adapters (`direct`).
 - A sender or a send step names a connection exactly when its adapter declares that it connects in that direction. The
@@ -168,7 +168,7 @@ Each branch refuses the keys of the others, so a stray `by` beside `connection` 
   own called through `direct`.
 
 ```yaml
-# a flow that routes by a prop, the older form, at schemaVersion 2: only from and the last step differ from its schemaVersion 1 file
+# a flow that sets a prop with a setProp step and sends by it, at schemaVersion 2: only from and the last step differ from its schemaVersion 1 file
 schemaVersion: 2
 kind: flow
 title: Invoice to the partner, accepted first
@@ -177,14 +177,19 @@ version: 0.2.0
 from:
   adapter: http
   settings: { address: /invoice/async }        # served at /http/invoice/async; no connection: nobody is called
-# delivery, recording, limits, partitionBy, forwardHeaders, retry and the steps validate, extractKey, route, toPartner unchanged
+# delivery, recording, limits, partitionBy, forwardHeaders, retry and the steps validate, extractKey, toPartner unchanged
 steps:
+  - type: setProp
+    id: a00004
+    name: partner party
+    prop: PARTNER
+    value: "if (/Invoice/Currency = 'CZK') then 'domestic' else 'foreign'"
   - type: to
     id: a00005
     name: partner
     retryable: true
     adapter: http
-    by: "${prop.PARTNER}"                        # set by the route step: domestic or foreign
+    by: "${prop.PARTNER}"                        # set by the setProp step: domestic or foreign
     connections:
       domestic: acme/erp/rest
       foreign: globex/erp/rest

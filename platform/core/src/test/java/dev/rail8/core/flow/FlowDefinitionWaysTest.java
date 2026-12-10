@@ -155,9 +155,9 @@ class FlowDefinitionWaysTest {
         refused.put("processes.p.steps[0].routes[0].steps[0].process ('R › Domestic › p'): process 'p' calls itself",
                 refusal(flow(List.of(step("c00001", "process", "process", "p")), callsItself)));
         Map<String, Object> propRoute = step("r00002", "route", "prop", "p", "routes", List.of(Map.of("when", "/a", "set", "x", "steps", List.of())));
-        refused.put("steps[0].routes[0].steps[0].routes[0].steps ('R › Domestic › route'): a router with prop sets the prop", refusal(inDomestic(propRoute)));
+        refused.put("steps[0].routes[0].steps[0].prop ('R › Domestic › route'): " + FlowDefinition.ROUTE_PROP_GONE, refusal(inDomestic(propRoute)));
         Map<String, Object> wayOtherwise = step("r00002", "route", "prop", "p", "routes", List.of(Map.of("when", "/a", "set", "x")), "otherwise", Map.of("id", "w00002", "steps", List.of()));
-        refused.put("steps[0].routes[0].steps[0].otherwise ('R › Domestic › route'): a router with prop names the value", refusal(inDomestic(wayOtherwise)));
+        refused.put("steps[0].routes[0].steps[0].prop ('R › Domestic › route'): " + FlowDefinition.ROUTE_PROP_GONE, refusal(inDomestic(wayOtherwise)));
         Map<String, Object> deep = new LinkedHashMap<>();
         for (int i = 1; i < FlowDefinition.MAX_NESTING; i++) deep.put("p" + i, Map.of("steps", List.of(step(String.format("c%05d", i + 1), "process", "process", "p" + (i + 1)))));
         deep.put("p" + FlowDefinition.MAX_NESTING, Map.of("steps", List.of(step("a00001", "xslt", "stylesheet", "x.xsl"))));
@@ -174,7 +174,7 @@ class FlowDefinitionWaysTest {
 
     /**
      * A router with ways takes its conditions' language as the name of one, in text: any other value is refused at its place,
-     * with the router's chain. A route with prop keeps reading any other value as the default language.
+     * with the router's chain.
      */
     @Test
     void theLanguageOfARouterWithWaysIsText() {
@@ -186,8 +186,6 @@ class FlowDefinitionWaysTest {
         Map<String, Object> named = router("r00001", "R", List.of(way("w00001", null, "/a")), null);
         named.put("language", "xpath");
         assertEquals("xpath", FlowDefinition.from(flow(List.of(named), null)).steps().getFirst().config().get("language"));
-        Map<String, Object> prop = step("r00001", "route", "prop", "p", "routes", List.of(Map.of("when", "/a", "set", "x")), "language", 5);
-        assertDoesNotThrow(() -> FlowDefinition.from(flow(List.of(prop), null)), "a route with prop as before");
     }
 
     @Test
@@ -255,22 +253,31 @@ class FlowDefinitionWaysTest {
         assertEquals(List.of(4, 5), f.ways().get(1).stream().map(FlowDefinition.Way::end).toList());
     }
 
+    /**
+     * A route with prop, the form that set a prop, is refused at its prop with the one sentence, wherever it stands: in the flow's
+     * steps, in a process, in a branch, and in a branch of a router inside a process; with its rules, steps in them or a way as its
+     * otherwise alike. It is never converted.
+     */
     @Test
-    void theRouteWithPropStaysAsItIs() {
-        Map<String, Object> prop = step("a00001", "route", "prop", "PARTNER", "routes", List.of(Map.of("when", "/a", "set", "x")), "otherwise", "y");
-        FlowDefinition f = FlowDefinition.from(flow(List.of(prop), null));
-        assertEquals(Map.of(), f.ways());
-        assertEquals(Map.of("prop", "PARTNER", "routes", List.of(Map.of("when", "/a", "set", "x")), "otherwise", "y"), f.steps().getFirst().config());
+    void aRouteWithPropIsRefusedAtItsPropWhereverItStands() {
+        Map<String, Object> prop = step("r00002", "route", "name", "Router", "prop", "PARTNER", "routes", List.of(Map.of("when", "/a", "set", "x")), "otherwise", "y");
+        String gone = ": " + FlowDefinition.ROUTE_PROP_GONE;
+        assertEquals("steps[0].prop ('Router')" + gone, refusal(List.of(prop)));
+        assertEquals("processes.p.steps[0].prop ('Router')" + gone, refusal(flow(List.of(step("c00001", "process", "process", "p")), Map.of("p", Map.of("steps", List.of(prop))))));
+        assertEquals("steps[0].routes[0].steps[0].prop ('R › Domestic › Router')" + gone, refusal(inDomestic(prop)));
+        assertEquals("processes.p.steps[0].routes[0].steps[0].prop ('R › Domestic › Router')" + gone,
+                refusal(flow(List.of(step("c00001", "process", "process", "p")), Map.of("p", Map.of("steps", inDomestic(prop))))));
+        Map<String, Object> withSteps = step("r00002", "route", "name", "Router", "prop", "P", "routes", List.of(Map.of("when", "/a", "set", "x", "steps", List.of())));
+        assertEquals("steps[0].prop ('Router')" + gone, refusal(List.of(withSteps)), "steps in a prop route");
+        Map<String, Object> wayAsOtherwise = step("r00002", "route", "name", "Router", "prop", "P", "routes", List.of(Map.of("when", "/a", "set", "x")),
+                "otherwise", way("w00001", null, null));
+        assertEquals("steps[0].prop ('Router')" + gone, refusal(List.of(wayAsOtherwise)), "a way as the otherwise of a prop route");
     }
 
     @Test
-    void theFormsAreNotMixed() {
+    void aSetInABranchAndAValueAsTheOtherwiseAreRefused() {
         String set = refusal(List.of(router("r00001", null, List.of(Map.of("id", "w00001", "when", "/a", "set", "x", "steps", List.of())), null)));
-        assertTrue(set.startsWith("steps[0].routes[0].set") && set.contains("set belongs to a router with prop"), set);
-        assertTrue(refusal(List.of(step("a00001", "route", "prop", "P", "routes", List.of(Map.of("when", "/a", "set", "x", "steps", List.of())))))
-                .startsWith("steps[0].routes[0].steps"), "steps in a prop route");
-        assertTrue(refusal(List.of(step("a00001", "route", "prop", "P", "routes", List.of(Map.of("when", "/a", "set", "x")), "otherwise", way("w00001", null, null))))
-                .startsWith("steps[0].otherwise"), "a way as the otherwise of a prop route");
+        assertTrue(set.startsWith("steps[0].routes[0].set") && set.contains("a setProp step in its steps sets a prop"), set);
         Map<String, Object> valued = router("r00001", null, List.of(way("w00001", null, "/a")), null);
         valued.put("otherwise", "x");
         assertTrue(refusal(List.of(valued)).startsWith("steps[0].otherwise"), "a value as the otherwise of a router with ways");

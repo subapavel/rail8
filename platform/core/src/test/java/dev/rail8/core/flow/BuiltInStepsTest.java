@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The builder's built-in route / filter / extractKey / validate, configured as the flow schema writes them, over a
+ * The builder's built-in route / filter / extractKey / setProp / validate, configured as the flow schema writes them, over a
  * registered expression language; here a tiny header language ({@code name=value} tests, {@code name} reads) so
  * core is tested without XML — the xpath language lives in rail8-step-xslt.
  */
@@ -46,6 +46,10 @@ class BuiltInStepsTest {
             if (expression.startsWith("!")) throw new IllegalArgumentException("not a header name: " + expression);
             return e -> e.header(expression);
         }
+        @Override public Function<Envelope, List<String>> values(String expression, int max, StepResources resources) {
+            Function<Envelope, Optional<String>> one = value(expression, resources);
+            return e -> one.apply(e).map(List::of).orElse(List.of());
+        }
     };
 
     final FakeRuntime rt = FakeRuntime.create();
@@ -61,19 +65,18 @@ class BuiltInStepsTest {
     }
 
     @Test
-    void routeFilterExtractKeyAndValidateFromTheFlowDocument() {
+    void setPropFilterExtractKeyAndValidateFromTheFlowDocument() {
         Pipeline p = build(
                 Map.of("type", "validate", "id", "a00001", "language", "header", "required", "id=4711"),
                 Map.of("type", "extractKey", "id", "a00019", "language", "header", "key", "invoiceId", "xpath", "id"),
-                Map.of("type", "route", "id", "a00002", "language", "header", "prop", "PARTNER",
-                        "routes", List.of(Map.of("when", "currency=CZK", "set", "domestic")), "otherwise", "foreign"),
+                Map.of("type", "setProp", "id", "a00002", "language", "header", "prop", "PARTNER", "value", "currency"),
                 Map.of("type", "filter", "id", "a00003", "name", "onlyDomestic", "language", "header", "when", "currency=CZK"));
         Envelope czk = p.apply(invoice("CZK"));
         assertEquals(Optional.of("4711"), czk.key("invoiceId"));
-        assertEquals(Optional.of("domestic"), czk.get(PARTNER));
-        assertEquals(4, czk.step(), "validate, extractKey, route, filter: four steps, all without a new body");
+        assertEquals(Optional.of("CZK"), czk.get(PARTNER));
+        assertEquals(4, czk.step(), "validate, extractKey, setProp, filter: four steps, all without a new body");
         Envelope eur = p.apply(invoice("EUR"));
-        assertEquals(Optional.of("foreign"), eur.get(PARTNER));
+        assertEquals(Optional.of("EUR"), eur.get(PARTNER));
         assertEquals(3, eur.step(), "filtered at step 4: handed back as the output of step 3");
         ValidationFailedException failed = assertThrows(ValidationFailedException.class, () -> p.apply(rt.ingress("f", Headers.empty(), Buffer.buffer("<x/>"))));
         assertEquals("validate", failed.step());
@@ -83,13 +86,9 @@ class BuiltInStepsTest {
     }
 
     @Test
-    void extractKeyWithoutAValueKeepsNoKeyAndRouteWithoutOtherwiseFails() {
+    void extractKeyWithoutAValueKeepsNoKey() {
         Pipeline p = build(Map.of("type", "extractKey", "id", "a00004", "name", "k", "language", "header", "key", "orderNo", "xpath", "order"));
         assertEquals(Optional.empty(), p.apply(invoice("CZK")).key("orderNo"));
-        Pipeline strict = build(Map.of("type", "route", "id", "a00005", "language", "header", "prop", "PARTNER",
-                "routes", List.of(Map.of("when", "currency=CZK", "set", "domestic"))));
-        assertEquals(Optional.of("domestic"), strict.apply(invoice("CZK")).get(PARTNER));
-        assertTrue(assertThrows(IllegalStateException.class, () -> strict.apply(invoice("EUR"))).getMessage().contains("PARTNER"));
     }
 
     @Test
@@ -103,17 +102,7 @@ class BuiltInStepsTest {
         assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "filter", "id", "a00009", "name", "f", "language", "header"))).getMessage().contains("'when'"));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "validate", "id", "a00010", "name", "v", "language", "header"))).getMessage().contains("'required'"));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "extractKey", "id", "a00020", "name", "k", "language", "header", "xpath", "id"))).getMessage().contains("'key'"));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "id", "a00011", "name", "r", "language", "header", "routes", List.of()))).getMessage().contains("'prop'"));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "id", "a00012", "name", "r", "language", "header", "prop", "P", "routes", List.of()))).getMessage().contains("'routes'"));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "id", "a00013", "name", "r", "language", "header", "prop", "P", "routes", "all"))).getMessage().contains("'routes'"));
-        String badBranch = assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "id", "a00014", "name", "r", "language", "header", "prop", "P",
-                "routes", List.of(Map.of("when", "currency=CZK", "set", "d"), Map.of("when", "currency=EUR"))))).getMessage();
-        assertTrue(badBranch.contains("routes[1]"), badBranch);
-        String badSet = assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "id", "a00015", "name", "r", "language", "header", "prop", "P",
-                "routes", List.of(Map.of("when", "currency=CZK", "set", 1))))).getMessage();
-        assertTrue(badSet.contains("routes[0]") && badSet.contains("'set'"), badSet);
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "id", "a00016", "name", "r", "language", "header", "prop", "P",
-                "routes", List.of("currency=CZK")))).getMessage().contains("routes[0]"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> build(Map.of("type", "route", "id", "a00011", "name", "r", "language", "header", "routes", List.of()))).getMessage().contains("routes"));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> new FlowBuilder(rt.runtime(), List.of(), List.of(HEADERS, HEADERS), Map.of())).getMessage().contains("'header'"));
     }
 
@@ -125,7 +114,7 @@ class BuiltInStepsTest {
      */
     @Test
     void theBuiltInTypesNeedNoFactoryAndTakeNone() {
-        assertEquals(Set.of("to", "route", "filter", "extractKey", "validate", "split", "process"), FlowBuilder.BUILT_INS);
+        assertEquals(Set.of("to", "route", "filter", "extractKey", "setProp", "validate", "split", "process"), FlowBuilder.BUILT_INS);
         for (String type : FlowBuilder.BUILT_INS) {
             RuntimeException failed = assertThrows(RuntimeException.class, () -> build(Map.of("type", type, "id", "a00017", "name", "s", "language", "header")));
             assertFalse(String.valueOf(failed.getMessage()).contains("unknown step type"), type + " is built in: " + failed.getMessage());
@@ -145,6 +134,13 @@ class BuiltInStepsTest {
         };
         String processRefused = assertThrows(IllegalArgumentException.class, () -> new FlowBuilder(rt.runtime(), List.of(process), List.of(HEADERS), Map.of())).getMessage();
         assertTrue(processRefused.contains("'process'") && processRefused.contains("built in"), processRefused);
+        StepFactory setProp = new StepFactory() {
+            @Override public String type() { return "setProp"; }
+            @Override public String configSchema() { return "{}"; }
+            @Override public Stage create(StepConfig step, StepResources resources) { return (e, rest) -> rest.apply(e); }
+        };
+        String setPropRefused = assertThrows(IllegalArgumentException.class, () -> new FlowBuilder(rt.runtime(), List.of(setProp), List.of(HEADERS), Map.of())).getMessage();
+        assertTrue(setPropRefused.contains("'setProp'") && setPropRefused.contains("built in"), setPropRefused);
     }
 
     /** {@code failure} says the platform's phrase {@code code}, its English the failure's text (a Nack's reason). */

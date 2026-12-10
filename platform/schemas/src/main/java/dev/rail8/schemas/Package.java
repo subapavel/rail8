@@ -90,6 +90,9 @@ public final class Package {
     /** What a flow that still sets {@code onFailure} is told: the choice of what a failure does to an ordered flow is gone. */
     static final String ON_FAILURE_GONE = "onFailure is gone: an ordered flow (partitionBy) always stops behind a message that failed"
             + " for good, until an operator retries or cancels it; remove onFailure";
+    /** What a flow that still holds a {@code route} with {@code prop} is told, at that {@code prop}, and nothing else from inside that step. */
+    public static final String ROUTE_PROP_GONE = "a router no longer sets a prop: give it branches, each with its own steps, or set the prop with a"
+            + " setProp step (type: setProp, prop, value or set) before the send by prop";
     /** A mock behaviour's keys that feed a consumer: its fixtures, polled at the consumer's start. */
     private static final List<String> FEEDS = List.of("files", "messages");
     /** The {@code expect} keys that read the answer to a send, each as its problem line names it. */
@@ -611,7 +614,8 @@ public final class Package {
      * Everything wrong with the package, empty when nothing is: first the layout — a folder name that is no slug, a folder more than
      * four deep (one line on the shallowest) — in path order; then every document against its kind's schema, each problem as
      * {@code <file> at '<JSON pointer>': <message>} with the file relative to the package directory (a flow that still sets
-     * {@code onFailure} is told {@link #ON_FAILURE_GONE} there, not that the key is unknown); then a {@code package.yaml} or
+     * {@code onFailure} is told {@link #ON_FAILURE_GONE} there, not that the key is unknown, and each {@code route} with {@code prop}
+     * is told {@link #ROUTE_PROP_GONE} once, at its {@code prop}, and nothing else from inside it); then a {@code package.yaml} or
      * {@code folder.yaml} out of its place and a YAML of no known kind that no flow or test names ({@code <file> at '/kind': …});
      * then each endpoint or flow id, or folder namespace, that a second file declares again (only the later file is kept); then
      * {@link #crossCheck()}.
@@ -619,16 +623,58 @@ public final class Package {
     public List<String> problems() {
         List<String> problems = new ArrayList<>(layout);
         for (Read r : documents) {
+            List<String> oldRoutes = r.schema() == Schemas.FLOW ? propRoutes(r.document()) : List.of();
             for (Schemas.Problem p : r.report().problems()) {
+                if (oldRoutes.stream().anyMatch(at -> p.path().equals(at) || p.path().startsWith(at + "/"))) continue;
                 boolean gone = r.schema() == Schemas.FLOW && p.path().equals("/onFailure");
                 problems.add(r.path() + " at '" + p.path() + "': " + (gone ? ON_FAILURE_GONE : p.message()));
             }
+            for (String oldRoute : oldRoutes) problems.add(r.path() + " at '" + oldRoute + "/prop': " + ROUTE_PROP_GONE);
         }
         problems.addAll(misplaced);
         problems.addAll(duplicates);
         problems.addAll(lockProblems());
         problems.addAll(crossCheck());
         return List.copyOf(problems);
+    }
+
+    /**
+     * The JSON pointer of each {@code route} with {@code prop} in the flow {@code flow}, in its steps, its processes' steps and the
+     * steps of every way, at any depth, in document order; an old route inside another is not listed apart, since the outer one's
+     * problem covers it.
+     */
+    private static List<String> propRoutes(JsonObject flow) {
+        List<String> found = new ArrayList<>();
+        propRoutes(flow.getValue("steps"), "/steps", found);
+        if (flow.getValue("processes") instanceof JsonObject processes) {
+            for (String name : processes.fieldNames()) {
+                if (processes.getValue(name) instanceof JsonObject process) propRoutes(process.getValue("steps"), "/processes/" + pointerToken(name) + "/steps", found);
+            }
+        }
+        return found;
+    }
+
+    private static void propRoutes(Object steps, String at, List<String> found) {
+        if (!(steps instanceof JsonArray list)) return;
+        for (int i = 0; i < list.size(); i++) {
+            if (!(list.getValue(i) instanceof JsonObject step) || !"route".equals(step.getValue("type"))) continue;
+            String here = at + "/" + i;
+            if (step.containsKey("prop")) {
+                found.add(here);
+                continue;
+            }
+            if (step.getValue("routes") instanceof JsonArray ways) {
+                for (int w = 0; w < ways.size(); w++) {
+                    if (ways.getValue(w) instanceof JsonObject way) propRoutes(way.getValue("steps"), here + "/routes/" + w + "/steps", found);
+                }
+            }
+            if (step.getValue("otherwise") instanceof JsonObject otherwise) propRoutes(otherwise.getValue("steps"), here + "/otherwise/steps", found);
+        }
+    }
+
+    /** {@code name} as one token of a JSON pointer: {@code ~} as {@code ~0}, {@code /} as {@code ~1}. */
+    private static String pointerToken(String name) {
+        return name.replace("~", "~0").replace("/", "~1");
     }
 
     /**

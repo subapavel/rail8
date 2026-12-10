@@ -20,8 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The built-in patterns (ARCHITECTURE §4): route sets a decision, filter ends a message, split fans out children. */
-class RouteFilterSplitTest {
+/** The built-in patterns (ARCHITECTURE §4): setProp sets a prop, filter ends a message, split fans out children. */
+class SetPropFilterSplitTest {
 
     final FakeRuntime rt = FakeRuntime.create();
     final Envelope czk = rt.ingress("f", Headers.empty().with("currency", "CZK"), Buffer.buffer("<czk/>"));
@@ -39,18 +39,13 @@ class RouteFilterSplitTest {
     }
 
     @Test
-    void routeSetsThePropOfTheFirstMatchingBranchOrTheOtherwiseValue() {
-        Route route = new Route(PARTNER, List.of(
-                new Route.Branch("domestic", e -> "CZK".equals(e.headers().get("currency"))),
-                new Route.Branch("also-domestic", e -> true)), Optional.of("foreign"));
-        assertEquals(Optional.of("domestic"), run(route, czk).get(0).get(PARTNER), "first match wins");
-        assertEquals(Optional.of("also-domestic"), run(route, eur).get(0).get(PARTNER));
-        Route noCatchAll = new Route(PARTNER, List.of(new Route.Branch("domestic", e -> "CZK".equals(e.headers().get("currency")))), Optional.of("foreign"));
-        assertEquals(Optional.of("foreign"), run(noCatchAll, eur).get(0).get(PARTNER));
-        Route strict = new Route(PARTNER, List.of(new Route.Branch("domestic", e -> false)), Optional.empty());
-        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> run(strict, eur), "no route and no otherwise: never dropped silently (ARCHITECTURE: unknown route → error or DLQ)");
-        assertEquals("no rule matched for PARTNER and the router has no 'otherwise'", ex.getMessage());
-        assertThrows(IllegalArgumentException.class, () -> new Route(PARTNER, List.of(), Optional.of("x")), "a route needs at least one branch");
+    void setPropSetsAConstantOrTheOneValueAnExpressionSelects() {
+        assertEquals(Optional.of("domestic"), run(SetProp.constant(PARTNER, "domestic"), czk).get(0).get(PARTNER));
+        Stage computed = SetProp.computed(PARTNER, "currency", e -> e.header("currency").map(List::of).orElse(List.of()), Optional.of("other"));
+        assertEquals(Optional.of("CZK"), run(computed, czk).get(0).get(PARTNER));
+        assertEquals(Optional.of("other"), run(computed, rt.ingress("f", Headers.empty(), Buffer.buffer("<x/>"))).get(0).get(PARTNER), "nothing selected: the default");
+        Stage several = SetProp.computed(PARTNER, "both", e -> List.of("a", "b"), Optional.of("other"));
+        assertThrows(SetProp.SetPropFailedException.class, () -> run(several, czk), "several values fail, whatever the default");
     }
 
     @Test
@@ -90,7 +85,7 @@ class RouteFilterSplitTest {
     @Test
     void patternsComposeInAPipeline() {
         Pipeline p = Pipeline.of(List.of(
-                new Route(PARTNER, List.of(new Route.Branch("domestic", e -> "CZK".equals(e.headers().get("currency")))), Optional.of("foreign")),
+                SetProp.computed(PARTNER, "currency", e -> List.of("CZK".equals(e.headers().get("currency")) ? "domestic" : "foreign"), Optional.empty()),
                 new Filter(e -> e.get(PARTNER).orElse("").equals("domestic")),
                 Stage.of(e -> e.withHeader("sent", "yes"))));
         assertEquals("yes", p.apply(czk).header("sent").orElseThrow());

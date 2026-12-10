@@ -1,5 +1,5 @@
 {
- "comment": "Cases of the rules of step ids, step names, process calls and the ways of routes, run by the node's flow loader and by the flow editor's view, so that the two judge alike. Each case: the steps and processes of a flow, and the problems the editor finds, each at its path in the file. The node refuses a flow with problems at the place of one of them, and loads one without. A case with a run also gives each step of the loaded flow as <number> <path> <labels>, which the node checks: the editor numbers no step in a way yet. Each cut: a way's condition and the text that names the way when it has no name. Each turn: a route with prop and the place it stands, and either why the editor does not offer to turn it into branches, or the flow it turns it into and messages (by their headers, which the conditions of the language header read) with the receivers each is sent to, in order, or null when it fails: the node runs every message through the flow before and after and finds the same, and the editor makes that flow, each id it adds a new one.",
+ "comment": "Cases of the rules of step ids, step names, process calls, the ways of routes and setProp, run by the node's flow loader and by the flow editor's view, so that the two judge alike. Each case: the steps and processes of a flow, and the problems the editor finds, each at its path in the file. The node refuses a flow with problems at the place of one of them, and loads one without. A case with a run also gives each step of the loaded flow as <number> <path> <labels>, which the node checks: the editor numbers no step in a way yet. Each cut: a way's condition and the text that names the way when it has no name. Each fork: a flow whose send by prop (at send) the editor labels by walking back in its list: the label of each endpoint it labels (never: never taken; set: taken, set by the named setProp; when and otherwise: the conditions of the router of constants before it that set it, and whether its otherwise does), the values a setProp sets that no endpoint covers, the expression shown once above the fork, and whether the editor notes that no step of the flow sets the prop; and messages (by their headers, which the language header reads) with the receivers each is sent to, or null when it fails: the node loads the flow and runs each message through it.",
  "cases": [
   {
    "name": "names need not be unique",
@@ -898,7 +898,7 @@
       0,
       "set"
      ],
-     "message": "A branch takes no set: a router with branches runs steps, a router with a prop sets it"
+     "message": "A branch takes no set: it holds steps, and a Set prop step among them sets a prop"
     }
    ]
   },
@@ -923,11 +923,9 @@
      "path": [
       "steps",
       0,
-      "routes",
-      0,
-      "steps"
+      "prop"
      ],
-     "message": "A router with a prop sets it and runs no steps"
+     "message": "A router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
     }
    ]
   },
@@ -955,9 +953,9 @@
      "path": [
       "steps",
       0,
-      "otherwise"
+      "prop"
      ],
-     "message": "The otherwise of a router with a prop is the value it sets"
+     "message": "A router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
     }
    ]
   },
@@ -1118,7 +1116,7 @@
       0,
       "routes"
      ],
-     "message": "A router without a prop holds 1 to 64 branches"
+     "message": "A router holds 1 to 64 branches"
     }
    ]
   },
@@ -1995,7 +1993,7 @@
       0,
       "routes"
      ],
-     "message": "A router without a prop holds 1 to 64 branches"
+     "message": "A router holds 1 to 64 branches"
     }
    ]
   },
@@ -2463,6 +2461,455 @@
     "3 a00001 Outer › A › Inner › /b › xsd",
     "4 a00002 Outer › A › Inner › Otherwise › xsd"
    ]
+  },
+  {
+   "name": "a route with a prop in the flow's steps",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00002",
+     "name": "Router",
+     "prop": "PARTNER",
+     "routes": [
+      {
+       "when": "/a",
+       "set": "x"
+      }
+     ],
+     "otherwise": "y"
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "prop"
+     ],
+     "message": "A router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
+    }
+   ]
+  },
+  {
+   "name": "a route with a prop in a process",
+   "steps": [
+    {
+     "type": "process",
+     "id": "c00001",
+     "process": "p"
+    }
+   ],
+   "processes": {
+    "p": {
+     "steps": [
+      {
+       "type": "route",
+       "id": "r00002",
+       "name": "Router",
+       "prop": "PARTNER",
+       "routes": [
+        {
+         "when": "/a",
+         "set": "x"
+        }
+       ],
+       "otherwise": "y"
+      }
+     ]
+    }
+   },
+   "problems": [
+    {
+     "path": [
+      "processes",
+      "p",
+      "steps",
+      0,
+      "prop"
+     ],
+     "message": "A router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
+    }
+   ]
+  },
+  {
+   "name": "a route with a prop in a branch",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "name": "R",
+     "routes": [
+      {
+       "id": "w00001",
+       "name": "Domestic",
+       "when": "/a",
+       "steps": [
+        {
+         "type": "route",
+         "id": "r00002",
+         "name": "Router",
+         "prop": "PARTNER",
+         "routes": [
+          {
+           "when": "/a",
+           "set": "x"
+          }
+         ],
+         "otherwise": "y"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "routes",
+      0,
+      "steps",
+      0,
+      "prop"
+     ],
+     "message": "A router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
+    }
+   ]
+  },
+  {
+   "name": "a route with a prop in a branch of a router in a process",
+   "steps": [
+    {
+     "type": "process",
+     "id": "c00001",
+     "process": "p"
+    }
+   ],
+   "processes": {
+    "p": {
+     "steps": [
+      {
+       "type": "route",
+       "id": "r00001",
+       "name": "R",
+       "routes": [
+        {
+         "id": "w00001",
+         "name": "Domestic",
+         "when": "/a",
+         "steps": [
+          {
+           "type": "route",
+           "id": "r00002",
+           "name": "Router",
+           "prop": "PARTNER",
+           "routes": [
+            {
+             "when": "/a",
+             "set": "x"
+            }
+           ],
+           "otherwise": "y"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "problems": [
+    {
+     "path": [
+      "processes",
+      "p",
+      "steps",
+      0,
+      "routes",
+      0,
+      "steps",
+      0,
+      "prop"
+     ],
+     "message": "A router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
+    }
+   ]
+  },
+  {
+   "name": "a setProp with a constant or an expression",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "name": "Partner",
+     "prop": "PARTNER",
+     "set": "domestic"
+    },
+    {
+     "type": "setProp",
+     "id": "a00002",
+     "name": "Partner",
+     "prop": "PARTNER",
+     "value": "/Invoice/Partner",
+     "language": "xpath",
+     "default": "other"
+    },
+    {
+     "type": "setProp",
+     "id": "a00003",
+     "name": "Partner",
+     "prop": "PARTNER",
+     "value": "/Invoice/Partner"
+    }
+   ],
+   "problems": []
+  },
+  {
+   "name": "a setProp with both a constant and an expression",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "name": "Partner",
+     "prop": "PARTNER",
+     "set": "x",
+     "value": "/a"
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0
+     ],
+     "message": "set exactly one of Constant or Expression"
+    }
+   ]
+  },
+  {
+   "name": "a setProp with neither a constant nor an expression",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "name": "Partner",
+     "prop": "PARTNER"
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0
+     ],
+     "message": "set exactly one of Constant or Expression"
+    }
+   ]
+  },
+  {
+   "name": "a setProp without its prop",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "name": "Partner",
+     "set": "x"
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "prop"
+     ],
+     "message": "is required"
+    }
+   ]
+  },
+  {
+   "name": "a language with a constant",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "name": "Partner",
+     "prop": "PARTNER",
+     "set": "x",
+     "language": "xpath"
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "language"
+     ],
+     "message": "goes only with Expression, not with Constant"
+    }
+   ]
+  },
+  {
+   "name": "a default with a constant",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "name": "Partner",
+     "prop": "PARTNER",
+     "set": "x",
+     "default": "y"
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "default"
+     ],
+     "message": "goes only with Expression, not with Constant"
+    }
+   ]
+  },
+  {
+   "name": "a constant of 256 characters",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "name": "Partner",
+     "prop": "PARTNER",
+     "set": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   ],
+   "problems": []
+  },
+  {
+   "name": "a constant over 256 characters",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "name": "Partner",
+     "prop": "PARTNER",
+     "set": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "set"
+     ],
+     "message": "must be at most 256 characters"
+    }
+   ]
+  },
+  {
+   "name": "a default over 256 characters",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "name": "Partner",
+     "prop": "PARTNER",
+     "value": "/a",
+     "default": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "default"
+     ],
+     "message": "must be at most 256 characters"
+    }
+   ]
+  },
+  {
+   "name": "an expression of 1024 characters",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "name": "Partner",
+     "prop": "PARTNER",
+     "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "problems": []
+  },
+  {
+   "name": "an expression over 1024 characters",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "name": "Partner",
+     "prop": "PARTNER",
+     "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "value"
+     ],
+     "message": "must be at most 1024 characters"
+    }
+   ]
+  },
+  {
+   "name": "an empty expression",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "name": "Partner",
+     "prop": "PARTNER",
+     "value": ""
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "value"
+     ],
+     "message": "must not be empty"
+    }
+   ]
+  },
+  {
+   "name": "a prop with the platform's prefix",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "name": "Partner",
+     "prop": "rail8.depth",
+     "set": "x"
+    }
+   ],
+   "problems": [
+    {
+     "path": [
+      "steps",
+      0,
+      "prop"
+     ],
+     "message": "Start with a letter, then use only letters, digits, _, . and -; never start with rail8."
+    }
+   ]
   }
  ],
  "cuts": [
@@ -2497,309 +2944,428 @@
    "cut": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
   }
  ],
- "turns": [
+ "forks": [
   {
-   "name": "a route with two rules and an otherwise becomes three branches, every new id fresh",
+   "name": "a constant labels its endpoint as taken and the others as never taken",
    "steps": [
     {
-     "type": "route",
-     "id": "r00001",
-     "name": "By currency",
-     "language": "header",
-     "prop": "partner",
-     "routes": [
-      {
-       "when": "cur=CZK",
-       "set": "domestic"
-      },
-      {
-       "when": "cur=EUR",
-       "set": "eu"
-      }
-     ],
-     "otherwise": "foreign"
+     "type": "setProp",
+     "id": "a00001",
+     "prop": "PARTNER",
+     "name": "Partner",
+     "set": "domestic"
     },
     {
      "type": "to",
-     "id": "a00002",
+     "id": "a00009",
      "name": "Send",
-     "byProp": "partner",
+     "byProp": "PARTNER",
      "endpoints": {
       "domestic": "partner-domestic",
-      "eu": "partner-eu",
       "foreign": "partner-foreign"
      }
-    },
-    {
-     "type": "to",
-     "id": "a00003",
-     "name": "Audit",
-     "endpoint": "audit"
     }
    ],
-   "route": [
+   "send": [
     "steps",
-    0
+    1
    ],
-   "turned": {
-    "steps": [
-     {
-      "type": "route",
-      "id": "r00001",
-      "name": "By currency",
-      "language": "header",
-      "routes": [
-       {
-        "when": "cur=CZK",
-        "name": "domestic",
-        "id": "w00001",
-        "steps": [
-         {
-          "type": "to",
-          "id": "t00001",
-          "name": "domestic",
-          "endpoint": "partner-domestic"
-         }
-        ]
-       },
-       {
-        "when": "cur=EUR",
-        "name": "eu",
-        "id": "w00002",
-        "steps": [
-         {
-          "type": "to",
-          "id": "t00002",
-          "name": "eu",
-          "endpoint": "partner-eu"
-         }
-        ]
-       }
-      ],
-      "otherwise": {
-       "name": "foreign",
-       "id": "w00003",
-       "steps": [
-        {
-         "type": "to",
-         "id": "t00003",
-         "name": "foreign",
-         "endpoint": "partner-foreign"
-        }
-       ]
-      }
-     },
-     {
-      "type": "to",
-      "id": "a00003",
-      "name": "Audit",
-      "endpoint": "audit"
-     }
-    ]
+   "choices": {
+    "domestic": {
+     "set": "Partner"
+    },
+    "foreign": "never"
    },
+   "uncovered": [],
+   "notice": false,
    "messages": [
     {
-     "headers": {
-      "cur": "CZK"
-     },
+     "headers": {},
      "sent": [
-      "partner-domestic",
-      "audit"
-     ]
-    },
-    {
-     "headers": {
-      "cur": "EUR"
-     },
-     "sent": [
-      "partner-eu",
-      "audit"
-     ]
-    },
-    {
-     "headers": {
-      "cur": "USD"
-     },
-     "sent": [
-      "partner-foreign",
-      "audit"
+      "partner-domestic"
      ]
     }
    ]
   },
   {
-   "name": "without an otherwise, a message no rule takes fails before and after",
+   "name": "a constant no endpoint covers is a problem",
    "steps": [
     {
-     "type": "route",
-     "id": "r00001",
-     "name": "By currency",
-     "language": "header",
-     "prop": "partner",
-     "routes": [
-      {
-       "when": "cur=CZK",
-       "set": "domestic"
-      }
-     ]
+     "type": "setProp",
+     "id": "a00001",
+     "prop": "PARTNER",
+     "set": "other"
     },
     {
      "type": "to",
-     "id": "a00002",
+     "id": "a00009",
      "name": "Send",
-     "byProp": "partner",
+     "byProp": "PARTNER",
      "endpoints": {
-      "domestic": "partner-domestic"
+      "domestic": "partner-domestic",
+      "foreign": "partner-foreign"
      }
     }
    ],
-   "route": [
+   "send": [
     "steps",
-    0
+    1
    ],
-   "turned": {
-    "steps": [
-     {
-      "type": "route",
-      "id": "r00001",
-      "name": "By currency",
-      "language": "header",
-      "routes": [
-       {
-        "when": "cur=CZK",
-        "name": "domestic",
-        "id": "w00001",
-        "steps": [
-         {
-          "type": "to",
-          "id": "t00001",
-          "name": "domestic",
-          "endpoint": "partner-domestic"
-         }
-        ]
-       }
-      ]
-     }
-    ]
+   "choices": {
+    "domestic": "never",
+    "foreign": "never"
    },
+   "uncovered": [
+    "other"
+   ],
+   "notice": false,
+   "messages": [
+    {
+     "headers": {},
+     "sent": null
+    }
+   ]
+  },
+  {
+   "name": "the nearest setProp of the prop is the one that counts",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "prop": "PARTNER",
+     "set": "foreign"
+    },
+    {
+     "type": "setProp",
+     "id": "a00002",
+     "prop": "PARTNER",
+     "name": "Domestic",
+     "set": "domestic"
+    },
+    {
+     "type": "to",
+     "id": "a00009",
+     "name": "Send",
+     "byProp": "PARTNER",
+     "endpoints": {
+      "domestic": "partner-domestic",
+      "foreign": "partner-foreign"
+     }
+    }
+   ],
+   "send": [
+    "steps",
+    2
+   ],
+   "choices": {
+    "domestic": {
+     "set": "Domestic"
+    },
+    "foreign": "never"
+   },
+   "uncovered": [],
+   "notice": false,
+   "messages": [
+    {
+     "headers": {},
+     "sent": [
+      "partner-domestic"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an expression is shown once above the fork, with no label per endpoint",
+   "steps": [
+    {
+     "type": "setProp",
+     "id": "a00001",
+     "prop": "PARTNER",
+     "language": "header",
+     "value": "partner",
+     "default": "foreign"
+    },
+    {
+     "type": "to",
+     "id": "a00009",
+     "name": "Send",
+     "byProp": "PARTNER",
+     "endpoints": {
+      "domestic": "partner-domestic",
+      "foreign": "partner-foreign"
+     }
+    }
+   ],
+   "send": [
+    "steps",
+    1
+   ],
+   "choices": {},
+   "shown": "PARTNER = partner",
+   "uncovered": [],
+   "notice": false,
    "messages": [
     {
      "headers": {
-      "cur": "CZK"
+      "partner": "domestic"
      },
      "sent": [
       "partner-domestic"
      ]
     },
     {
+     "headers": {},
+     "sent": [
+      "partner-foreign"
+     ]
+    },
+    {
      "headers": {
-      "cur": "USD"
+      "partner": "eu"
      },
      "sent": null
     }
    ]
   },
   {
-   "name": "two rules that set one value become two branches that send to one receiver, the first match winning",
+   "name": "a router of constants right before the send labels each endpoint by its conditions",
    "steps": [
     {
      "type": "route",
      "id": "r00001",
      "name": "By currency",
      "language": "header",
-     "prop": "partner",
      "routes": [
       {
+       "id": "w00001",
        "when": "cur=CZK",
-       "set": "domestic"
+       "steps": [
+        {
+         "type": "setProp",
+         "id": "a00001",
+         "prop": "PARTNER",
+         "set": "domestic"
+        }
+       ]
       },
       {
-       "when": "cur=EUR",
-       "set": "foreign"
+       "id": "w00002",
+       "when": "cur=SKK",
+       "steps": [
+        {
+         "type": "setProp",
+         "id": "a00002",
+         "prop": "PARTNER",
+         "set": "domestic"
+        }
+       ]
       },
       {
+       "id": "w00003",
        "when": "cur=EUR",
-       "set": "domestic"
+       "steps": [
+        {
+         "type": "setProp",
+         "id": "a00003",
+         "prop": "PARTNER",
+         "set": "eu"
+        }
+       ]
       }
      ],
-     "otherwise": "domestic"
+     "otherwise": {
+      "id": "w00004",
+      "steps": [
+       {
+        "type": "setProp",
+        "id": "a00004",
+        "prop": "PARTNER",
+        "set": "foreign"
+       }
+      ]
+     }
     },
     {
      "type": "to",
-     "id": "a00002",
+     "id": "a00009",
      "name": "Send",
-     "byProp": "partner",
+     "byProp": "PARTNER",
+     "endpoints": {
+      "domestic": "partner-domestic",
+      "foreign": "partner-foreign",
+      "spare": "partner-spare"
+     }
+    }
+   ],
+   "send": [
+    "steps",
+    1
+   ],
+   "choices": {
+    "domestic": {
+     "when": [
+      "cur=CZK",
+      "cur=SKK"
+     ],
+     "otherwise": false
+    },
+    "foreign": {
+     "when": [],
+     "otherwise": true
+    },
+    "spare": "never"
+   },
+   "uncovered": [
+    "eu"
+   ],
+   "notice": false,
+   "messages": [
+    {
+     "headers": {
+      "cur": "CZK"
+     },
+     "sent": [
+      "partner-domestic"
+     ]
+    },
+    {
+     "headers": {
+      "cur": "SKK"
+     },
+     "sent": [
+      "partner-domestic"
+     ]
+    },
+    {
+     "headers": {
+      "cur": "USD"
+     },
+     "sent": [
+      "partner-foreign"
+     ]
+    },
+    {
+     "headers": {
+      "cur": "EUR"
+     },
+     "sent": null
+    }
+   ]
+  },
+  {
+   "name": "a router of constants without an otherwise gives no labels",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "language": "header",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "cur=CZK",
+       "steps": [
+        {
+         "type": "setProp",
+         "id": "a00001",
+         "prop": "PARTNER",
+         "set": "domestic"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "to",
+     "id": "a00009",
+     "name": "Send",
+     "byProp": "PARTNER",
      "endpoints": {
       "domestic": "partner-domestic",
       "foreign": "partner-foreign"
      }
     }
    ],
-   "route": [
+   "send": [
     "steps",
-    0
+    1
    ],
-   "turned": {
-    "steps": [
-     {
-      "type": "route",
-      "id": "r00001",
-      "name": "By currency",
-      "language": "header",
-      "routes": [
-       {
-        "when": "cur=CZK",
-        "name": "domestic",
-        "id": "w00001",
-        "steps": [
-         {
-          "type": "to",
-          "id": "t00001",
-          "name": "domestic",
-          "endpoint": "partner-domestic"
-         }
-        ]
-       },
-       {
-        "when": "cur=EUR",
-        "name": "foreign",
-        "id": "w00002",
-        "steps": [
-         {
-          "type": "to",
-          "id": "t00002",
-          "name": "foreign",
-          "endpoint": "partner-foreign"
-         }
-        ]
-       },
-       {
-        "when": "cur=EUR",
-        "name": "domestic",
-        "id": "w00003",
-        "steps": [
-         {
-          "type": "to",
-          "id": "t00003",
-          "endpoint": "partner-domestic"
-         }
-        ]
-       }
-      ],
-      "otherwise": {
-       "name": "domestic",
-       "id": "w00004",
+   "choices": {},
+   "uncovered": [],
+   "notice": false,
+   "messages": [
+    {
+     "headers": {
+      "cur": "CZK"
+     },
+     "sent": [
+      "partner-domestic"
+     ]
+    },
+    {
+     "headers": {
+      "cur": "EUR"
+     },
+     "sent": null
+    }
+   ]
+  },
+  {
+   "name": "a branch that does more than set a constant gives no labels",
+   "steps": [
+    {
+     "type": "route",
+     "id": "r00001",
+     "language": "header",
+     "routes": [
+      {
+       "id": "w00001",
+       "when": "cur=CZK",
        "steps": [
         {
-         "type": "to",
-         "id": "t00004",
-         "endpoint": "partner-domestic"
+         "type": "setProp",
+         "id": "a00001",
+         "prop": "PARTNER",
+         "set": "domestic"
+        },
+        {
+         "type": "filter",
+         "id": "f00001",
+         "language": "header",
+         "when": "cur=CZK"
         }
        ]
       }
+     ],
+     "otherwise": {
+      "id": "w00002",
+      "steps": [
+       {
+        "type": "setProp",
+        "id": "a00002",
+        "prop": "PARTNER",
+        "set": "foreign"
+       }
+      ]
      }
-    ]
-   },
+    },
+    {
+     "type": "to",
+     "id": "a00009",
+     "name": "Send",
+     "byProp": "PARTNER",
+     "endpoints": {
+      "domestic": "partner-domestic",
+      "foreign": "partner-foreign"
+     }
+    }
+   ],
+   "send": [
+    "steps",
+    1
+   ],
+   "choices": {},
+   "uncovered": [],
+   "notice": false,
    "messages": [
     {
      "headers": {
@@ -2816,118 +3382,56 @@
      "sent": [
       "partner-foreign"
      ]
-    },
-    {
-     "headers": {
-      "cur": "USD"
-     },
-     "sent": [
-      "partner-domestic"
-     ]
     }
    ]
   },
   {
-   "name": "the send's retry and recording go with every new send, and the route's retry, which a router with branches refuses, goes",
+   "name": "a process call between the setProp and the send gives no labels",
    "steps": [
     {
-     "type": "route",
-     "id": "r00001",
-     "name": "By currency",
-     "language": "header",
-     "prop": "partner",
-     "routes": [
-      {
-       "when": "cur=CZK",
-       "set": "domestic"
-      }
-     ],
-     "otherwise": "foreign",
-     "retryable": true,
-     "recording": {
-      "level": "errors"
-     }
+     "type": "setProp",
+     "id": "a00001",
+     "prop": "PARTNER",
+     "set": "domestic"
+    },
+    {
+     "type": "process",
+     "id": "c00001",
+     "process": "p"
     },
     {
      "type": "to",
-     "id": "a00002",
+     "id": "a00009",
      "name": "Send",
-     "byProp": "partner",
+     "byProp": "PARTNER",
      "endpoints": {
       "domestic": "partner-domestic",
       "foreign": "partner-foreign"
-     },
-     "retryable": true,
-     "recording": {
-      "level": "all"
      }
     }
    ],
-   "route": [
-    "steps",
-    0
-   ],
-   "turned": {
-    "steps": [
-     {
-      "type": "route",
-      "id": "r00001",
-      "name": "By currency",
-      "language": "header",
-      "routes": [
-       {
-        "when": "cur=CZK",
-        "name": "domestic",
-        "id": "w00001",
-        "steps": [
-         {
-          "type": "to",
-          "id": "t00001",
-          "name": "domestic",
-          "endpoint": "partner-domestic",
-          "retryable": true,
-          "recording": {
-           "level": "all"
-          }
-         }
-        ]
-       }
-      ],
-      "otherwise": {
-       "name": "foreign",
-       "id": "w00002",
-       "steps": [
-        {
-         "type": "to",
-         "id": "t00002",
-         "name": "foreign",
-         "endpoint": "partner-foreign",
-         "retryable": true,
-         "recording": {
-          "level": "all"
-         }
-        }
-       ]
-      },
-      "recording": {
-       "level": "errors"
+   "processes": {
+    "p": {
+     "steps": [
+      {
+       "type": "setProp",
+       "id": "a00002",
+       "prop": "PARTNER",
+       "set": "foreign"
       }
-     }
-    ]
+     ]
+    }
    },
+   "send": [
+    "steps",
+    2
+   ],
+   "choices": {},
+   "uncovered": [],
+   "notice": false,
    "messages": [
     {
-     "headers": {
-      "cur": "CZK"
-     },
-     "sent": [
-      "partner-domestic"
-     ]
-    },
-    {
-     "headers": {
-      "cur": "USD"
-     },
+     "headers": {},
      "sent": [
       "partner-foreign"
      ]
@@ -2935,602 +3439,32 @@
    ]
   },
   {
-   "name": "a route and its send in a process turn into branches there",
+   "name": "a send by a prop that no step of the flow sets is noted, and never refused",
    "steps": [
     {
-     "type": "process",
-     "id": "a00004",
-     "process": "deliver"
-    },
-    {
      "type": "to",
-     "id": "a00003",
-     "name": "Audit",
-     "endpoint": "audit"
+     "id": "a00009",
+     "name": "Send",
+     "byProp": "PARTNER",
+     "endpoints": {
+      "domestic": "partner-domestic",
+      "foreign": "partner-foreign"
+     }
     }
    ],
-   "processes": {
-    "deliver": {
-     "steps": [
-      {
-       "type": "route",
-       "id": "r00001",
-       "name": "By currency",
-       "language": "header",
-       "prop": "partner",
-       "routes": [
-        {
-         "when": "cur=CZK",
-         "set": "domestic"
-        }
-       ],
-       "otherwise": "foreign"
-      },
-      {
-       "type": "to",
-       "id": "a00002",
-       "name": "Send",
-       "byProp": "partner",
-       "endpoints": {
-        "domestic": "partner-domestic",
-        "foreign": "partner-foreign"
-       }
-      }
-     ]
-    }
-   },
-   "route": [
-    "processes",
-    "deliver",
+   "send": [
     "steps",
     0
    ],
-   "turned": {
-    "steps": [
-     {
-      "type": "process",
-      "id": "a00004",
-      "process": "deliver"
-     },
-     {
-      "type": "to",
-      "id": "a00003",
-      "name": "Audit",
-      "endpoint": "audit"
-     }
-    ],
-    "processes": {
-     "deliver": {
-      "steps": [
-       {
-        "type": "route",
-        "id": "r00001",
-        "name": "By currency",
-        "language": "header",
-        "routes": [
-         {
-          "when": "cur=CZK",
-          "name": "domestic",
-          "id": "w00001",
-          "steps": [
-           {
-            "type": "to",
-            "id": "t00001",
-            "name": "domestic",
-            "endpoint": "partner-domestic"
-           }
-          ]
-         }
-        ],
-        "otherwise": {
-         "name": "foreign",
-         "id": "w00002",
-         "steps": [
-          {
-           "type": "to",
-           "id": "t00002",
-           "name": "foreign",
-           "endpoint": "partner-foreign"
-          }
-         ]
-        }
-       }
-      ]
-     }
-    }
-   },
+   "choices": {},
+   "uncovered": [],
+   "notice": true,
    "messages": [
     {
-     "headers": {
-      "cur": "CZK"
-     },
-     "sent": [
-      "partner-domestic",
-      "audit"
-     ]
-    },
-    {
-     "headers": {
-      "cur": "USD"
-     },
-     "sent": [
-      "partner-foreign",
-      "audit"
-     ]
+     "headers": {},
+     "sent": null
     }
    ]
-  },
-  {
-   "name": "a route and its send in a branch of a router turn into branches inside it",
-   "steps": [
-    {
-     "type": "route",
-     "id": "r00002",
-     "name": "By kind",
-     "language": "header",
-     "routes": [
-      {
-       "id": "w00009",
-       "when": "kind=invoice",
-       "steps": [
-        {
-         "type": "route",
-         "id": "r00001",
-         "name": "By currency",
-         "language": "header",
-         "prop": "partner",
-         "routes": [
-          {
-           "when": "cur=CZK",
-           "set": "domestic"
-          }
-         ],
-         "otherwise": "foreign"
-        },
-        {
-         "type": "to",
-         "id": "a00002",
-         "name": "Send",
-         "byProp": "partner",
-         "endpoints": {
-          "domestic": "partner-domestic",
-          "foreign": "partner-foreign"
-         }
-        }
-       ]
-      }
-     ],
-     "otherwise": {
-      "id": "w00008",
-      "steps": []
-     }
-    },
-    {
-     "type": "to",
-     "id": "a00003",
-     "name": "Audit",
-     "endpoint": "audit"
-    }
-   ],
-   "route": [
-    "steps",
-    0,
-    "routes",
-    0,
-    "steps",
-    0
-   ],
-   "turned": {
-    "steps": [
-     {
-      "type": "route",
-      "id": "r00002",
-      "name": "By kind",
-      "language": "header",
-      "routes": [
-       {
-        "id": "w00009",
-        "when": "kind=invoice",
-        "steps": [
-         {
-          "type": "route",
-          "id": "r00001",
-          "name": "By currency",
-          "language": "header",
-          "routes": [
-           {
-            "when": "cur=CZK",
-            "name": "domestic",
-            "id": "w00001",
-            "steps": [
-             {
-              "type": "to",
-              "id": "t00001",
-              "name": "domestic",
-              "endpoint": "partner-domestic"
-             }
-            ]
-           }
-          ],
-          "otherwise": {
-           "name": "foreign",
-           "id": "w00002",
-           "steps": [
-            {
-             "type": "to",
-             "id": "t00002",
-             "name": "foreign",
-             "endpoint": "partner-foreign"
-            }
-           ]
-          }
-         }
-        ]
-       }
-      ],
-      "otherwise": {
-       "id": "w00008",
-       "steps": []
-      }
-     },
-     {
-      "type": "to",
-      "id": "a00003",
-      "name": "Audit",
-      "endpoint": "audit"
-     }
-    ]
-   },
-   "messages": [
-    {
-     "headers": {
-      "kind": "invoice",
-      "cur": "CZK"
-     },
-     "sent": [
-      "partner-domestic",
-      "audit"
-     ]
-    },
-    {
-     "headers": {
-      "kind": "invoice",
-      "cur": "USD"
-     },
-     "sent": [
-      "partner-foreign",
-      "audit"
-     ]
-    },
-    {
-     "headers": {
-      "kind": "order",
-      "cur": "CZK"
-     },
-     "sent": [
-      "audit"
-     ]
-    }
-   ]
-  },
-  {
-   "name": "not offered when a step stands between the route and its send",
-   "steps": [
-    {
-     "type": "route",
-     "id": "r00001",
-     "name": "By currency",
-     "language": "header",
-     "prop": "partner",
-     "routes": [
-      {
-       "when": "cur=CZK",
-       "set": "domestic"
-      }
-     ],
-     "otherwise": "foreign"
-    },
-    {
-     "type": "to",
-     "id": "a00003",
-     "name": "Audit",
-     "endpoint": "audit"
-    },
-    {
-     "type": "to",
-     "id": "a00002",
-     "name": "Send",
-     "byProp": "partner",
-     "endpoints": {
-      "domestic": "partner-domestic",
-      "foreign": "partner-foreign"
-     }
-    }
-   ],
-   "route": [
-    "steps",
-    0
-   ],
-   "refused": "This needs the step right after this router to be the send whose receiver the router's rules choose, and here it is not"
-  },
-  {
-   "name": "not offered when a step that names the prop stands between the route and its send",
-   "steps": [
-    {
-     "type": "route",
-     "id": "r00001",
-     "name": "By currency",
-     "language": "header",
-     "prop": "partner",
-     "routes": [
-      {
-       "when": "cur=CZK",
-       "set": "domestic"
-      }
-     ],
-     "otherwise": "foreign"
-    },
-    {
-     "type": "extractKey",
-     "id": "a00003",
-     "name": "Key",
-     "key": "partner",
-     "xpath": "/Invoice/Id"
-    },
-    {
-     "type": "to",
-     "id": "a00002",
-     "name": "Send",
-     "byProp": "partner",
-     "endpoints": {
-      "domestic": "partner-domestic",
-      "foreign": "partner-foreign"
-     }
-    }
-   ],
-   "route": [
-    "steps",
-    0
-   ],
-   "refused": "This needs the step right after this router to be the send whose receiver the router's rules choose, and here it is not"
-  },
-  {
-   "name": "not offered when the send after the route picks its receiver by another prop",
-   "steps": [
-    {
-     "type": "route",
-     "id": "r00001",
-     "name": "By currency",
-     "language": "header",
-     "prop": "partner",
-     "routes": [
-      {
-       "when": "cur=CZK",
-       "set": "domestic"
-      }
-     ],
-     "otherwise": "foreign"
-    },
-    {
-     "type": "to",
-     "id": "a00002",
-     "name": "Send",
-     "byProp": "channel",
-     "endpoints": {
-      "domestic": "partner-domestic",
-      "foreign": "partner-foreign"
-     }
-    }
-   ],
-   "route": [
-    "steps",
-    0
-   ],
-   "refused": "This needs the step right after this router to be the send whose receiver the router's rules choose, and here it is not"
-  },
-  {
-   "name": "not offered when the route is the last step of its list",
-   "steps": [
-    {
-     "type": "to",
-     "id": "a00003",
-     "name": "Audit",
-     "endpoint": "audit"
-    },
-    {
-     "type": "route",
-     "id": "r00001",
-     "name": "By currency",
-     "language": "header",
-     "prop": "partner",
-     "routes": [
-      {
-       "when": "cur=CZK",
-       "set": "domestic"
-      }
-     ],
-     "otherwise": "foreign"
-    }
-   ],
-   "route": [
-    "steps",
-    1
-   ],
-   "refused": "This needs the step right after this router to be the send whose receiver the router's rules choose, and here it is not"
-  },
-  {
-   "name": "not offered when another send reads the prop",
-   "steps": [
-    {
-     "type": "route",
-     "id": "r00001",
-     "name": "By currency",
-     "language": "header",
-     "prop": "partner",
-     "routes": [
-      {
-       "when": "cur=CZK",
-       "set": "domestic"
-      }
-     ],
-     "otherwise": "foreign"
-    },
-    {
-     "type": "to",
-     "id": "a00002",
-     "name": "Send",
-     "byProp": "partner",
-     "endpoints": {
-      "domestic": "partner-domestic",
-      "foreign": "partner-foreign"
-     }
-    },
-    {
-     "type": "to",
-     "id": "a00005",
-     "name": "Archive",
-     "byProp": "partner",
-     "endpoints": {
-      "domestic": "archive-domestic",
-      "foreign": "archive-foreign"
-     }
-    }
-   ],
-   "route": [
-    "steps",
-    0
-   ],
-   "refused": "Another step, Archive, also uses partner"
-  },
-  {
-   "name": "not offered when a route in a process sets the prop too",
-   "steps": [
-    {
-     "type": "route",
-     "id": "r00001",
-     "name": "By currency",
-     "language": "header",
-     "prop": "partner",
-     "routes": [
-      {
-       "when": "cur=CZK",
-       "set": "domestic"
-      }
-     ],
-     "otherwise": "foreign"
-    },
-    {
-     "type": "to",
-     "id": "a00002",
-     "name": "Send",
-     "byProp": "partner",
-     "endpoints": {
-      "domestic": "partner-domestic",
-      "foreign": "partner-foreign"
-     }
-    },
-    {
-     "type": "process",
-     "id": "a00004",
-     "process": "again"
-    }
-   ],
-   "processes": {
-    "again": {
-     "steps": [
-      {
-       "type": "route",
-       "id": "r00005",
-       "name": "Again",
-       "language": "header",
-       "prop": "partner",
-       "routes": [
-        {
-         "when": "cur=EUR",
-         "set": "eu"
-        }
-       ],
-       "otherwise": "foreign"
-      }
-     ]
-    }
-   },
-   "route": [
-    "steps",
-    0
-   ],
-   "refused": "Another step, Again, also uses partner"
-  },
-  {
-   "name": "not offered when a rule sets a value the send has no receiver for",
-   "steps": [
-    {
-     "type": "route",
-     "id": "r00001",
-     "name": "By currency",
-     "language": "header",
-     "prop": "partner",
-     "routes": [
-      {
-       "when": "cur=CZK",
-       "set": "domestic"
-      },
-      {
-       "when": "cur=EUR",
-       "set": "eu"
-      }
-     ],
-     "otherwise": "foreign"
-    },
-    {
-     "type": "to",
-     "id": "a00002",
-     "name": "Send",
-     "byProp": "partner",
-     "endpoints": {
-      "domestic": "partner-domestic",
-      "foreign": "partner-foreign"
-     }
-    }
-   ],
-   "route": [
-    "steps",
-    0
-   ],
-   "refused": "Fix the problems of this router and its send first"
-  },
-  {
-   "name": "not offered when the otherwise sets a value the send has no receiver for",
-   "steps": [
-    {
-     "type": "route",
-     "id": "r00001",
-     "name": "By currency",
-     "language": "header",
-     "prop": "partner",
-     "routes": [
-      {
-       "when": "cur=CZK",
-       "set": "domestic"
-      }
-     ],
-     "otherwise": "foreign"
-    },
-    {
-     "type": "to",
-     "id": "a00002",
-     "name": "Send",
-     "byProp": "partner",
-     "endpoints": {
-      "domestic": "partner-domestic"
-     }
-    }
-   ],
-   "route": [
-    "steps",
-    0
-   ],
-   "refused": "Fix the problems of this router and its send first"
   }
  ]
 }

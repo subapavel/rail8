@@ -13,7 +13,6 @@ import dev.rail8.core.dlq.InMemoryDlq;
 import dev.rail8.core.dlq.Parking;
 import dev.rail8.core.dlq.Parked;
 import dev.rail8.core.dlq.ParkedException;
-import dev.rail8.core.pattern.Route;
 import dev.rail8.core.queue.InMemoryWorkQueue;
 import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.core.record.Recorder;
@@ -415,12 +414,11 @@ class FlowBuilderWaysTest {
     @Test
     void aFlowWithoutWaysBuildsOneStagePerStepInOrderAndMakesTheSameRoundTrips() {
         FlowBuilder b = builder();
-        List<Map<String, Object>> steps = List.of(mark("a00001"), step("r00001", "route", "language", "w", "prop", "P", "routes", List.of(Map.of("when", "cur=CZK", "set", "d")),
-                "otherwise", "o"), mark("a00002"));
+        List<Map<String, Object>> steps = List.of(mark("a00001"), step("r00001", "setProp", "prop", "P", "set", "d"), mark("a00002"));
         FlowDefinition plain = flow("sync", steps);
         assertEquals(3, b.built(plain, NO_FILES, () -> true, true).steps().size(), "Pipeline.of over one stage per step, as before");
         List<Class<?>> mark = List.of(Recorder.class, Runs.class, FlowBuilder.class, FlowSecrets.class, Stage.class);
-        List<Class<?>> route = List.of(Recorder.class, Runs.class, FlowBuilder.class, Route.class);
+        List<Class<?>> route = List.of(Recorder.class, Runs.class, FlowBuilder.class, Stage.class);
         assertEquals(List.of(mark, route, mark), b.built(plain, NO_FILES, () -> true, true).steps().stream().map(FlowBuilderWaysTest::chain).toList(),
                 "each step the same stages in the same order: the recorder, the run's guard, the numbering, then the step");
         assertEquals(List.of(Parking.class, Parking.class, Parking.class), outermost(b.built(flow("at-least-once", steps), NO_FILES, () -> true, true).steps()));

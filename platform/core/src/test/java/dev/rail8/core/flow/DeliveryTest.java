@@ -630,8 +630,7 @@ class DeliveryTest {
 
     @Test
     void theByPropProducerGetsOnlyTheAllowListedHeaders() {
-        Map<String, Object> route = Map.of("type", "route", "id", "a00004", "language", "header", "prop", "PARTNER",
-                "routes", List.of(Map.of("when", "x-route=a", "set", "a")), "otherwise", "b");
+        Map<String, Object> route = Map.of("type", "setProp", "id", "a00004", "language", "header", "prop", "PARTNER", "value", "x-route", "default", "b");
         Map<String, Object> to = Map.of("type", "to", "id", "a00005", "name", "send", "byProp", "PARTNER", "endpoints", Map.of("a", "partner", "b", "other"));
         Map<String, Object> doc = flow("sync", List.of(route, to));
         doc.put("forwardHeaders", List.of("X-Request-Id"));
@@ -645,7 +644,7 @@ class DeliveryTest {
         assertInstanceOf(Ack.Reply.class, delivery.apply(in).await());
 
         List<Envelope> got = partner.sentTo("partner");
-        assertEquals(1, got.size(), "the route chose a");
+        assertEquals(1, got.size(), "the setProp chose a");
         assertEquals(Set.of("x-request-id", Envelope.H_CONTENT_TYPE), got.get(0).headers().asMap().keySet(),
                 "the byProp form filters like the endpoint form: " + got.get(0).headers().asMap());
         assertEquals(List.of(), partner.sentTo("other"));
