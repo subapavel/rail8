@@ -1300,11 +1300,13 @@ describe('the Messages screen with the chosen message beside its list', () => {
     expect(api.list).toHaveBeenCalledTimes(reads);
   });
 
-  test('chooses a message from the keyboard', async () => {
+  test('chooses a message from the keyboard: Tab reaches its id after the list\'s Refresh, and Enter chooses it', async () => {
     render(fakeApi());
     const id = list().getByRole('button', { name: 'm-1' });
     await expect.element(id).toBeVisible();
-    id.element().focus();
+    page.getByRole('button', { name: 'Refresh', exact: true }).element().focus();
+    for (let presses = 0; presses < 5 && document.activeElement !== id.element(); presses++) await userEvent.tab();
+    expect(document.activeElement).toBe(id.element());
     await userEvent.keyboard('{Enter}');
     await expect.element(chosen().getByRole('heading', { name: 'Message m-1' })).toBeVisible();
   });
