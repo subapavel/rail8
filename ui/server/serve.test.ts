@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, get } from 'node:https';
 import { connect, type AddressInfo } from 'node:net';
@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ask, fakeNode, NODE_SESSION, type FakeNode } from './fakeNode';
 import { configOf, LIMITS, listenerOf, PEM_MAX_BYTES, READ, SCREENS_DIR, SCREENS_MAX_FILES, screensOf, serve, SERVER_DIR, StartRefused, type Permission } from './serve';
@@ -150,8 +151,43 @@ describe('screensOf', () => {
     const screens = screensOf(folder({ 'index.html': '<!doctype html>', 'assets/index-a1.js': 'x', 'assets/font a.woff2': 'f', 'rail8.svg': '<svg/>' }));
     expect([...screens.keys()].sort()).toEqual(['/assets/font%20a.woff2', '/assets/index-a1.js', '/index.html', '/rail8.svg']);
     const etag = `"${createHash('sha256').update('x').digest('base64url')}"`;
-    expect(screens.get('/assets/index-a1.js')).toEqual({ type: 'text/javascript; charset=utf-8', bytes: Buffer.from('x'), etag, immutable: true });
+    expect(screens.get('/assets/index-a1.js')).toEqual({ type: 'text/javascript; charset=utf-8', bytes: Buffer.from('x'), etag, immutable: true, encoded: [] });
     expect(screens.get('/index.html')?.immutable).toBe(false);
+  });
+
+  it('holds each text file of at least 512 bytes in Brotli and gzip beside its bytes, each with its own ETag, when the coding makes it smaller', () => {
+    const script = 'export const answer = 42;\n'.repeat(40);
+    const noise = randomBytes(2048).toString('base64');
+    const screens = screensOf(
+      folder({ 'index.html': `<!doctype html>${'<p>Rail8</p>'.repeat(50)}`, 'assets/a.js': script, 'assets/b.css': 'p{color:red}'.repeat(40), 'a.svg': '<svg/>'.repeat(100), 'b.txt': noise, 'assets/c.woff2': 'f'.repeat(4096) }),
+    );
+    const tagOf = (bytes: Buffer) => `"${createHash('sha256').update(bytes).digest('base64url')}"`;
+    const held = screens.get('/assets/a.js')!;
+    expect(held.encoded.map((form) => form.coding)).toEqual(['br', 'gzip']);
+    const [br, gzip] = held.encoded;
+    expect([brotliDecompressSync(br!.bytes).toString(), gunzipSync(gzip!.bytes).toString()]).toEqual([script, script]);
+    expect([br!.etag, gzip!.etag]).toEqual([tagOf(br!.bytes), tagOf(gzip!.bytes)]);
+    expect(new Set([held.etag, br!.etag, gzip!.etag]).size).toBe(3);
+    expect(br!.bytes.length).toBeLessThan(script.length);
+    expect(screens.get('/index.html')!.encoded.map((form) => form.coding)).toEqual(['br', 'gzip']);
+    expect(screens.get('/a.svg')!.encoded.map((form) => form.coding)).toEqual(['br', 'gzip']);
+    expect(screens.get('/assets/b.css')!.encoded).toEqual([]);
+    expect(screens.get('/assets/c.woff2')!.encoded).toEqual([]);
+    expect(screens.get('/b.txt')!.encoded.every((form) => form.bytes.length < noise.length)).toBe(true);
+    const random = folder({ 'index.html': 'x', 'r.txt': '' });
+    writeFileSync(join(random, 'r.txt'), randomBytes(4096));
+    expect(screensOf(random).get('/r.txt')!.encoded).toEqual([]);
+  });
+
+  it('counts the compressed forms in the screens\' bytes, and holds each in a buffer of its own length', () => {
+    const made = folder({ 'index.html': 'x', 'assets/a.js': randomBytes(6000).toString('hex') });
+    const all = [...screensOf(made).values()];
+    for (const form of all.flatMap((file) => file.encoded)) expect([form.coding, form.bytes.buffer.byteLength]).toEqual([form.coding, form.bytes.length]);
+    const plain = all.reduce((sum, file) => sum + file.bytes.length, 0);
+    const held = all.reduce((sum, file) => sum + file.bytes.length + file.encoded.reduce((forms, form) => forms + form.bytes.length, 0), 0);
+    expect(held).toBeGreaterThan(plain);
+    expect(screensOf(made, held).size).toBe(2);
+    expect(() => screensOf(made, held - 1)).toThrow(new StartRefused(`the screens pass ${held - 1} bytes`));
   });
 
   it('refuses screens without index.html, with a symbolic link, with a file of another type, or past its limits', () => {
@@ -287,7 +323,7 @@ describe('a kept-alive connection', () => {
 const REACHED = ['adminProxy.js', 'places.js', 'refusal.js', 'serve.js', 'served.js', 'session.js', 'uiPort.js'];
 
 /** The built-ins of Node they may import. */
-const BUILT_INS = ['node:crypto', 'node:fs', 'node:http', 'node:https', 'node:net', 'node:path', 'node:stream', 'node:stream/web', 'node:tls', 'node:url'];
+const BUILT_INS = ['node:crypto', 'node:fs', 'node:http', 'node:https', 'node:net', 'node:path', 'node:stream', 'node:stream/web', 'node:tls', 'node:url', 'node:zlib'];
 
 let compiled: string | undefined;
 

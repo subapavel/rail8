@@ -7,12 +7,26 @@ import { busy, isNoPlace, isSessionRefused, refusedSession } from './session.ts'
 // What the UI's server outside development answers: the built screens from memory, the session's routes and the
 // `/admin` proxy. Every other path is a refusal from a closed table. It holds a map of files and opens none.
 
-/** A file of the built screens, read at the start: its type, its bytes, its `ETag`, and whether it never changes. */
+/** A content coding the screens' files are held in. */
+export type Coding = 'br' | 'gzip';
+
+/** A file's bytes in one content coding, and the `ETag` of those bytes. */
+export interface Encoded {
+  coding: Coding;
+  bytes: Buffer;
+  etag: string;
+}
+
+/**
+ * A file of the built screens, read at the start: its type, its bytes, its `ETag`, whether it never changes, and the
+ * same file in each content coding it is held in, the coding to prefer first.
+ */
 export interface Screen {
   type: string;
   bytes: Buffer;
   etag: string;
   immutable: boolean;
+  encoded: readonly Encoded[];
 }
 
 /** A handler of the development server's form: it answers, or hands the request to `next`. */
@@ -90,6 +104,36 @@ function unchanged(req: IncomingMessage, etag: string): boolean {
 }
 
 /**
+ * The quality `accept` gives `coding`: the `q` of its own entry, else of `*`, else 0. An entry without `q` is 1; a `q`
+ * outside the header's grammar counts as 0.
+ */
+function quality(accept: string, coding: Coding): number {
+  let own: number | undefined;
+  let any: number | undefined;
+  for (const entry of accept.split(',')) {
+    const [name, ...params] = entry.split(';').map((part) => part.trim().toLowerCase());
+    const q = params.find((param) => param.startsWith('q='));
+    const value = q === undefined ? 1 : /^q=(0(\.\d{0,3})?|1(\.0{0,3})?)$/.test(q) ? Number(q.slice(2)) : 0;
+    if (name === coding) own = value;
+    else if (name === '*') any = value;
+  }
+  return own ?? any ?? 0;
+}
+
+/** The form of `file` to send: the coding the request's `Accept-Encoding` gives the highest quality above 0, the first on a tie; undefined for the plain bytes. */
+function formOf(req: IncomingMessage, file: Screen): Encoded | undefined {
+  const accept = req.headers['accept-encoding'];
+  if (accept === undefined || file.encoded.length === 0) return undefined;
+  let best: Encoded | undefined;
+  let bestQuality = 0;
+  for (const form of file.encoded) {
+    const q = quality(accept, form.coding);
+    if (q > bestQuality) [best, bestQuality] = [form, q];
+  }
+  return best;
+}
+
+/**
  * The handler of the UI's server outside development, for the one `origin` browsers open. Every answer carries
  * {@link FIXED_HEADERS}; an answer given without reading a body the request carries carries `Connection: close`. It
  * reads the request's target once, and refuses one that is not the URL parser's own writing of itself (400 `bad-path`).
@@ -105,8 +149,10 @@ function unchanged(req: IncomingMessage, etag: string): boolean {
  *   fit) and goes on only once the node has confirmed the caller's session; then `proxy`.
  * - any other: `GET` and `HEAD` of a screen's file by its exact path, `/` being `index.html` (405 for another method;
  *   404 `no-route` for a path that is no file). The page alone carries {@link PAGE_POLICY} and
- *   `Cross-Origin-Opener-Policy`. A file has its `ETag`, 304 for an `If-None-Match` that names it, and
- *   `Cache-Control` `public, max-age=31536000, immutable` when it never changes, else `no-cache`.
+ *   `Cross-Origin-Opener-Policy`. A file held in a content coding the request's `Accept-Encoding` names goes in that
+ *   coding, with `Content-Encoding`; every answer for a file held in a coding carries `Vary: Accept-Encoding`. The form
+ *   sent has its own `ETag`, 304 for an `If-None-Match` that names it, and `Cache-Control`
+ *   `public, max-age=31536000, immutable` when the file never changes, else `no-cache`. No other answer is compressed.
  *
  * A handler that throws is 500 `failed`. Its own 5xx answers and refusals at a limit are counted to `log`.
  */
@@ -136,15 +182,18 @@ export function served(parts: {
     const name = path === '/' ? '/index.html' : path;
     const file = screens.get(name);
     if (file === undefined) return noRoute(res);
+    const form = formOf(req, file);
+    const { bytes, etag } = form ?? file;
     res.setHeader('cache-control', file.immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
-    res.setHeader('etag', file.etag);
+    res.setHeader('etag', etag);
+    if (file.encoded.length > 0) res.setHeader('vary', 'Accept-Encoding');
     if (name === '/index.html') {
       res.setHeader('content-security-policy', PAGE_POLICY);
       res.setHeader('cross-origin-opener-policy', 'same-origin');
     }
-    if (unchanged(req, file.etag)) return void res.writeHead(304).end();
-    res.writeHead(200, { 'content-type': file.type, 'content-length': String(file.bytes.length) });
-    res.end(req.method === 'HEAD' ? undefined : file.bytes);
+    if (unchanged(req, etag)) return void res.writeHead(304).end();
+    res.writeHead(200, { 'content-type': file.type, 'content-length': String(bytes.length), ...(form === undefined ? {} : { 'content-encoding': form.coding }) });
+    res.end(req.method === 'HEAD' ? undefined : bytes);
   };
 
   /** The rule of bodies for a request the gate admitted under `/admin`, then `next`. */

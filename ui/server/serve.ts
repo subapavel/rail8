@@ -5,10 +5,11 @@ import { createServer as createHttpsServer } from 'node:https';
 import { isIP, type Socket } from 'node:net';
 import { dirname, extname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { adminProxy, nodeOf, trustAdminCa } from './adminProxy.ts';
 import { placesOf, type Timer } from './places.ts';
 import { refusalBody } from './refusal.ts';
-import { FIXED_HEADERS, refusalCounter, served, type Screen } from './served.ts';
+import { FIXED_HEADERS, refusalCounter, served, type Encoded, type Screen } from './served.ts';
 import { loopbackHost, uiSession, type Mode } from './session.ts';
 import { uiPort } from './uiPort.ts';
 
@@ -49,9 +50,12 @@ const MODE: Mode = { kind: 'session', cookie: '__Host-rail8-session', secure: tr
 /** The most bytes of RAIL8_UI_TLS_CERT and RAIL8_UI_TLS_KEY each. */
 export const PEM_MAX_BYTES = 64 * 1024;
 
-/** The most files of the screens, and the most bytes of them together. */
+/** The most files of the screens, and the most bytes of them together, each file's compressed forms counted with it. */
 export const SCREENS_MAX_FILES = 2_000;
 export const SCREENS_MAX_BYTES = 64 * 1024 * 1024;
+
+/** The fewest bytes of a text file of the screens that is held compressed: below it the saving is a fraction of one packet. */
+export const COMPRESSED_MIN_BYTES = 512;
 
 /** The listener's limits. */
 export const LIMITS = {
@@ -100,6 +104,31 @@ export const TYPES: Readonly<Record<string, string>> = {
   '.woff': 'font/woff',
   '.txt': 'text/plain; charset=utf-8',
 };
+
+/** The extensions of the screens' text files, which are held compressed; the others are compressed already or tiny. */
+const TEXT = new Set(['.html', '.js', '.css', '.json', '.svg', '.txt']);
+
+/** The `ETag` of `bytes`: their SHA-256. */
+const etagOf = (bytes: Buffer) => `"${createHash('sha256').update(bytes).digest('base64url')}"`;
+
+/**
+ * A file of extension `extension` in Brotli and in gzip, Brotli first, each kept only when it is smaller: nothing for a
+ * file that is not text or has fewer than {@link COMPRESSED_MIN_BYTES} bytes. Brotli runs at quality 9, the level whose
+ * time grows little against 11, gzip at 9. Each form is copied to its own length: zlib hands back a view of a larger buffer.
+ */
+function encodedOf(extension: string, content: Buffer): Encoded[] {
+  if (!TEXT.has(extension) || content.length < COMPRESSED_MIN_BYTES) return [];
+  const br = brotliCompressSync(content, {
+    params: { [constants.BROTLI_PARAM_QUALITY]: 9, [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT, [constants.BROTLI_PARAM_SIZE_HINT]: content.length },
+  });
+  const gzip = gzipSync(content, { level: 9 });
+  return [
+    { coding: 'br' as const, bytes: br },
+    { coding: 'gzip' as const, bytes: gzip },
+  ]
+    .filter((form) => form.bytes.length < content.length)
+    .map((form) => ({ ...form, bytes: Buffer.from(form.bytes), etag: etagOf(form.bytes) }));
+}
 
 /** The running file's folder (`ui/server-build` when started by bin/rail8-ui, `ui/server` in tests) and the built screens, `ui/dist`. */
 export const SERVER_DIR = dirname(fileURLToPath(import.meta.url));
@@ -247,11 +276,12 @@ export function configOf(env: Env, permission: Permission | undefined, execArgv:
 
 /**
  * The built screens in `dir`, read once: each file by its path as the URL parser writes it, `/index.html` among them,
- * with its type from {@link TYPES}, its bytes, the SHA-256 of them as its `ETag`, and whether it is under `/assets/`,
- * whose names change with their contents. It throws a {@link StartRefused} when `dir` has no `index.html`, holds a
- * symbolic link or a file of another type, or passes {@link SCREENS_MAX_FILES} files or {@link SCREENS_MAX_BYTES} bytes.
+ * with its type from {@link TYPES}, its bytes, the SHA-256 of them as its `ETag`, whether it is under `/assets/`,
+ * whose names change with their contents, and its compressed forms. It throws a {@link StartRefused} when `dir` has no
+ * `index.html`, holds a symbolic link or a file of another type, or passes {@link SCREENS_MAX_FILES} files or
+ * `maxBytes` bytes, the compressed forms counted.
  */
-export function screensOf(dir: string): ReadonlyMap<string, Screen> {
+export function screensOf(dir: string, maxBytes = SCREENS_MAX_BYTES): ReadonlyMap<string, Screen> {
   const screens = new Map<string, Screen>();
   let bytes = 0;
   const walk = (folder: string) => {
@@ -274,11 +304,15 @@ export function screensOf(dir: string): ReadonlyMap<string, Screen> {
       if (!entry.isFile() || type === undefined) throw new StartRefused('the screens hold a file of a type this server does not serve');
       if (screens.size + 1 > SCREENS_MAX_FILES) throw new StartRefused(`the screens pass ${SCREENS_MAX_FILES} files`);
       const content = readFileSync(path);
-      bytes += content.length;
-      if (bytes > SCREENS_MAX_BYTES) throw new StartRefused(`the screens pass ${SCREENS_MAX_BYTES} bytes`);
+      const count = (length: number) => {
+        bytes += length;
+        if (bytes > maxBytes) throw new StartRefused(`the screens pass ${maxBytes} bytes`);
+      };
+      count(content.length);
+      const encoded = encodedOf(extname(entry.name).toLowerCase(), content);
+      for (const form of encoded) count(form.bytes.length);
       const name = new URL(`/${relative(dir, path).split(sep).join('/')}`, 'https://screens.invalid').pathname;
-      const etag = `"${createHash('sha256').update(content).digest('base64url')}"`;
-      screens.set(name, { type, bytes: content, etag, immutable: name.startsWith('/assets/') });
+      screens.set(name, { type, bytes: content, etag: etagOf(content), immutable: name.startsWith('/assets/'), encoded });
     }
   };
   walk(dir);
