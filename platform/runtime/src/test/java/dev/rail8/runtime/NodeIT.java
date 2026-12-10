@@ -910,7 +910,7 @@ class NodeIT {
     /**
      * FIX-108 (D-094): a node with {@code RAIL8_CPU_SAMPLING=PT0.004S} runs the CPU sampler: after five invoices through the demo,
      * {@code GET /admin/flows/demo%2Finvoice-sync/cpu} answers sampling on with its period and a row per step — validate, extractKey,
-     * By currency, toDomestic, domestic partner — each with five executions (the aggregate trails by one to two read cycles, 5–10 s, F-22: polled, bounded). Its close
+     * By currency, toDomestic, domestic partner — each with five executions (the aggregate trails by one to two read cycles, 5–10 s, so the test polls it within a bound). Its close
      * stops the sampler's stream. The same node started again without the key (it restores the demo) answers sampling off.
      */
     @Test
