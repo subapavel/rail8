@@ -1,6 +1,6 @@
-# Mock bindings and cases for invoice-sync (ARCHITECTURE §11: the flow file is byte-identical everywhere;
-# mocks live next to it in *.test.yaml). Validated by test.schema.json; run in-process by `rail8 test` (P2-03b).
-# Fixture paths are from the package root (D-078).
+# Mock bindings and cases for invoice-sync (the flow file is byte-identical everywhere;
+# mocks live next to it in *.test.yaml). Run in-process by `rail8 test`.
+# Fixture paths are from the package root.
 schemaVersion: 1
 kind: test
 flow: invoice-sync

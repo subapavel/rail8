@@ -1,8 +1,8 @@
-# Rail8 package: the namespace and authorization unit (ARCHITECTURE §7). Validated by package.schema.json.
+# Rail8 package: the namespace and authorization unit. Validated when the package is loaded.
 schemaVersion: 1
 kind: package
 title: Demo invoices and orders
 name: demo
 version: 0.1.0
-description: The prototype's invoice flow, converted to the v1 file model (P0-12).
+description: A sample package that checks, maps and sends invoices from HTTP or SFTP to the right partner, picks orders with jq, and greets a person with a sample mapping.
 dependencies: []

@@ -1,5 +1,5 @@
-# The prototype's flows/invoice.json in the v1 file model (P0-12). Sync request/reply: the HTTP reply
-# is the ACK (ARCHITECTURE §4, delivery modes); every flow has a finite max body size (CLAUDE.md).
+# Sends an invoice to the partner. Sync request/reply: the HTTP reply is the ACK (delivery mode sync);
+# every flow has a finite max body size.
 schemaVersion: 1
 kind: flow
 title: Invoice to the partner
