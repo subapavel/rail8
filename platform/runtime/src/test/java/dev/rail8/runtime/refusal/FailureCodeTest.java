@@ -26,7 +26,7 @@ class FailureCodeTest {
     private static final String KEBAB = "[a-z0-9]+(-[a-z0-9]+)*";
 
     /**
-     * How the core and the runtime name a platform phrase's code in their sources, each with what it becomes: the code as
+     * How the core, the runtime and the api's own package name a platform phrase's code in their sources, each with what it becomes: the code as
      * written, or a reason a connection cannot serve, said as {@code cannot-serve-<code>}.
      */
     private static final Map<Pattern, String> SAID = Map.of(
@@ -50,11 +50,12 @@ class FailureCodeTest {
     }
 
     @Test
-    void theCodesTheCoreAndTheRuntimeSayAreTheListedOnes() throws IOException {
+    void theCodesThePlatformSaysAreTheListedOnes() throws IOException {
         Set<String> said = new TreeSet<>();
-        for (Path root : List.of(Path.of("../core/src/main/java"), Path.of("src/main/java"))) {
+        Path api = Path.of("../api/src/main/java/dev/rail8/api");   // the api's own package says platform phrases, its subpackages do not
+        for (Path root : List.of(Path.of("../core/src/main/java"), Path.of("src/main/java"), api)) {
             assertTrue(Files.isDirectory(root), "fixture: the sources at " + root.toAbsolutePath());
-            try (Stream<Path> files = Files.walk(root)) {
+            try (Stream<Path> files = root == api ? Files.list(root) : Files.walk(root)) {
                 for (Path file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
                     String source = Files.readString(file);
                     SAID.forEach((pattern, prefix) -> {

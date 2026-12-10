@@ -113,7 +113,8 @@ public final class Phrase {
 
     /**
      * A phrase of the platform's own: namespace {@code check} when its caller is a class of {@code dev.rail8.api.settings},
-     * {@code platform} when it is a class of {@code dev.rail8.core} or {@code dev.rail8.runtime}, each loaded by the
+     * {@code platform} when it is a class of the package {@code dev.rail8.api} itself, of {@code dev.rail8.core} or of
+     * {@code dev.rail8.runtime}, each loaded by the
      * platform's own class loader, and {@code component} for any other caller. Never throws.
      */
     public static Phrase platform(String code, String template, Object... nameArgPairs) {
@@ -135,7 +136,7 @@ public final class Phrase {
         if (caller == null || caller.getClassLoader() != Phrase.class.getClassLoader()) return COMPONENT;
         String p = caller.getPackageName();
         if (p.equals("dev.rail8.api.settings")) return CHECK;
-        if (within(p, "dev.rail8.core") || within(p, "dev.rail8.runtime")) return PLATFORM;
+        if (p.equals("dev.rail8.api") || within(p, "dev.rail8.core") || within(p, "dev.rail8.runtime")) return PLATFORM;
         return COMPONENT;
     }
 

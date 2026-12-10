@@ -193,7 +193,7 @@
   "flows.field.xslt.stylesheet": "Stylesheet",
   "flows.find": "Schritt suchen",
   "flows.help.extractKey.key": "Der Geschäftsschlüssel, unter dem die Nachricht gefunden wird.",
-  "flows.help.extractKey.xpath": "Der Ausdruck, dessen Wert der Schlüssel ist.",
+  "flows.help.extractKey.xpath": "Der Ausdruck, dessen Wert der Schlüssel ist, höchstens 256 Zeichen. Bei einem längeren Wert scheitert die Nachricht hier.",
   "flows.help.filter.when": "Die Bedingung, unter der eine Nachricht weiterläuft; jede andere endet hier.",
   "flows.help.flow.deliveryMode": "Wie eine Nachricht zugestellt wird: sofort beantwortet, zuerst gespeichert oder einmal übernommen.",
   "flows.help.flow.deliveryTimeout": "Die Zeit, die jeder Lauf einer Nachricht hat, etwa 30s.",

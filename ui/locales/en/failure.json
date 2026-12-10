@@ -23,6 +23,7 @@
   "failure.send-failed-fenced": "The send of message {message} to {to} failed while the node's fence was closed. Its work item is left to whoever runs it next.",
   "failure.send-fenced": "Message {message} was not sent to {to}: the node's fence is closed. Its work item is left to whoever runs it next.",
   "failure.setprop-long": "{prop} would be {length} characters long; a prop's value is at most 256.",
+  "failure.key-long": "{key} would be {length} characters long; a key's value is at most 256.",
   "failure.setprop-many": "{prop} has {count} values: {expression} selected more than one item, and a prop holds one.",
   "failure.setprop-none": "{prop} has no value: {expression} selected nothing and the Set prop step has no default.",
   "failure.step-timed-out": "The step's time limit of {after} passed.",

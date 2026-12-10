@@ -23,6 +23,7 @@
   "failure.send-failed-fenced": "Der Versand der Nachricht {message} an {to} ist fehlgeschlagen, während die Sperre des Knotens geschlossen war. Ihr Arbeitseintrag bleibt dem, der ihn als Nächster ausführt.",
   "failure.send-fenced": "Die Nachricht {message} wurde nicht an {to} gesendet: Die Sperre des Knotens ist geschlossen. Ihr Arbeitseintrag bleibt dem, der ihn als Nächster ausführt.",
   "failure.setprop-long": "{prop} wäre {length} Zeichen lang; der Wert einer Eigenschaft hat höchstens 256.",
+  "failure.key-long": "{key} wäre {length} Zeichen lang; der Wert eines Schlüssels hat höchstens 256.",
   "failure.setprop-many": "{prop} hat {count} Werte: {expression} hat mehr als ein Element ausgewählt, und eine Eigenschaft hat einen.",
   "failure.setprop-none": "{prop} hat keinen Wert: {expression} hat nichts ausgewählt, und der Schritt Eigenschaft setzen hat keinen Standardwert.",
   "failure.step-timed-out": "Das Zeitlimit des Schritts von {after} ist abgelaufen.",

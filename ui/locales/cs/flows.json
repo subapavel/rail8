@@ -193,7 +193,7 @@
   "flows.field.xslt.stylesheet": "Šablona stylů",
   "flows.find": "Najít krok",
   "flows.help.extractKey.key": "Obchodní klíč, podle kterého se zpráva najde.",
-  "flows.help.extractKey.xpath": "Výraz, jehož hodnota je klíčem.",
+  "flows.help.extractKey.xpath": "Výraz, jehož hodnota je klíčem, nejvýše 256 znaků. S delší hodnotou zpráva zde selže.",
   "flows.help.filter.when": "Podmínka, za které zpráva pokračuje; každá jiná zde končí.",
   "flows.help.flow.deliveryMode": "Jak se zpráva doručuje: hned zodpovězena, nejprve uložena, nebo převzata jednou.",
   "flows.help.flow.deliveryTimeout": "Čas, který má každý běh zprávy, například 30s.",

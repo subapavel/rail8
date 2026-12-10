@@ -20,7 +20,7 @@ Valkey (optional), and git repositories the packages are deployed from. Licence 
 | **Body** | The payload. A handle to bytes in a `BlobStore`; `open()` gives a fresh stream each time, so a body can be read any number of times and is never held as a byte array. | payload / main document |
 | **Headers** | Transport metadata as it arrived. Nothing is passed on to a party unless the flow lists it in `forwardHeaders`. | HTTP headers, adapter-specific attributes |
 | **Props** | Typed values a flow keeps for itself while it runs (for example the party a `setProp` step chose). Never sent out. | exchange properties in CPI |
-| **Keys** | Business keys (an invoice number), set by `extractKey` and indexed for search. Never sent out. | user-defined message search attributes |
+| **Keys** | Business keys (an invoice number), set by `extractKey` and indexed for search; a value is at most 256 code points. Never sent out. | user-defined message search attributes |
 | **Step** | `Envelope apply(Envelope)`: one change to a message. | an iFlow step |
 | **Stage** | `Envelope apply(Envelope, Pipeline rest)`: a step that decides how often the rest runs (zero, once, many times). Route, filter, split and retry are stages. | router, filter, splitter |
 | **Flow** | One file: where messages come from, how they are delivered, and the steps they pass. | iFlow; integrated configuration in PO |
@@ -503,6 +503,10 @@ steps:
 
 Built-in step types: `to`, `route`, `setProp`, `filter`, `extractKey`, `validate`, `split`, `process`. Shipped
 step modules: `xslt` (Saxon-HE), `xsd`, `jq` and `mapping`. Conditions are XPath by default.
+
+`extractKey` sets the business key `key` to the value of its expression; a message without a value keeps no key and goes
+on. A key's value is at most 256 code points, whichever step or code sets it: a longer value fails the message at that
+step with `key-long` and is never cut. The other messages run and are recorded as before.
 
 An endpoint names its scheme, direction and options, with an optional overlay per environment
 (`environments.<env>.config`), so one flow file is the same in every environment. An option whose

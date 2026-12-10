@@ -23,6 +23,7 @@
   "failure.send-failed-fenced": "Odeslání zprávy {message} do {to} selhalo, když byla pojistka uzlu zavřená. Její pracovní položka zůstává tomu, kdo ji spustí příště.",
   "failure.send-fenced": "Zpráva {message} nebyla odeslána do {to}: pojistka uzlu je zavřená. Její pracovní položka zůstává tomu, kdo ji spustí příště.",
   "failure.setprop-long": "{prop} by měla {length} znaků; hodnota vlastnosti má nejvýš 256.",
+  "failure.key-long": "{key} by měl {length} znaků; hodnota klíče má nejvýš 256.",
   "failure.setprop-many": "{prop} má {count} hodnot: {expression} vybral víc než jednu položku, a vlastnost má jednu.",
   "failure.setprop-none": "{prop} nemá hodnotu: {expression} nevybral nic a krok Nastavit vlastnost nemá výchozí hodnotu.",
   "failure.step-timed-out": "Uplynul časový limit kroku {after}.",
