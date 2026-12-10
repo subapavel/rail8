@@ -869,7 +869,7 @@
       "routes",
       0
      ],
-     "message": "The way has no id; Edit gives it one"
+     "message": "The branch has no id; Edit gives it one"
     }
    ]
   },
@@ -898,7 +898,7 @@
       0,
       "set"
      ],
-     "message": "A way takes no set: a route with ways runs steps, a route with a prop sets it"
+     "message": "A branch takes no set: a router with branches runs steps, a router with a prop sets it"
     }
    ]
   },
@@ -927,7 +927,7 @@
       0,
       "steps"
      ],
-     "message": "A route with a prop sets it and runs no steps"
+     "message": "A router with a prop sets it and runs no steps"
     }
    ]
   },
@@ -957,7 +957,7 @@
       0,
       "otherwise"
      ],
-     "message": "The otherwise of a route with a prop is the value it sets"
+     "message": "The otherwise of a router with a prop is the value it sets"
     }
    ]
   },
@@ -984,7 +984,7 @@
       0,
       "otherwise"
      ],
-     "message": "The otherwise of a route with ways is a way, with its id and its steps"
+     "message": "The otherwise of a router with branches is a branch, with its id and its steps"
     }
    ]
   },
@@ -1011,7 +1011,7 @@
       0,
       "retryable"
      ],
-     "message": "A route with ways is never retried: its decision does not change"
+     "message": "A router with branches is never retried: its decision does not change"
     }
    ]
   },
@@ -1118,7 +1118,7 @@
       0,
       "routes"
      ],
-     "message": "A route without a prop holds 1 to 64 ways"
+     "message": "A router without a prop holds 1 to 64 branches"
     }
    ]
   },
@@ -1150,7 +1150,7 @@
       "otherwise",
       "when"
      ],
-     "message": "The otherwise has no condition: it is taken when no way's holds"
+     "message": "The otherwise has no condition: it is taken when no branch's holds"
     }
    ]
   },
@@ -1173,7 +1173,7 @@
       "routes",
       0
      ],
-     "message": "A way is a mapping with its id and its steps"
+     "message": "A branch is a mapping with its id and its steps"
     }
    ]
   },
@@ -1200,7 +1200,7 @@
       0,
       "when"
      ],
-     "message": "A way needs its when: the condition under which a message takes it"
+     "message": "A branch needs its when: the condition under which a message takes it"
     }
    ]
   },
@@ -1227,7 +1227,7 @@
       0,
       "steps"
      ],
-     "message": "A way needs its steps: a list, which may be empty"
+     "message": "A branch needs its steps: a list, which may be empty"
     }
    ]
   },
@@ -1256,7 +1256,7 @@
       0,
       "retryable"
      ],
-     "message": "A way takes only id, name, when and steps, not retryable"
+     "message": "A branch takes only id, name, when and steps, not retryable"
     }
    ]
   },
@@ -1995,7 +1995,7 @@
       0,
       "routes"
      ],
-     "message": "A route without a prop holds 1 to 64 ways"
+     "message": "A router without a prop holds 1 to 64 branches"
     }
    ]
   },
@@ -2263,7 +2263,7 @@
       "routes",
       0
      ],
-     "message": "Calls and ways lie inside each other at most 8 deep, and this way goes deeper"
+     "message": "Calls and branches lie inside each other at most 8 deep, and this branch goes deeper"
     }
    ]
   },

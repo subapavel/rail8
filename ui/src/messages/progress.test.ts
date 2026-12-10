@@ -117,7 +117,7 @@ describe('stepWords', () => {
   it("names a router's row by the router and the way it took", () => {
     const router: StepLabel = { name: 'By currency', type: 'route' };
     expect(words(1, [router, { name: 'Domestic', way: 'when' }])).toBe('By currency › Domestic');
-    expect(words(1, [{ name: null, type: 'route' }, { name: null, way: 'otherwise' }])).toBe('Route › Otherwise');
+    expect(words(1, [{ name: null, type: 'route' }, { name: null, way: 'otherwise' }])).toBe('Router › Otherwise');
     expect(words(3, [{ name: null, type: 'process', process: 'enrich' }, router, { name: null, way: 'when', when: "cur = 'EUR'" }])).toBe(
       "By currency › cur = 'EUR' (in process enrich)",
     );

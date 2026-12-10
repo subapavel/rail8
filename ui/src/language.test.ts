@@ -36,6 +36,17 @@ const CHANGES = /^packages\.(note|commit\.note|commit\.reloaded|discard)\./;
 /** git's word for what a commit will take, in every language of the UI. */
 const INDEX = /\b(index|indexu|staged|unstaged)\b|индекс/iu;
 
+/** Texts about a router or its branches: its problems, its kind, its help, turning it into branches, its failures, a message's branches. */
+const ROUTER = /^(flows\.(view\.(way|ways|route)\.|ways\.|turn(\.|$)|kind\.route$|help\.(route\.|to\.byProp$)|view\.uncovered$|list\.way$)|failure\.route-|messages\.(unknownWay|untaken)$)/;
+
+/** The words for a way or a route, which a router's texts do not use, by language: they say branch and router. */
+const NOT_ROUTER: Record<string, RegExp> = {
+  en: /\b(ways?|way's|routes?)\b/iu,
+  cs: /(?<!\p{L})(cest|tras)/iu,
+  de: /(?<!\p{L})(Weg|Wege|Wegen|Wegs|Weges|Route|Routen)(?!\p{L})/u,
+  ru: /(?<!\p{L})пут[ьиеёя]|маршрут(?!изац)/iu,
+};
+
 /** The texts of the components' fields, in each language, from every component that ships with the platform. */
 function componentTexts(language: string): Record<string, string> {
   const components = join(import.meta.dirname, '../../platform/components');
@@ -127,6 +138,14 @@ describe('the files of translations', () => {
     const changes = Object.keys(own).filter((key) => CHANGES.test(key));
     expect(changes.length).toBeGreaterThan(0);
     for (const key of changes) expect(own[key], key).not.toMatch(INDEX);
+  });
+
+  test.each(LANGUAGES)('%s says branch and router in every text about a router', (language) => {
+    const own = textsOf(language);
+    const router = Object.keys(own).filter((key) => ROUTER.test(key));
+    expect(router.length).toBeGreaterThan(20);
+    // the names of a text's values, such as {ways}, are no words people read
+    for (const key of router) expect(own[key]!.replace(/\{\w+\}/gu, ''), key).not.toMatch(NOT_ROUTER[language]!);
   });
 });
 

@@ -155,9 +155,9 @@ class FlowDefinitionWaysTest {
         refused.put("processes.p.steps[0].routes[0].steps[0].process ('R › Domestic › p'): process 'p' calls itself",
                 refusal(flow(List.of(step("c00001", "process", "process", "p")), callsItself)));
         Map<String, Object> propRoute = step("r00002", "route", "prop", "p", "routes", List.of(Map.of("when", "/a", "set", "x", "steps", List.of())));
-        refused.put("steps[0].routes[0].steps[0].routes[0].steps ('R › Domestic › route'): a route with prop sets the prop", refusal(inDomestic(propRoute)));
+        refused.put("steps[0].routes[0].steps[0].routes[0].steps ('R › Domestic › route'): a router with prop sets the prop", refusal(inDomestic(propRoute)));
         Map<String, Object> wayOtherwise = step("r00002", "route", "prop", "p", "routes", List.of(Map.of("when", "/a", "set", "x")), "otherwise", Map.of("id", "w00002", "steps", List.of()));
-        refused.put("steps[0].routes[0].steps[0].otherwise ('R › Domestic › route'): a route with prop names the value", refusal(inDomestic(wayOtherwise)));
+        refused.put("steps[0].routes[0].steps[0].otherwise ('R › Domestic › route'): a router with prop names the value", refusal(inDomestic(wayOtherwise)));
         Map<String, Object> deep = new LinkedHashMap<>();
         for (int i = 1; i < FlowDefinition.MAX_NESTING; i++) deep.put("p" + i, Map.of("steps", List.of(step(String.format("c%05d", i + 1), "process", "process", "p" + (i + 1)))));
         deep.put("p" + FlowDefinition.MAX_NESTING, Map.of("steps", List.of(step("a00001", "xslt", "stylesheet", "x.xsl"))));
@@ -194,7 +194,7 @@ class FlowDefinitionWaysTest {
     void noStepMayFollowARouterWhoseEveryWayEndsTheMessage() {
         Map<String, Object> after = step("a00009", "xslt", "stylesheet", "x.xsl");
         assertTrue(refusal(List.of(router("r00001", "R", List.of(way("w00001", null, "/a", step("e00001", "end")), way("w00002", null, "/b", step("e00002", "end"))), null), after))
-                .startsWith("steps[1] ('xslt'): no message reaches this step: each way of the route before it ('R') ends the message"));
+                .startsWith("steps[1] ('xslt'): no message reaches this step: each branch of the router before it ('R') ends the message"));
         Map<String, Object> inner = router("r00002", "Inner", List.of(way("w00003", null, "/c", step("e00003", "end"))), way("w00004", null, null, step("e00004", "end")));
         assertTrue(refusal(List.of(router("r00001", "R", List.of(way("w00001", null, "/a", inner)), null), after)).startsWith("steps[1] ('xslt'): no message reaches this step"),
                 "a way that ends with a router that always ends ends too");

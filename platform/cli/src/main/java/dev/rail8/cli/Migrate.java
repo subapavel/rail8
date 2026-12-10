@@ -277,7 +277,7 @@ final class Migrate {
                         warnings.add("warning: " + caller + (callerKept ? ", which stays at schemaVersion 1, calls " : ", now at schemaVersion 2, calls ")
                                 + called + " through direct at " + a + ", and " + called + (callerKept ? " is now at schemaVersion 2" : " stays at schemaVersion 1")
                                 + ": rail8 test fails until both are at schemaVersion 2. Move " + (callerKept ? caller : called) + " by hand: make its send"
-                                + " that chooses the receiver by a prop a route with one way per receiver, each way with its own send.");
+                                + " that chooses the receiver by a prop a router with one branch per receiver, each branch with its own send.");
                     });
                 }
             }

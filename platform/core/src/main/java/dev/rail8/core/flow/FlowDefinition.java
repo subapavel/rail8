@@ -605,7 +605,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         for (int i = 0; i + 1 < entries.size(); i++) {
             if (alwaysEnds(entries.get(i))) {
                 Written next = entries.get(i + 1);
-                throw new IllegalArgumentException(next.path() + in(next.named()) + ": no message reaches this step: each way of the route before it ('"
+                throw new IllegalArgumentException(next.path() + in(next.named()) + ": no message reaches this step: each branch of the router before it ('"
                         + entries.get(i).label().text() + "') ends the message");
             }
         }
@@ -634,12 +634,12 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         if (m.get("routes") instanceof List<?> routes) {
             for (int i = 0; i < routes.size(); i++) {
                 if (routes.get(i) instanceof Map<?, ?> r && r.containsKey("steps")) {
-                    throw new IllegalArgumentException(at + ".routes[" + i + "].steps" + in(named) + ": a route with prop sets the prop; steps belong to a way of a route without prop");
+                    throw new IllegalArgumentException(at + ".routes[" + i + "].steps" + in(named) + ": a router with prop sets the prop; steps belong to a branch of a router without prop");
                 }
             }
         }
         if (m.get("otherwise") instanceof Map<?, ?>) {
-            throw new IllegalArgumentException(at + ".otherwise" + in(named) + ": a route with prop names the value its otherwise sets; a way belongs to a route without prop");
+            throw new IllegalArgumentException(at + ".otherwise" + in(named) + ": a router with prop names the value its otherwise sets; a branch belongs to a router without prop");
         }
     }
 
@@ -655,23 +655,23 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         String named = named(around, router);
         List<StepConfig.Label> chain = with(around, router);
         if (m.containsKey("retryable")) {
-            throw new IllegalArgumentException(at + ".retryable ('" + named + "'): a route without prop is never retried, since it decides the same each time;"
+            throw new IllegalArgumentException(at + ".retryable ('" + named + "'): a router without prop is never retried, since it decides the same each time;"
                     + " remove retryable");
         }
         if (m.get("language") != null && !(m.get("language") instanceof String language && !language.isEmpty())) {
-            throw new IllegalArgumentException(at + ".language" + in(named) + ": the language of a route's conditions is the name of an"
-                    + " expression language, in text; without it the route takes " + FlowBuilder.DEFAULT_LANGUAGE);
+            throw new IllegalArgumentException(at + ".language" + in(named) + ": the language of a router's conditions is the name of an"
+                    + " expression language, in text; without it the router takes " + FlowBuilder.DEFAULT_LANGUAGE);
         }
         if (!(m.get("routes") instanceof List<?> routes) || routes.isEmpty() || routes.size() > MAX_WAYS) {
-            throw new IllegalArgumentException(at + ".routes ('" + named + "'): a route without 'prop' holds 1 to " + MAX_WAYS
-                    + " ways in its routes, each with its when and its steps");
+            throw new IllegalArgumentException(at + ".routes ('" + named + "'): a router without 'prop' holds 1 to " + MAX_WAYS
+                    + " branches in its routes, each with its when and its steps");
         }
         List<WrittenWay> ways = new ArrayList<>(routes.size() + 1);
         for (int i = 0; i < routes.size(); i++) ways.add(way(routes.get(i), at + ".routes[" + i + "]", true, chain, processes, ids));
         Object otherwise = m.get("otherwise");
         if (otherwise != null) {
             if (!(otherwise instanceof Map<?, ?>)) {
-                throw new IllegalArgumentException(at + ".otherwise ('" + named + "'): a route without prop takes a way as its otherwise, with its id and its steps");
+                throw new IllegalArgumentException(at + ".otherwise ('" + named + "'): a router without prop takes a branch as its otherwise, with its id and its steps");
             }
             ways.add(way(otherwise, at + ".otherwise", false, chain, processes, ids));
         }
@@ -685,15 +685,15 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
      */
     private static WrittenWay way(Object node, String at, boolean conditioned, List<StepConfig.Label> router, Set<String> processes, Map<String, String> ids) {
         String of = named(router.subList(0, router.size() - 1), router.getLast());
-        if (!(node instanceof Map<?, ?> w)) throw new IllegalArgumentException(at + " ('" + of + "') must be a way: an object with its id and its steps");
+        if (!(node instanceof Map<?, ?> w)) throw new IllegalArgumentException(at + " ('" + of + "') must be a branch: an object with its id and its steps");
         for (Object k : w.keySet()) {
             String key = String.valueOf(k);
-            if ("set".equals(key)) throw new IllegalArgumentException(at + ".set ('" + of + "'): a way holds steps; set belongs to a route with prop");
+            if ("set".equals(key)) throw new IllegalArgumentException(at + ".set ('" + of + "'): a branch holds steps; set belongs to a router with prop");
             if (!conditioned && WHEN.equals(key)) {
-                throw new IllegalArgumentException(at + ".when ('" + of + "'): the otherwise has no condition; it is taken when no way's condition holds");
+                throw new IllegalArgumentException(at + ".when ('" + of + "'): the otherwise has no condition; it is taken when no branch's condition holds");
             }
             if (!(conditioned ? WAY : OTHERWISE_WAY).contains(key)) {
-                throw new IllegalArgumentException(at + "." + key + " ('" + of + "'): a way takes only " + (conditioned ? "id, name, when" : "id, name") + " and steps");
+                throw new IllegalArgumentException(at + "." + key + " ('" + of + "'): a branch takes only " + (conditioned ? "id, name, when" : "id, name") + " and steps");
             }
         }
         Optional<String> when = conditioned ? Optional.of(string(w, at + ".when" + in(of), WHEN)) : Optional.empty();
@@ -765,8 +765,8 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
             if (w.ways() != null) {
                 for (WrittenWay way : w.ways()) {
                     if (depth == MAX_NESTING) {
-                        throw new IllegalArgumentException(way.path() + " ('" + way.named() + "'): calls and ways lie inside each other at most "
-                                + MAX_NESTING + " deep, and this way goes deeper");
+                        throw new IllegalArgumentException(way.path() + " ('" + way.named() + "'): calls and branches lie inside each other at most "
+                                + MAX_NESTING + " deep, and this branch goes deeper");
                     }
                     most = Math.max(most, 1 + nesting(way.steps(), processes, calling, depth + 1, heights));
                 }

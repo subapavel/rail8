@@ -155,7 +155,7 @@ class MigrateCommandTest {
         assertEquals(2, yaml(pkg.resolve("flows/archive.yaml")).get("schemaVersion"), "archive moves");
         assertEquals(List.of("warning: flows/order.yaml, now at schemaVersion 2, calls flows/check.yaml through direct at /check, and flows/check.yaml"
                         + " stays at schemaVersion 1: rail8 test fails until both are at schemaVersion 2. Move flows/check.yaml by hand: make its send"
-                        + " that chooses the receiver by a prop a route with one way per receiver, each way with its own send."),
+                        + " that chooses the receiver by a prop a router with one branch per receiver, each branch with its own send."),
                 ran.out().lines().filter(l -> l.startsWith("warning: ")).toList(), "one line for the pair, none for archive, which moved: " + ran);
         Ran tested = run("test", pkg.toString());
         assertEquals(1, tested.exit(), "what the warning says: " + tested);
@@ -222,10 +222,10 @@ class MigrateCommandTest {
         assertEquals(List.of(
                         "warning: flows/order.yaml, which stays at schemaVersion 1, calls flows/check.yaml through direct at /check, and flows/check.yaml"
                                 + " is now at schemaVersion 2: rail8 test fails until both are at schemaVersion 2. Move flows/order.yaml by hand: make its send"
-                                + " that chooses the receiver by a prop a route with one way per receiver, each way with its own send.",
+                                + " that chooses the receiver by a prop a router with one branch per receiver, each branch with its own send.",
                         "warning: flows/order.yaml, which stays at schemaVersion 1, calls flows/archive.yaml through direct at /archive, and flows/archive.yaml"
                                 + " is now at schemaVersion 2: rail8 test fails until both are at schemaVersion 2. Move flows/order.yaml by hand: make its send"
-                                + " that chooses the receiver by a prop a route with one way per receiver, each way with its own send."),
+                                + " that chooses the receiver by a prop a router with one branch per receiver, each branch with its own send."),
                 ran.out().lines().filter(l -> l.startsWith("warning: ")).toList(), "one line for each flow order calls, by a prop or not: " + ran);
         Ran tested = run("test", pkg.toString());
         assertEquals(1, tested.exit(), "what the warning says: " + tested);

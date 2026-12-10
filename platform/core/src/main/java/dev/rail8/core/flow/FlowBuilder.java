@@ -162,7 +162,7 @@ public final class FlowBuilder {
      * and {@value FlowDefinition#OTHERWISE} name a router's ways in the labels, and {@value FlowDefinition#END} is the
      * platform's step that ends a message where it stands.
      */
-    public static final Map<String, String> KEPT = Map.of(FlowDefinition.WHEN, "names a router's ways", FlowDefinition.OTHERWISE, "names a router's ways",
+    public static final Map<String, String> KEPT = Map.of(FlowDefinition.WHEN, "names a router's branches", FlowDefinition.OTHERWISE, "names a router's branches",
             FlowDefinition.END, "is the platform's: it ends a message where it stands");
 
     /** The fence of an unfenced run: always open. */
@@ -490,7 +490,7 @@ public final class FlowBuilder {
         if (setters.size() > 1) throw new IllegalArgumentException(refused + " but " + setters.size() + " extractKey steps set it, " + setters + ": one step sets the key");
         StepConfig source = setters.get(0);
         if (!flow.ways().isEmpty() && new Ways(flow).insideWay(source.index())) {
-            throw new IllegalArgumentException(refused + ": " + source + " stands inside a router's way, which not every message takes, but the key is read from every message as it arrived");
+            throw new IllegalArgumentException(refused + ": " + source + " stands inside a router's branch, which not every message takes, but the key is read from every message as it arrived");
         }
         for (StepConfig before : flow.steps().subList(0, source.index() - 1)) {
             if ("split".equals(before.type()) || "to".equals(before.type())) {
@@ -693,7 +693,7 @@ public final class FlowBuilder {
                 conditions.add(predicate(step, way.when().get(), resources));
             } catch (IllegalArgumentException refused) {
                 String chain = way.labels().stream().map(StepConfig.Label::text).collect(Collectors.joining(" › "));
-                throw new IllegalArgumentException("way '" + chain + "' of " + step + ": its condition '" + way.when().get()
+                throw new IllegalArgumentException("branch '" + chain + "' of " + step + ": its condition '" + way.when().get()
                         + "' is refused: " + refused.getMessage(), refused);
             }
         }
@@ -802,7 +802,7 @@ public final class FlowBuilder {
         Map<String, Send> sends = new LinkedHashMap<>();
         choices.forEach((choice, endpoint) -> sends.put(String.valueOf(choice), send(step, flow, String.valueOf(endpoint), opened, fence, secrets)));
         return Stage.of(e -> {
-            String choice = e.get(prop).orElseThrow(() -> Unrouted.of(step, "route-prop-unset", "prop {prop} is not set; a route step before it decides",
+            String choice = e.get(prop).orElseThrow(() -> Unrouted.of(step, "route-prop-unset", "prop {prop} is not set; a router before it decides",
                     "prop", prop.name()));
             Send send = sends.get(choice);
             if (send == null) {

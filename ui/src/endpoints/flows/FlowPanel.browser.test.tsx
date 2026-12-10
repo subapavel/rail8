@@ -300,7 +300,7 @@ describe("a step's properties", () => {
   });
 
   test("put a table row's actions beside it as icons with their names", async () => {
-    stepPanel(v1('  - type: route\n    id: a00009\n    prop: PARTNER\n    routes:\n      - { when: "a", set: x }\n      - { when: "b", set: y }\n'), 'Route');
+    stepPanel(v1('  - type: route\n    id: a00009\n    prop: PARTNER\n    routes:\n      - { when: "a", set: x }\n      - { when: "b", set: y }\n'), 'Router');
     const rows = page.getByRole('table', { name: 'Rules' }).getByRole('row');
     await expect.element(rows.nth(1).getByRole('button', { name: 'Move down', exact: true })).toHaveTextContent('Move down');
     await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).toHaveTextContent('Remove');
@@ -308,7 +308,7 @@ describe("a step's properties", () => {
   });
 
   test('offer Remove on the only row of a table too, disabled, and say why', async () => {
-    stepPanel(v1('  - type: route\n    id: a00009\n    prop: PARTNER\n    routes:\n      - { when: "a", set: x }\n    otherwise: y\n'), 'Route');
+    stepPanel(v1('  - type: route\n    id: a00009\n    prop: PARTNER\n    routes:\n      - { when: "a", set: x }\n    otherwise: y\n'), 'Router');
     const remove = page.getByRole('table', { name: 'Rules' }).getByRole('row').nth(1).getByRole('button', { name: 'Remove', exact: true });
     await expect.element(remove).toBeDisabled();
     await userEvent.hover(remove.element().parentElement!);

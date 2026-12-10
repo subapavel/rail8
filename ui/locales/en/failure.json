@@ -17,7 +17,7 @@
   "failure.failure-text": "The step's own failure: {text}",
   "failure.retries-exhausted": "The message was handed out {attempts} times, more than the {bound} its retries and its first run allow, so it was parked without another run.",
   "failure.route-no-endpoint": "Step {step} (step {index}) has no endpoint for {prop} = {value}.",
-  "failure.route-prop-unset": "Step {step} (step {index}): the prop {prop} is not set. A route step before it decides it.",
+  "failure.route-prop-unset": "Step {step} (step {index}): the prop {prop} is not set. A router before it decides it.",
   "failure.send-abandoned": "The send of message {message} to {to} was abandoned: it was still open when the node's fence closed. Its work item is left to whoever runs it next.",
   "failure.send-deadline-passed": "Message {message} was not sent to {to}: its deadline passed.",
   "failure.send-failed-fenced": "The send of message {message} to {to} failed while the node's fence was closed. Its work item is left to whoever runs it next.",
