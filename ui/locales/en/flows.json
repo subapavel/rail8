@@ -193,7 +193,7 @@
   "flows.field.xslt.stylesheet": "Stylesheet",
   "flows.find": "Find step",
   "flows.help.extractKey.key": "The business key the message is found by.",
-  "flows.help.extractKey.xpath": "The expression whose value is the key.",
+  "flows.help.extractKey.xpath": "The expression whose value is the key, at most 256 characters. With a longer value, the message fails here.",
   "flows.help.filter.when": "The condition a message goes on under; any other ends here.",
   "flows.help.flow.deliveryMode": "How a message is delivered: answered at once, saved first, or taken once.",
   "flows.help.flow.deliveryTimeout": "The time each run of a message has, such as 30s.",

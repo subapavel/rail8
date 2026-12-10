@@ -128,6 +128,29 @@ class InvoiceSyncRecordingIT {
     }
 
     @Test
+    void anInvoiceIdOver256CharactersFailsThatMessageAtExtractKeyAndTheOthersAreStillRecorded() {
+        dev.rail8.api.Pipeline p = pipeline(flowDoc);
+        Envelope tooLong = rt.ingress("invoice-sync", Headers.empty(), Buffer.buffer(invoice.toString().replace("<Id>4711</Id>", "<Id>" + "9".repeat(257) + "</Id>")));
+        Envelope fine = rt.ingress("invoice-sync", Headers.empty(), invoice);
+        java.util.concurrent.atomic.AtomicReference<Object> refused = new java.util.concurrent.atomic.AtomicReference<>();
+        Thread t = Thread.ofVirtual().start(() -> { try { refused.set(p.apply(tooLong)); } catch (Throwable x) { refused.set(x); } });
+        while (t.isAlive()) { if (rt.timer().pending() > 0) rt.clock().advance(rt.timer().nextDelay()); Thread.onSpinWait(); Thread.yield(); }
+        assertTrue(refused.get() instanceof dev.rail8.api.Fault f && f.kind() == dev.rail8.api.Fault.Kind.INVALID, "refused as the message's own fault: " + refused.get());
+        p.apply(fine);
+        store.flush().await();
+        List<Snapshot> failed = store.timeline(tooLong.id()).await();
+        assertEquals(List.of("", "a00001", "a00002"), failed.stream().map(Snapshot::stepPath).toList(), "the message ends at extractKey");
+        Snapshot atKey = failed.get(2);
+        assertEquals(Snapshot.Outcome.FAILED, atKey.outcome());
+        assertEquals("key-long", atKey.phrase().get("code"));
+        assertEquals(Map.of(), atKey.keys().asMap(), "the row keeps the keys the message had before the step: none");
+        assertEquals(6, store.timeline(fine.id()).await().size(), "the next invoice ran every step");
+        assertEquals(List.of(fine.id()), store.findByKey("invoiceId", "4711", Optional.empty(), Page.MAX_LIMIT).await().items().stream().map(MessageStore.Found::id).toList(),
+                "and is found by its key");
+        assertEquals(0, store.failed(), "no write of the store failed");
+    }
+
+    @Test
     void everyDeployedStepHasCpuUnknown() throws InterruptedException {
         Envelope in = rt.ingress("invoice-sync", Headers.empty().with(Envelope.H_CONTENT_TYPE, "application/xml"), invoice);
         dev.rail8.api.Pipeline p = pipeline(flowDoc);

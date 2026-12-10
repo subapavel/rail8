@@ -748,7 +748,10 @@ public final class FlowBuilder {
         return SetProp.computed(prop, expression, values, step.string("default"));
     }
 
-    /** {@code extractKey}: {@code key} from the value of {@code xpath}; a message without the value keeps no key and goes on. */
+    /**
+     * {@code extractKey}: {@code key} from the value of {@code xpath}; a message without the value keeps no key and goes on,
+     * and one whose value is over 256 code points fails here with {@code key-long}.
+     */
     private Stage extractKey(StepConfig step, StepResources resources) {
         String key = step.requireString("key");
         Function<Envelope, Optional<String>> value = language(step).value(step.requireString("xpath"), resources);

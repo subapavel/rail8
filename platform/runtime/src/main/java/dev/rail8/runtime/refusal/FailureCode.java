@@ -62,6 +62,8 @@ public enum FailureCode {
     SETPROP_MANY("setprop-many"),
     /** A {@code setProp} step's value for its {@code prop} is {@code length} characters long, over 256. */
     SETPROP_LONG("setprop-long"),
+    /** A step would set a {@code key} to a value {@code length} characters long, over 256. */
+    KEY_LONG("key-long"),
     /** A {@code to} {@code step} routes by a {@code prop} that is not set. */
     ROUTE_PROP_UNSET("route-prop-unset"),
     /** A {@code to} {@code step}'s {@code prop} has a {@code value} none of its {@code endpoints} takes. */

@@ -1,5 +1,6 @@
 package dev.rail8.api.text;
 
+import dev.rail8.api.PlatformPhraseFromApi;
 import dev.rail8.api.settings.PlatformPhraseFromSettings;
 import org.junit.jupiter.api.Test;
 
@@ -16,6 +17,11 @@ class PhraseNamespaceTest {
     @Test
     void theSettingsPackageMakesCheckPhrases() {
         assertEquals("check", PlatformPhraseFromSettings.make().namespace());
+    }
+
+    @Test
+    void theApisOwnPackageMakesPlatformPhrases() {
+        assertEquals("platform", PlatformPhraseFromApi.make().namespace());
     }
 
     @Test

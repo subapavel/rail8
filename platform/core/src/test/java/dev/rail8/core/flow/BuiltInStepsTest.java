@@ -2,6 +2,7 @@ package dev.rail8.core.flow;
 
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Expressions;
+import dev.rail8.api.Fault;
 import dev.rail8.api.Headers;
 import dev.rail8.api.Key;
 import dev.rail8.api.Pipeline;
@@ -89,6 +90,16 @@ class BuiltInStepsTest {
     void extractKeyWithoutAValueKeepsNoKey() {
         Pipeline p = build(Map.of("type", "extractKey", "id", "a00004", "name", "k", "language", "header", "key", "orderNo", "xpath", "order"));
         assertEquals(Optional.empty(), p.apply(invoice("CZK")).key("orderNo"));
+    }
+
+    @Test
+    void extractKeyWithAValueOver256CharactersFailsTheMessageAndTheNextOneGoesOn() {
+        Pipeline p = build(Map.of("type", "extractKey", "id", "a00004", "name", "k", "language", "header", "key", "orderNo", "xpath", "order"));
+        RuntimeException tooLong = assertThrows(RuntimeException.class, () -> p.apply(rt.ingress("f", Headers.empty().with("order", "x".repeat(257)), Buffer.buffer("<x/>"))));
+        assertEquals("orderNo would be 257 characters long; a key's value is at most 256", assertSaid(tooLong, "key-long").english());
+        assertEquals(Fault.Kind.INVALID, assertInstanceOf(Fault.class, tooLong).kind());
+        assertEquals(Optional.of("x".repeat(256)), p.apply(rt.ingress("f", Headers.empty().with("order", "x".repeat(256)), Buffer.buffer("<x/>"))).key("orderNo"),
+                "the next message, at the limit, keeps its key");
     }
 
     @Test
