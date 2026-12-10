@@ -165,7 +165,7 @@ describe('view of awkward files', () => {
       { path: ['steps', 1, 'schema'], message: 'the key schema is used twice in one mapping' },
     ]);
     expect(problems('processes.yaml')).toEqual([
-      { path: ['steps', 2, 'endpoints'], message: 'the route route sets PARTNER to euro, which no entry of endpoints covers' },
+      { path: ['steps', 2, 'endpoints'], message: 'the router route sets PARTNER to euro, which no entry of endpoints covers' },
     ]);
   });
 
@@ -667,7 +667,7 @@ describe('a route with ways', () => {
   it('draws a route with a prop as before: one node with its rules, and no list of steps inside it', () => {
     const drawn = view(`${head}steps:\n  - type: route\n    id: r00001\n    prop: P\n    routes:\n      - { when: /a, set: x, steps: [{ type: to, id: a00001, endpoint: partner-domestic }] }\n    otherwise: y\n`, demo, en);
     expect(drawn.nodes.filter((n) => n.kind === 'step').map((n) => [n.id, n.detail, n.rows])).toEqual([['/steps/0', 'sets P', ['/a → x', 'otherwise → y']]]);
-    expect(drawn.problems.map((p) => p.message)).toEqual(['A route with a prop sets it and runs no steps']);
+    expect(drawn.problems.map((p) => p.message)).toEqual(['A router with a prop sets it and runs no steps']);
   });
 });
 
@@ -838,12 +838,12 @@ describe('names, never paths', () => {
     expect(place(['from'])).toBe('Flow, Sender');
     expect(place(['steps'])).toBe('Flow, Steps');
     expect(place(['steps', 0])).toBe('Step enrich');
-    expect(place(['steps', 1, 'name'])).toBe('Step Route, Name');
-    expect(place(['steps', 1, 'routes', 0, 'when'])).toBe('Step Route, Rules');
+    expect(place(['steps', 1, 'name'])).toBe('Step Router, Name');
+    expect(place(['steps', 1, 'routes', 0, 'when'])).toBe('Step Router, Rules');
     expect(place(['processes', 'enrich', 'steps', 0, 'endpoints', 'a'])).toBe('Step partner, Endpoints by value');
     expect(place(['processes', 'enrich', 'steps'])).toBe('Process enrich');
     expect(place(['processes', 'gone'])).toBe('Process gone');
-    expect(place(['steps', 1, 'recording'])).toBe('Step Route, Recording');
+    expect(place(['steps', 1, 'recording'])).toBe('Step Router, Recording');
     expect(place(['delivery', 'colour'])).toBe('Flow, Delivery');
     expect(place(['colour', 'red'])).toBe('Flow, colour.red');
     // a field is named by its label when it has one, as the form names it

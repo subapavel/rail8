@@ -878,10 +878,10 @@ class PluginsTest {
     @Test
     void aStepTypeThePlatformKeepsRefusesTheConfigurationNamingTheModuleOrPlugin() throws IOException {
         jar("way.jar", PluginFixtures.WayStepType.class);
-        assertRefused("plugin way-step: the step type when names a router's ways", this::load);
+        assertRefused("plugin way-step: the step type when names a router's branches", this::load);
         Files.delete(dir.resolve("way.jar"));
         jar("otherwise.jar", PluginFixtures.OtherwiseStepType.class);
-        assertRefused("plugin otherwise-step: the step type otherwise names a router's ways", this::load);
+        assertRefused("plugin otherwise-step: the step type otherwise names a router's branches", this::load);
         Files.delete(dir.resolve("otherwise.jar"));
         jar("end.jar", PluginFixtures.EndStepType.class);
         assertRefused("plugin end-step: the step type end is the platform's: it ends a message where it stands", this::load);

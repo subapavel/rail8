@@ -354,7 +354,7 @@ class FlowBuilderWaysTest {
         assertTrue(refused.getMessage().contains("nonsense"), refused.getMessage());
         String unnamed = assertThrows(IllegalArgumentException.class, () -> builder().build(flow("sync",
                 List.of(router("r00001", "By currency", List.of(way("w00001", null, "nonsense")), null))), NO_FILES)).getMessage();
-        assertTrue(unnamed.startsWith("way 'By currency › nonsense' of step 'By currency' (step 1, route)"), unnamed);
+        assertTrue(unnamed.startsWith("branch 'By currency › nonsense' of step 'By currency' (step 1, route)"), unnamed);
     }
 
     @Test
@@ -374,7 +374,7 @@ class FlowBuilderWaysTest {
         String inWay = assertThrows(IllegalArgumentException.class, () -> builder().delivery(flow("at-least-once",
                 List.of(router("r00001", "R", List.of(way("w00001", "A", "cur=CZK", step("k00001", "extractKey", "language", "w", "key", "k", "xpath", "cur"))), null)), null, ordered),
                 NO_FILES)).getMessage();
-        assertTrue(inWay.contains("R › A › extractKey") && inWay.contains("inside a router's way"), inWay);
+        assertTrue(inWay.contains("R › A › extractKey") && inWay.contains("inside a router's branch"), inWay);
         String after = assertThrows(IllegalArgumentException.class, () -> builder().delivery(flow("at-least-once",
                 List.of(router("r00001", "R", List.of(way("w00001", "A", "cur=CZK"), way("w00002", "B", "cur=EUR", step("t00001", "to", "endpoint", "partner"))), null),
                         step("k00001", "extractKey", "language", "w", "key", "k", "xpath", "cur")), null, ordered), NO_FILES)).getMessage();

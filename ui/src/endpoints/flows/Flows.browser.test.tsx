@@ -260,7 +260,7 @@ describe('Flows', () => {
   test("draws the flow's steps and opens its properties below the canvas", async () => {
     await open();
     await expect.element(button('Edit')).toBeVisible();
-    for (const label of ['http-in', 'validate', 'Route', 'partner', 'partner-domestic', 'partner-foreign', 'hand-over', 'Order intake', 'end']) {
+    for (const label of ['http-in', 'validate', 'Router', 'partner', 'partner-domestic', 'partner-foreign', 'hand-over', 'Order intake', 'end']) {
       await expect.element(nodeOf(label)).toBeVisible();
     }
     await expect.element(text("domestic · when /Invoice/Currency = 'CZK'")).toBeVisible();
@@ -318,7 +318,7 @@ describe('Flows', () => {
     const endpoints = page.getByRole('table', { name: 'Endpoints by value' });
     await expect.element(endpoints.getByText('partner-foreign')).toBeVisible();
     await expect.element(endpoints.getByRole('columnheader', { name: 'Endpoint', exact: true })).toBeVisible();
-    await nodeOf('Route').click();
+    await nodeOf('Router').click();
     const rules = page.getByRole('table', { name: 'Rules' });
     await expect.element(rules.getByText("/Invoice/Currency = 'CZK'")).toBeVisible();
     await expect.element(rules.getByRole('columnheader', { name: 'Condition', exact: true })).toBeVisible();
@@ -421,8 +421,8 @@ describe('Flows', () => {
     await open();
     const tools = page.getByRole('toolbar', { name: 'Flow editing' });
     const find = tools.getByRole('combobox', { name: 'Find step' });
-    await find.fill('Route');
-    await expect.element(page.getByRole('option', { name: 'Route', exact: true })).toBeInTheDocument();
+    await find.fill('Router');
+    await expect.element(page.getByRole('option', { name: 'Router', exact: true })).toBeInTheDocument();
     await userEvent.keyboard('{Enter}');
     const properties = page.getByRole('region', { name: 'Flow properties' });
     await expect.element(properties.getByRole('table', { name: 'Rules' })).toBeVisible();
@@ -441,9 +441,9 @@ describe('Flows', () => {
     await button('Restore split view').click();
     await expect.element(properties.getByRole('table', { name: 'Rules' })).toBeVisible();
     await button('Collapse flow').click();
-    await find.fill('Route');
+    await find.fill('Router');
     await userEvent.keyboard('{Enter}');
-    await expect.element(canvas().getByRole('button', { name: 'Inspect Route' })).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(canvas().getByRole('button', { name: 'Inspect Router' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   test("shows a module's step undescribed when the node does not answer", async () => {
@@ -574,7 +574,7 @@ describe('Editing a flow', () => {
     const flows = fakeFlows(undefined, { steps: vi.fn(async () => ({ missing: 'the server does not answer' })) });
     await open(flows);
     await button('Edit').click();
-    await nodeOf('Route').click();
+    await nodeOf('Router').click();
     await button('Move up').click();
     await nodeOf('validate').click();
     await page.getByRole('textbox', { name: 'Settings', exact: true }).fill('{ not json');
@@ -589,7 +589,7 @@ describe('Editing a flow', () => {
   test('a field holding what cannot become a value blocks Save until its form is gone', async () => {
     await open(fakeFlows(undefined, { steps: vi.fn(async () => ({ missing: 'the server does not answer' })) }));
     await button('Edit').click();
-    await nodeOf('Route').click();
+    await nodeOf('Router').click();
     await button('Move up').click();
     await nodeOf('validate').click();
     await page.getByRole('textbox', { name: 'Settings', exact: true }).fill('{ not json');
@@ -622,7 +622,7 @@ describe('Editing a flow', () => {
     await expect.element(page.getByRole('heading', { name: 'validate', level: 2 })).toBeVisible();
     await userEvent.keyboard('{Control>}z{/Control}');
     // the selection keeps its place, which holds the route again
-    await expect.element(page.getByRole('heading', { name: 'Route', level: 2 })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Router', level: 2 })).toBeVisible();
     await nodeOf('validate').click();
     await expect.element(button('Move up')).toBeDisabled();
     await page.getByRole('tab', { name: 'General', exact: true }).click();
@@ -640,7 +640,7 @@ describe('Editing a flow', () => {
     await open();
     await button('Edit').click();
     await nodeOf('validate').click();
-    await button('Actions before Route').click();
+    await button('Actions before Router').click();
     await userEvent.keyboard('{ArrowDown}');
     await expect.element(page.getByRole('menuitem', { name: 'Insert step here' })).toBeVisible();
     await userEvent.keyboard('{ArrowDown}{Escape}');
@@ -1252,7 +1252,7 @@ describe('Turning a route into branches', () => {
     const flows = fakeFlows();
     await open(flows);
     await button('Edit').click();
-    await nodeOf('Route').click();
+    await nodeOf('Router').click();
     await button('Turn into branches').click();
     await expect.element(page.getByRole('table', { name: 'Branches' })).toBeVisible();
     await expect.element(nodeOf('partner')).not.toBeInTheDocument();
@@ -1284,7 +1284,7 @@ describe('Turning a route into branches', () => {
     const between = invoice.replace('  - type: to\n    id: a00003\n', '  - type: filter\n    id: a00009\n    when: "true()"\n  - type: to\n    id: a00003\n');
     await open(fakeFlows({ 'demo/flows/invoice.yaml': between }));
     await button('Edit').click();
-    await nodeOf('Route').click();
+    await nodeOf('Router').click();
     await expect.element(button('Turn into branches')).toBeDisabled();
     await button('Turn into branches').hover();
     await expect.element(page.getByRole('tooltip').filter({ hasText: "This needs the step right after this route to be the send whose receiver the route's rules choose, and here it is not" })).toBeVisible();
@@ -1340,7 +1340,7 @@ describe('Editing the rest of a flow', () => {
     const flows = fakeFlows();
     await open(flows);
     await button('Edit').click();
-    await nodeOf('Route').click();
+    await nodeOf('Router').click();
     const rows = page.getByRole('table', { name: 'Rules' }).getByRole('row');
     // the only row is neither moved nor removed: its Remove is disabled
     await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).toBeDisabled();
@@ -1623,12 +1623,12 @@ steps:
       await page.getByRole('menu', { name }).getByRole('menuitem', { name: action }).click();
     };
     await expect.element(simulate).toBeDisabled();
-    await mark('Route', 'Set simulation start here');
+    await mark('Router', 'Set simulation start here');
     await mark('validate', 'Set simulation end here');
     await expect.element(simulate).toBeDisabled();
     await mark('validate', 'Set simulation start here');
     await expect.element(simulate).toBeDisabled();
-    await mark('Route', 'Set simulation end here');
+    await mark('Router', 'Set simulation end here');
     await simulate.click();
     const preview = page.getByRole('dialog', { name: 'Simulation preview' });
     await expect.element(preview).toBeVisible();
@@ -1649,7 +1649,7 @@ steps:
     await simulate.click();
     await expect.element(body).toHaveValue('Sample invoice');
     await userEvent.keyboard('{Escape}');
-    await mark('Route', 'Clear simulation end');
+    await mark('Router', 'Clear simulation end');
     await expect.element(simulate).toBeDisabled();
   });
 });

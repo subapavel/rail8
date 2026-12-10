@@ -202,7 +202,7 @@ describe('the repair of ids when a file is opened', () => {
 describe('where a new step goes', () => {
   it('is said by the name of the step before it, or as the first step of the flow or of its process, never by its path', () => {
     expect(insertPlace(drawn, ['steps', 0], en)).toBe('First step of the flow');
-    expect(insertPlace(drawn, ['steps', 2], en)).toBe('After the step Route');
+    expect(insertPlace(drawn, ['steps', 2], en)).toBe('After the step Router');
     expect(insertPlace(drawn, ['steps', 5], en)).toBe('After the step hand-over');
     expect(insertPlace(drawn, ['processes', 'lines', 'steps', 0], en)).toBe('First step of the process lines');
     expect(insertPlace(drawn, ['processes', 'lines', 'steps', 1], en)).toBe('After the step Split');
@@ -278,7 +278,7 @@ describe('the ways of a router, edited', () => {
     const added = edit(text, ...ops);
     expect(added.endsWith('  - type: route\n    id: naaaaa\n    routes:\n      - id: naaaab\n        when: ""\n        steps: []\n    otherwise:\n      id: naaaac\n      steps: []\n')).toBe(true);
     const drawn = view(added, context, en);
-    expect(drawn.problems.filter((p) => p.path[1] === 2).map((p) => [p.path, p.message])).toEqual([[['steps', 2, 'routes', 0, 'when'], 'A way needs its when: the condition under which a message takes it']]);
+    expect(drawn.problems.filter((p) => p.path[1] === 2).map((p) => [p.path, p.message])).toEqual([[['steps', 2, 'routes', 0, 'when'], 'A branch needs its when: the condition under which a message takes it']]);
     expect(drawn.nodes.find((n) => n.id === '/steps/2')?.locked).toBeUndefined();
   });
 
@@ -357,7 +357,7 @@ describe('the ways of a router, edited', () => {
     expect(stepListsOf(routed).map((l) => listName(routed, l, en))).toEqual([
       'the flow’s steps',
       'branch Domestic of By currency',
-      'branch /c of Route',
+      'branch /c of Router',
       'branch /b of By currency',
       'branch Otherwise of By currency',
     ]);

@@ -573,7 +573,7 @@ ${after}`);
   // each picture by its name, and a step whose tile shows once it is drawn
   for (const [title, text, step] of [['By currency', BY_CURRENCY, 'By currency'], ['By region', BY_REGION, 'By region'],
     ['By size', BY_PARTNER, 'By size'], ['a send in every way', everyWay, 'By kind'], ['two sends', twoSends, 'first'],
-    ['a straight line', straight, 'first'], ['a router added last', lastRouter, 'Route'], ['a router added in the middle', midRouter, 'Route'],
+    ['a straight line', straight, 'first'], ['a router added last', lastRouter, 'Router'], ['a router added in the middle', midRouter, 'Router'],
     ['a step added to an empty branch', stepInBranch, 'log'], ['a branch added', added, 'By kind'], ['a branch copied', copied, 'By kind'],
     ['a branch moved', moved, 'By kind'], ['branches removed', removed, 'By kind'], ['a step moved into a branch', intoBranch, 'after'],
     ['a route turned into branches', turnedMiddle, 'after'], ['a route last in its list turned into branches', turnedLast, 'By kind']] as const) {
