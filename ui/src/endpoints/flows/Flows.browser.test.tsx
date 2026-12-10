@@ -1287,7 +1287,7 @@ describe('Turning a route into branches', () => {
     await nodeOf('Router').click();
     await expect.element(button('Turn into branches')).toBeDisabled();
     await button('Turn into branches').hover();
-    await expect.element(page.getByRole('tooltip').filter({ hasText: "This needs the step right after this route to be the send whose receiver the route's rules choose, and here it is not" })).toBeVisible();
+    await expect.element(page.getByRole('tooltip').filter({ hasText: "This needs the step right after this router to be the send whose receiver the router's rules choose, and here it is not" })).toBeVisible();
     // no other step offers it
     await nodeOf('validate').click();
     await expect.element(button('Turn into branches')).not.toBeInTheDocument();
