@@ -1,6 +1,6 @@
 import { ProCard } from '@ant-design/pro-components';
 import { Alert, Badge, Button, Descriptions, Empty, Flex, Statistic, Table, theme, Typography, type TableColumnsType } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type HTMLAttributes } from 'react';
 import { auditAction, auditActor, AuditHow } from '../audit';
 import { instant, msg, preciseInstant, say, useText, type Message, type Texts } from '../language';
 import { ActionIcon, StateTag } from '../rows';
@@ -18,6 +18,11 @@ export interface MessageViewProps {
   api: AdminApi;
   /** The message's id. */
   id: string;
+  /**
+   * When given, the message is drawn as a pane beside the list of messages instead of as a page: its header is a card
+   * whose actions end with Open in its tab, which calls this.
+   */
+  onOpen?: () => void;
 }
 
 type Load = { kind: 'loading' } | { kind: 'missing' } | { kind: 'failed'; message: string } | { kind: 'loaded'; timeline: Timeline };
@@ -61,12 +66,14 @@ const payloadKey = (step: StepRecord) => `${step.attempt}:${step.step}`;
  * step's row opens it there too. The Audit card lists who retried the message, cancelled it or viewed its payloads, and
  * how they proved who they are. Refresh reads the steps and the audit again.
  */
-export function MessageView({ api, id }: MessageViewProps) {
+export function MessageView({ api, id, onOpen }: MessageViewProps) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [reads, setReads] = useState(0);
   const [restart, setRestart] = useState<Restart>({ kind: 'idle' });
   // the rows open in the Payloads card
   const [opened, setOpened] = useState<readonly string[]>([]);
+  // the cards of the loaded message, where the row of a payload is found; another view of the same message may be open
+  const cards = useRef<HTMLDivElement>(null);
   const { token } = theme.useToken();
   const texts = useText();
   const { t, rich } = texts;
@@ -104,7 +111,7 @@ export function MessageView({ api, id }: MessageViewProps) {
   const showPayload = (step: StepRecord) => {
     const key = payloadKey(step);
     setOpened((keys) => (keys.includes(key) ? keys : [...keys, key]));
-    requestAnimationFrame(() => document.getElementById(`payload-${id}-${key}`)?.scrollIntoView({ block: 'start' }));
+    requestAnimationFrame(() => cards.current?.querySelector(`[data-payload="${key}"]`)?.scrollIntoView({ block: 'start' }));
   };
 
   const timeline = load.kind === 'loaded' ? load.timeline : null;
@@ -132,7 +139,7 @@ export function MessageView({ api, id }: MessageViewProps) {
     body = <Alert showIcon type="error" title={t('messages.unread')} description={load.message} action={<Button onClick={refresh}>{t('frame.tryAgain')}</Button>} />;
   else if (timeline !== null && state !== null && accounted !== null)
     body = (
-      <Flex vertical gap="large">
+      <Flex ref={cards} vertical gap="large">
         {state.failed && (
           <Alert
             showIcon
@@ -166,56 +173,70 @@ export function MessageView({ api, id }: MessageViewProps) {
       </Flex>
     );
 
-  return (
-    <Page
-      title={t('messages.title', { id })}
-      extra={
-        <Flex gap="small" wrap justify="flex-end">
-          <Button icon={<ActionIcon name="refresh" />} onClick={refresh} disabled={load.kind === 'loading'}>
-            {t('messages.refresh')}
+  const title = t('messages.title', { id });
+  const actions = (
+    <Flex gap="small" wrap justify="flex-end">
+      <Button icon={<ActionIcon name="refresh" />} onClick={refresh} disabled={load.kind === 'loading'}>
+        {t('messages.refresh')}
+      </Button>
+      {onOpen !== undefined && (
+        <Button icon={<ActionIcon name="open" />} onClick={onOpen}>
+          {t('messages.openTab')}
+        </Button>
+      )}
+      {state?.failed && (
+        <Allowed action="message.retry">
+          <Button type="primary" icon={<ActionIcon name="restart" />} onClick={runAgain} disabled={restart.kind === 'running' || restart.kind === 'done'}>
+            {t('messages.restart')}
           </Button>
-          {state?.failed && (
-            <Allowed action="message.retry">
-              <Button type="primary" icon={<ActionIcon name="restart" />} onClick={runAgain} disabled={restart.kind === 'running' || restart.kind === 'done'}>
-                {t('messages.restart')}
-              </Button>
-            </Allowed>
-          )}
-        </Flex>
-      }
-      content={
-        timeline !== null &&
-        accounted !== null && (
-          <Descriptions
-            size="small"
-            column={2}
-            items={[
-              { key: 'flow', label: t('messages.flow'), children: flowTitled(texts, timeline.flowTitle, timeline.packageTitle) },
-              { key: 'started', label: t('messages.startedAt'), children: timeline.steps.length === 0 ? '-' : instant(texts, byStart(timeline.steps)[0]!.startedAt) },
-              { key: 'attempts', label: t('messages.attempts'), children: accounted.attempts.length },
-              ...(accounted.otherNanos > 0 ? [{ key: 'other', label: t('messages.otherTime'), children: duration(texts, accounted.otherNanos) }] : []),
-              ...latestRoute(accounted),
-            ]}
-          />
-        )
-      }
-      extraContent={
-        state !== null &&
-        accounted !== null && (
-          <Flex gap="large">
-            <Statistic
-              title={t('messages.state')}
-              value={say(texts, outcomeLabels[state.outcome].text)}
-              prefix={<Badge status={outcomeLabels[state.outcome].status} />}
-              styles={statistic}
-            />
-            <Statistic title={t('messages.duration')} value={duration(texts, accounted.totalNanos)} styles={statistic} />
+        </Allowed>
+      )}
+    </Flex>
+  );
+  const facts = timeline !== null && accounted !== null && (
+    <Descriptions
+      size="small"
+      column={2}
+      items={[
+        { key: 'flow', label: t('messages.flow'), children: flowTitled(texts, timeline.flowTitle, timeline.packageTitle) },
+        { key: 'started', label: t('messages.startedAt'), children: timeline.steps.length === 0 ? '-' : instant(texts, byStart(timeline.steps)[0]!.startedAt) },
+        { key: 'attempts', label: t('messages.attempts'), children: accounted.attempts.length },
+        ...(accounted.otherNanos > 0 ? [{ key: 'other', label: t('messages.otherTime'), children: duration(texts, accounted.otherNanos) }] : []),
+        ...latestRoute(accounted),
+      ]}
+    />
+  );
+  const keyState = state !== null && accounted !== null && (
+    <Flex gap="large">
+      <Statistic
+        title={t('messages.state')}
+        value={say(texts, outcomeLabels[state.outcome].text)}
+        prefix={<Badge status={outcomeLabels[state.outcome].status} />}
+        styles={statistic}
+      />
+      <Statistic title={t('messages.duration')} value={duration(texts, accounted.totalNanos)} styles={statistic} />
+    </Flex>
+  );
+
+  if (onOpen === undefined)
+    return (
+      <Page title={title} extra={actions} content={facts} extraContent={keyState}>
+        {body}
+      </Page>
+    );
+  // beside the list the page's header is a card: its title, its actions, and under them the facts and the key state
+  return (
+    <Flex vertical gap="large">
+      <ProCard title={<h2>{title}</h2>} headerBordered extra={actions}>
+        {(facts || keyState) && (
+          <Flex gap="large" justify="space-between" wrap>
+            {facts}
+            {keyState}
           </Flex>
-        )
-      }
-    >
+        )}
+      </ProCard>
       {body}
-    </Page>
+    </Flex>
   );
 }
 
@@ -405,7 +426,7 @@ function PayloadsTable({ api, id, steps, opened, onOpened }: PayloadsTableProps)
       size="small"
       pagination={false}
       rowKey={payloadKey}
-      onRow={(step) => ({ id: `payload-${id}-${payloadKey(step)}` })}
+      onRow={(step) => ({ 'data-payload': payloadKey(step) }) as HTMLAttributes<HTMLElement>}
       dataSource={byStart(steps)}
       expandable={{
         rowExpandable: (step) => may && step.body.kept,

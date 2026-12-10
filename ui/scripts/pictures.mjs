@@ -1,5 +1,5 @@
 // Takes the pictures of the application's frame with the Playwright the repository already has: each scene at 1440×900
-// and 1920×1080, in the light and the dark theme, over the fake world of scripts/pictures/world.ts and the fake mapping
+// and 1920×1080, or at the sizes the scene names, in the light and the dark theme, over the fake world of scripts/pictures/world.ts and the fake mapping
 // service. With --pro it also takes the matching pages of the Ant Design Pro demo, the reference the frame follows,
 // which needs the network. Run it from ui/:
 //
@@ -119,8 +119,15 @@ const check = (label) => (page) => page.getByRole('dialog').getByLabel(label, { 
 const pick = (phrase) => (page) => shown(page).getByRole('table', { name: 'Changes' }).getByRole('checkbox', { name: `Choose ${phrase}`, exact: true }).check();
 /** Ends the session of the page, so the login shows over its tabs. */
 const end = (page) => page.evaluate(() => window.endSession());
-/** Opens the message `id` from its row on the Messages screen. */
-const message = (id) => (page) => shown(page).getByRole('table', { name: 'Messages' }).getByRole('button', { name: id, exact: true }).click();
+/** Opens the message `id` in a tab of its own, by its id typed beside Open on the Messages screen. */
+const message = (id) => async (page) => {
+  await shown(page).getByLabel('Message id', { exact: true }).fill(id);
+  await shown(page).getByRole('button', { name: 'Open', exact: true }).click();
+};
+/** Chooses the message `id` in the list of the Messages screen, which shows it beside the list. */
+const beside = (id) => (page) => shown(page).getByRole('table', { name: 'Messages' }).getByRole('button', { name: id, exact: true }).click();
+/** The scene `steps` taken at the window sizes `sizes` instead of the usual ones. */
+const sized = (sizes, steps) => Object.assign(steps, { sizes });
 /** Scrolls the shown message's timeline to the top of the page. */
 const timeline = (page) => shown(page).getByRole('region', { name: 'Timeline', exact: true }).evaluate((region) => region.scrollIntoView({ block: 'start' }));
 /** Scrolls the shown message's table of the steps of attempt 1 to the top of the page. */
@@ -269,6 +276,10 @@ const SCENES = {
   'session-menu-why': [visit('in'), hoverEnd((page) => page.getByRole('navigation', { name: 'Screens' }).getByRole('menuitem', { name: 'Users', exact: true }))],
   'session-refused-tab': [visit('in'), menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('order-to-idoc')],
   messages: [menu('Messages')],
+  'messages-completed': [menu('Messages'), beside('m-7f39')],
+  'messages-failed-chosen': [menu('Messages'), beside('m-7f3a')],
+  'messages-failed-chosen-cs': [menu('Messages'), beside('m-7f3a'), speak('Čeština')],
+  'messages-narrow': sized([{ width: 1024, height: 768 }], [menu('Messages')]),
   'messages-failed': [menu('Messages'), press('Failed 1')],
   'messages-key': [menu('Messages'), fill('Key name', 'order'), fill('Key value', 'A-6'), press('Search')],
   'messages-interval': [menu('Messages'), interval('2026-11-01 06:30')],
@@ -536,7 +547,7 @@ async function settled(page) {
 /** Takes the pictures of `scenes` of the application served at `base` into `out`. */
 async function application(browser, base, scenes, out) {
   for (const scene of scenes) {
-    for (const size of SIZES) {
+    for (const size of SCENES[scene].sizes ?? SIZES) {
       for (const theme of THEMES) {
         const context = await browser.newContext({ viewport: size, deviceScaleFactor: 1, colorScheme: theme });
         if (scene.startsWith('git-refused')) await context.route('**/admin/git', (route) => route.fulfill({ json: REFUSED }));

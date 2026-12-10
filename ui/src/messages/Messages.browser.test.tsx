@@ -354,18 +354,29 @@ function renderAs(api: AdminApi, me: Me) {
   );
 }
 
-afterEach(() => {
+afterEach(async () => {
   root?.unmount();
   host?.remove();
   chooseLanguage('en');
   localStorage.removeItem('rail8.language');
+  await page.viewport(1280, 800);
 });
 
+/** A window too narrow for the list and a message side by side, where the list shows every column. */
+const NARROW = { width: 1100, height: 800 };
+
 const tab = (name: string) => page.getByRole('tab', { name });
+
+/** Opens the message `id` in a tab of its own by typing its id beside Open. */
+async function openTab(id: string) {
+  await page.getByRole('textbox', { name: 'Message id' }).fill(id);
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect.element(tab(id)).toHaveAttribute('aria-selected', 'true');
+}
 const lastHour = { from: '2026-11-19T07:00:00.000Z', to: '2026-11-19T08:00:00.000Z' };
 
 describe('Messages', () => {
-  test('opens on the messages of the last hour, newest first a page at a time, and opens each one in a tab of its own', async () => {
+  test('opens on the messages of the last hour, newest first a page at a time', async () => {
     const api = fakeApi();
     render(api);
     const list = page.getByRole('table', { name: 'Messages' });
@@ -381,20 +392,6 @@ describe('Messages', () => {
     await expect.element(list.getByText('Completed')).toBeVisible();
     await expect.element(page.getByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
 
-    await list.getByRole('button', { name: 'm-1' }).click();
-    await expect.element(tab('m-1')).toHaveAttribute('aria-selected', 'true');
-    await expect.element(page.getByRole('heading', { name: 'Message m-1' })).toBeVisible();
-
-    await tab('Messages').click();
-    await list.getByRole('button', { name: 'm-2' }).click();
-    await expect.element(tab('m-2')).toHaveAttribute('aria-selected', 'true');
-    await expect.element(page.getByRole('heading', { name: 'Message m-2' })).toBeVisible();
-    expect(page.getByRole('tab').elements()).toHaveLength(3);
-
-    await tab('Messages').click();
-    await list.getByRole('button', { name: 'm-1' }).click();
-    await expect.element(tab('m-1')).toHaveAttribute('aria-selected', 'true');
-    expect(page.getByRole('tab').elements()).toHaveLength(3);
   });
 
   test('shows each status as a dot with its word, and its counts each with its dot', async () => {
@@ -464,6 +461,7 @@ describe('Messages', () => {
   });
 
   test('names each listed flow by its title and its package title, and a flow no longer deployed as removed', async () => {
+    await page.viewport(NARROW.width, NARROW.height);
     render(fakeApi({ list: async () => ({ items: [row('m-1'), row('m-9', { flow: 'gone/flow' })], next: null }) }));
     const table = page.getByRole('table', { name: 'Messages' });
     await expect.element(table.getByText('Orders to the partner in Demo')).toBeVisible();
@@ -747,7 +745,7 @@ describe('Messages', () => {
 
   test('shows every attempt step by step, with times, outcomes, errors and the state of the latest attempt', async () => {
     render(fakeApi());
-    await page.getByRole('button', { name: 'm-1' }).click();
+    await openTab('m-1');
 
     await expect.element(page.getByRole('heading', { name: 'Attempt 1' })).toBeVisible();
     await expect.element(page.getByRole('heading', { name: 'Attempt 2' })).toBeVisible();
@@ -959,10 +957,11 @@ describe('Messages', () => {
   });
 
   test('shows the wait for a worker between two steps, so the rows add up to the duration in the list', async () => {
+    await page.viewport(NARROW.width, NARROW.height);
     const warned = vi.spyOn(console, 'error');
     render(fakeApi({ list: async () => ({ items: [row('m-3', { flow: 'demo/invoice-async', durationNanos: 26_200_000 })], next: null }) }));
     await expect.element(page.getByRole('table', { name: 'Messages' }).getByText('26.2 ms')).toBeVisible();
-    await page.getByRole('button', { name: 'm-3' }).click();
+    await openTab('m-3');
 
     const steps = page.getByRole('table', { name: 'Steps of attempt 1' });
     const rows = steps.getByRole('row');
@@ -989,7 +988,7 @@ describe('Messages', () => {
     await expect.element(page.getByText('Restarted as attempt 3', { exact: false })).toBeVisible();
     expect(api.restart).toHaveBeenCalledWith('m-1');
 
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await page.getByRole('region', { name: 'Chosen message' }).getByRole('button', { name: 'Refresh' }).click();
     await expect.element(page.getByText('Restarted as attempt 3', { exact: false })).not.toBeInTheDocument();
     expect(api.timeline).toHaveBeenCalledTimes(2);
 
@@ -1082,7 +1081,7 @@ describe('Messages', () => {
 
   test('shows the facts of a message in its header, the state of its latest attempt with its dot, and its outcomes as dots', async () => {
     render(fakeApi());
-    await page.getByRole('button', { name: 'm-1' }).click();
+    await openTab('m-1');
     const header = page.getByRole('tabpanel', { name: 'm-1' });
     await expect.element(header.getByRole('heading', { level: 1, name: 'Message m-1' })).toBeVisible();
     await expect.element(header.getByText('Attempts')).toBeVisible();
@@ -1224,8 +1223,8 @@ describe('Messages', () => {
 
   test('marks Messages in the menu while a message is shown', async () => {
     render(fakeApi());
-    await page.getByRole('button', { name: 'm-1' }).click();
-    await expect.element(tab('m-1')).toHaveAttribute('aria-selected', 'true');
+    await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
+    await openTab('m-1');
     await expect.element(page.getByRole('navigation', { name: 'Screens' }).getByRole('menuitem', { name: 'Messages' })).toHaveAttribute('aria-current', 'page');
   });
 
@@ -1236,7 +1235,126 @@ describe('Messages', () => {
   });
 });
 
+/** The messages of a list longer than the window: m-1 first, failed, then completed ones, m-2 last. */
+const longList = () => ({
+  items: [
+    row('m-1', { status: 'failed', startedAt: '2026-11-19T07:50:00Z' }),
+    ...Array.from({ length: 38 }, (_, i) => row(`f-${i + 3}`)),
+    row('m-2', { startedAt: '2026-11-19T07:10:00Z' }),
+  ],
+  next: 'page-2',
+});
+
+describe('the Messages screen with the chosen message beside its list', () => {
+  const chosen = () => page.getByRole('region', { name: 'Chosen message' });
+  const list = () => page.getByRole('table', { name: 'Messages' });
+
+  test('says, with nothing chosen, to choose a message in the list', async () => {
+    render(fakeApi());
+    await expect.element(list().getByRole('button', { name: 'm-1' })).toBeVisible();
+    await expect.element(chosen().getByRole('heading', { name: 'No message chosen' })).toBeVisible();
+    await expect.element(chosen().getByText('Choose a message in the list to see what happened to it.', { exact: false })).toBeVisible();
+    expect(chosen().element().querySelector('.ant-empty')).not.toBeNull();
+  });
+
+  test('shows the message chosen in the list beside it, and another chosen replaces it, in the same tab', async () => {
+    const api = fakeApi();
+    render(api);
+    await list().getByRole('button', { name: 'm-1' }).click();
+    await expect.element(chosen().getByRole('heading', { name: 'Message m-1' })).toBeVisible();
+    await expect.element(chosen().getByRole('heading', { name: 'Attempt 2' })).toBeVisible();
+    await expect.element(chosen().getByText('Step 1 (send) of attempt 2 failed', { exact: false })).toBeVisible();
+    await expect.element(list().getByRole('button', { name: 'm-1' })).toHaveAttribute('aria-pressed', 'true');
+    expect(page.getByRole('tab').elements()).toHaveLength(1);
+
+    await page.getByRole('button', { name: 'Load more' }).click();
+    // a click anywhere in a row chooses it
+    await list().getByText('Completed', { exact: true }).click();
+    await expect.element(chosen().getByRole('heading', { name: 'Message m-2' })).toBeVisible();
+    await expect.element(chosen().getByRole('heading', { name: 'Message m-1' })).not.toBeInTheDocument();
+    await expect.element(list().getByRole('button', { name: 'm-1' })).toHaveAttribute('aria-pressed', 'false');
+    await expect.element(list().getByRole('button', { name: 'm-2' })).toHaveAttribute('aria-pressed', 'true');
+    expect(api.timeline).toHaveBeenLastCalledWith('m-2');
+    expect(page.getByRole('tab').elements()).toHaveLength(1);
+  });
+
+  test('keeps the list where it was, its filters and its pages, while a message is chosen', async () => {
+    const api = fakeApi({ list: vi.fn(async (_query: ListQuery, after?: string) => (after === undefined ? longList() : { items: [row('m-41')], next: null })) });
+    render(api);
+    await page.getByRole('textbox', { name: 'Key name' }).fill('order');
+    await page.getByRole('button', { name: 'Load more' }).click();
+    const last = list().getByRole('button', { name: 'm-2' });
+    last.element().scrollIntoView({ block: 'center' });
+    const panel = last.element().closest('.rail8-panel')!;
+    const scrolled = panel.scrollTop;
+    expect(scrolled).toBeGreaterThan(0);
+    const reads = vi.mocked(api.list).mock.calls.length;
+
+    await last.click();
+    await expect.element(chosen().getByRole('heading', { name: 'Message m-2' })).toBeVisible();
+    await expect.element(chosen().getByRole('heading', { name: 'Message m-2' })).toBeInViewport();
+    expect(panel.scrollTop).toBe(scrolled);
+    await expect.element(last).toBeInViewport();
+    await expect.element(list().getByRole('button', { name: 'm-41' })).toBeInTheDocument();
+    await expect.element(page.getByRole('textbox', { name: 'Key name' })).toHaveValue('order');
+    expect(api.list).toHaveBeenCalledTimes(reads);
+  });
+
+  test('chooses a message from the keyboard', async () => {
+    render(fakeApi());
+    const id = list().getByRole('button', { name: 'm-1' });
+    await expect.element(id).toBeVisible();
+    id.element().focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(chosen().getByRole('heading', { name: 'Message m-1' })).toBeVisible();
+  });
+
+  test('opens the chosen message in a tab of its own, and the list still shows it beside', async () => {
+    render(fakeApi());
+    await list().getByRole('button', { name: 'm-1' }).click();
+    await chosen().getByRole('button', { name: 'Open in its tab' }).click();
+    await expect.element(tab('m-1')).toHaveAttribute('aria-selected', 'true');
+    const own = page.getByRole('tabpanel', { name: 'm-1' });
+    await expect.element(own.getByRole('heading', { level: 1, name: 'Message m-1' })).toBeVisible();
+    await expect.element(own.getByRole('heading', { name: 'Attempt 2' })).toBeVisible();
+    await expect.element(own.getByRole('button', { name: 'Open in its tab' })).not.toBeInTheDocument();
+
+    await tab('Messages').click();
+    await expect.element(chosen().getByRole('heading', { name: 'Message m-1' })).toBeVisible();
+  });
+
+  test('in a window too narrow for two panes, shows the list alone and opens a message in a tab of its own', async () => {
+    await page.viewport(NARROW.width, NARROW.height);
+    render(fakeApi());
+    await expect.element(list().getByRole('button', { name: 'm-1' })).toBeVisible();
+    await expect.element(chosen()).not.toBeInTheDocument();
+    await expect.element(list().getByRole('button', { name: 'm-1' })).not.toHaveAttribute('aria-pressed');
+    await expect.element(list().getByText('Orders to the partner in Demo')).toBeVisible();
+    await list().getByRole('button', { name: 'm-1' }).click();
+    await expect.element(tab('m-1')).toHaveAttribute('aria-selected', 'true');
+    await expect.element(page.getByRole('tabpanel', { name: 'm-1' }).getByRole('heading', { level: 1, name: 'Message m-1' })).toBeVisible();
+  });
+
+  test('beside a message, leaves the flow and the duration, both in its header, out of the list', async () => {
+    render(fakeApi());
+    await expect.element(list().getByRole('button', { name: 'm-1' })).toBeVisible();
+    expect(list().getByRole('columnheader').elements().map((cell) => cell.textContent)).toEqual(['Message id', 'Started at', 'Status', 'Business keys']);
+    await expect.element(page.getByRole('form', { name: 'Filters' }).getByRole('combobox', { name: 'Flow' })).toBeVisible();
+  });
+});
+
 describe('the Messages screen in another language', () => {
+  test('says in the language chosen to choose a message, and names the chosen one and its tab', async () => {
+    render(fakeApi());
+    await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
+    await page.getByRole('button', { name: 'Language: English' }).click();
+    await opened(page.getByRole('menuitem', { name: 'Čeština' }));
+    await page.getByRole('menuitem', { name: 'Čeština' }).click();
+    const chosen = page.getByRole('region', { name: 'Vybraná zpráva' });
+    await expect.element(chosen.getByRole('heading', { name: 'Není vybrána žádná zpráva' })).toBeVisible();
+    await page.getByRole('button', { name: 'm-1' }).click();
+    await expect.element(chosen.getByRole('button', { name: 'Otevřít ve vlastní kartě' })).toBeVisible();
+  });
   test("shows a failure's phrase in the language chosen, an adapter's in its own texts, and no key", async () => {
     const texts = vi.fn(async (scheme: string, language: string) => (scheme === 'http' && language === 'cs' ? { 'http.phrase.status-from': 'HTTP {status} od {connection}' } : null));
     render(fakeApi({ texts }));
@@ -1244,7 +1362,8 @@ describe('the Messages screen in another language', () => {
     await page.getByRole('button', { name: 'Language: English' }).click();
     await opened(page.getByRole('menuitem', { name: 'Čeština' }));
     await page.getByRole('menuitem', { name: 'Čeština' }).click();
-    await page.getByRole('button', { name: 'm-1' }).click();
+    await page.getByRole('textbox', { name: 'Id zprávy' }).fill('m-1');
+    await page.getByRole('button', { name: 'Otevřít', exact: true }).click();
 
     await expect.element(page.getByRole('table', { name: 'Kroky pokusu 1' }).getByText('HTTP 503 od REST API')).toBeVisible();
     await expect.element(page.getByRole('table', { name: 'Kroky pokusu 2' }).getByText('Krok selhal.')).toBeVisible();
@@ -1269,6 +1388,7 @@ describe('the Messages screen in another language', () => {
   });
 
   test('shows its texts, its ranges with their plurals, its counts and durations, and Ant Design in the language chosen in the header', async () => {
+    await page.viewport(NARROW.width, NARROW.height);
     render(fakeApi());
     await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
     await page.getByRole('button', { name: 'Language: English' }).click();

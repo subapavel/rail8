@@ -231,7 +231,7 @@ body {
   margin: 0;
   font-size: var(--ant-font-size-heading-4);
 }
-/* the folder of the artifact tree that the New actions write into */
+/* the chosen row of a table: the folder of the artifact tree that the New actions write into, the message shown beside its list */
 .rail8-chosen > td.ant-table-cell {
   background: var(--ant-color-primary-bg);
 }
@@ -328,6 +328,20 @@ body {
 }
 .rail8-timeline-tick:last-child {
   transform: translate(-100%, -50%);
+}
+/* a narrow axis, as beside the list of messages, keeps the ends and the middle of its times, and then only its ends */
+.rail8-timeline-track {
+  container-type: inline-size;
+}
+@container (max-width: 360px) {
+  .rail8-timeline-tick:nth-child(even) {
+    display: none;
+  }
+}
+@container (max-width: 180px) {
+  .rail8-timeline-tick:nth-child(3) {
+    display: none;
+  }
 }
 .rail8-timeline-took {
   text-align: end;
@@ -439,4 +453,26 @@ body {
 .rail8-app :focus-visible {
   outline: 2px solid var(--ant-color-info);
   outline-offset: 2px;
+}
+/* the message beside the list of messages: it stays in view while the list scrolls, and scrolls on its own within the
+   height of the tab, a gutter clear of its top and bottom */
+.rail8-panel:has(.rail8-beside) {
+  container-type: size;
+}
+.rail8-beside {
+  position: sticky;
+  top: var(--ant-padding-lg);
+  max-height: calc(100cqh - 2 * var(--ant-padding-lg));
+  overflow: auto;
+}
+/* the head of a card beside the list: its actions go under its title, kept whole, when both do not fit on one line */
+.rail8-beside .ant-card-head {
+  padding-block: var(--ant-padding-xs);
+}
+.rail8-beside .ant-card-head-wrapper {
+  flex-wrap: wrap;
+  row-gap: var(--ant-margin-xs);
+}
+.rail8-beside .ant-card-head-title {
+  flex: 1 0 auto;
 }

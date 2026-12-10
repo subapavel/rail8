@@ -1,7 +1,7 @@
-import { ProTable, type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
-import { Alert, Badge, Button, DatePicker, Empty, Flex, Form, Input, Space, Typography, type GetProps } from 'antd';
+import { ProCard, ProTable, type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
+import { Alert, Badge, Button, Col, DatePicker, Empty, Flex, Form, Grid, Input, Row, Space, theme, Typography, type GetProps } from 'antd';
 import type { Dayjs } from 'dayjs';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { instant, msg, say, useText, type Message, type Texts } from '../language';
 import { ActionIcon, StateTag } from '../rows';
 import { Page } from '../Page';
@@ -13,6 +13,11 @@ export interface MessageListProps {
   api: AdminApi;
   /** Opens the message with this id in a tab of its own. */
   onOpen: (id: string) => void;
+  /**
+   * Draws the message with this id beside the list, once it is chosen there. When given, and the window is wide enough
+   * for two panes, choosing a message's row shows it beside the list instead of opening it in a tab of its own.
+   */
+  beside?: (id: string) => ReactNode;
   /** The time the list's range ends at; the browser's clock by default. */
   now?: () => Date;
   /** The time range and the status the list opens on, and Reset goes back to; the last hour of every status by default. */
@@ -135,9 +140,12 @@ export function StatusBadge({ status }: { status: string }) {
  * from `flows` and is named by its title there, `-` while they are not read, and the id opens the message. The
  * interval's dates and times are in UTC, as the list shows its times; it is shorter than `MAX_DAYS` days, which its
  * panel says.
- * They stay the same while `texts`, `flows` and `interval` do, so the search form keeps its fields.
+ * When `beside`, a message is shown beside the list, which then leaves out the flow and the duration, both in that
+ * message's header, and gives the start only the width of its text, so the rest fits half the width; the flow stays a
+ * field of the search form.
+ * They stay the same while `texts`, `flows`, `interval` and `beside` do, so the search form keeps its fields.
  */
-function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean): ProColumns<Listed, 'text'>[] {
+function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean, beside: boolean): ProColumns<Listed, 'text'>[] {
   const { t } = texts;
   // each field carries its name itself: the colon the form draws after a label would be part of it
   const select = { allowClear: false, virtual: false };
@@ -169,10 +177,11 @@ function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean
       search: false,
       render: (_, row) => <MessageLink id={row.id} />,
     },
-    { title: t('messages.startedAt'), dataIndex: 'startedAt', search: false, width: 240, render: (_, row) => instant(texts, row.startedAt) },
+    { title: t('messages.startedAt'), dataIndex: 'startedAt', search: false, width: beside ? undefined : 240, className: 'rail8-nowrap', render: (_, row) => instant(texts, row.startedAt) },
     {
       title: t('messages.flow'),
       dataIndex: 'flow',
+      hideInTable: beside,
       valueType: 'select',
       initialValue: start.flow,
       fieldProps: {
@@ -196,7 +205,7 @@ function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean
       fieldProps: { ...select, 'aria-label': t('messages.status'), options: [{ label: t('messages.status.all'), value: '' }, ...STATUSES.map(({ value, label }) => ({ value, label: say(texts, label) }))] },
       render: (_, row) => <StatusBadge status={row.status} />,
     },
-    { title: t('messages.duration'), key: 'duration', search: false, align: 'right', width: 120, render: (_, row) => duration(texts, row.durationNanos) },
+    { title: t('messages.duration'), key: 'duration', search: false, hideInTable: beside, align: 'right', width: 120, render: (_, row) => duration(texts, row.durationNanos) },
     {
       title: t('messages.keys'),
       key: 'keys',
@@ -213,14 +222,17 @@ function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean
   ];
 }
 
-/** Opens the message with an id in a tab of its own, for the links of the list's rows. */
-const OpenMessage = createContext<(id: string) => void>(() => undefined);
+/**
+ * What the link of a row's id does: opens the message in a tab of its own, or chooses it to show it beside the list,
+ * with the id of the message chosen, when the list chooses at all.
+ */
+const OpenMessage = createContext<{ open: (id: string) => void; chosen?: string | null }>({ open: () => undefined });
 
-/** The id of a message as the link that opens it. */
+/** The id of a message as the link that opens it or chooses it; a link that chooses says whether its message is the chosen one. */
 function MessageLink({ id }: { id: string }) {
-  const open = useContext(OpenMessage);
+  const { open, chosen } = useContext(OpenMessage);
   return (
-    <Button type="link" className="rail8-link" onClick={() => open(id)}>
+    <Button type="link" className="rail8-link" aria-pressed={chosen === undefined ? undefined : chosen === id} onClick={() => open(id)}>
       {id}
     </Button>
   );
@@ -242,8 +254,13 @@ const startOf = (initial: MessageListProps['initial']): Filters => ({ ...DEFAULT
  * whole filter but its status, each number marked "at least" when the node counted only the newest of them;
  * choosing a count narrows the list to that status, and choosing it again shows every status. In the card's corner, Open
  * opens the message whose id is typed beside it.
+ *
+ * With `beside`, from the `xl` breakpoint on, the list takes the left half and the message chosen in it the right: a
+ * click on a row, or its id from the keyboard, chooses it, marks its row and shows it beside, in a pane that stays in
+ * view while the list scrolls; the list keeps its rows, its filters and its place. With nothing chosen the pane says
+ * to choose. In a narrower window the list is alone and a row's id opens its message in a tab of its own.
  */
-export function MessageList({ api, onOpen, now = BROWSER_CLOCK, initial }: MessageListProps) {
+export function MessageList({ api, onOpen, beside, now = BROWSER_CLOCK, initial }: MessageListProps) {
   // the filters it opens on stay those it was first given
   const [start] = useState(() => startOf(initial));
   const [filters, setFilters] = useState<Filters>(start);
@@ -254,12 +271,16 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK, initial }: Messa
   // whether the time range chosen in the form is an interval, which shows the interval's field
   const [intervalChosen, setIntervalChosen] = useState(false);
   const form = useRef<ProFormInstance>(undefined);
+  // the message chosen to show beside the list, which stays chosen while the window is too narrow to show it
+  const [chosen, setChosen] = useState<string | null>(null);
+  const split = beside !== undefined && Grid.useBreakpoint().xl === true;
+  const { token } = theme.useToken();
   const texts = useText();
   const { t } = texts;
   // only the answers to the latest read of the list and of the counts are shown
   const latest = useRef(0);
   const latestCounts = useRef(0);
-  const columns = useMemo(() => columnsIn(texts, flows, start, intervalChosen), [texts, flows, start, intervalChosen]);
+  const columns = useMemo(() => columnsIn(texts, flows, start, intervalChosen, split), [texts, flows, start, intervalChosen, split]);
 
   // reads the first page of `query` and its counts by status, and shows them, unless a later read began meanwhile; an
   // answer without `since` shows no numbers, and a node without the counts' address says so in this screen's words
@@ -376,14 +397,45 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK, initial }: Messa
   }
 
   const shown = result.kind === 'shown' ? result.shown : null;
+  const more = shown !== null && shown.next !== null && (
+    <Flex justify="center">
+      <Button icon={<ActionIcon name="older" />} loading={shown.more} disabled={shown.more} onClick={() => loadMore(shown)}>
+        {t('messages.more')}
+      </Button>
+    </Flex>
+  );
+  // beside a message the list's card and Load more take the left half under the search form, the message the right
+  const besideList = (card: ReactNode) => (
+    <Row gutter={token.marginLG} wrap={false} align="top">
+      <Col span={12}>
+        <Flex vertical gap="large">
+          {card}
+          {more}
+        </Flex>
+      </Col>
+      <Col span={12} className="rail8-beside">
+        <section aria-label={t('messages.chosen')}>
+          {chosen === null || beside === undefined ? (
+            <ProCard>
+              <Empty description={texts.rich('messages.chosen.none', { h2: (chunks) => <h2>{chunks}</h2> })} />
+            </ProCard>
+          ) : (
+            beside(chosen)
+          )}
+        </section>
+      </Col>
+    </Row>
+  );
   return (
     <Page title={t('messages.screen.title')}>
-      <OpenMessage.Provider value={onOpen}>
+      <OpenMessage.Provider value={split ? { open: setChosen, chosen } : { open: onOpen }}>
         <Flex vertical gap="large">
           {flows.kind === 'failed' && <Alert showIcon type="error" title={t('messages.flows.unread')} description={flows.message} />}
           <ProTable<Listed, Partial<Filters>>
             aria-label={t('messages.screen.title')}
             rowKey="id"
+            rowClassName={(row) => (split && row.id === chosen ? 'rail8-chosen' : '')}
+            onRow={(row) => (split ? { onClick: () => setChosen(row.id) } : {})}
             size="small"
             columns={columns}
             dataSource={shown?.items ?? []}
@@ -403,6 +455,7 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK, initial }: Messa
               setIntervalChosen(false);
               readAgain(start);
             }}
+            tableRender={split ? (_, card) => besideList(card) : undefined}
             tableViewRender={(_, table) => {
               if (result.kind === 'loading') return <ReadSpinner label={t('messages.reading')} />;
               if (result.kind === 'failed')
@@ -443,13 +496,7 @@ export function MessageList({ api, onOpen, now = BROWSER_CLOCK, initial }: Messa
               </Button>,
             ]}
           />
-          {shown !== null && shown.next !== null && (
-            <Flex justify="center">
-              <Button icon={<ActionIcon name="older" />} loading={shown.more} disabled={shown.more} onClick={() => loadMore(shown)}>
-                {t('messages.more')}
-              </Button>
-            </Flex>
-          )}
+          {!split && more}
         </Flex>
       </OpenMessage.Provider>
     </Page>
