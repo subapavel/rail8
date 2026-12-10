@@ -384,15 +384,15 @@ const SCENES = {
   'flow-ways': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-currency')],
   'flow-ways-ends': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-region')],
   'flow-ways-three': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-partner')],
-  'flow-palette': [...byCurrency, press('Edit'), press('Add a step: After the step validate'), hover((page) => page.getByRole('menuitem', { name: /^route/ }))],
-  'flow-palette-added': [...byCurrency, press('Edit'), press('Add a step: After the step validate'), (page) => page.getByRole('menuitem', { name: /^route/ }).click()],
+  'flow-palette': [...byCurrency, press('Edit'), press('Add a step: After the step validate'), hover((page) => page.getByRole('menuitem', { name: /^Router/ }))],
+  'flow-palette-added': [...byCurrency, press('Edit'), press('Add a step: After the step validate'), (page) => page.getByRole('menuitem', { name: /^Router/ }).click()],
   'flow-way-add': [...byCurrency, press('Edit'), press('Inspect By currency'), hover((page) => page.getByRole('button', { name: 'Add branch', exact: true }))],
   'flow-way-added': [...byCurrency, press('Edit'), press('Inspect By currency'), press('Add branch')],
   'flow-way-added-problems': [...byCurrency, press('Edit'), press('Inspect By currency'), press('Add branch'), press('Show the problems')],
   'flow-way-added-problems-cs': [...byCurrency, press('Edit'), press('Inspect By currency'), press('Add branch'), press('Show the problems'), speak('Čeština')],
   'flow-way-added-problems-de': [...byCurrency, press('Edit'), press('Inspect By currency'), press('Add branch'), press('Show the problems'), speak('Deutsch')],
   'flow-way-added-problems-ru': [...byCurrency, press('Edit'), press('Inspect By currency'), press('Add branch'), press('Show the problems'), speak('Русский')],
-  'flow-way-step-inserted': [...byCurrency, press('Edit'), press('Add a step: First step of the branch Otherwise'), (page) => page.getByRole('menuitem', { name: /^filter/ }).click()],
+  'flow-way-step-inserted': [...byCurrency, press('Edit'), press('Add a step: First step of the branch Otherwise'), (page) => page.getByRole('menuitem', { name: /^Filter/ }).click()],
   'flow-way-move': [...byCurrency, press('Edit'), press('Inspect By currency'), async (page) => {
     await branches(page).getByRole('row').nth(2).getByRole('button', { name: 'More actions', exact: true }).click();
     await page.locator('.ant-dropdown:not(.ant-dropdown-hidden)').waitFor();
@@ -404,7 +404,7 @@ const SCENES = {
   'flow-receiver-line-remove': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Edit'), press('Receiver adapter HTTP'),
     hover((page) => page.getByRole('button', { name: 'Delete selected', exact: true }))],
   'flow-receiver-line-removed': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Edit'), press('Receiver adapter HTTP'), press('Delete selected')],
-  'flow-palette-set-prop': [...byCurrency, press('Edit'), press('Add a step: After the step validate'), hover((page) => page.getByRole('menuitem', { name: /^setProp/ }))],
+  'flow-palette-set-prop': [...byCurrency, press('Edit'), press('Add a step: After the step validate'), hover((page) => page.getByRole('menuitem', { name: /^Set prop/ }))],
   'flow-set-prop-constant': [ordersAs('constant'), ...orders, press('Edit'), press('Inspect choose partner'), press('Maximize properties')],
   'flow-set-prop-expression': [ordersAs('expression'), ...orders, press('Edit'), press('Inspect choose partner'), press('Maximize properties'), help('About Default')],
   'flow-fork-router': [...orders],
@@ -445,7 +445,7 @@ const SCENES = {
   'flow-add-call': [menu('Packages'), pkg('orders'), tab('Artifacts'), (page) => tree(page).getByRole('button', { name: 'invoices', exact: true }).last().click(), press('Edit'), press('Add a step: After the step Send to an endpoint')],
   'flow-step-problems': [
     menu('Packages'), pkg('orders'), tab('Artifacts'), (page) => tree(page).getByRole('button', { name: 'invoices', exact: true }).last().click(), press('Edit'),
-    press('Add a step: After the step Send to an endpoint'), (page) => page.getByRole('menuitem', { name: /^validate/ }).click(), press('Show the problems'),
+    press('Add a step: After the step Send to an endpoint'), (page) => page.getByRole('menuitem', { name: /^Check required values/ }).click(), press('Show the problems'),
   ],
   'flow-step-name': [menu('Packages'), pkg('orders'), tab('Artifacts'), (page) => tree(page).getByRole('button', { name: 'invoices', exact: true }).last().click(), press('Edit'),
     press('Inspect Send to an endpoint'), tab('General'), fill('Name', 'Send to the partner')],
