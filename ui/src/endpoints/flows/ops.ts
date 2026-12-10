@@ -80,13 +80,13 @@ export const moveStep = (from: Path, to: Path): Op[] => [{ op: 'move', from, pat
 /**
  * The operations that make the setProp at `step`, whose keys are `values`, set its prop to a constant (`set`) or to the
  * value of an expression (`value`): the keys of the other kind are removed (an expression's `language` and `default`
- * with it), and the key of the kind chosen is added with empty text when the step has none. Nothing changes when it is of
- * that kind already.
+ * with it), and the key of the kind chosen is added with empty text when the step has none. A step of that kind with no
+ * key of the other is left as it is.
  */
 export function setPropKind(step: Path, values: Record<string, unknown>, kind: 'set' | 'value'): Op[] {
   const other = kind === 'set' ? ['value', 'language', 'default'] : ['set'];
   const removed = other.filter((k) => Object.hasOwn(values, k)).map((k): Op => ({ op: 'remove', path: [...step, k] }));
-  return Object.hasOwn(values, kind) ? (kind === 'value' ? [] : removed) : [...removed, { op: 'add', path: [...step, kind], value: '' }];
+  return Object.hasOwn(values, kind) ? removed : [...removed, { op: 'add', path: [...step, kind], value: '' }];
 }
 
 /** The operations that delete the step at `path`. */

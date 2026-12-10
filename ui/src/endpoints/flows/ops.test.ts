@@ -144,6 +144,8 @@ describe('the kind of a setProp', () => {
     expect(setPropKind(at, { type: 'setProp', prop: 'P', value: '' }, 'value')).toEqual([]);
     // a step with both is made a constant by removing its expression, and keeps its constant
     expect(setPropKind(at, { type: 'setProp', prop: 'P', set: 'x', value: '/a' }, 'set')).toEqual([{ op: 'remove', path: [...at, 'value'] }]);
+    // and is made an expression by removing its constant, and keeps its expression
+    expect(setPropKind(at, { type: 'setProp', prop: 'P', set: 'x', value: '/a' }, 'value')).toEqual([{ op: 'remove', path: [...at, 'set'] }]);
   });
 });
 
