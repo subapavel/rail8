@@ -503,8 +503,8 @@ describe('Editing a flow', () => {
     await button('Edit').click();
     await nodeOf('validate').click();
     await button('Add step').click();
-    await opened(page.getByRole('menuitem', { name: /^filter/ }));
-    await page.getByRole('menuitem', { name: /^filter/ }).click();
+    await opened(page.getByRole('menuitem', { name: /^Filter/ }));
+    await page.getByRole('menuitem', { name: /^Filter/ }).click();
     await expect.element(page.getByRole('heading', { name: 'Filter', level: 2 })).toBeVisible();
     await button('Delete selected').click();
     await expect.element(nodeOf('Filter')).not.toBeInTheDocument();
@@ -541,8 +541,8 @@ describe('Editing a flow', () => {
     await open(flows);
     await button('Edit').click();
     await button('Add a step: After the step validate').click();
-    await opened(page.getByRole('menuitem', { name: /^filter/ }));
-    await page.getByRole('menuitem', { name: /^filter/ }).click();
+    await opened(page.getByRole('menuitem', { name: /^Filter/ }));
+    await page.getByRole('menuitem', { name: /^Filter/ }).click();
     await expect.element(nodeOf('Filter')).toBeVisible();
     await expect.element(page.getByRole('heading', { name: 'Filter', level: 2 })).toBeVisible();
     await button('Save').click();
@@ -612,8 +612,8 @@ describe('Editing a flow', () => {
     await open();
     await button('Edit').click();
     await button('Add a step: After the step hand-over').click();
-    await opened(page.getByRole('menuitem', { name: /^filter/ }));
-    await page.getByRole('menuitem', { name: /^filter/ }).click();
+    await opened(page.getByRole('menuitem', { name: /^Filter/ }));
+    await page.getByRole('menuitem', { name: /^Filter/ }).click();
     await expect.element(page.getByRole('heading', { name: 'Filter', level: 2 })).toBeVisible();
     await button('Undo').click();
     await expect.element(page.getByRole('heading', { name: 'Invoice', level: 2 })).toBeVisible();
@@ -854,8 +854,8 @@ describe('Editing a flow', () => {
     expect(endpoints.create).not.toHaveBeenCalled();
     // a step that sends, by an adapter the node serves and a connection of it, chosen by name
     await button('Add a step: After the step Send with Direct call').click();
-    await opened(page.getByRole('menuitem', { name: /^to/ }));
-    await page.getByRole('menuitem', { name: /^to/ }).click();
+    await opened(page.getByRole('menuitem', { name: /^Send to an endpoint/ }));
+    await page.getByRole('menuitem', { name: /^Send to an endpoint/ }).click();
     await expect.element(properties.getByText('Receiver adapter', { exact: true }).first()).toBeVisible();
     await chooseOption(page.getByRole('combobox', { name: 'Receiver adapter', exact: true }), 'HTTP');
     await chooseOption(page.getByRole('combobox', { name: 'Receiver connection', exact: true }), 'erp (acme) › rest');
@@ -1217,17 +1217,19 @@ describe('Editing the branches of a router', () => {
     await open(flows);
     await button('Edit').click();
     await button('Add a step: After the step validate').click();
-    await opened(page.getByRole('menuitem', { name: /^route/ }));
-    await page.getByRole('menuitem', { name: /^route/ }).click();
+    await opened(page.getByRole('menuitem', { name: /^Router/ }));
+    await expect.element(page.getByRole('menuitem', { name: 'Set prop Built in' })).toBeVisible();
+    expect(page.getByRole('menuitem', { name: /^setProp/ }).elements()).toHaveLength(0);
+    await page.getByRole('menuitem', { name: /^Router/ }).click();
     await expect.element(page.getByRole('table', { name: 'Branches' })).toBeVisible();
     await expect.element(page.getByRole('textbox', { name: 'Condition of branch 1' })).toHaveAttribute('aria-invalid', 'true');
     await button('Add a step: First step of branch 1, which has no condition yet').click();
-    await opened(page.getByRole('menuitem', { name: /^filter/ }));
-    await page.getByRole('menuitem', { name: /^filter/ }).click();
+    await opened(page.getByRole('menuitem', { name: /^Filter/ }));
+    await page.getByRole('menuitem', { name: /^Filter/ }).click();
     await expect.element(page.getByRole('heading', { name: 'Filter', level: 2 })).toBeVisible();
     await button('Add a step: First step of the branch Otherwise').click();
-    await opened(page.getByRole('menuitem', { name: /^filter/ }));
-    await page.getByRole('menuitem', { name: /^filter/ }).click();
+    await opened(page.getByRole('menuitem', { name: /^Filter/ }));
+    await page.getByRole('menuitem', { name: /^Filter/ }).click();
     await button('Save').click();
     expect(givenIds(lastSave(flows), invoice)).toBe(
       invoice.replace(
@@ -1353,8 +1355,8 @@ describe('Editing the rest of a flow', () => {
     await expect.element(text('the flow has a process enrich already')).toBeVisible();
     await page.getByRole('textbox', { name: 'Name' }).fill('audit');
     await page.getByRole('combobox', { name: 'First step' }).click();
-    await opened(page.getByRole('option', { name: 'validate', exact: true }));
-    await page.getByRole('option', { name: 'validate', exact: true }).click();
+    await opened(page.getByRole('option', { name: 'Check required values', exact: true }));
+    await page.getByRole('option', { name: 'Check required values', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Add', exact: true }).click();
     await expect.element(canvas().getByText('process audit')).toBeVisible();
     await expect.poll(() => ['process enrich', 'process audit'].every((name) => insideCanvas(nodeOf(name).element()))).toBe(true);

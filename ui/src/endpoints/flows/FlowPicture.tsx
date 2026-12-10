@@ -21,6 +21,7 @@ import type { SimulationRange } from './simulationRange';
 import { BUILT_IN, NAMED_TO } from './steps';
 import type { FlowIngress, FlowNode, FlowProblem, Path, ServedSteps, ServedSystems } from './types';
 import { onLine, pointer, problemPlace, view } from './view';
+import { stepKind } from '../../stepLabels';
 import { adapterTextsOf } from './adapterForm';
 import { TabBreadcrumb } from '../../Page';
 import './flow-editor.css';
@@ -708,7 +709,7 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
               disabled: calling !== null,
               label: (
                 <>
-                  {type} <Typography.Text type="secondary">{from}</Typography.Text>
+                  {stepKind(texts, type)} <Typography.Text type="secondary">{from}</Typography.Text>
                 </>
               ),
             }))}
@@ -767,7 +768,7 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
               id={`${ids}-process-type`}
               aria-label={t('flows.process.first')}
               value={newProcess?.type ?? ''}
-              options={addable.map(({ type }) => ({ value: type, label: type }))}
+              options={addable.map(({ type }) => ({ value: type, label: stepKind(texts, type) }))}
               onChange={(type) => setNewProcess((p) => (p === null ? p : { ...p, type }))}
             />
           </Form.Item>

@@ -26,8 +26,9 @@ public interface Expressions {
     Function<Envelope, Optional<String>> value(String expression, StepResources resources);
 
     /**
-     * The string values of the items {@code expression} selects, at most {@code max} of them, in document order; evaluation
-     * stops once max are taken, though an implementation may evaluate one item more. Compiled at build. A language that cannot give values throws UnsupportedOperationException at build.
+     * The string values of the items {@code expression} selects, at most {@code max} of them, in document order. It evaluates at
+     * most one item past max, as a streaming engine reads one ahead; an expression has no side effects, so nothing is lost.
+     * Compiled at build. A language that cannot give values throws UnsupportedOperationException at build.
      *
      * @since 0.5
      */
