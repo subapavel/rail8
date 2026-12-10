@@ -113,8 +113,9 @@ const etagOf = (bytes: Buffer) => `"${createHash('sha256').update(bytes).digest(
 
 /**
  * A file of extension `extension` in Brotli and in gzip, Brotli first, each kept only when it is smaller: nothing for a
- * file that is not text or has fewer than {@link COMPRESSED_MIN_BYTES} bytes. Brotli runs at quality 9, the level whose
- * time grows little against 11, gzip at 9. Each form is copied to its own length: zlib hands back a view of a larger buffer.
+ * file that is not text or has fewer than {@link COMPRESSED_MIN_BYTES} bytes. Brotli runs at quality 9, since 11 takes
+ * several times longer for files a few percent smaller; gzip at level 9. Each form is copied to its own length: zlib
+ * hands back a view of a larger buffer.
  */
 function encodedOf(extension: string, content: Buffer): Encoded[] {
   if (!TEXT.has(extension) || content.length < COMPRESSED_MIN_BYTES) return [];
