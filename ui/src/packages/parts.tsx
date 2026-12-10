@@ -72,10 +72,11 @@ export function ChangedName({ change, shown }: { change: Change; shown: Readonly
 export function ArtifactName({ artifact, open }: { artifact: Artifact; open: (screen: Screen) => void }) {
   const kind = useContext(ArtifactKinds).get(artifact.kind);
   const name = nameIn(useText(), artifact);
-  if (kind === undefined) return <Typography.Text>{name}</Typography.Text>;
+  const text = <Typography.Text ellipsis={{ tooltip: name }}>{name}</Typography.Text>;
+  if (kind === undefined) return text;
   return (
     <Button type="link" className="rail8-link" onClick={() => open(kind.open(artifact.path))}>
-      {name}
+      {text}
     </Button>
   );
 }

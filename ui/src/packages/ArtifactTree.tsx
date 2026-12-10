@@ -153,10 +153,10 @@ export function ArtifactTree({ artifacts, folder, writable, open, onCreated, cre
   const nameOfRow = (row: Row) => {
     if (row.type === 'artifact') {
       return (
-        <Space size="small">
+        <Flex gap="small" align="center">
           <KindIcon kind={row.artifact.kind} />
           <ArtifactName artifact={row.artifact} open={open} />
-        </Space>
+        </Flex>
       );
     }
     const problems = row.problems.map((p) => refusedIn(texts, p));
