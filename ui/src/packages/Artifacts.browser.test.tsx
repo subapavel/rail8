@@ -401,6 +401,18 @@ describe('the artifacts of the demo package', () => {
       expect(box(name(longFile)).height).toBeLessThan(box(name('notes.md')).height * 1.5);
     }
   });
+
+  test('end a name that the column cuts with an ellipsis, and show the whole name on hover', async () => {
+    const longFile = 'a-structure-whose-name-is-longer-than-any-name-column-could-hold-at-this-width.xsd';
+    render({ clones: [{ ...DEMO.clones![0]!, files: { ...DEMO.clones![0]!.files, [`docs/${longFile}`]: '<xs:schema/>\n' } }] });
+    await openArtifacts('demo');
+    const cut = tree().getByText(longFile, { exact: true });
+    await expect.element(cut).toBeVisible();
+    expect(getComputedStyle(cut.element()).textOverflow).toBe('ellipsis');
+    expect(cut.element().scrollWidth).toBeGreaterThan(cut.element().clientWidth);
+    await userEvent.hover(cut.element());
+    await expect.element(page.getByRole('tooltip').getByText(longFile, { exact: true })).toBeVisible();
+  });
 });
 
 describe('a folder that is no package', () => {
