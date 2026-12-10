@@ -192,6 +192,13 @@ public final class PgDeploymentStore implements DeploymentStore {
     private static final String LABELS_REPLACE = "insert into step_labels (flow, commit, labels, written_at)"
             + " select f, c, l::jsonb, now() from unnest($1::text[], $2::text[], $3::text[]) as d(f, c, l)"
             + " on conflict (flow, commit) do update set labels = excluded.labels, written_at = excluded.written_at, retired_at = null";
+    /** As {@link #LABELS_WRITE}, but a document already there stays as it is. */
+    private static final String LABELS_ADD = "insert into step_labels (flow, commit, labels, written_at)"
+            + " select f, c, l::jsonb, now() from unnest($1::text[], $2::text[], $3::text[]) as d(f, c, l)"
+            + " on conflict (flow, commit) do nothing";
+    /** The live documents of package $1's flows under the empty commit retired, but those of the flows in $2. */
+    private static final String LABELS_RETIRE_UNCOMMITTED = "update step_labels set retired_at = now() where retired_at is null and commit = ''"
+            + " and starts_with(flow, $1 || '/') and not (flow = any($2::text[]))";
     private static final String LABELS_READ = "select l.flow, l.commit, l.labels from step_labels l"
             + " join unnest($1::text[], $2::text[]) as k(f, c) on l.flow = k.f and l.commit = k.c";
     private static final String USE = "insert into deployment_connection_uses (deployment, flow, step, connection, adapter, direction, address, polled)"
@@ -432,12 +439,19 @@ public final class PgDeploymentStore implements DeploymentStore {
     }
 
     @Override
-    public Future<Void> replaceStepLabels(List<StepLabels> documents) {
-        if (documents.isEmpty()) return Future.succeededFuture();
-        return pool.preparedQuery(LABELS_REPLACE).execute(labels(documents)).mapEmpty();
+    public Future<Void> replaceStepLabels(String name, List<StepLabels> documents) {
+        Tuple written = labels(documents);
+        return pool.withTransaction(tx -> tx.preparedQuery(LABELS_RETIRE_UNCOMMITTED).execute(Tuple.of(name, written.getValue(0)))
+                .compose(retired -> documents.isEmpty() ? Future.<Void>succeededFuture() : tx.preparedQuery(LABELS_REPLACE).execute(written).<Void>mapEmpty()));
     }
 
-    /** The parameters of {@link #LABELS_WRITE} and {@link #LABELS_REPLACE}: the documents' flows, commits and labels. */
+    @Override
+    public Future<Void> addStepLabels(List<StepLabels> documents) {
+        if (documents.isEmpty()) return Future.succeededFuture();
+        return pool.preparedQuery(LABELS_ADD).execute(labels(documents)).mapEmpty();
+    }
+
+    /** The parameters of {@link #LABELS_WRITE}, {@link #LABELS_REPLACE} and {@link #LABELS_ADD}: the documents' flows, commits and labels. */
     private static Tuple labels(List<StepLabels> documents) {
         return Tuple.of((Object) documents.stream().map(StepLabels::flow).toArray(String[]::new),
                 (Object) documents.stream().map(StepLabels::commit).toArray(String[]::new), (Object) documents.stream().map(d -> d.labels().encode()).toArray(String[]::new));

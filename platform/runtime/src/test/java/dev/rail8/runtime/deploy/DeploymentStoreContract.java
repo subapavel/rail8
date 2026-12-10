@@ -31,7 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * carries the epoch it writes with and a lease nobody released; the listings answer every record and the rows of each node whose
  * lease holds, of its current epoch, sorted by node and by name, and fail, naming the limit, past {@link DeploymentStore#LISTINGS_MAX}.
  * The step labels: one document per flow and commit, its labels as first written, live while a save runs that flow from that
- * commit and retired by a save or a delete of its package that does not; a deploy with no origin replaces its own. Run by {@code InMemoryDeploymentStoreTest} and {@code PgDeploymentStoreIT}.
+ * commit and retired by a save or a delete of its package that does not; a deploy with no origin replaces its own and retires
+ * those of its flows it no longer has; a restore adds the ones that are missing. Run by {@code InMemoryDeploymentStoreTest} and {@code PgDeploymentStoreIT}.
  */
 public abstract class DeploymentStoreContract {
 
@@ -599,12 +600,56 @@ public abstract class DeploymentStoreContract {
     /** A deploy with no origin writes under the empty commit, replacing the labels its document had, and makes it live. */
     @Test
     void aDeployWithNoOriginReplacesItsDocument() {
-        store.replaceStepLabels(List.of(labels("shop/orders", "", "Enrich"))).await();
-        store.replaceStepLabels(List.of(labels("shop/orders", "", "Add region"))).await();
+        store.replaceStepLabels("shop", List.of(labels("shop/orders", "", "Enrich"))).await();
+        store.replaceStepLabels("shop", List.of(labels("shop/orders", "", "Add region"))).await();
 
         assertEquals(Optional.of("Add region"), labelOf("shop/orders", ""));
         assertEquals(Optional.of(false), retired("shop/orders", ""));
         assertEquals(Optional.empty(), labelOf("shop/orders", C_1), "no other document");
+    }
+
+    /**
+     * A deploy with no origin retires the empty-commit document of each flow of its package it no longer has, labels kept; a
+     * document of another package, though its name starts with this one's, and a document under a commit stay live. An undeploy,
+     * which has no flows, retires every one of them.
+     */
+    @Test
+    void aDeployWithNoOriginRetiresTheDocumentsOfTheFlowsItDropped() {
+        save(record("shop", "1.0.0", C_1, SHA_1, AT), List.of(labels("shop/billing", C_1, "Bill")));
+        store.replaceStepLabels("shop", List.of(labels("shop/orders", "", "Enrich"), labels("shop/audit", "", "Log"))).await();
+        store.replaceStepLabels("shop-eu", List.of(labels("shop-eu/audit", "", "Log"))).await();
+
+        store.replaceStepLabels("shop", List.of(labels("shop/orders", "", "Enrich"))).await();
+
+        assertEquals(Optional.of(true), retired("shop/audit", ""), "a flow the deploy no longer has");
+        assertEquals(Optional.of("Log"), labelOf("shop/audit", ""), "kept for the rows that name it");
+        assertEquals(Optional.of(false), retired("shop/orders", ""));
+        assertEquals(Optional.of(false), retired("shop-eu/audit", ""), "another package's");
+        assertEquals(Optional.of(false), retired("shop/billing", C_1), "a document under a commit");
+
+        store.replaceStepLabels("shop", List.of()).await();
+
+        assertEquals(Optional.of(true), retired("shop/orders", ""), "an undeploy retires the rest");
+        assertEquals(Optional.of(false), retired("shop-eu/audit", ""));
+    }
+
+    /**
+     * A restore writes the document of each flow and commit that has none, live: a record saved before the store kept labels. A
+     * document already there keeps its labels and whether it is retired.
+     */
+    @Test
+    void aRestoreAddsTheDocumentsThatAreMissingAndKeepsTheOthers() {
+        save(record("shop", "1.0.0", C_1, SHA_1, AT), List.of(labels("shop/orders", C_1, "Enrich"), labels("shop/audit", C_1, "Log")));
+        save(record("shop", "1.1.0", C_2, SHA_2, AT), List.of(labels("shop/orders", C_2, "Add region")));
+
+        store.addStepLabels(List.of(labels("shop/orders", C_1, "Something else"), labels("shop/audit", C_1, "Other"),
+                labels("shop/billing", C_2, "Bill"))).await();
+
+        assertEquals(Optional.of("Bill"), labelOf("shop/billing", C_2), "written");
+        assertEquals(Optional.of(false), retired("shop/billing", C_2), "live");
+        assertEquals(Optional.of("Enrich"), labelOf("shop/orders", C_1), "a commit's file fixes its labels: the first ones stay");
+        assertEquals(Optional.of(true), retired("shop/orders", C_1), "retired stays retired");
+        assertEquals(Optional.of(true), retired("shop/audit", C_1));
     }
 
     static DeploymentStore.ConnectionUse use(String deployment, String flow, String step, String connection, String direction, Optional<String> polled) {

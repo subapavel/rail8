@@ -1644,10 +1644,17 @@ public final class AdminServer {
         return Json.of(200, page.put("names", names));
     }
 
-    /** The step labels documents of {@code keys}, read in one call; none when this node has no deployments. */
+    /**
+     * The step labels documents of {@code keys}, read in one call; none when this node has no deployments, and none, with a
+     * WARNING, when they cannot be read: the rows then answer their paths without labels.
+     */
     private Map<StepLabels.Key, JsonObject> stepLabels(Set<StepLabels.Key> keys) {
         if (keys.isEmpty() || deployments.isEmpty()) return Map.of();
-        return deployments.get().stepLabels(keys).await();
+        Future<Map<StepLabels.Key, JsonObject>> read = deployments.get().stepLabels(keys);
+        read.otherwiseEmpty().await();
+        if (read.succeeded()) return read.result();
+        LOG.log(System.Logger.Level.WARNING, "the labels of the steps could not be read; the rows answer without them: " + read.cause(), read.cause());
+        return Map.of();
     }
 
     /** The step labels document a row of {@code flow} that ran with {@code versions} reads: its flow's under its commit, empty for none. */

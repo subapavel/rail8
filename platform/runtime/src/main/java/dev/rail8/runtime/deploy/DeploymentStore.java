@@ -277,10 +277,20 @@ public interface DeploymentStore {
     }
 
     /**
-     * Writes each of {@code documents}, replacing the labels of a document of the same flow and commit and making it live: what
-     * a deploy with no origin writes, under the empty commit. A store that keeps no labels writes nothing.
+     * Writes each of {@code documents}, replacing the labels of a document of the same flow and commit and making it live, and
+     * retires every other live document of a flow of package {@code name} under the empty commit: what a deploy with no origin
+     * writes, and with no documents what its undeploy retires. A store that keeps no labels writes nothing.
      */
-    default Future<Void> replaceStepLabels(List<StepLabels> documents) {
+    default Future<Void> replaceStepLabels(String name, List<StepLabels> documents) {
+        return Future.succeededFuture();
+    }
+
+    /**
+     * Writes each of {@code documents} whose flow and commit have none, live; a document already there keeps its labels and
+     * whether it is retired: what a restore writes for a record saved before the store kept labels. A store that keeps no labels
+     * writes nothing.
+     */
+    default Future<Void> addStepLabels(List<StepLabels> documents) {
         return Future.succeededFuture();
     }
 

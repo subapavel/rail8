@@ -183,7 +183,7 @@ class PgFailedMessagesIT {
         Parked p = await(new PgDlq(pool).get("k1")).orElseThrow();
 
         FailedMessages.Done done = assertInstanceOf(FailedMessages.Done.class, await(failed.cancel("k1", BY, Optional.of("sent by hand"))));
-        assertEquals(List.of("ops", "message.cancel", "message/k1", new JsonObject().put("flow", "t").put("step", 1).put("stepName", p.stepPath())
+        assertEquals(List.of("ops", "message.cancel", "message/k1", new JsonObject().put("flow", "t").put("step", 1).put("stepPath", p.stepPath())
                         .put("parkedAt", p.parkedAt().toString()).put("partitionKey", "K")
                         .put("bodyHash", p.bodyHash().algorithm() + ":" + p.bodyHash().hex()).put("bodySize", p.bodySize())
                         .put("reason", "sent by hand").put("remote", "10.0.0.7").put("error", error.substring(0, FailedMessages.ERROR_MAX)).put("errorCut", true)),
