@@ -273,7 +273,8 @@ export function MessageList({ api, onOpen, beside, now = BROWSER_CLOCK, initial 
   const form = useRef<ProFormInstance>(undefined);
   // the message chosen to show beside the list, which stays chosen while the window is too narrow to show it
   const [chosen, setChosen] = useState<string | null>(null);
-  const split = beside !== undefined && Grid.useBreakpoint().xl === true;
+  const screens = Grid.useBreakpoint();
+  const split = beside !== undefined && screens.xl === true;
   const { token } = theme.useToken();
   const texts = useText();
   const { t } = texts;
