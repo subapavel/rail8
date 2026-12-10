@@ -272,7 +272,8 @@ class InvoiceSyncHttpTest {
                 .map(MessageStore.Found::id).toList();
         assertEquals(1, ids.size(), "the message is on record by its business key");
         List<Snapshot> t = within(store.timeline(ids.get(0)), "the timeline read");
-        assertEquals(List.of("", "a00001", "a00002", "a00003", "a00004", "a00005"), t.stream().map(Snapshot::stepPath).toList());
+        assertEquals(List.of("", "a00001", "a00002", "b00001", "a00004", "a00005"), t.stream().map(Snapshot::stepPath).toList(),
+                "the router's row is written under the path of the branch it took, Domestic");
         assertEquals("r-42", t.get(0).headers().get("x-request-id"), "what arrived is what was recorded");
         assertEquals("200", String.valueOf(t.get(5).props().asMap().get("http.status")), "the partner's status on the reply snapshot");
     }
