@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { edit, EditRefused } from './edit';
-import { addEntry, addOtherwise, addProcess, addRow, addStep, addWay, callable, callOf, copyStep, copyWay, deleteProcess, insertPlace, listName, moveRow, moveToList, removeRow, removeWay, renameEntry, renameProcess, repairIds, stepListsOf, stepsHeld } from './ops';
+import { addEntry, addOtherwise, addProcess, addStep, addWay, callable, callOf, copyStep, copyWay, deleteProcess, insertPlace, listName, moveRow, moveToList, removeRow, removeWay, renameEntry, renameProcess, repairIds, setPropKind, stepListsOf, stepsHeld } from './ops';
 import type { FlowContext } from './types';
 import { view } from './view';
 import { textsIn } from '../../language';
@@ -99,17 +99,16 @@ describe('the operations on processes', () => {
 describe('the operations on the rows of a list or a map field', () => {
   const route = flow.steps as Record<string, unknown>[];
 
-  it('add, move and remove a rule of a route', () => {
-    const added = edit(text, ...addRow(['steps', 1], route[1]!, 'routes', { when: 'true()', set: '' }));
-    expect(added).toContain(`        set: euro\n      - when: true()\n        set: ""\n    otherwise: foreign\n`);
-    const moved = edit(text, ...moveRow(['steps', 1, 'routes'], 1, 0));
-    expect((parse(moved).steps[1].routes as { set: string }[]).map((r) => r.set)).toEqual(['euro', 'domestic']);
-    const removed = edit(text, ...removeRow(['steps', 1, 'routes'], 0));
-    expect(removed).toBe(text.replace(`      - when: "/Invoice/Currency = 'CZK'"\n        set: domestic\n`, ''));
+  it('move and remove a row of a list field', () => {
+    const rules = text.replace('        xpath: /Invoice/Id\n', "        xpath: /Invoice/Id\n        rules:\n          - when: \"/Invoice/Currency = 'CZK'\"\n            set: domestic\n          - when: \"/Invoice/Currency = 'EUR'\"\n            set: euro\n        tail: 1\n");
+    const at = ['processes', 'enrich', 'steps', 0];
+    const moved = edit(rules, ...moveRow([...at, 'rules'], 1, 0));
+    expect((parse(moved).processes.enrich.steps[0].rules as { set: string }[]).map((r) => r.set)).toEqual(['euro', 'domestic']);
+    const removed = edit(rules, ...removeRow([...at, 'rules'], 0));
+    expect(removed).toBe(rules.replace(`          - when: "/Invoice/Currency = 'CZK'"\n            set: domestic\n`, ''));
   });
 
-  it('add a field with its first row when it is not set', () => {
-    expect(addRow(['steps', 4], route[4]!, 'routes', { when: '', set: '' })).toEqual([{ op: 'add', path: ['steps', 4, 'routes'], value: [{ when: '', set: '' }] }]);
+  it('add a map field with its first entry when it is not set', () => {
     expect(addEntry(['steps', 4], route[4]!, 'endpoints', '')).toEqual([{ op: 'add', path: ['steps', 4, 'endpoints'], value: { value: '' } }]);
   });
 
@@ -120,6 +119,31 @@ describe('the operations on the rows of a list or a map field', () => {
     expect(renamed).toBe(text.replace('      spare: partner-foreign\n', '      other: partner-foreign\n'));
     expect(edit(text, ...removeRow(at, 'spare'))).toBe(text.replace('      spare: partner-foreign\n', ''));
     expect(renameEntry(at, 'spare', 'spare')).toEqual([]);
+  });
+});
+
+describe('the kind of a setProp', () => {
+  const at = ['steps', 1];
+
+  it('turns a constant into an expression, and an expression with its language and default into a constant, the new one empty', () => {
+    expect(setPropKind(at, { type: 'setProp', prop: 'P', set: 'x' }, 'value')).toEqual([
+      { op: 'remove', path: [...at, 'set'] },
+      { op: 'add', path: [...at, 'value'], value: '' },
+    ]);
+    expect(setPropKind(at, { type: 'setProp', prop: 'P', value: '/a', language: 'xpath', default: 'd' }, 'set')).toEqual([
+      { op: 'remove', path: [...at, 'value'] },
+      { op: 'remove', path: [...at, 'language'] },
+      { op: 'remove', path: [...at, 'default'] },
+      { op: 'add', path: [...at, 'set'], value: '' },
+    ]);
+    expect(setPropKind(at, { type: 'setProp', prop: 'P' }, 'value')).toEqual([{ op: 'add', path: [...at, 'value'], value: '' }]);
+  });
+
+  it('changes nothing when the setProp is of that kind already', () => {
+    expect(setPropKind(at, { type: 'setProp', prop: 'P', set: 'x' }, 'set')).toEqual([]);
+    expect(setPropKind(at, { type: 'setProp', prop: 'P', value: '' }, 'value')).toEqual([]);
+    // a step with both is made a constant by removing its expression, and keeps its constant
+    expect(setPropKind(at, { type: 'setProp', prop: 'P', set: 'x', value: '/a' }, 'set')).toEqual([{ op: 'remove', path: [...at, 'value'] }]);
   });
 });
 
@@ -202,7 +226,7 @@ describe('the repair of ids when a file is opened', () => {
 describe('where a new step goes', () => {
   it('is said by the name of the step before it, or as the first step of the flow or of its process, never by its path', () => {
     expect(insertPlace(drawn, ['steps', 0], en)).toBe('First step of the flow');
-    expect(insertPlace(drawn, ['steps', 2], en)).toBe('After the step Router');
+    expect(insertPlace(drawn, ['steps', 2], en)).toBe('After the step Set prop');
     expect(insertPlace(drawn, ['steps', 5], en)).toBe('After the step hand-over');
     expect(insertPlace(drawn, ['processes', 'lines', 'steps', 0], en)).toBe('First step of the process lines');
     expect(insertPlace(drawn, ['processes', 'lines', 'steps', 1], en)).toBe('After the step Split');

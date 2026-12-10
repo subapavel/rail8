@@ -17,11 +17,14 @@
   "failure.failure-text": "Vlastní selhání kroku: {text}",
   "failure.retries-exhausted": "Zpráva byla vydána {attempts}krát, víckrát než {bound}, které dovolují její opakování a první běh, a tak byla odložena bez dalšího běhu.",
   "failure.route-no-endpoint": "Krok {step} (krok {index}) nemá koncový bod pro {prop} = {value}.",
-  "failure.route-prop-unset": "Krok {step} (krok {index}): vlastnost {prop} není nastavená. Určuje ji krok směrování před ním.",
+  "failure.route-prop-unset": "Krok {step} (krok {index}): vlastnost {prop} není nastavená. Nastaví ji krok Nastavit vlastnost před odesláním.",
   "failure.send-abandoned": "Odeslání zprávy {message} do {to} bylo opuštěno: bylo stále otevřené, když se zavřela pojistka uzlu. Její pracovní položka zůstává tomu, kdo ji spustí příště.",
   "failure.send-deadline-passed": "Zpráva {message} nebyla odeslána do {to}: uplynul její termín.",
   "failure.send-failed-fenced": "Odeslání zprávy {message} do {to} selhalo, když byla pojistka uzlu zavřená. Její pracovní položka zůstává tomu, kdo ji spustí příště.",
   "failure.send-fenced": "Zpráva {message} nebyla odeslána do {to}: pojistka uzlu je zavřená. Její pracovní položka zůstává tomu, kdo ji spustí příště.",
+  "failure.setprop-long": "{prop} by měla {length} znaků; hodnota vlastnosti má nejvýš 256.",
+  "failure.setprop-many": "{prop} má {count} hodnot: {expression} vybral víc než jednu položku, a vlastnost má jednu.",
+  "failure.setprop-none": "{prop} nemá hodnotu: {expression} nevybral nic a krok Nastavit vlastnost nemá výchozí hodnotu.",
   "failure.step-timed-out": "Uplynul časový limit kroku {after}.",
   "failure.validation-failed": "Validace kroku {step} selhala: {expression}."
 }

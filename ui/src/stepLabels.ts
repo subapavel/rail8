@@ -9,7 +9,7 @@ import type { Texts } from './language';
 export type StepLabel = { name: string | null; type: string; process?: string } | { name: string | null; way: 'when' | 'otherwise'; when?: string };
 
 /** The kinds of step whose name the UI's texts hold, by type. */
-const KINDS = new Set(['route', 'filter', 'extractKey', 'validate', 'split', 'process', 'jq', 'mapping', 'xsd', 'xslt']);
+const KINDS = new Set(['route', 'setProp', 'filter', 'extractKey', 'validate', 'split', 'process', 'jq', 'mapping', 'xsd', 'xslt']);
 
 /**
  * What kind of step a step of `type` is, in `texts`' language: a send names the adapter it sends with, by the name

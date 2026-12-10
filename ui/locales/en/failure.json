@@ -17,11 +17,14 @@
   "failure.failure-text": "The step's own failure: {text}",
   "failure.retries-exhausted": "The message was handed out {attempts} times, more than the {bound} its retries and its first run allow, so it was parked without another run.",
   "failure.route-no-endpoint": "Step {step} (step {index}) has no endpoint for {prop} = {value}.",
-  "failure.route-prop-unset": "Step {step} (step {index}): the prop {prop} is not set. A router before it decides it.",
+  "failure.route-prop-unset": "Step {step} (step {index}): the prop {prop} is not set. A Set prop step before the send sets it.",
   "failure.send-abandoned": "The send of message {message} to {to} was abandoned: it was still open when the node's fence closed. Its work item is left to whoever runs it next.",
   "failure.send-deadline-passed": "Message {message} was not sent to {to}: its deadline passed.",
   "failure.send-failed-fenced": "The send of message {message} to {to} failed while the node's fence was closed. Its work item is left to whoever runs it next.",
   "failure.send-fenced": "Message {message} was not sent to {to}: the node's fence is closed. Its work item is left to whoever runs it next.",
+  "failure.setprop-long": "{prop} would be {length} characters long; a prop's value is at most 256.",
+  "failure.setprop-many": "{prop} has {count} values: {expression} selected more than one item, and a prop holds one.",
+  "failure.setprop-none": "{prop} has no value: {expression} selected nothing and the Set prop step has no default.",
   "failure.step-timed-out": "The step's time limit of {after} passed.",
   "failure.validation-failed": "The validation of step {step} failed: {expression}."
 }

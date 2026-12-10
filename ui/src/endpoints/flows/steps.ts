@@ -40,6 +40,11 @@ const field = (name: string, label: Label, type: ValueField['type'], help: Label
 
 const language = field('language', msg('flows.field.language'), 'text', msg('flows.help.language'), { default: 'xpath' });
 
+/** The most characters of a value a `setProp` sets, its constant or its default, as the node counts them: code points. */
+export const MAX_PROP_VALUE = 256;
+/** The most characters of the expression of a `setProp`. */
+export const MAX_EXPRESSION = 1024;
+
 /** The built-in steps, described in the UI. The choices of `endpoint` and `process` are filled from the flow and its context. */
 export const BUILT_IN: Readonly<Record<string, StepType>> = {
   to: {
@@ -59,22 +64,45 @@ export const BUILT_IN: Readonly<Record<string, StepType>> = {
         ? [{ key: 'endpoints', message: msg('flows.check.endpointsRequired', { field: labelOf('byProp') }) }]
         : [],
   },
+  // a router's ways, each a list of steps, by name and condition: the steps of each are edited in the picture, and its ways
+  // are judged by the rules of ways
   route: {
     fields: [
-      field('prop', msg('flows.field.route.prop'), 'text', msg('flows.help.route.prop'), { required: true, ...keyName }),
       language,
       {
-        ...field('routes', msg('flows.field.route.routes'), 'text', msg('flows.help.route.routes'), { required: true }),
+        ...field('routes', msg('flows.field.ways'), 'text', msg('flows.help.ways'), { required: true }),
         type: 'list',
         item: [
-          field('when', msg('flows.field.route.when'), 'text', msg('flows.help.route.when'), { required: true }),
-          field('set', msg('flows.field.route.set'), 'text', msg('flows.help.route.set'), { required: true, emptyAllowed: true }),
+          field('name', msg('flows.field.way.name'), 'text', msg('flows.help.way.name')),
+          field('when', msg('flows.field.route.when'), 'text', msg('flows.help.way.when'), { required: true }),
         ],
       },
-      field('otherwise', msg('flows.field.route.otherwise'), 'text', msg('flows.help.route.otherwise'), { emptyAllowed: true }),
     ],
-    // found only in a route without a prop, whose routes and otherwise are ways
     stepLists: [['routes', '*', 'steps'], ['otherwise', 'steps']],
+  },
+  setProp: {
+    fields: [
+      field('prop', msg('flows.field.setProp.prop'), 'text', msg('flows.help.setProp.prop'), { required: true, ...keyName }),
+      field('set', msg('flows.field.setProp.set'), 'text', msg('flows.help.setProp.set')),
+      field('value', msg('flows.field.setProp.value'), 'text', msg('flows.help.setProp.value')),
+      { ...language, help: msg('flows.help.setProp.language') },
+      field('default', msg('flows.field.setProp.default'), 'text', msg('flows.help.setProp.default')),
+    ],
+    rules: [{ kind: 'exactlyOne', fields: ['set', 'value'] }],
+    check: (values, labelOf) => {
+      const found: { key: string; message: Message }[] = [];
+      const constant = values.set !== undefined && values.set !== null;
+      if (constant) {
+        for (const key of ['language', 'default']) {
+          if (values[key] !== undefined && values[key] !== null) found.push({ key, message: msg('flows.check.withValue', { field: labelOf('value'), other: labelOf('set') }) });
+        }
+      }
+      for (const [key, max] of [['set', MAX_PROP_VALUE], ['value', MAX_EXPRESSION], ['default', MAX_PROP_VALUE]] as const) {
+        const text = values[key];
+        if (typeof text === 'string' && Array.from(text).length > max) found.push({ key, message: msg('flows.check.longest', { max }) });
+      }
+      return found;
+    },
     detail: 'prop',
   },
   filter: {
@@ -101,25 +129,6 @@ export const BUILT_IN: Readonly<Record<string, StepType>> = {
     fields: [field('process', msg('flows.field.process.process'), 'choice', msg('flows.help.process.process'), { required: true, choices: [], reference: 'process' })],
     detail: 'process',
   },
-};
-
-/**
- * The form of a route without a prop, whose ways run steps: its language, and its ways by name and condition. The
- * steps of each way are edited in the picture, and its ways are judged by the rules of ways.
- */
-export const WAYS_ROUTE: StepType = {
-  fields: [
-    language,
-    {
-      ...field('routes', msg('flows.field.ways'), 'text', msg('flows.help.ways'), { required: true }),
-      type: 'list',
-      item: [
-        field('name', msg('flows.field.way.name'), 'text', msg('flows.help.way.name')),
-        field('when', msg('flows.field.route.when'), 'text', msg('flows.help.way.when'), { required: true }),
-      ],
-    },
-  ],
-  stepLists: BUILT_IN.route!.stepLists!,
 };
 
 /** An adapter's name, as the flow schema writes it. */

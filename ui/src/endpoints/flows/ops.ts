@@ -77,6 +77,18 @@ export function repairIds(flow: Record<string, unknown>, draw: Draw = randomDraw
 /** The operations that move the step at `from` to `to`, counted after it is taken out of its list. */
 export const moveStep = (from: Path, to: Path): Op[] => [{ op: 'move', from, path: to }];
 
+/**
+ * The operations that make the setProp at `step`, whose keys are `values`, set its prop to a constant (`set`) or to the
+ * value of an expression (`value`): the keys of the other kind are removed (an expression's `language` and `default`
+ * with it), and the key of the kind chosen is added with empty text when the step has none. Nothing changes when it is of
+ * that kind already.
+ */
+export function setPropKind(step: Path, values: Record<string, unknown>, kind: 'set' | 'value'): Op[] {
+  const other = kind === 'set' ? ['value', 'language', 'default'] : ['set'];
+  const removed = other.filter((k) => Object.hasOwn(values, k)).map((k): Op => ({ op: 'remove', path: [...step, k] }));
+  return Object.hasOwn(values, kind) ? (kind === 'value' ? [] : removed) : [...removed, { op: 'add', path: [...step, kind], value: '' }];
+}
+
 /** The operations that delete the step at `path`. */
 export const deleteStep = (path: Path): Op[] => [{ op: 'remove', path }];
 
@@ -217,15 +229,6 @@ export function renameProcess(view: FlowView, flow: Record<string, unknown>, fro
 /** The operations that delete the process `name` of `flow`, and `processes` with its last process. */
 export const deleteProcess = (flow: Record<string, unknown>, name: string): Op[] =>
   processesOf(flow).length === 1 ? [{ op: 'remove', path: ['processes'] }] : [{ op: 'remove', path: ['processes', name] }];
-
-/**
- * The operations that add the row `row` to the list field `name` of the step at `step`, whose keys are `values`, at
- * its end; the field is added with the row when it is not set.
- */
-export function addRow(step: Path, values: Record<string, unknown>, name: string, row: unknown): Op[] {
-  const items = values[name];
-  return Array.isArray(items) ? [{ op: 'add', path: [...step, name, items.length], value: row }] : [{ op: 'add', path: [...step, name], value: [row] }];
-}
 
 /** The operations that move row `from` of the list field at `at` to `to`. */
 export const moveRow = (at: Path, from: number, to: number): Op[] => [{ op: 'move', from: [...at, from], path: [...at, to] }];

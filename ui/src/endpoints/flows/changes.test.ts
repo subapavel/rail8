@@ -56,8 +56,8 @@ describe('flowChanges', () => {
 
   it('lists every changed setting of a matched step leaf by leaf, secret names as written and long values cut', () => {
     const long = 'x'.repeat(300);
-    const before = flow(named('route', 'pick', '    prop: region\n    routes:\n      - when: /a\n        set: eu\n    otherwise: us\n') + named('http', 'call', '    password: secret://old\n'));
-    const after = flow(named('route', 'pick', `    prop: region\n    routes:\n      - when: /b\n        set: eu\n      - when: /c\n        set: asia\n    retryable: true\n`) + named('http', 'call', `    password: secret://new\n    note: ${long}\n`));
+    const before = flow(named('route', 'pick', '    routes:\n      - when: /a\n        name: eu\n    otherwise: us\n') + named('http', 'call', '    password: secret://old\n'));
+    const after = flow(named('route', 'pick', `    routes:\n      - when: /b\n        name: eu\n      - when: /c\n        name: asia\n    retryable: true\n`) + named('http', 'call', `    password: secret://new\n    note: ${long}\n`));
 
     const changes = flowChanges(before, after);
 
@@ -70,7 +70,7 @@ describe('flowChanges', () => {
         settings: [
           { key: 'routes[0].when', before: '"/a"', after: '"/b"' },
           { key: 'routes[1].when', before: 'none', after: '"/c"' },
-          { key: 'routes[1].set', before: 'none', after: '"asia"' },
+          { key: 'routes[1].name', before: 'none', after: '"asia"' },
           { key: 'otherwise', before: '"us"', after: 'none' },
           { key: 'retryable', before: 'none', after: 'true' },
         ],

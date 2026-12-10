@@ -32,11 +32,17 @@ steps:
     schema: flows/invoice.xsd
   - type: route
     id: a00002
-    prop: PARTNER
     routes:
-      - when: "/Invoice/Currency = 'CZK'"
-        set: domestic
-    otherwise: foreign
+      - id: w00001
+        name: domestic
+        when: "/Invoice/Currency = 'CZK'"
+        steps:
+          - { type: setProp, id: a00005, name: set domestic, prop: PARTNER, set: domestic }
+    otherwise:
+      id: w00002
+      name: foreign
+      steps:
+        - { type: setProp, id: a00006, name: set foreign, prop: PARTNER, set: foreign }
   - type: to
     id: a00003
     name: partner
@@ -312,17 +318,17 @@ describe('Flows', () => {
     await expect.element(page.getByRole('heading', { name: 'Invoice', level: 2 })).toBeVisible();
   });
 
-  test("shows a route's rules and a to's endpoints as tables", async () => {
+  test("shows a router's branches and a to's endpoints as tables", async () => {
     await open();
     await nodeOf('partner').click();
     const endpoints = page.getByRole('table', { name: 'Endpoints by value' });
     await expect.element(endpoints.getByText('partner-foreign')).toBeVisible();
     await expect.element(endpoints.getByRole('columnheader', { name: 'Endpoint', exact: true })).toBeVisible();
     await nodeOf('Router').click();
-    const rules = page.getByRole('table', { name: 'Rules' });
-    await expect.element(rules.getByText("/Invoice/Currency = 'CZK'")).toBeVisible();
-    await expect.element(rules.getByRole('columnheader', { name: 'Condition', exact: true })).toBeVisible();
-    await expect.element(rules.getByRole('columnheader', { name: 'Value', exact: true })).toBeVisible();
+    const ways = page.getByRole('table', { name: 'Branches' });
+    await expect.element(ways.getByText("/Invoice/Currency = 'CZK'")).toBeVisible();
+    await expect.element(ways.getByRole('columnheader', { name: 'Condition', exact: true })).toBeVisible();
+    await expect.element(ways.getByRole('columnheader', { name: 'Name', exact: true })).toBeVisible();
   });
 
   test("shows the arrival's endpoint in its component's form, and opens it in a tab of its own", async () => {
@@ -417,7 +423,7 @@ describe('Flows', () => {
     expect(host!.querySelector('pre')).toBeNull();
   });
 
-  test('finds a route, resizes its properties, and restores the split after maximizing and minimizing', async () => {
+  test('finds a router, resizes its properties, and restores the split after maximizing and minimizing', async () => {
     await open();
     const tools = page.getByRole('toolbar', { name: 'Flow editing' });
     const find = tools.getByRole('combobox', { name: 'Find step' });
@@ -425,7 +431,7 @@ describe('Flows', () => {
     await expect.element(page.getByRole('option', { name: 'Router', exact: true })).toBeInTheDocument();
     await userEvent.keyboard('{Enter}');
     const properties = page.getByRole('region', { name: 'Flow properties' });
-    await expect.element(properties.getByRole('table', { name: 'Rules' })).toBeVisible();
+    await expect.element(properties.getByRole('table', { name: 'Branches' })).toBeVisible();
     const height = () => properties.element().getBoundingClientRect().height;
     const before = height();
     await button('Resize properties with arrow keys').click();
@@ -439,7 +445,7 @@ describe('Flows', () => {
     await button('Minimize properties').click();
     await expect.element(button('Properties')).toHaveAttribute('aria-expanded', 'false');
     await button('Restore split view').click();
-    await expect.element(properties.getByRole('table', { name: 'Rules' })).toBeVisible();
+    await expect.element(properties.getByRole('table', { name: 'Branches' })).toBeVisible();
     await button('Collapse flow').click();
     await find.fill('Router');
     await userEvent.keyboard('{Enter}');
@@ -484,7 +490,7 @@ describe('Editing a flow', () => {
     await button('Save').click();
     // a missing id goes at the end of the step's keys; a repeated one is replaced where it stands
     expect(givenIds(lastSave(flows), broken)).toBe(
-      broken.replace('    otherwise: foreign\n', '    otherwise: foreign\n    id: new\n').replace('    id: a00001\n    name: partner\n', '    id: new\n    name: partner\n'),
+      broken.replace('set: foreign }\n', 'set: foreign }\n    id: new\n').replace('    id: a00001\n    name: partner\n', '    id: new\n    name: partner\n'),
     );
     await button('Undo').click();
     await expect.element(page.getByText('2 problems', { exact: true })).toBeVisible();
@@ -1247,50 +1253,22 @@ describe('Editing the branches of a router', () => {
   });
 });
 
-describe('Turning a route into branches', () => {
-  test('turns a route and the send by its prop after it into branches, each sending to its receiver, in one edit that Undo takes back', async () => {
-    const flows = fakeFlows();
+describe('A router that sets a prop, as flows had it', () => {
+  test('is marked at its prop with what to do instead, has no form, and is deleted', async () => {
+    const route = invoice.slice(invoice.indexOf('  - type: route\n'), invoice.indexOf('  - type: to\n'));
+    const old = invoice.replace(route, `  - type: route\n    id: a00002\n    prop: PARTNER\n    routes:\n      - when: "/Invoice/Currency = 'CZK'"\n        set: domestic\n    otherwise: foreign\n`);
+    const flows = fakeFlows({ 'demo/flows/invoice.yaml': old });
     await open(flows);
     await button('Edit').click();
     await nodeOf('Router').click();
-    await button('Turn into branches').click();
-    await expect.element(page.getByRole('table', { name: 'Branches' })).toBeVisible();
-    await expect.element(nodeOf('partner')).not.toBeInTheDocument();
-    // each branch and its send carry the value its rule set
-    for (const name of ['domestic', 'foreign']) {
-      await expect.element(canvas().getByTitle(name, { exact: true })).toBeVisible();
-      await expect.element(button(`Inspect ${name}`)).toBeVisible();
-    }
+    await expect.element(page.getByRole('heading', { name: 'Router', level: 2 })).toBeVisible();
+    await expect.element(text('A router no longer sets a prop: delete this one')).toBeVisible();
+    expect(page.getByRole('textbox', { name: 'Prop', exact: true }).elements()).toHaveLength(0);
+    expect(page.getByRole('table', { name: 'Branches' }).elements()).toHaveLength(0);
+    await button('Delete').click();
+    await expect.element(nodeOf('Router')).not.toBeInTheDocument();
     await button('Save').click();
-    expect(givenIds(lastSave(flows), invoice)).toBe(
-      invoice
-        .replace('    prop: PARTNER\n', '')
-        .replace(
-          "        set: domestic\n    otherwise: foreign\n",
-          "        name: domestic\n        id: new\n        steps:\n          - type: to\n            id: new\n            name: domestic\n            endpoint: partner-domestic\n" +
-            '    otherwise:\n      name: foreign\n      id: new\n      steps:\n        - type: to\n          id: new\n          name: foreign\n          endpoint: partner-foreign\n',
-        )
-        .replace('  - type: to\n    id: a00003\n    name: partner\n    byProp: PARTNER\n    endpoints:\n      domestic: partner-domestic\n      foreign: partner-foreign\n', ''),
-    );
-    // one Undo goes back to the route and its send
-    await button('Undo').click();
-    await expect.element(button('Undo')).toBeDisabled();
-    await expect.element(nodeOf('partner')).toBeVisible();
-    await expect.element(page.getByRole('table', { name: 'Branches' })).not.toBeInTheDocument();
-    await expect.element(button('Turn into branches')).toBeEnabled();
-  });
-
-  test('says why a route turns into no branches when a step stands between it and its send', async () => {
-    const between = invoice.replace('  - type: to\n    id: a00003\n', '  - type: filter\n    id: a00009\n    when: "true()"\n  - type: to\n    id: a00003\n');
-    await open(fakeFlows({ 'demo/flows/invoice.yaml': between }));
-    await button('Edit').click();
-    await nodeOf('Router').click();
-    await expect.element(button('Turn into branches')).toBeDisabled();
-    await button('Turn into branches').hover();
-    await expect.element(page.getByRole('tooltip').filter({ hasText: "This needs the step right after this router to be the send whose receiver the router's rules choose, and here it is not" })).toBeVisible();
-    // no other step offers it
-    await nodeOf('validate').click();
-    await expect.element(button('Turn into branches')).not.toBeInTheDocument();
+    expect(lastSave(flows)).toBe(invoice.replace(route, ''));
   });
 });
 
@@ -1336,21 +1314,10 @@ steps:
 });
 
 describe('Editing the rest of a flow', () => {
-  test("adds, changes, moves and removes the rows of a list field, and renames a map field's key in place", async () => {
+  test("renames a map field's key in place", async () => {
     const flows = fakeFlows();
     await open(flows);
     await button('Edit').click();
-    await nodeOf('Router').click();
-    const rows = page.getByRole('table', { name: 'Rules' }).getByRole('row');
-    // the only row is neither moved nor removed: its Remove is disabled
-    await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).toBeDisabled();
-    await button('Add a row').click();
-    await page.getByRole('textbox', { name: 'Condition of row 2' }).fill('true()');
-    await page.getByRole('textbox', { name: 'Value of row 2' }).fill('euro');
-    await rows.nth(2).getByRole('button', { name: 'Move up', exact: true }).click();
-    await button('Save').click();
-    expect(lastSave(flows)).toContain(`    routes:\n      - when: true()\n        set: euro\n      - when: "/Invoice/Currency = 'CZK'"\n        set: domestic\n`);
-    await rows.nth(1).getByRole('button', { name: 'Remove', exact: true }).click();
     await nodeOf('partner').click();
     const key = page.getByRole('textbox', { name: 'Value foreign' });
     await key.fill('domestic');
@@ -1670,7 +1637,7 @@ describe('the flow editor in another language', () => {
 
     await button('invoice').click();
     await expect.element(page.getByRole('heading', { name: 'Invoice', level: 1 })).toBeVisible();
-    await expect.element(page.getByRole('region', { name: 'Tok Invoice' }).getByText('4 kroky', { exact: true })).toBeVisible();
+    await expect.element(page.getByRole('region', { name: 'Tok Invoice' }).getByText('6 kroků', { exact: true })).toBeVisible();
     await expect.element(page.getByRole('toolbar', { name: 'Úpravy toku' }).getByRole('combobox', { name: 'Najít krok' })).toBeVisible();
     await button('Upravit').click();
     await button('Zkontrolovat').click();

@@ -2,7 +2,7 @@ import { isSeq } from 'yaml';
 import { listsInside } from './edit';
 import { readFlow, yamlFindings } from './flowYaml';
 import { layout, type Block } from './layout';
-import { BUILT_IN, WAYS_ROUTE, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, GROUPS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, stepTabFields, UNDESCRIBED, type StepType } from './steps';
+import { BUILT_IN, checkFields, checkStep, checkStepTab, describeSchema, FLOW_FIELDS, GROUPS, NAMED_FLOW_FIELDS, NAMED_TO, settingsOf, stepTabFields, UNDESCRIBED, type StepType } from './steps';
 import { stepKind } from '../../stepLabels';
 import { idsOf, isStepId } from './stepIds';
 import { cutCondition, holdsWays, MAX_NESTING, MAX_WAYS, waysOf, type Way } from './ways';
@@ -17,9 +17,8 @@ import { connectionName, systemTitle } from '../../systemNames';
 import type { AdapterLine, FlowContext, FlowEdge, FlowNode, FlowProblem, FlowView, Path, ServedSystems, StepField, StepForm } from './types';
 import type { SettingsTab } from '../settings';
 
-/** The most nodes drawn, rules listed on a route's node, paths listed in `runsAs`, processes inside each other, and the deepest path. */
+/** The most nodes drawn, paths listed in `runsAs`, processes inside each other, and the deepest path. */
 export const MAX_NODES = 2048;
-const MAX_ROWS = 8;
 const MAX_RUNS_AS = 8;
 const MAX_PATH = 32;
 
@@ -27,7 +26,6 @@ const MAX_PATH = 32;
 const SIZE = {
   from: { width: 240, height: 56 },
   step: { width: 240, height: 56 },
-  row: 20,
   destination: { width: 200, height: 48 },
   flow: { width: 200, height: 48 },
   end: { width: 120, height: 32 },
@@ -218,15 +216,13 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const repeated = new Set(needing.map((at) => pointer(at.slice(0, -1))));
   const byName = new Map<string, Path[]>();
 
-  /** The rules of the route `route` at `path`: of its ways when it holds them, else that it holds none. */
+  // the routes with a prop, which no longer exist: each is one problem, at its prop, and nothing inside it is judged
+  const gone: Path[] = [];
+  /** The rules of the route `route` at `path`: of its ways, or, for one with a prop, that a router no longer sets one. */
   const routeRules = (route: Record<string, unknown>, path: Path) => {
     if (!holdsWays(route)) {
-      if (Array.isArray(route.routes)) {
-        route.routes.forEach((r, i) => {
-          if (isRecord(r) && Object.hasOwn(r, 'steps')) problems.push({ path: [...path, 'routes', i, 'steps'], message: t('flows.view.route.steps') });
-        });
-      }
-      if (isRecord(route.otherwise)) problems.push({ path: [...path, 'otherwise'], message: t('flows.view.route.otherwiseWay') });
+      problems.push({ path: [...path, 'prop'], message: t('flows.view.route.propGone') });
+      gone.push(path);
       return;
     }
     if (Object.hasOwn(route, 'retryable')) problems.push({ path: [...path, 'retryable'], message: t('flows.view.ways.retryable') });
@@ -616,20 +612,17 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const formOf = (entry: Entry): StepForm | undefined => {
     if (entry.value === null || entry.type === undefined) return undefined;
     const values = entry.value;
+    // a route with a prop has no form: it is deleted, never edited
+    if (entry.type === 'route' && !holdsWays(values)) return undefined;
     problems.push(...checkStepTab(texts, values, entry.path));
-    const builtIn = entry.type === 'route' && holdsWays(values) ? WAYS_ROUTE : types[entry.type];
+    const builtIn = types[entry.type];
     if (builtIn !== undefined) {
       const fields = builtIn.fields.map((f) => withChoices(f, outEndpoints, processNames));
       const settings = settingsOf(fields, builtIn.rules);
-      // a process call's keys are judged by the rules of calls above; a route's ways by the rules of ways, and its routes
-      // and otherwise once those find no problem in them; a route with ways has its own keys besides its ways judged
-      if (entry.type !== 'route' || !holdsWays(values)) {
-        const ruled = entry.type === 'route' ? problems.filter((p) => within(p.path, entry.path)).map((p) => p.path) : [];
-        problems.push(...checkStep(texts, settings, values, entry.path, false, builtIn.check).filter((p) => !ruled.some((at) => within(p.path, at))));
-      } else {
-        // the rules of ways judge the routes and the otherwise of a route with ways
-        problems.push(...checkFields(texts, settings.fields.filter((f) => f.name !== 'routes'), values, entry.path));
-      }
+      // a process call's keys are judged by the rules of calls above; a route's ways by the rules of ways, and its own keys
+      // besides its ways here
+      if (entry.type !== 'route') problems.push(...checkStep(texts, settings, values, entry.path, false, builtIn.check));
+      else problems.push(...checkFields(texts, settings.fields.filter((f) => f.name !== 'routes'), values, entry.path));
       const retry = entry.type === 'to' ? retryOf(values, entry.path) : undefined;
       const retrying = retry === undefined ? {} : { retry };
       if (builtIn === NAMED_TO) {
@@ -686,6 +679,55 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         ...(at === undefined || at === null ? {} : { insertAt: at }),
       });
     }
+  };
+
+  // the props some setProp of the file sets, wherever it stands
+  const propsSet = new Set([...entries.values()].flatMap((e) => (e.type === 'setProp' && typeof e.value?.prop === 'string' ? [e.value.prop] : [])));
+
+  /**
+   * What the file makes certain of the choice of the send by prop `to` at `index` of `list`, walking back in its list. A
+   * router with ways right before it, with an otherwise, each of whose ways is exactly one setProp of its prop with a
+   * constant: each receiver is taken when the conditions of the ways that set its value hold, and by the otherwise when
+   * that sets it, else never. Else the nearest setProp of its prop before it, with no process call, router, or step of a
+   * module or plugin between them, whose steps or code may set the prop too: with a constant, the receiver of that value
+   * is taken, set by that step, and every other never; with an expression, that expression is shown, and no receiver is
+   * labelled. Each value set that no receiver covers is given back, with the label of the router or step that sets it.
+   */
+  const forkOf = (list: StepList, index: number, to: Record<string, unknown>): Fork => {
+    const fork: Fork = { choices: new Map(), uncovered: [] };
+    const keys = isRecord(to.endpoints) ? Object.keys(to.endpoints) : [];
+    const constant = (step: unknown) => (isRecord(step) && step.type === 'setProp' && step.prop === to.byProp && typeof step.set === 'string' ? step.set : undefined);
+    const before = list.items[index - 1];
+    if (isRecord(before) && holdsWays(before)) {
+      const at = [...list.path, index - 1];
+      const ways = waysOf(before, at).filter((w) => isRecord(w.value));
+      const sets = ways.map((w) => {
+        const steps = (w.value as Record<string, unknown>).steps;
+        return Array.isArray(steps) && steps.length === 1 ? constant(steps[0]) : undefined;
+      });
+      if (!isRecord(before.otherwise) || sets.some((s) => s === undefined)) return fork;
+      for (const key of keys) {
+        const when = ways.filter((w, i) => w.conditioned && sets[i] === key).map((w) => cut(String((w.value as Record<string, unknown>).when), 40));
+        const otherwise = ways.some((w, i) => !w.conditioned && sets[i] === key);
+        fork.choices.set(key, when.length === 0 && !otherwise ? 'never' : { when, otherwise });
+      }
+      const by = entries.get(pointer(at))?.label ?? '';
+      for (const value of new Set(sets as string[])) if (!keys.includes(value)) fork.uncovered.push({ value, by, router: true });
+      return fork;
+    }
+    for (let i = index - 1; i >= 0; i--) {
+      const step = list.items[i];
+      if (!isRecord(step) || typeof step.type !== 'string' || step.type === 'process' || step.type === 'route' || !Object.hasOwn(BUILT_IN, step.type)) return fork;
+      if (step.type !== 'setProp' || step.prop !== to.byProp) continue;
+      const set = constant(step);
+      if (set !== undefined) {
+        const by = entries.get(pointer([...list.path, i]))?.label ?? '';
+        for (const key of keys) fork.choices.set(key, key === set ? { set: by } : 'never');
+        if (!keys.includes(set)) fork.uncovered.push({ value: set, by, router: false });
+      } else if (typeof step.value === 'string') fork.shown = cutCondition(step.value);
+      return fork;
+    }
+    return fork;
   };
 
   /**
@@ -767,21 +809,17 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         continue;
       }
 
-      if (type === 'route') {
-        const rules = Array.isArray(value.routes) ? value.routes : [];
-        const rows = rules.map((r) => (isRecord(r) ? `${cut(String(r.when ?? ''), 32)} → ${String(r.set ?? '')}` : '?'));
-        if (value.otherwise !== undefined) rows.push(t('flows.view.otherwiseRow', { value: String(value.otherwise) }));
-        const shown = rows.slice(0, MAX_ROWS);
-        const n = node({ ...base, detail: t('flows.view.sets', { prop: String(value.prop ?? '?') }), rows: shown, height: SIZE.step.height + SIZE.row * shown.length });
-        blocks.push({ kind: 'node', node: n });
-        into = [{ from: n.id, kind: 'next' }];
-        continue;
-      }
-
       if (type === 'to' && value.endpoint === undefined && isRecord(value.endpoints)) {
-        const n = node({ ...base, detail: t('flows.view.by', { prop: String(value.byProp ?? '?') }) });
+        const fork = forkOf(list, i, value);
+        const prop = String(value.byProp ?? '?');
+        const shown = fork.shown === undefined ? undefined : t('flows.view.shown', { prop, value: fork.shown });
+        const n = node({ ...base, detail: shown ?? t('flows.view.by', { prop }), ...(shown === undefined ? {} : { above: shown }) });
         blocks.push({ kind: 'node', node: n });
-        const labels = choiceLabels(texts, list, i, value, problems);
+        for (const { value: set, by, router } of fork.uncovered) {
+          problems.push({ path: [...path, 'endpoints'], message: t(router ? 'flows.view.uncovered' : 'flows.view.uncoveredBy', { route: by, step: by, prop, value: set }) });
+        }
+        if (typeof value.byProp === 'string' && !propsSet.has(value.byProp)) problems.push({ path: [...path, 'byProp'], message: t('flows.view.unset', { prop }), warning: true });
+        const labels = new Map([...fork.choices].map(([key, choice]) => [key, choiceLabel(texts, key, choice)]));
         const columns: Block[] = [];
         const exitsHere: Exit[] = [];
         for (const [key, target] of Object.entries(value.endpoints)) {
@@ -971,7 +1009,9 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   // a frame is listed before the nodes drawn in it, so that it is drawn below them
   const order = (n: FlowNode) => (n.kind === 'lane' ? 0 : n.kind === 'group' ? 1 : 2);
   const sorted = nodes.map((n, i) => ({ n, i })).sort((a, b) => order(a.n) - order(b.n) || a.i - b.i).map(({ n }) => n);
-  return { readable: true, nodes: sorted, edges, problems, settings, ids, ...(readOnly === undefined ? {} : { readOnly }) };
+  // inside a route with a prop, only its prop is a problem
+  const judged = problems.filter((p) => !gone.some((at) => within(p.path, at) && p.path.length > at.length && !samePath(p.path, [...at, 'prop'])));
+  return { readable: true, nodes: sorted, edges, problems: judged, settings, ids, ...(readOnly === undefined ? {} : { readOnly }) };
 }
 
 /**
@@ -1037,39 +1077,26 @@ function withChoices(field: StepField, endpoints: string[], processes: string[])
 }
 
 /**
- * The label of each choice of the `to` at `index` of `list`, by its value: the value, and what makes it taken when the
- * file makes that certain. Walking back in its list, the first `route` that sets its prop must have an `otherwise`, and
- * no step between them may be a process call, a route with ways, whose steps may set the prop, or a step of a module or
- * plugin. Then a value the route sets that no entry
- * covers is a problem, and an entry it never sets is never taken.
+ * What the file makes certain of one receiver of a send by prop: that it is never taken; that it is taken, set by the
+ * named setProp; or the cut conditions of the ways of a router that set its value, and whether its otherwise does.
  */
-function choiceLabels({ t }: Texts, list: StepList, index: number, to: Record<string, unknown>, problems: FlowProblem[]): Map<string, string> {
-  const labels = new Map<string, string>();
-  const entries = isRecord(to.endpoints) ? Object.keys(to.endpoints) : [];
-  let route: Record<string, unknown> | undefined;
-  for (let i = index - 1; i >= 0; i--) {
-    const step = list.items[i];
-    if (!isRecord(step) || typeof step.type !== 'string' || step.type === 'process' || !(step.type in BUILT_IN) || holdsWays(step)) return labels;
-    if (step.type === 'route' && step.prop === to.byProp) {
-      if (typeof step.otherwise === 'string') route = step;
-      break;
-    }
-  }
-  if (route === undefined) return labels;
-  const rules = (Array.isArray(route.routes) ? route.routes : []).filter(isRecord);
-  for (const key of entries) {
-    const when = rules.filter((r) => r.set === key).map((r) => cut(String(r.when), 40));
-    const otherwise = route.otherwise === key;
-    const id = when.length > 0 ? (otherwise ? 'flows.view.choice.whenOtherwise' : 'flows.view.choice.when') : otherwise ? 'flows.view.choice.otherwise' : 'flows.view.choice.never';
-    labels.set(key, t(id, { key, when }));
-  }
-  const sets = [...rules.map((r) => r.set), route.otherwise].filter((v): v is string => typeof v === 'string');
-  for (const value of new Set(sets)) {
-    if (!entries.includes(value)) {
-      problems.push({ path: [...list.path, index, 'endpoints'], message: t('flows.view.uncovered', { route: String(route.name ?? 'route'), prop: String(to.byProp), value }) });
-    }
-  }
-  return labels;
+type Choice = 'never' | { set: string } | { when: string[]; otherwise: boolean };
+
+/**
+ * What the file makes certain of a send by prop: each receiver it can say something of, by its key; the values set that
+ * no receiver covers, each with what sets it, a router or a setProp; and the expression that sets the prop, cut.
+ */
+interface Fork {
+  choices: Map<string, Choice>;
+  uncovered: { value: string; by: string; router: boolean }[];
+  shown?: string;
 }
 
-
+/** The label of the receiver `key` of a send by prop on its edge, in the words of `texts`: its key, and what makes it taken. */
+function choiceLabel({ t }: Texts, key: string, choice: Choice): string {
+  if (choice === 'never') return t('flows.view.choice.never', { key });
+  if ('set' in choice) return t('flows.view.choice.set', { key, step: choice.set });
+  const { when, otherwise } = choice;
+  const id = when.length > 0 ? (otherwise ? 'flows.view.choice.whenOtherwise' : 'flows.view.choice.when') : 'flows.view.choice.otherwise';
+  return t(id, { key, when });
+}

@@ -61,8 +61,6 @@ function panel(extra: Partial<FlowContext>, text = named, sender = false) {
     move: () => {},
     remove: () => {},
     duplicate: () => {},
-    branches: null,
-    turn: () => {},
     ids: new Set(),
     up: false,
     down: false,
@@ -179,8 +177,6 @@ function stepPanel(text: string, label: string, extra: Partial<FlowContext> = {}
     move: () => {},
     remove: () => {},
     duplicate: () => {},
-    branches: null,
-    turn: () => {},
     ids: new Set(),
     up: false,
     down: false,
@@ -300,25 +296,45 @@ describe("a step's properties", () => {
   });
 
   test("put a table row's actions beside it as icons with their names", async () => {
-    stepPanel(v1('  - type: route\n    id: a00009\n    prop: PARTNER\n    routes:\n      - { when: "a", set: x }\n      - { when: "b", set: y }\n'), 'Router');
-    const rows = page.getByRole('table', { name: 'Rules' }).getByRole('row');
-    await expect.element(rows.nth(1).getByRole('button', { name: 'Move down', exact: true })).toHaveTextContent('Move down');
+    stepPanel(v1('  - type: to\n    id: a00009\n    name: partner\n    byProp: PARTNER\n    endpoints:\n      domestic: erp-out\n      foreign: erp-out\n'), 'partner');
+    const rows = page.getByRole('table', { name: 'Endpoints by value', exact: true }).getByRole('row');
     await expect.element(rows.nth(1).getByRole('button', { name: 'Remove', exact: true })).toHaveTextContent('Remove');
-    await expect.element(rows.nth(2).getByRole('button', { name: 'Move up', exact: true })).toHaveTextContent('Move up');
-  });
-
-  test('offer Remove on the only row of a table too, disabled, and say why', async () => {
-    stepPanel(v1('  - type: route\n    id: a00009\n    prop: PARTNER\n    routes:\n      - { when: "a", set: x }\n    otherwise: y\n'), 'Router');
-    const remove = page.getByRole('table', { name: 'Rules' }).getByRole('row').nth(1).getByRole('button', { name: 'Remove', exact: true });
-    await expect.element(remove).toBeDisabled();
-    await userEvent.hover(remove.element().parentElement!);
-    await expect.element(page.getByRole('tooltip')).toHaveTextContent('The step needs at least one row: delete the step to remove this one.');
+    await expect.element(rows.nth(2).getByRole('button', { name: 'Remove', exact: true })).toHaveTextContent('Remove');
   });
 
   test('offer Remove on the only entry of a send by prop, disabled, and say why', async () => {
     stepPanel(v1('  - type: to\n    id: a00010\n    name: partner\n    byProp: PARTNER\n    endpoints:\n      domestic: erp-out\n'), 'partner');
     const table = page.getByRole('table', { name: 'Endpoints by value', exact: true });
     await expect.element(table.getByRole('button', { name: 'Remove', exact: true })).toBeDisabled();
+  });
+
+  test('of a Set prop with a constant show the prop, a choice of Constant or Expression, and the constant only', async () => {
+    const change = stepPanel(v1('  - { type: setProp, id: a00012, name: partner, prop: PARTNER, set: domestic }\n'), 'partner');
+    const kind = page.getByRole('radiogroup', { name: 'Value', exact: true });
+    await expect.element(kind.getByRole('radio', { name: 'Constant', exact: true })).toBeChecked();
+    await expect.element(page.getByRole('textbox', { name: 'Prop', exact: true })).toHaveValue('PARTNER');
+    await expect.element(page.getByRole('textbox', { name: 'Constant', exact: true })).toHaveValue('domestic');
+    expect(page.getByRole('textbox', { name: 'Expression', exact: true }).elements()).toHaveLength(0);
+    await kind.getByText('Expression', { exact: true }).click();
+    expect(change.mock.lastCall![0]).toEqual([{ op: 'remove', path: ['steps', 0, 'set'] }, { op: 'add', path: ['steps', 0, 'value'], value: '' }]);
+  });
+
+  test('of a Set prop with an expression show the expression, its language and its default, which never answers several items', async () => {
+    const change = stepPanel(v1('  - { type: setProp, id: a00013, name: partner, prop: PARTNER, value: /a, language: xpath, default: none }\n'), 'partner');
+    const kind = page.getByRole('radiogroup', { name: 'Value', exact: true });
+    await expect.element(kind.getByRole('radio', { name: 'Expression', exact: true })).toBeChecked();
+    await expect.element(page.getByRole('textbox', { name: 'Expression', exact: true })).toHaveValue('/a');
+    await expect.element(page.getByRole('textbox', { name: 'Default', exact: true })).toHaveValue('none');
+    expect(page.getByRole('textbox', { name: 'Constant', exact: true }).elements()).toHaveLength(0);
+    await kind.getByText('Constant', { exact: true }).click();
+    expect(change.mock.lastCall![0]).toEqual([
+      { op: 'remove', path: ['steps', 0, 'value'] },
+      { op: 'remove', path: ['steps', 0, 'language'] },
+      { op: 'remove', path: ['steps', 0, 'default'] },
+      { op: 'add', path: ['steps', 0, 'set'], value: '' },
+    ]);
+    await page.getByRole('img', { name: 'About Default', exact: true }).hover();
+    await expect.element(page.getByRole('tooltip').getByText(/selects nothing, or one item with an empty string.*never answers an expression that selects several items/)).toBeVisible();
   });
 });
 

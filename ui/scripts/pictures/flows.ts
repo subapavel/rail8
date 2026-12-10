@@ -46,11 +46,17 @@ steps:
     schema: schemas/order.xsd
   - type: route
     id: a00002
-    prop: PARTNER
     routes:
-      - when: "/Order/Currency = 'CZK'"
-        set: domestic
-    otherwise: foreign
+      - id: a00006
+        name: domestic
+        when: "/Order/Currency = 'CZK'"
+        steps:
+          - { type: setProp, id: a00007, name: set domestic, prop: PARTNER, set: domestic }
+    otherwise:
+      id: a00008
+      name: foreign
+      steps:
+        - { type: setProp, id: a00009, name: set foreign, prop: PARTNER, set: foreign }
   - type: to
     id: a00003
     name: partner
@@ -292,6 +298,17 @@ const FLOWS: Record<string, string> = {
   'orders/flows/archive.yaml': ARCHIVE,
   'orders/billing/invoices/invoice-out.yaml': INVOICE_OUT,
 };
+/**
+ * The orders flow with what sets the prop its send chooses the receiver by, other than its router of constants: a Set prop
+ * step of a constant, one of an expression, nothing at all, or a router that sets the prop, as flows had it.
+ */
+const ORDERS_ROUTER = ORDERS.slice(ORDERS.indexOf('  - type: route\n'), ORDERS.indexOf('  - type: to\n'));
+const ORDERS_AS: Record<string, string> = {
+  constant: ORDERS.replace(ORDERS_ROUTER, '  - type: setProp\n    id: a00002\n    name: choose partner\n    prop: PARTNER\n    set: domestic\n'),
+  expression: ORDERS.replace(ORDERS_ROUTER, `  - type: setProp\n    id: a00002\n    name: choose partner\n    prop: PARTNER\n    value: "if (/Order/Currency = 'CZK') then 'domestic' else 'foreign'"\n    default: foreign\n`),
+  unset: ORDERS.replace(ORDERS_ROUTER, ''),
+  old: ORDERS.replace(ORDERS_ROUTER, `  - type: route\n    id: a00002\n    prop: PARTNER\n    routes:\n      - when: "/Order/Currency = 'CZK'"\n        set: domestic\n    otherwise: foreign\n`),
+};
 /** The invoice-out flow with a sender's setting that is not finished: what becomes of a file is no choice the adapter has. */
 const UNFINISHED_INVOICE_OUT = INVOICE_OUT.replace('afterSuccess: delete', 'afterSuccess: copy');
 /** The invoice files with settings that are not finished: where a moved file goes is missing, and a poll takes no file. */
@@ -311,12 +328,14 @@ const context: FlowFile['context'] = {
 const refused = () => Promise.reject(new Error('the pictures save nothing'));
 
 /**
- * The flows of the folder, each as written above, the invoice-out flow's sender not finished when `unfinished`, and any
- * other flow of the working folder as `packages` holds it on disk.
+ * The flows of the folder, each as written above, the invoice-out flow's sender not finished when `unfinished`, the orders
+ * flow as `orders` names it in ORDERS_AS when it names one, and any other flow of the working folder as `packages` holds it
+ * on disk.
  */
-export function pictureFlows(packages: PackagesApi, unfinished = false): FlowsApi {
+export function pictureFlows(packages: PackagesApi, unfinished = false, orders: string | null = null): FlowsApi {
   const textOf = async (path: string) => {
     if (unfinished && FLOWS[path] === INVOICE_OUT) return UNFINISHED_INVOICE_OUT;
+    if (orders !== null && FLOWS[path] === ORDERS && ORDERS_AS[orders] !== undefined) return ORDERS_AS[orders];
     if (FLOWS[path] !== undefined) return FLOWS[path];
     const found = await packages.file(path.slice(0, path.indexOf('/')), 'work', path);
     return 'text' in found ? found.text : '';

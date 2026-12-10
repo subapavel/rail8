@@ -11,15 +11,10 @@ steps:
     id: a00001
     name: first
     process: enrich
-  - type: route
+  - type: setProp
     id: a00002
     prop: PARTNER
-    routes:
-      - when: "/Invoice/Currency = 'CZK'"
-        set: domestic
-      - when: "/Invoice/Currency = 'EUR'"
-        set: euro
-    otherwise: foreign
+    value: "if (/Invoice/Currency = 'CZK') then 'domestic' else if (/Invoice/Currency = 'EUR') then 'euro' else 'foreign'"
   - type: to
     id: a00003
     byProp: PARTNER

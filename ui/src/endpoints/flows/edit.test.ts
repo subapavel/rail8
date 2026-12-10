@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { edit, editor, EditRefused, follow, spanOf, stepLists, type Op } from './edit';
-import { addRow, addStep, deleteStep, moveStep, namedCall, renameProcess, setField, setKeys } from './ops';
+import { addStep, deleteStep, moveStep, namedCall, renameProcess, setField, setKeys } from './ops';
 import { BUILT_IN, NAMED_TO, type StepType } from './steps';
 import type { FlowContext, FlowView, Path } from './types';
 import { pointer, view } from './view';
@@ -132,8 +132,6 @@ function cases(text: string): [string, Op[]][] {
     list.push(["add a setting of the sender's adapter", setField([], value, 'from.settings.glob', '*.xml', false)]);
     list.push(["take out a setting of the sender's adapter", setField([], value, 'from.settings.afterSuccess', undefined, false)]);
   }
-  const route = steps.findIndex((step) => isRecord(step) && step.type === 'route');
-  if (route >= 0) list.push(['add a rule to the first route', addRow(['steps', route], steps[route] as Record<string, unknown>, 'routes', { when: 'true()', set: 'other' })]);
   return list;
 }
 
@@ -204,7 +202,7 @@ describe('edit, what it writes', () => {
 
   it('changes a mapping key by key, so a new destination is one new line', () => {
     const out = edit(processes, { op: 'replace', path: ['steps', 2, 'endpoints'], value: { domestic: 'partner-domestic', foreign: 'partner-foreign', spare: 'partner-foreign', euro: 'partner-foreign' } });
-    expect(hunk(processes, out)).toBe('@@ line 30\n+      euro: partner-foreign\n');
+    expect(hunk(processes, out)).toBe('@@ line 25\n+      euro: partner-foreign\n');
   });
 
   it('renames a key in place by a move between two keys of one mapping, keeping its comment', () => {
