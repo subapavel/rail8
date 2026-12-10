@@ -3251,7 +3251,7 @@
     "steps",
     0
    ],
-   "refused": "This needs the step right after this route to be the send whose receiver the route's rules choose, and here it is not"
+   "refused": "This needs the step right after this router to be the send whose receiver the router's rules choose, and here it is not"
   },
   {
    "name": "not offered when a step that names the prop stands between the route and its send",
@@ -3292,7 +3292,7 @@
     "steps",
     0
    ],
-   "refused": "This needs the step right after this route to be the send whose receiver the route's rules choose, and here it is not"
+   "refused": "This needs the step right after this router to be the send whose receiver the router's rules choose, and here it is not"
   },
   {
    "name": "not offered when the send after the route picks its receiver by another prop",
@@ -3326,7 +3326,7 @@
     "steps",
     0
    ],
-   "refused": "This needs the step right after this route to be the send whose receiver the route's rules choose, and here it is not"
+   "refused": "This needs the step right after this router to be the send whose receiver the router's rules choose, and here it is not"
   },
   {
    "name": "not offered when the route is the last step of its list",
@@ -3356,7 +3356,7 @@
     "steps",
     1
    ],
-   "refused": "This needs the step right after this route to be the send whose receiver the route's rules choose, and here it is not"
+   "refused": "This needs the step right after this router to be the send whose receiver the router's rules choose, and here it is not"
   },
   {
    "name": "not offered when another send reads the prop",
@@ -3497,7 +3497,7 @@
     "steps",
     0
    ],
-   "refused": "Fix the problems of this route and its send first"
+   "refused": "Fix the problems of this router and its send first"
   },
   {
    "name": "not offered when the otherwise sets a value the send has no receiver for",
@@ -3530,7 +3530,7 @@
     "steps",
     0
    ],
-   "refused": "Fix the problems of this route and its send first"
+   "refused": "Fix the problems of this router and its send first"
   }
  ]
 }

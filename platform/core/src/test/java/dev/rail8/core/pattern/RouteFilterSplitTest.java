@@ -49,7 +49,7 @@ class RouteFilterSplitTest {
         assertEquals(Optional.of("foreign"), run(noCatchAll, eur).get(0).get(PARTNER));
         Route strict = new Route(PARTNER, List.of(new Route.Branch("domestic", e -> false)), Optional.empty());
         IllegalStateException ex = assertThrows(IllegalStateException.class, () -> run(strict, eur), "no route and no otherwise: never dropped silently (ARCHITECTURE: unknown route → error or DLQ)");
-        assertTrue(ex.getMessage().contains("PARTNER"), ex.getMessage());
+        assertEquals("no rule matched for PARTNER and the router has no 'otherwise'", ex.getMessage());
         assertThrows(IllegalArgumentException.class, () -> new Route(PARTNER, List.of(), Optional.of("x")), "a route needs at least one branch");
     }
 

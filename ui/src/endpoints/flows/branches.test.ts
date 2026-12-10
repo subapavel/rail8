@@ -158,15 +158,15 @@ describe('turn into branches', () => {
 
   it('says to fix the problems of the route and its send first, when they have some', () => {
     const noWhen = `${head}steps:\n${route().replace(`{ when: "/Invoice/Currency = 'EUR'", set: foreign }`, '{ set: foreign }')}${send}`;
-    expect(offerAt(noWhen, ['steps', 0])).toEqual({ why: 'Fix the problems of this route and its send first' });
+    expect(offerAt(noWhen, ['steps', 0])).toEqual({ why: 'Fix the problems of this router and its send first' });
     const noEndpoints = `${head}steps:\n${route()}${send.replace('    endpoints: { domestic: partner-domestic, foreign: partner-foreign }\n', '')}`;
-    expect(offerAt(noEndpoints, ['steps', 0])).toEqual({ why: 'Fix the problems of this route and its send first' });
+    expect(offerAt(noEndpoints, ['steps', 0])).toEqual({ why: 'Fix the problems of this router and its send first' });
   });
 
   it('says that a router holds at most 64 branches, for a route with more rules', () => {
     const rules = Array.from({ length: 65 }, (_, i) => `      - { when: /a${i}, set: domestic }\n`).join('');
     const text = `${head}steps:\n  - type: route\n    id: r00001\n    prop: partner\n    routes:\n${rules}${send}`;
-    expect(offerAt(text, ['steps', 0])).toEqual({ why: 'A router holds at most 64 branches; this route has 65 rules' });
+    expect(offerAt(text, ['steps', 0])).toEqual({ why: 'A router holds at most 64 branches; this router has 65 rules' });
   });
 
   it('says why in the language shown', () => {

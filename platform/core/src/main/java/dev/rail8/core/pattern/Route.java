@@ -48,7 +48,7 @@ public record Route(Key<String> prop, List<Branch> branches, Optional<String> ot
         for (Branch b : branches) {
             if (b.when().test(e)) return rest.apply(e.with(prop, b.value()));
         }
-        String fallback = otherwise.orElseThrow(() -> new IllegalStateException("no route matched for " + prop.name() + " and the route has no 'otherwise'"));
+        String fallback = otherwise.orElseThrow(() -> new IllegalStateException("no rule matched for " + prop.name() + " and the router has no 'otherwise'"));
         return rest.apply(e.with(prop, fallback));
     }
 }
