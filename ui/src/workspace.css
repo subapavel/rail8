@@ -144,6 +144,10 @@ body {
 .rail8-link.ant-btn {
   height: auto;
   padding: 0;
+  min-width: 0;
+}
+.rail8-link.ant-btn .ant-typography {
+  color: inherit;
 }
 /* a table whose cells keep to one line: each column is as wide as its content, and the column .rail8-fill takes the
    width the others leave, its text cut to it */

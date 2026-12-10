@@ -413,6 +413,20 @@ describe('the artifacts of the demo package', () => {
     await userEvent.hover(cut.element());
     await expect.element(page.getByRole('tooltip').getByText(longFile, { exact: true })).toBeVisible();
   });
+
+  test('end the name of an artifact that opens with an ellipsis, in the colour of a link', async () => {
+    const long = 'a-mapping-whose-name-is-longer-than-any-name-column-could-hold-at-this-width-of-the-screen';
+    render({ clones: [{ ...DEMO.clones![0]!, files: { ...DEMO.clones![0]!.files, [`greeting/mappings/${long}.mapping.json`]: DEMO_FILES['greeting/mappings/greeting.mapping.json']! } }] });
+    await openArtifacts('demo');
+    const link = tree().getByRole('button', { name: long, exact: true });
+    const cut = link.getByText(long, { exact: true });
+    await expect.element(cut).toBeVisible();
+    expect(getComputedStyle(cut.element()).textOverflow).toBe('ellipsis');
+    expect(cut.element().scrollWidth).toBeGreaterThan(cut.element().clientWidth);
+    expect(getComputedStyle(cut.element()).color).toBe(getComputedStyle(link.element()).color);
+    await userEvent.hover(cut.element());
+    await expect.element(page.getByRole('tooltip').getByText(long, { exact: true })).toBeVisible();
+  });
 });
 
 describe('a folder that is no package', () => {
