@@ -3,7 +3,6 @@ package dev.rail8.runtime.flow;
 import dev.rail8.api.EndpointConfig;
 import dev.rail8.api.Envelope;
 import dev.rail8.api.Headers;
-import dev.rail8.api.Key;
 import dev.rail8.api.Pipeline;
 import dev.rail8.api.StepFactory;
 import dev.rail8.core.flow.FlowBuilder;
@@ -45,14 +44,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The milestone-1 flow end to end (BACKLOG P1-03 acceptance; ARCHITECTURE §15 Phase 1 gate): the demo package's
  * {@code invoice-sync.yaml} through the schema loader, the builder, the Saxon steps and the fake Runtime —
- * validate → extractKey → route → xslt → to, the {@code to} step calling the mock binding of the {@code http} scheme.
+ * validate → extractKey → a router with the branches Domestic and Foreign, each mapping with xslt and sending with to, the
+ * {@code to} steps calling the mock binding of the {@code http} scheme.
  */
 @ExtendWith(NoBlockedPlatformThreads.class)
 @Timeout(60)
 class InvoiceSyncFlowTest {
 
     static final Path DEMO = Path.of("../../examples/demo");
-    static final Key<String> PARTNER = new Key<>("PARTNER");
 
     final FakeRuntime rt = FakeRuntime.create();
     final RecordingComponent http = new RecordingComponent("http");
@@ -112,9 +111,8 @@ class InvoiceSyncFlowTest {
     @Test
     void aDomesticInvoiceIsValidatedKeyedRoutedMappedAndSentToTheDomesticPartner() {
         Envelope out = pipeline.apply(ingress(invoice));
-        assertEquals(5, out.step(), "validate, extractKey, route, xslt, to: the reply is step 5's envelope");
+        assertEquals(5, out.step(), "validate, extractKey, the router, Domestic's xslt and to: the reply is step 5's envelope");
         assertEquals(Optional.of("4711"), out.key("invoiceId"), "the key the operator searches by");
-        assertEquals(Optional.of("domestic"), out.get(PARTNER));
         assertEquals(ack.toString(), out.body().whole().toString(), "the partner's ack is the reply body");
         assertEquals("r-1", out.header("x-request-id").orElseThrow());
         List<Envelope> sent = http.sentTo("partner-domestic");
@@ -128,10 +126,11 @@ class InvoiceSyncFlowTest {
     }
 
     @Test
-    void aForeignInvoiceGoesToTheForeignPartner() {
-        Envelope out = pipeline.apply(ingress(Buffer.buffer(invoice.toString().replace("<Currency>CZK</Currency>", "<Currency>EUR</Currency>"))));
-        assertEquals(Optional.of("foreign"), out.get(PARTNER));
+    void aForeignInvoiceGoesToTheForeignPartner() throws IOException {
+        Envelope out = pipeline.apply(ingress(Buffer.buffer(Files.readAllBytes(DEMO.resolve("fixtures/foreign-invoice.xml")))));
+        assertEquals(7, out.step(), "Foreign's steps are numbered after Domestic's: its xslt is step 6, its to step 7");
         assertEquals(1, http.sentTo("partner-foreign").size());
+        assertEquals(6, http.sentTo("partner-foreign").get(0).step(), "the producer got Foreign's xslt step's output");
         assertEquals(List.of(), http.sentTo("partner-domestic"));
         assertTrue(http.sentTo("partner-foreign").get(0).body().whole().toString().contains("currency=\"EUR\""));
     }
