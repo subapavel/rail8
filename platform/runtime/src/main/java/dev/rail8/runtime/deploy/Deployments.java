@@ -1468,6 +1468,13 @@ public final class Deployments {
                         throw new IOException("the deploy record of package '" + name + "' was not deleted: " + reason(deleted.cause()), deleted.cause());
                     }
                     applied = deleted.result();
+                } else {   // the labels of its flows, under the empty commit, retired: no later deploy with no origin may come to retire them
+                    Future<Void> retired = this.records.replaceStepLabels(name, List.<StepLabels>of());
+                    retired.otherwiseEmpty().await();
+                    if (retired.failed()) {
+                        log(System.Logger.Level.WARNING, "package '" + name + "': the labels of its steps were not retired; retention keeps them: "
+                                + reason(retired.cause()), retired.cause());
+                    }
                 }
                 undeployed(listed, running, "its package was undeployed; the undeploy goes on");
                 return new UndeployResult(name, version, listed.flows().stream().map(Flow::id).toList());
@@ -2502,8 +2509,8 @@ public final class Deployments {
                 record = saving;
                 applied = saved.result();
                 paused = pool.paused();   // the inputs whose pause the deploy kept, read in its save's own transaction
-            } else if (restoring == null) {   // a deploy with no origin: its flows' labels under the empty commit, replaced
-                Future<Void> labelled = records.replaceStepLabels(labels(now));
+            } else {   // a deploy with no origin replaces its flows' labels under the empty commit; a restore adds those its record lacks
+                Future<Void> labelled = restoring == null ? records.replaceStepLabels(name, labels(now)) : records.addStepLabels(labels(now));
                 labelled.otherwiseEmpty().await();
                 if (labelled.failed()) {
                     log(System.Logger.Level.WARNING, "package '" + name + "': the labels of its steps were not written; its history shows them by number: "

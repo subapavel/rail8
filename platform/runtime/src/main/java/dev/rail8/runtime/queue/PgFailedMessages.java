@@ -255,7 +255,7 @@ public final class PgFailedMessages implements FailedMessages {
             Future<?> deleted = stopped.isEmpty() ? Future.succeededFuture()
                     : tx.preparedQuery(DELETE_STOPPED).execute(Tuple.of(stopped.toArray(Long[]::new)));
             String error = FailedMessages.cut(parked.error());
-            JsonObject detail = new JsonObject().put("flow", parked.flow()).put("step", parked.step()).put("stepName", parked.stepPath())
+            JsonObject detail = new JsonObject().put("flow", parked.flow()).put("step", parked.step()).put("stepPath", parked.stepPath())
                     .put("parkedAt", parked.parkedAt().toString()).put("partitionKey", key)
                     .put("bodyHash", parked.bodyHash().algorithm() + ":" + parked.bodyHash().hex()).put("bodySize", parked.bodySize())
                     .put("reason", reason.orElse(null)).put("remote", by.remote()).put("error", error).put("errorCut", error.length() < parked.error().length());

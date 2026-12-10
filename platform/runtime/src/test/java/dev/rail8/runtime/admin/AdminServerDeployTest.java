@@ -31,6 +31,7 @@ import dev.rail8.runtime.deploy.GitRepos;
 import dev.rail8.runtime.deploy.InMemoryDeploymentStore;
 import dev.rail8.runtime.deploy.OptionSchemaSteps;
 import dev.rail8.runtime.deploy.PackageDraft;
+import dev.rail8.runtime.deploy.StepLabels;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
 import dev.rail8.testkit.FakeRuntime;
@@ -771,6 +772,40 @@ class AdminServerDeployTest {
                 "a row written before the paths, whose commit has no document, answers what it holds as its path");
         assertEquals(List.of("'k3f9x2' [fill:sheet]"), labelled(get("/admin/dlq").json().getJsonArray("items")),
                 "a parked message names its step as the commit it ran with labelled it");
+    }
+
+    /**
+     * The step labels are a decoration of the rows: when they cannot be read, the timeline and {@code GET /admin/dlq} answer 200
+     * with each row's path and its labels null, not 500.
+     */
+    @Test
+    void rowsWhoseLabelsCannotBeReadAnswerWithoutThem() throws Exception {
+        InMemoryDeploymentStore rows = new InMemoryDeploymentStore();
+        DeploymentStore unreadable = new DeploymentStore() {
+            @Override public Future<Snapshot> read() { return rows.read(); }
+            @Override public Future<Optional<PoolLock>> lock() { return rows.lock(); }
+            @Override public Future<Void> audit(dev.rail8.core.audit.Actor by, String repository, JsonObject detail) { return rows.audit(by, repository, detail); }
+            @Override public Future<Void> auditUndeploy(dev.rail8.core.audit.Actor by, String name, JsonObject detail) { return rows.auditUndeploy(by, name, detail); }
+            @Override public Future<Void> endMarks() { return rows.endMarks(); }
+            @Override public Future<Boolean> writeListing(String node, long epoch, List<NodePackage> packages) { return rows.writeListing(node, epoch, packages); }
+            @Override public Future<Listings> listings() { return rows.listings(); }
+            @Override public Future<Map<StepLabels.Key, JsonObject>> stepLabels(java.util.Collection<StepLabels.Key> keys) {
+                return Future.failedFuture(new IllegalStateException("connection reset by peer"));
+            }
+        };
+        int at = serve(Optional.of(deployments(tmp.resolve("node-2"), unreadable, true)));
+        Map<String, String> ran = Map.of("package", "shop@1.0.0", "commit", "e".repeat(40));
+        messages.record(row("m-1", "shop/orders", 1, "k3f9x2", 1, ran, Props.empty())).await();
+        dlq.park(new Parked("m-1", "shop/orders", 1, "k3f9x2", "boom", Instant.parse("2026-01-01T00:01:00Z"), Headers.empty(), Props.empty(), Keys.empty(),
+                new Hash("sha256-64", 9), 3, BlobKey.body("m-1", 1), ran)).await();
+
+        Answer timeline = request(at, HttpMethod.GET, "/admin/messages/m-1", AUTH, null);
+        Answer parked = request(at, HttpMethod.GET, "/admin/dlq", AUTH, null);
+
+        assertJson(200, timeline, "the timeline");
+        assertEquals(List.of("'k3f9x2' null"), labelled(timeline.json().getJsonArray("steps")), "the row's path, no labels");
+        assertJson(200, parked, "the failed list");
+        assertEquals(List.of("'k3f9x2' null"), labelled(parked.json().getJsonArray("items")), "the parked row's path, no labels");
     }
 
     /**

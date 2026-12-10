@@ -166,8 +166,17 @@ public final class InMemoryDeploymentStore implements DeploymentStore {
     }
 
     @Override
-    public synchronized Future<Void> replaceStepLabels(List<StepLabels> documents) {
+    public synchronized Future<Void> replaceStepLabels(String name, List<StepLabels> documents) {
+        Set<String> flows = new HashSet<>();
+        documents.forEach(d -> flows.add(d.flow()));
+        labels.replaceAll((key, kept) -> key.commit().isEmpty() && key.flow().startsWith(name + "/") && !flows.contains(key.flow()) ? new Labels(kept.labels(), true) : kept);
         documents.forEach(d -> labels.put(d.key(), new Labels(d.labels().copy(), false)));
+        return Future.succeededFuture();
+    }
+
+    @Override
+    public synchronized Future<Void> addStepLabels(List<StepLabels> documents) {
+        documents.forEach(d -> labels.putIfAbsent(d.key(), new Labels(d.labels().copy(), false)));
         return Future.succeededFuture();
     }
 

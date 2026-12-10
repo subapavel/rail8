@@ -35,6 +35,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -420,6 +421,36 @@ class DeploymentsRestoreTest {
             assertInstanceOf(Ack.Reply.class, second.send(flow), flow + " serves on node 2");
         }
         assertEquals(1, second.live("shop/a").size(), "a restored flow's consumer runs on node 2: " + second.doors.events());
+    }
+
+    /**
+     * A record saved before the pool kept step labels has no document for its commit: a restore writes each of its flows' from the
+     * definition it installs, live, so the rows those flows write from now on are named. A document already there stays as it is.
+     */
+    @Test
+    void aRestoreWritesTheStepLabelsARecordFromBeforeThemLacks() throws Exception {
+        PackageDraft shop = pkg("shop", "a", "b");
+        String commit = repos.commit(shop);
+        InMemoryDeploymentStore pool = new InMemoryDeploymentStore();
+        DeploymentStore.PoolLock lock = pool.lock().await().orElseThrow();
+        try {
+            lock.save(new DeploymentRecord("shop", "1.0.0", "shop", commit, shop.content(), NOW, List.of(), List.of()), TestActors.named("test"),
+                    new JsonObject()).await();
+        } finally {
+            lock.close().await();
+        }
+        List<StepLabels.Key> keys = List.of(new StepLabels.Key("shop/a", commit), new StepLabels.Key("shop/b", commit));
+        assertEquals(Map.of(), pool.stepLabels(keys).await(), "fixture: no document for the record's commit");
+
+        Peer node = new Peer("node-1", "dev", pool);
+        node.restore();
+
+        Map<StepLabels.Key, JsonObject> written = pool.stepLabels(keys).await();
+        assertEquals(Set.copyOf(keys), written.keySet(), "one document a flow");
+        for (StepLabels.Key key : keys) {
+            assertEquals(StepLabels.of(node.deployments.definition(key.flow()).orElseThrow(), commit).labels(), written.get(key), key.flow() + ": its steps' labels");
+            assertEquals(Optional.of(false), pool.retired(key.flow(), commit), key.flow() + ": live");
+        }
     }
 
     /**

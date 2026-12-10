@@ -129,6 +129,28 @@ class DeploymentsNoOriginTest {
         }
     }
 
+    /**
+     * A later deploy with no origin that no longer has a flow retires that flow's document under the empty commit, labels kept, so
+     * retention can remove it once no message needs it; an undeploy retires the documents of the flows that were left.
+     */
+    @Test
+    void aDeployWithNoOriginRetiresTheDocumentsOfTheFlowsItDroppedAndAnUndeployTheRest() throws Exception {
+        Deployments node = node("dev");
+        Path both = DeploymentsTest.flows("shop", Map.of("a", "sync", "b", "sync")).folderIn(tmp.resolve("both"));
+        Path one = DeploymentsTest.flows("shop", Map.of("a", "sync")).folderIn(tmp.resolve("one"));
+        OnVirtualThread.call(() -> node.deploy("shop", both));
+
+        OnVirtualThread.call(() -> node.deploy("shop", one));
+
+        assertEquals(Optional.of(true), records.retired("shop/b", ""), "the flow the deploy dropped");
+        assertTrue(records.stepLabels(List.of(new StepLabels.Key("shop/b", ""))).await().containsKey(new StepLabels.Key("shop/b", "")), "its labels kept");
+        assertEquals(Optional.of(false), records.retired("shop/a", ""), "the flow it runs");
+
+        OnVirtualThread.call(() -> node.undeploy("shop", Deployments.ANY, TestActors.named("test")));
+
+        assertEquals(Optional.of(true), records.retired("shop/a", ""), "an undeploy retires the rest");
+    }
+
     @Test
     void aSymbolicLinkInTheFolderIsRefusedAndNothingStays() throws Exception {
         Deployments node = node("dev");
