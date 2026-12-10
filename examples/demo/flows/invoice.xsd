@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The demo invoice: what invoice-sync's xsd step checks before anything else runs (P1-07). -->
+<!-- The demo invoice: what invoice-sync's xsd step checks before anything else runs. -->
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
   <xs:element name="Invoice">
     <xs:complexType>
