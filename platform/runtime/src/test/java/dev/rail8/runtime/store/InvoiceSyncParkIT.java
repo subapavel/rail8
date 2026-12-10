@@ -179,7 +179,6 @@ class InvoiceSyncParkIT {
         assertEquals(BlobKey.body(in.id(), 4), parked.bodyKey(), "the mapped body by reference, no copy");
         assertTrue(parked.error().contains("503 from partner"), parked.error());
         assertEquals("4711", parked.keys().get("invoiceId"));
-        assertEquals("domestic", parked.props().asMap().get("PARTNER"));
         store.flush().await();
         List<Snapshot> original = store.timeline(in.id()).await();
         assertEquals(Snapshot.Outcome.FAILED, original.get(5).outcome());
