@@ -461,7 +461,6 @@ describe('Messages', () => {
   });
 
   test('names each listed flow by its title and its package title, and a flow no longer deployed as removed', async () => {
-    await page.viewport(NARROW.width, NARROW.height);
     render(fakeApi({ list: async () => ({ items: [row('m-1'), row('m-9', { flow: 'gone/flow' })], next: null }) }));
     const table = page.getByRole('table', { name: 'Messages' });
     await expect.element(table.getByText('Orders to the partner in Demo')).toBeVisible();
@@ -957,7 +956,6 @@ describe('Messages', () => {
   });
 
   test('shows the wait for a worker between two steps, so the rows add up to the duration in the list', async () => {
-    await page.viewport(NARROW.width, NARROW.height);
     const warned = vi.spyOn(console, 'error');
     render(fakeApi({ list: async () => ({ items: [row('m-3', { flow: 'demo/invoice-async', durationNanos: 26_200_000 })], next: null }) }));
     await expect.element(page.getByRole('table', { name: 'Messages' }).getByText('26.2 ms')).toBeVisible();
@@ -1248,16 +1246,18 @@ const longList = () => ({
 describe('the Messages screen with the chosen message beside its list', () => {
   const chosen = () => page.getByRole('region', { name: 'Chosen message' });
   const list = () => page.getByRole('table', { name: 'Messages' });
+  const headers = () => list().getByRole('columnheader').elements().map((cell) => cell.textContent);
+  const EVERY_COLUMN = ['Message id', 'Started at', 'Flow', 'Status', 'Duration', 'Business keys'];
 
-  test('says, with nothing chosen, to choose a message in the list', async () => {
+  test('opens on the list across the screen with every column, and nothing beside it', async () => {
     render(fakeApi());
     await expect.element(list().getByRole('button', { name: 'm-1' })).toBeVisible();
-    await expect.element(chosen().getByRole('heading', { name: 'No message chosen' })).toBeVisible();
-    await expect.element(chosen().getByText('Choose a message in the list to see what happened to it.', { exact: false })).toBeVisible();
-    expect(chosen().element().querySelector('.ant-empty')).not.toBeNull();
+    expect(headers()).toEqual(EVERY_COLUMN);
+    await expect.element(chosen()).not.toBeInTheDocument();
+    await expect.element(list().getByRole('button', { name: 'm-1' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  test('shows the message chosen in the list beside it, and another chosen replaces it, in the same tab', async () => {
+  test('narrows the list to one column of each row\'s parts beside the message chosen, and another chosen replaces it, in the same tab', async () => {
     const api = fakeApi();
     render(api);
     await list().getByRole('button', { name: 'm-1' }).click();
@@ -1265,6 +1265,12 @@ describe('the Messages screen with the chosen message beside its list', () => {
     await expect.element(chosen().getByRole('heading', { name: 'Attempt 2' })).toBeVisible();
     await expect.element(chosen().getByText('Step 1 (send) of attempt 2 failed', { exact: false })).toBeVisible();
     await expect.element(list().getByRole('button', { name: 'm-1' })).toHaveAttribute('aria-pressed', 'true');
+    expect(headers()).toEqual(['Message']);
+    const first = list().getByRole('row').nth(1);
+    for (const part of ['m-1', 'Orders to the partner in Demo', 'Failed', 'Nov 19, 2026, 07:50 UTC', '2.5 ms'])
+      await expect.element(first.getByText(part, { exact: true })).toBeVisible();
+    // the flow stays a filter while its column is left out
+    await expect.element(page.getByRole('form', { name: 'Filters' }).getByRole('combobox', { name: 'Flow' })).toBeVisible();
     expect(page.getByRole('tab').elements()).toHaveLength(1);
 
     await page.getByRole('button', { name: 'Load more' }).click();
@@ -1278,23 +1284,24 @@ describe('the Messages screen with the chosen message beside its list', () => {
     expect(page.getByRole('tab').elements()).toHaveLength(1);
   });
 
-  test('keeps the list where it was, its filters and its pages, while a message is chosen', async () => {
+  test('keeps the row chosen in view as the list narrows, and the list where it was, its filters and its pages, while another is chosen', async () => {
     const api = fakeApi({ list: vi.fn(async (_query: ListQuery, after?: string) => (after === undefined ? longList() : { items: [row('m-41')], next: null })) });
     render(api);
     await page.getByRole('textbox', { name: 'Key name' }).fill('order');
     await page.getByRole('button', { name: 'Load more' }).click();
     const last = list().getByRole('button', { name: 'm-2' });
     last.element().scrollIntoView({ block: 'center' });
-    const panel = last.element().closest('.rail8-panel')!;
-    const scrolled = panel.scrollTop;
+    await last.click();
+    await expect.element(chosen().getByRole('heading', { name: 'Message m-2' })).toBeInViewport();
+    await expect.element(last).toBeInViewport();
+
+    const column = last.element().closest('.ant-splitter-panel')!;
+    const scrolled = column.scrollTop;
     expect(scrolled).toBeGreaterThan(0);
     const reads = vi.mocked(api.list).mock.calls.length;
-
-    await last.click();
-    await expect.element(chosen().getByRole('heading', { name: 'Message m-2' })).toBeVisible();
-    await expect.element(chosen().getByRole('heading', { name: 'Message m-2' })).toBeInViewport();
-    expect(panel.scrollTop).toBe(scrolled);
-    await expect.element(last).toBeInViewport();
+    await list().getByRole('button', { name: 'f-40' }).click();
+    await expect.element(chosen().getByRole('heading', { name: 'Message f-40' })).toBeInViewport();
+    expect(column.scrollTop).toBe(scrolled);
     await expect.element(list().getByRole('button', { name: 'm-41' })).toBeInTheDocument();
     await expect.element(page.getByRole('textbox', { name: 'Key name' })).toHaveValue('order');
     expect(api.list).toHaveBeenCalledTimes(reads);
@@ -1320,42 +1327,48 @@ describe('the Messages screen with the chosen message beside its list', () => {
     await expect.element(own.getByRole('heading', { level: 1, name: 'Message m-1' })).toBeVisible();
     await expect.element(own.getByRole('heading', { name: 'Attempt 2' })).toBeVisible();
     await expect.element(own.getByRole('button', { name: 'Open in its tab' })).not.toBeInTheDocument();
+    await expect.element(own.getByRole('button', { name: 'Close' })).not.toBeInTheDocument();
 
     await tab('Messages').click();
     await expect.element(chosen().getByRole('heading', { name: 'Message m-1' })).toBeVisible();
+  });
+
+  test('closes the chosen message, which gives the list the whole screen and every column again', async () => {
+    render(fakeApi());
+    await list().getByRole('button', { name: 'm-1' }).click();
+    await expect.element(chosen().getByRole('heading', { name: 'Message m-1' })).toBeVisible();
+    await chosen().getByRole('button', { name: 'Close' }).click();
+    await expect.element(chosen()).not.toBeInTheDocument();
+    expect(headers()).toEqual(EVERY_COLUMN);
+    await expect.element(list().getByRole('button', { name: 'm-1' })).toHaveAttribute('aria-pressed', 'false');
+    expect(page.getByRole('tab').elements()).toHaveLength(1);
   });
 
   test('in a window too narrow for two panes, shows the list alone and opens a message in a tab of its own', async () => {
     await page.viewport(NARROW.width, NARROW.height);
     render(fakeApi());
     await expect.element(list().getByRole('button', { name: 'm-1' })).toBeVisible();
-    await expect.element(chosen()).not.toBeInTheDocument();
     await expect.element(list().getByRole('button', { name: 'm-1' })).not.toHaveAttribute('aria-pressed');
-    await expect.element(list().getByText('Orders to the partner in Demo')).toBeVisible();
     await list().getByRole('button', { name: 'm-1' }).click();
     await expect.element(tab('m-1')).toHaveAttribute('aria-selected', 'true');
     await expect.element(page.getByRole('tabpanel', { name: 'm-1' }).getByRole('heading', { level: 1, name: 'Message m-1' })).toBeVisible();
-  });
-
-  test('beside a message, leaves the flow and the duration, both in its header, out of the list', async () => {
-    render(fakeApi());
-    await expect.element(list().getByRole('button', { name: 'm-1' })).toBeVisible();
-    expect(list().getByRole('columnheader').elements().map((cell) => cell.textContent)).toEqual(['Message id', 'Started at', 'Status', 'Business keys']);
-    await expect.element(page.getByRole('form', { name: 'Filters' }).getByRole('combobox', { name: 'Flow' })).toBeVisible();
+    await tab('Messages').click();
+    await expect.element(chosen()).not.toBeInTheDocument();
   });
 });
 
 describe('the Messages screen in another language', () => {
-  test('says in the language chosen to choose a message, and names the chosen one and its tab', async () => {
+  test('names the list\'s one column, the chosen message, its tab and its closing in the language chosen', async () => {
     render(fakeApi());
     await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
     await page.getByRole('button', { name: 'Language: English' }).click();
     await opened(page.getByRole('menuitem', { name: 'Čeština' }));
     await page.getByRole('menuitem', { name: 'Čeština' }).click();
-    const chosen = page.getByRole('region', { name: 'Vybraná zpráva' });
-    await expect.element(chosen.getByRole('heading', { name: 'Není vybrána žádná zpráva' })).toBeVisible();
     await page.getByRole('button', { name: 'm-1' }).click();
+    const chosen = page.getByRole('region', { name: 'Vybraná zpráva' });
     await expect.element(chosen.getByRole('button', { name: 'Otevřít ve vlastní kartě' })).toBeVisible();
+    await expect.element(chosen.getByRole('button', { name: 'Zavřít' })).toBeVisible();
+    await expect.element(page.getByRole('table', { name: 'Zprávy' }).getByRole('columnheader', { name: 'Zpráva' })).toBeVisible();
   });
   test("shows a failure's phrase in the language chosen, an adapter's in its own texts, and no key", async () => {
     const texts = vi.fn(async (scheme: string, language: string) => (scheme === 'http' && language === 'cs' ? { 'http.phrase.status-from': 'HTTP {status} od {connection}' } : null));
@@ -1390,7 +1403,6 @@ describe('the Messages screen in another language', () => {
   });
 
   test('shows its texts, its ranges with their plurals, its counts and durations, and Ant Design in the language chosen in the header', async () => {
-    await page.viewport(NARROW.width, NARROW.height);
     render(fakeApi());
     await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
     await page.getByRole('button', { name: 'Language: English' }).click();

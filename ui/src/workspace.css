@@ -454,25 +454,22 @@ body {
   outline: 2px solid var(--ant-color-info);
   outline-offset: 2px;
 }
-/* the message beside the list of messages: it stays in view while the list scrolls, and scrolls on its own within the
-   height of the tab, a gutter clear of its top and bottom */
+/* the list of messages and the message chosen in it, side by side: both keep to the height of the tab, a gutter clear of
+   its top and bottom, each scrolling on its own */
 .rail8-panel:has(.rail8-beside) {
   container-type: size;
 }
 .rail8-beside {
-  position: sticky;
-  top: var(--ant-padding-lg);
-  max-height: calc(100cqh - 2 * var(--ant-padding-lg));
-  overflow: auto;
+  height: calc(100cqh - 2 * var(--ant-padding-lg));
 }
-/* the head of a card beside the list: its actions go under its title, kept whole, when both do not fit on one line */
-.rail8-beside .ant-card-head {
+/* the head of the message's own card: its actions go under its title, kept whole, when both do not fit on one line */
+.rail8-pane-head .ant-card-head {
   padding-block: var(--ant-padding-xs);
 }
-.rail8-beside .ant-card-head-wrapper {
+.rail8-pane-head .ant-card-head-wrapper {
   flex-wrap: wrap;
   row-gap: var(--ant-margin-xs);
 }
-.rail8-beside .ant-card-head-title {
+.rail8-pane-head .ant-card-head-title {
   flex: 1 0 auto;
 }
