@@ -11,9 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The two forms of {@code route}: with {@code prop}, the routes set the prop; without it, the routes are ways, each with an id,
- * an optional name, its {@code when} and its steps, and the {@code otherwise} is a way without {@code when}. The forms do not
- * mix, a router of ways takes no {@code retryable}, and it holds 1 to 64 ways.
+ * A {@code route} holds ways, each with an id, an optional name, its {@code when} and its steps, and its {@code otherwise} is a
+ * way without {@code when}. A router takes no {@code retryable} and no {@code prop}, and it holds 1 to 64 ways.
  */
 class FlowWaysSchemaTest {
 
@@ -48,16 +47,16 @@ class FlowWaysSchemaTest {
     }
 
     @Test
-    void aRouterWithPropIsAsBefore() {
+    void aRouterThatSetsAPropIsRefusedAtItsProp() {
         Schemas.Report r = flowWith("[{ type: route, id: r00001, prop: P, routes: [{ when: /a, set: x }], otherwise: y, retryable: true }]");
-        assertTrue(r.valid(), r.toString());
+        assertFalse(r.valid());
+        assertTrue(r.problems().stream().anyMatch(p -> p.path().equals("/steps/0/prop")), r.toString());
     }
 
     @ParameterizedTest(name = "{0} at {2}")
     @CsvSource(delimiter = '|', value = {
             "a set in a way|[{ type: route, id: r00001, routes: [{ id: w00001, when: /a, set: x, steps: [] }] }]|/steps/0/routes/0",
-            "steps in a route with prop|[{ type: route, id: r00001, prop: P, routes: [{ when: /a, set: x, steps: [] }] }]|/steps/0/routes/0",
-            "a way as the otherwise of a route with prop|[{ type: route, id: r00001, prop: P, routes: [{ when: /a, set: x }], otherwise: { id: w00001, steps: [] } }]|/steps/0/otherwise",
+            "a prop on a router of ways|[{ type: route, id: r00001, prop: P, routes: [{ id: w00001, when: /a, steps: [] }] }]|/steps/0/prop",
             "a value as the otherwise of a router of ways|[{ type: route, id: r00001, routes: [{ id: w00001, when: /a, steps: [] }], otherwise: y }]|/steps/0/otherwise",
             "retryable on a router of ways|[{ type: route, id: r00001, retryable: false, routes: [{ id: w00001, when: /a, steps: [] }] }]|/steps/0",
             "no way|[{ type: route, id: r00001, routes: [] }]|/steps/0/routes",

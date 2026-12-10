@@ -19,7 +19,7 @@ Valkey (optional), and git repositories the packages are deployed from. Licence 
 | **Envelope** | One message as it moves through a flow: id, flow, step number, headers, props, keys, body, attachments. Immutable; every step returns a new one. | the message in the pipeline |
 | **Body** | The payload. A handle to bytes in a `BlobStore`; `open()` gives a fresh stream each time, so a body can be read any number of times and is never held as a byte array. | payload / main document |
 | **Headers** | Transport metadata as it arrived. Nothing is passed on to a party unless the flow lists it in `forwardHeaders`. | HTTP headers, adapter-specific attributes |
-| **Props** | Typed values a flow keeps for itself while it runs (for example the party a `route` chose). Never sent out. | exchange properties in CPI |
+| **Props** | Typed values a flow keeps for itself while it runs (for example the party a `setProp` step chose). Never sent out. | exchange properties in CPI |
 | **Keys** | Business keys (an invoice number), set by `extractKey` and indexed for search. Never sent out. | user-defined message search attributes |
 | **Step** | `Envelope apply(Envelope)`: one change to a message. | an iFlow step |
 | **Stage** | `Envelope apply(Envelope, Pipeline rest)`: a step that decides how often the rest runs (zero, once, many times). Route, filter, split and retry are stages. | router, filter, splitter |
@@ -501,7 +501,7 @@ steps:
         - { type: to, id: a00007, name: foreign partner, endpoint: partner-foreign, retryable: true }
 ```
 
-Built-in step types: `to`, `route`, `filter`, `extractKey`, `validate`, `split`, `process`. Shipped
+Built-in step types: `to`, `route`, `setProp`, `filter`, `extractKey`, `validate`, `split`, `process`. Shipped
 step modules: `xslt` (Saxon-HE), `xsd`, `jq` and `mapping`. Conditions are XPath by default.
 
 An endpoint names its scheme, direction and options, with an optional overlay per environment
@@ -564,7 +564,7 @@ processes:
 When the flow is loaded, each call is replaced by the steps of its process. The message's history
 shows those steps, numbered in the order they run and named after the call: `1 enrich/orderId`,
 `2 enrich/map`, `3 dispatch`. A call without a name takes its process's: `enrichOrder/map`. The call itself has no row. A step inside a process behaves as if it
-were written at the call: a `filter` ends the message, a `route` sets its prop for the rest of the
+were written at the call: a `filter` ends the message, a `setProp` sets its prop for the rest of the
 flow, a `split` runs the rest of the flow once per part, and an `extractKey` may set the key that
 `partitionBy` reads. `retryable` and `recording` belong to each inner step.
 
@@ -579,7 +579,7 @@ flow, a `split` runs the rest of the flow once per part, and an `extractKey` may
 
 ### Routers with branches
 
-A `route` without `prop` is a router with branches: up to 64 ways, each with an id, an optional name,
+A `route` is a router with branches: up to 64 ways, each with an id, an optional name,
 a condition and its own steps, and an optional `otherwise` without a condition.
 
 ```yaml
@@ -623,8 +623,7 @@ needs no step after it: each way's last send ends its message.
 The message takes the first way whose condition holds, else the `otherwise`; with neither it fails at
 the router. A way that runs off its last step goes on with the step after the router, or, when the
 router is last in its list, wherever that list goes on (the end of the run, or the step after the call
-of a process). An empty way goes straight on. A `route` with `prop`, the older form, which sets a prop that a later `to`
-with `byProp` chooses its endpoint by, is unchanged and stays supported; the demo's flows use the router with branches.
+of a process). An empty way goes straight on.
 
 Steps are numbered depth first: the router, the steps of each way in order, the `otherwise`'s, then the
 step after the router, so a run's numbers rise with gaps over the ways not taken. A way adds nothing to
@@ -642,8 +641,9 @@ router's ways with their paths and labels, so the numbers of each way can be tol
 
 What a router with branches refuses, when a flow loads or `rail8 validate` runs:
 
-- `set` in a way, `steps` or a way's own keys in a route with `prop`, and an `otherwise` of the other form: a route
-  with `prop` sets a prop, and one without it runs steps.
+- `set` in a way: a router runs steps and sets no prop. A `route` with `prop`, the form of earlier versions, is refused with
+  "a router no longer sets a prop: give it branches, each with its own steps, or set the prop with a setProp step (type:
+  setProp, prop, value or set) before the send by prop".
 - `retryable` on the router, since it decides the same each time and a retry would run a whole way again. A step inside
   a way may be `retryable`, as the example's sends are.
 - No way, or more than 64, and a way that has no `id` or has one that another step or way has.
@@ -673,7 +673,7 @@ router's `language`.
 
 | In the integration suite | Here |
 | --- | --- |
-| A router, with its name | a `route` without `prop`, with its `name` |
+| A router, with its name | a `route`, with its `name` |
 | Each route of it, in its order, with its name and an XML condition | a way of `routes`: its `name` and its `when`, the XPath as written, in the same order |
 | The default route | the `otherwise` |
 | A route that goes on to the next shape of the suite | a way with the steps it holds; when it runs off its last step it goes on with the step after the router |
@@ -681,6 +681,51 @@ router's `language`.
 | Routes that go on to different later shapes | the tail they share is a local process, called as the last step of each way that reaches it; when the router is last in its list, the call ends the way and the run |
 | A route that ends the message, or ends it with an error | not carried over yet: no step ends a message at its place in a way, with a status or an error |
 | A condition on a header or property | not carried over: the router reads the body, and a language over headers, props and keys does not exist yet |
+
+### Setting a prop: `setProp`
+
+A `setProp` step sets one prop for the rest of the run. It is how a later `to` with `byProp` (and a `${prop.X}` template)
+learns which party to use. It stands in any list: the flow's, a process's, a way's or an `onError` way.
+
+```yaml
+- type: setProp
+  id: a00003
+  name: Partner
+  prop: PARTNER
+  value: "if (/Invoice/Currency = 'CZK') then 'domestic' else 'foreign'"
+- type: to
+  id: a00004
+  name: dispatch
+  byProp: PARTNER
+  endpoints:
+    domestic: partner-domestic
+    foreign: partner-foreign
+```
+
+The step takes `prop` and exactly one of these:
+
+- `set`: a constant of 1 to 256 characters. The step never reads the body.
+- `value`: an expression of 1 to 1024 characters in the step's `language` (XPath by default), compiled when the flow is
+  deployed, with an optional `default` of 1 to 256 characters.
+
+What the expression selects must be at most one item. One item is the value. Nothing, or an empty string, takes `default`; with
+no `default` the message fails at the step with `setprop-none`. Two or more items fail the message with `setprop-many`, even
+with a `default`: the step never takes the first of several. A value over 256 code points fails it with `setprop-long` and is
+never cut. The prop replaces an earlier value of the same name; the headers, keys and body are unchanged. `retryable` and
+`recording` work as on any step, and the row of the step shows the value it set.
+
+A `route` no longer sets a prop. A flow that still has a `route` with `prop` is refused when it loads, with the sentence
+above, and so is a package of that kind in `rail8 validate`, `rail8 test` and the admin API; nothing is converted.
+
+Which form to use:
+
+- Many values (a partner's id): `value` is the value in the body, and the send's `endpoints` is the table.
+- A handful of conditions: one `setProp` with an if/else expression, as in the example.
+- Different steps for each receiver: a router with branches, each way with its own steps and its own send.
+
+**Upgrading from the route with a prop.** A stored deployment whose flow has a `route` with `prop` is listed as FAILED with the
+sentence above; the node still starts, and the messages stored for that flow wait, kept and not lost. Before the upgrade,
+drain and undeploy such a flow, or change it to a `setProp` step or a router with branches and deploy it first.
 
 ### Calls between flows
 

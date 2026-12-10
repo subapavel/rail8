@@ -179,8 +179,8 @@ problems are found again after every change; Check lists them, and they do not s
 Commit it and deploy it as above. A flow written in a form the editor does not keep,
 such as its steps on one line, opens read-only and says why.
 
-While a flow is edited, the rules of a `route` and the endpoints of a `to` by prop are tables: Add a row, change a row's
-values in place, move a rule up or down, remove a row, and rename an endpoint's value in its first column. With no step
+While a flow is edited, the branches of a `route` and the endpoints of a `to` by prop are tables: Add a row, change a row's
+values in place, move a branch up or down, remove a row, and rename an endpoint's value in its first column. With no step
 chosen, the panel is a form of the flow's own settings, such as its `delivery.mode`, and Add a process adds a process
 with its first step as a lane of its own. Choose a lane to rename its process, which renames every call of it too, or to
 delete it once no step calls it; the panel of a step moves it to the end of another lane with Move to. The step types
@@ -266,7 +266,9 @@ bin/rail8 deploy demo HEAD --expect "$deployed"
 ### The router with branches in the demo's invoice flows, once
 
 The demo's flows `invoice-sync` and `invoice-async` end in a router with branches, Domestic and Foreign, each with its
-own mapping and send. A working copy of the demo made before then still routes them by a prop and sends by that prop.
+own mapping and send. A working copy of the demo made before then still routes them by a prop and sends by that prop; the node refuses such a
+`route` with "a router no longer sets a prop: give it branches, each with its own steps, or set the prop with a setProp step
+(type: setProp, prop, value or set) before the send by prop", so replace it as below, or by a `setProp` step.
 Copy the two flows, their tests and the foreign invoice they test into it, commit and deploy, once, at the repository
 root. This replaces those files with the demo's, and drops any edits of your own in them.
 

@@ -65,9 +65,9 @@ import java.util.stream.Stream;
  * endpoint was polled at. The endpoint's config is split as the node splits it for a flow of {@code schemaVersion: 1}
  * ({@link EndpointUse}). A test's mocks and expected sends are keyed by the connection's key, a call of another flow by
  * {@code direct:<address>}. A flow whose send step chooses its receiver by a prop, which a flow of {@code schemaVersion: 2}
- * cannot do yet, is kept as it is with its tests, and the output names it; when a flow that moves calls it through {@code direct},
- * or it calls a flow that moves through {@code direct}, a {@code warning: } line names the pair and says to move the kept flow by
- * hand, since {@code rail8 test} fails on the result until both are at {@code schemaVersion: 2}. Endpoint files are kept: the command deletes nothing.
+ * cannot do yet, is a problem for each such step: the package stays at {@code schemaVersion: 1}, or that send becomes a router
+ * with branches, each with its own send, before the command runs again. So is a {@code route} with {@code prop}, a form that is
+ * gone. Endpoint files are kept: the command deletes nothing.
  *
  * <p>Outside the package, into the folder of {@code --config}, which must not exist or be empty, it writes the configuration's
  * import files: in {@code base/} the endpoints' config, and in a folder for each environment that an endpoint's override names,
@@ -77,8 +77,8 @@ import java.util.stream.Stream;
  * for people, the endpoint's id unless the map names the system's. The instance name is left to enter. Secrets stay
  * {@code secret://} references. The map is YAML: an endpoint's id, then {@code key} and {@code name}, each optional.
  *
- * <p>A problem is a {@code problem: } line on stdout and nothing is written (exit 1); else each file written and each flow kept
- * is a line, then each warning, then what to do next (exit 0).
+ * <p>A problem is a {@code problem: } line on stdout and nothing is written (exit 1); else each file written is a line, then what
+ * to do next (exit 0).
  */
 final class Migrate {
 
@@ -196,22 +196,20 @@ final class Migrate {
                 .forEach(id -> problems.add("the map of systems names the endpoint '" + id + "', which the package has not"));
         Map<String, String> flowTexts = new TreeMap<>();
         Map<String, String> idTexts = new TreeMap<>();
-        Map<String, String> kept = new TreeMap<>();
-        Map<String, String> calledAt = new TreeMap<>();   // a flow at schemaVersion 1 fed by direct: its path by its address
-        Map<String, String> before = new TreeMap<>();     // a flow at schemaVersion 1: its path by its id
         Map<String, String> moved = new TreeMap<>();      // a moved flow's path by its id
         for (String id : pkg.flowIds()) {
             JsonObject flow = pkg.flows().get(id);
             Path file = pkg.flowFile(id);
             String path = dir.relativize(file).toString().replace('\\', '/');
             String text = Files.readString(file);
+            for (Package.WrittenStep step : Package.writtenSteps(flow)) {
+                if ("route".equals(step.entry().getValue("type")) && step.entry().containsKey("prop")) problems.add(path + ": " + step.label() + ": " + Package.ROUTE_PROP_GONE);
+            }
             if (Package.schemaVersion(flow) == 1) {
-                Optional<String> why = computed(flow);
-                uses(flow);   // a kept flow's endpoints get their systems too, ready for its move
-                before.put(id, path);
-                address(flow.getJsonObject("from").getString("endpoint")).ifPresent(a -> calledAt.put(a, path));
-                if (why.isPresent()) kept.put(path, why.get());
-                else {
+                uses(flow);
+                List<String> byProp = byProp(path, flow);
+                problems.addAll(byProp);
+                if (byProp.isEmpty()) {
                     text = flowText(path, text, flow);
                     moved.put(id, path);
                 }
@@ -235,8 +233,6 @@ final class Migrate {
         for (Map.Entry<String, String> e : flowTexts.entrySet()) write(dir.resolve(e.getKey()), e.getValue(), out, e.getKey() + ": schemaVersion 2");
         for (Map.Entry<String, String> e : testTexts.entrySet()) write(dir.resolve(e.getKey()), e.getValue(), out, e.getKey() + ": schemaVersion 2");
         for (Map.Entry<String, String> e : idTexts.entrySet()) write(dir.resolve(e.getKey()), e.getValue(), out, e.getKey() + ": an id for each step");
-        kept.forEach((path, why) -> out.println("kept " + path + " at schemaVersion 1: " + why));
-        splitPairs(before, calledAt, kept.keySet()).forEach(out::println);
         for (Map.Entry<String, SortedMap<String, String>> folder : folders.entrySet()) {
             for (Map.Entry<String, String> file : folder.getValue().entrySet()) {
                 Path target = config.resolve(folder.getKey()).resolve(file.getKey());
@@ -255,36 +251,6 @@ final class Migrate {
         out.println("written " + line);
     }
 
-    /**
-     * A warning for each call through {@code direct} between two flows that were at {@code schemaVersion: 1} ({@code before}, path
-     * by id), when one of them is kept there ({@code kept}, paths) and the other moved: a flow of {@code before} whose send, by a
-     * prop or not, names the address of a flow fed by {@code direct} ({@code calledAt}, path by address). The pair cannot pass
-     * {@code rail8 test} until the kept flow is moved too, which is left to do by hand.
-     */
-    private Set<String> splitPairs(Map<String, String> before, Map<String, String> calledAt, Set<String> kept) {
-        Set<String> warnings = new LinkedHashSet<>();
-        before.forEach((id, caller) -> {
-            for (JsonObject step : sendSteps(pkg.flows().get(id))) {
-                List<Object> named = new ArrayList<>();
-                named.add(step.getValue("endpoint"));
-                named.addAll(step.getJsonObject("endpoints", new JsonObject()).getMap().values());
-                for (Object endpoint : named) {
-                    if (!(endpoint instanceof String e)) continue;
-                    address(e).filter(calledAt::containsKey).ifPresent(a -> {
-                        String called = calledAt.get(a);
-                        boolean callerKept = kept.contains(caller);
-                        if (callerKept == kept.contains(called)) return;
-                        warnings.add("warning: " + caller + (callerKept ? ", which stays at schemaVersion 1, calls " : ", now at schemaVersion 2, calls ")
-                                + called + " through direct at " + a + ", and " + called + (callerKept ? " is now at schemaVersion 2" : " stays at schemaVersion 1")
-                                + ": rail8 test fails until both are at schemaVersion 2. Move " + (callerKept ? caller : called) + " by hand: make its send"
-                                + " that chooses the receiver by a prop a router with one branch per receiver, each branch with its own send.");
-                    });
-                }
-            }
-        });
-        return warnings;
-    }
-
     /** The address of the endpoint {@code id} when it is one of {@code direct}; empty for any other. */
     private Optional<String> address(String id) {
         Use use = uses.get(id);
@@ -294,11 +260,16 @@ final class Migrate {
 
     // ---------------------------------------------------------------------------------------------------------------- endpoints
 
-    /** Why {@code flow} is kept at {@code schemaVersion: 1}: a send step that chooses its receiver by a prop; empty when it moves. */
-    private static Optional<String> computed(JsonObject flow) {
-        return sendSteps(flow).stream().filter(s -> s.containsKey("byProp") || s.containsKey("endpoints")).findFirst()
-                .map(s -> "step '" + s.getString("name", "to") + "' chooses its receiver by the prop " + s.getValue("byProp")
-                        + ", which a flow of schemaVersion 2 cannot do yet");
+    /**
+     * A problem for each send step of {@code flow}, at {@code path}, that chooses its receiver by a prop, which a flow of
+     * {@code schemaVersion: 2} cannot do yet; empty when the flow can move.
+     */
+    private static List<String> byProp(String path, JsonObject flow) {
+        return sendSteps(flow).stream().filter(s -> s.containsKey("byProp") || s.containsKey("endpoints"))
+                .map(s -> path + ": step '" + s.getString("name", "to") + "' chooses the receiver by the prop " + s.getValue("byProp")
+                        + ", which a flow of schemaVersion 2 cannot do until the send by connections is built (#477): keep this package at"
+                        + " schemaVersion 1 until then, or make that send a router with branches, each with its own send, and run rail8 migrate again")
+                .toList();
     }
 
     /** The {@code to} steps of {@code flow}, its processes' and its ways' included, in order. */
@@ -481,7 +452,7 @@ final class Migrate {
 
     /**
      * The entries of {@code root} that carry an id: the steps of its {@code steps}, then of each process, in file order, each router
-     * with branches (a {@code route} without {@code prop}) followed by its ways in turn, its {@code routes} and then its
+     * with branches (a {@code route}) followed by its ways in turn, its {@code routes} and then its
      * {@code otherwise}, each way followed by its own steps the same way down. An entry that is not a mapping is left out.
      */
     private static List<MappingNode> entries(MappingNode root) {
@@ -500,7 +471,7 @@ final class Migrate {
         for (Node step : list.getValue()) {
             if (!(step instanceof MappingNode m)) continue;
             entries.add(m);
-            if (!(value(m, "type") instanceof ScalarNode t) || !t.getValue().equals("route") || value(m, "prop") != null) continue;
+            if (!(value(m, "type") instanceof ScalarNode t) || !t.getValue().equals("route")) continue;
             List<Node> ways = new ArrayList<>();
             if (value(m, "routes") instanceof SequenceNode routes) ways.addAll(routes.getValue());
             if (value(m, "otherwise") instanceof MappingNode otherwise) ways.add(otherwise);

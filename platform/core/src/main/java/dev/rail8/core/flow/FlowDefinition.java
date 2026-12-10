@@ -1,6 +1,7 @@
 package dev.rail8.core.flow;
 
 import dev.rail8.api.Envelope;
+import dev.rail8.core.pattern.SetProp;
 import dev.rail8.api.StepConfig;
 import dev.rail8.api.settings.Direction;
 import dev.rail8.core.key.Keys;
@@ -42,14 +43,18 @@ import java.util.TreeMap;
  * {@code steps} is the run's steps, each call replaced by the steps of its process, numbered in run order; a step's
  * {@link StepConfig#path() path} is the ids from the outermost call to it and its {@link StepConfig#labels() labels} the chain
  * the path names. A problem inside a process names its step as {@code processes.<process>.steps[i]}. Processes run inside each other at most {@link #MAX_NESTING}
- * deep, and a flow runs at most {@link #MAX_STEPS} steps. The key of an {@code extractKey}, the prop of a {@code route}, the
+ * deep, and a flow runs at most {@link #MAX_STEPS} steps. The key of an {@code extractKey}, the prop of a {@code setProp}, the
  * {@code byProp} of a {@code to} and {@code partitionBy} may not start with {@link Envelope#RESERVED_PREFIX}, the platform's own.
  *
- * <p>A {@code route} with {@code prop} sets it ({@code routes} of {@code when} and {@code set}, an {@code otherwise} value). A
- * {@code route} without {@code prop} is a router with branches: {@code routes} holds 1 to {@link #MAX_WAYS} ways, each
+ * <p>A {@code setProp} sets its {@code prop} either to the constant {@code set} or to the value of the expression {@code value}
+ * (with an optional {@code language} and {@code default}); exactly one of {@code set} and {@code value} is given, and
+ * {@code language} and {@code default} go only with {@code value}. {@code value} is 1 to {@value #MAX_EXPRESSION} characters,
+ * {@code set} and {@code default} 1 to {@value dev.rail8.core.pattern.SetProp#MAX_LENGTH}.
+ *
+ * <p>A {@code route} is a router with branches: {@code routes} holds 1 to {@link #MAX_WAYS} ways, each
  * {@code {id, name?, when, steps}}, and an optional {@code otherwise} way {@code {id, name?, steps}}; it takes no
- * {@code retryable}, and a {@code set} in a way, {@code steps} in a route with {@code prop} or an {@code otherwise} of the other
- * form is refused. A way's id has a step id's form and is unique together with every step id; a way counts toward
+ * {@code retryable}, and a {@code set} in a way is refused. A {@code route} with {@code prop}, the form that set a prop, is gone:
+ * it is refused at its {@code prop} with {@link #ROUTE_PROP_GONE}, wherever it stands, and never converted. A way's id has a step id's form and is unique together with every step id; a way counts toward
  * {@link #MAX_NESTING} as a call does, and its steps toward {@link #MAX_STEPS}. {@code steps} stays one list, numbered depth
  * first: the router, the steps of each way in order, the {@code otherwise}'s, then the step after the router. A step in a way
  * keeps its own path, and its labels hold the way's ({@value #WHEN} or {@value #OTHERWISE}) between the router's and its own;
@@ -132,7 +137,14 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
     private static final Set<String> STRUCTURAL = Set.of("type", "id", "name", "retryable");
 
     /** The option of a step that names a key or a prop, by the step's type: none of them may start with {@link Envelope#RESERVED_PREFIX}. */
-    private static final Map<String, String> NAMES_A_KEY_OR_PROP = Map.of("extractKey", "key", "route", "prop", "to", "byProp");
+    static final Map<String, String> NAMES_A_KEY_OR_PROP = Map.of("extractKey", "key", "setProp", "prop", "to", "byProp");
+
+    /** What a flow that still holds a {@code route} with {@code prop} is told, at that {@code prop}: the form is gone. */
+    public static final String ROUTE_PROP_GONE = "a router no longer sets a prop: give it branches, each with its own steps, or set the prop with a"
+            + " setProp step (type: setProp, prop, value or set) before the send by prop";
+
+    /** The most characters the expression of a {@code setProp}'s {@code value} has. */
+    public static final int MAX_EXPRESSION = 1024;
 
     /** The step type that runs a process of the flow file where it stands. */
     public static final String PROCESS = "process";
@@ -550,7 +562,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
      * and for a call the process it calls. The list may be empty only when {@code mayBeEmpty}, as a way's is. Each id is checked
      * and recorded in {@code ids}, the file's, against its entry; an id that is there already is refused naming both entries. A
      * {@code process} step takes only {@code type}, {@code id}, {@code name} and {@code process}, which must be one of
-     * {@code processes}. A {@code route} with {@code prop} sets the prop, as before; one without holds ways ({@link #ways}). The
+     * {@code processes}. A {@code route} holds ways ({@link #ways}); one with {@code prop} is refused ({@link #ROUTE_PROP_GONE}). The
      * key or prop a step names may not start with {@link Envelope#RESERVED_PREFIX}. {@code around} are the labels of the routers and
      * ways the list lies in, within its own list of the flow or a process; a refusal names its place, then the chain of these
      * labels and the entry's own label as far as it is known.
@@ -580,6 +592,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
             }
             StepConfig.Label label = new StepConfig.Label(name(m, at, unnamed), type, Optional.ofNullable(process));
             String named = named(around, label);
+            if ("route".equals(type) && m.containsKey("prop")) throw new IllegalArgumentException(at + ".prop" + in(named) + ": " + ROUTE_PROP_GONE);
             String id = id(m, at, named, ids);
             if (process != null) {
                 entries.add(new Written(at, type, id, label, false, Map.of(), process, null, named));
@@ -593,12 +606,12 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
             String option = NAMES_A_KEY_OR_PROP.get(type);
             if (option != null && config.get(option) instanceof String keyOrProp) notReserved(at + "." + option, keyOrProp, named);
             List<WrittenWay> ways = null;
-            if ("route".equals(type) && m.get("prop") == null) {
+            if ("route".equals(type)) {
                 ways = ways(m, at, around, label, processes, ids);
                 config.remove("routes");
                 config.remove("otherwise");
-            } else if ("route".equals(type)) {
-                propRoute(m, at, named);
+            } else if ("setProp".equals(type)) {
+                setProp(m, at, named);
             }
             entries.add(new Written(at, type, id, label, Boolean.TRUE.equals(m.get("retryable")), config, null, ways, named));
         }
@@ -627,19 +640,37 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
     }
 
     /**
-     * The route with {@code prop} {@code m} at {@code at}, whose chain people read as {@code named}, when it holds no way; else
-     * refused: ways belong to a route without {@code prop}.
+     * The {@code setProp} {@code m} at {@code at}, whose chain people read as {@code named}: its {@code prop} is required, exactly
+     * one of {@code set} and {@code value} is given, {@code language} and {@code default} only with {@code value}, each text within
+     * its length.
      */
-    private static void propRoute(Map<?, ?> m, String at, String named) {
-        if (m.get("routes") instanceof List<?> routes) {
-            for (int i = 0; i < routes.size(); i++) {
-                if (routes.get(i) instanceof Map<?, ?> r && r.containsKey("steps")) {
-                    throw new IllegalArgumentException(at + ".routes[" + i + "].steps" + in(named) + ": a router with prop sets the prop; steps belong to a branch of a router without prop");
-                }
-            }
+    private static void setProp(Map<?, ?> m, String at, String named) {
+        string(m, at + ".prop" + in(named), "prop");
+        boolean set = m.containsKey("set");
+        boolean value = m.containsKey("value");
+        if (set == value) {
+            throw new IllegalArgumentException(at + in(named) + ": a setProp takes exactly one of set (a constant) and value (an expression), "
+                    + (set ? "not both" : "and has neither"));
         }
-        if (m.get("otherwise") instanceof Map<?, ?>) {
-            throw new IllegalArgumentException(at + ".otherwise" + in(named) + ": a router with prop names the value its otherwise sets; a branch belongs to a router without prop");
+        if (set) {
+            for (String withValue : List.of("language", "default")) {
+                if (m.containsKey(withValue)) throw new IllegalArgumentException(at + "." + withValue + in(named) + ": " + withValue + " goes only with value, not with set");
+            }
+            text(m, at + ".set", "set", SetProp.MAX_LENGTH, named);
+            return;
+        }
+        text(m, at + ".value", "value", MAX_EXPRESSION, named);
+        if (m.containsKey("default")) text(m, at + ".default", "default", SetProp.MAX_LENGTH, named);
+        if (m.containsKey("language") && !(m.get("language") instanceof String language && !language.isEmpty())) {
+            throw new IllegalArgumentException(at + ".language" + in(named) + ": the language of a setProp's value is the name of an expression language, in text;"
+                    + " without it the step takes " + FlowBuilder.DEFAULT_LANGUAGE);
+        }
+    }
+
+    /** The text {@code m} holds under {@code key} at {@code path}, of 1 to {@code max} code points; else refused naming {@code named}. */
+    private static void text(Map<?, ?> m, String path, String key, int max, String named) {
+        if (!(m.get(key) instanceof String s) || s.isEmpty() || s.codePointCount(0, s.length()) > max) {
+            throw new IllegalArgumentException(path + in(named) + " must be text of 1 to " + max + " characters");
         }
     }
 
@@ -655,7 +686,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         String named = named(around, router);
         List<StepConfig.Label> chain = with(around, router);
         if (m.containsKey("retryable")) {
-            throw new IllegalArgumentException(at + ".retryable ('" + named + "'): a router without prop is never retried, since it decides the same each time;"
+            throw new IllegalArgumentException(at + ".retryable ('" + named + "'): a router is never retried, since it decides the same each time;"
                     + " remove retryable");
         }
         if (m.get("language") != null && !(m.get("language") instanceof String language && !language.isEmpty())) {
@@ -663,7 +694,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
                     + " expression language, in text; without it the router takes " + FlowBuilder.DEFAULT_LANGUAGE);
         }
         if (!(m.get("routes") instanceof List<?> routes) || routes.isEmpty() || routes.size() > MAX_WAYS) {
-            throw new IllegalArgumentException(at + ".routes ('" + named + "'): a router without 'prop' holds 1 to " + MAX_WAYS
+            throw new IllegalArgumentException(at + ".routes ('" + named + "'): a router holds 1 to " + MAX_WAYS
                     + " branches in its routes, each with its when and its steps");
         }
         List<WrittenWay> ways = new ArrayList<>(routes.size() + 1);
@@ -671,7 +702,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         Object otherwise = m.get("otherwise");
         if (otherwise != null) {
             if (!(otherwise instanceof Map<?, ?>)) {
-                throw new IllegalArgumentException(at + ".otherwise ('" + named + "'): a router without prop takes a branch as its otherwise, with its id and its steps");
+                throw new IllegalArgumentException(at + ".otherwise ('" + named + "'): a router takes a branch as its otherwise, with its id and its steps");
             }
             ways.add(way(otherwise, at + ".otherwise", false, chain, processes, ids));
         }
@@ -688,7 +719,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         if (!(node instanceof Map<?, ?> w)) throw new IllegalArgumentException(at + " ('" + of + "') must be a branch: an object with its id and its steps");
         for (Object k : w.keySet()) {
             String key = String.valueOf(k);
-            if ("set".equals(key)) throw new IllegalArgumentException(at + ".set ('" + of + "'): a branch holds steps; set belongs to a router with prop");
+            if ("set".equals(key)) throw new IllegalArgumentException(at + ".set ('" + of + "'): a branch holds steps and sets nothing; a setProp step in its steps sets a prop");
             if (!conditioned && WHEN.equals(key)) {
                 throw new IllegalArgumentException(at + ".when ('" + of + "'): the otherwise has no condition; it is taken when no branch's condition holds");
             }

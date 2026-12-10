@@ -24,8 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@code rail8 migrate} on a flow whose sends stand inside the ways of a router with branches (a {@code route} without
- * {@code prop}): each is read and rewritten as a send in the flow's own steps is, and a step or way in a way counts for the ids.
+ * {@code rail8 migrate} on a flow whose sends stand inside the ways of a router with branches (a {@code route}): each is read and rewritten as a send in the flow's own steps is, and a step or way in a way counts for the ids.
  */
 class MigrateWaysTest {
 
@@ -85,15 +84,15 @@ class MigrateWaysTest {
     }
 
     @Test
-    void aSendInAWayThatChoosesItsReceiverByAPropKeepsTheFlowAtSchemaVersion1() throws IOException {
+    void aSendInAWayThatChoosesItsReceiverByAPropRefusesThePackage() throws IOException {
         Path pkg = pkg(ROUTER.replace("endpoint: partner-extra", "byProp: PARTNER\n          endpoints: { a: partner-extra }"));
         String before = Files.readString(pkg.resolve("flows/order-partner.yaml"));
 
         Ran ran = run(pkg);
 
-        assertEquals(0, ran.exit(), ran.toString());
-        assertEquals(before, Files.readString(pkg.resolve("flows/order-partner.yaml")), "kept as it was");
-        assertTrue(ran.out().contains("flows/order-partner.yaml"), "the output names the flow it kept: " + ran);
+        assertEquals(1, ran.exit(), ran.toString());
+        assertEquals(before, Files.readString(pkg.resolve("flows/order-partner.yaml")), "nothing is written");
+        assertTrue(ran.out().contains("problem: flows/order-partner.yaml: step 'extra' chooses the receiver by the prop PARTNER"), ran.toString());
     }
 
     @Test
@@ -106,7 +105,6 @@ class MigrateWaysTest {
                         when: /a
                         steps: [ { type: xsd, id: aaaaac }, { type: to } ]
                     otherwise: { steps: [] }
-                  - { type: route, id: bbbbbb, prop: P, routes: [ { when: /b, set: b } ] }
                 """;
         Iterator<Integer> draws = List.of(0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 5).iterator();
 
@@ -121,8 +119,7 @@ class MigrateWaysTest {
                         when: /a
                         steps: [ { type: xsd, id: aaaaac }, { type: to, id: aaaaae } ]
                     otherwise: { id: aaaaaf, steps: [] }
-                  - { type: route, id: bbbbbb, prop: P, routes: [ { when: /b, set: b } ] }
-                """, given, "a route with prop holds rules, which take no id");
+                """, given);
     }
 
     /**

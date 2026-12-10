@@ -43,7 +43,7 @@ class FlowDefinitionReservedPrefixTest {
     }
 
     private static final Map<String, Object> KEY = step("extractKey", "key", "rail8.ref", "xpath", "/Order/Id");
-    private static final Map<String, Object> ROUTE = step("route", "prop", "rail8.depth", "routes", List.of(Map.of("when", "true()", "set", "a")));
+    private static final Map<String, Object> SET_PROP = step("setProp", "prop", "rail8.depth", "set", "a");
     private static final Map<String, Object> TO = step("to", "byProp", "rail8.partner", "endpoints", Map.of("a", "partner-a"));
 
     @Test
@@ -53,9 +53,9 @@ class FlowDefinitionReservedPrefixTest {
     }
 
     @Test
-    void thePropOfARouteIsRefused() {
-        assertEquals("steps[0].prop 'rail8.depth' ('route') starts with 'rail8.', which is reserved for the platform's own keys and props: name it otherwise",
-                refusal(flow(ROUTE)));
+    void thePropOfASetPropIsRefused() {
+        assertEquals("steps[0].prop 'rail8.depth' ('setProp') starts with 'rail8.', which is reserved for the platform's own keys and props: name it otherwise",
+                refusal(flow(SET_PROP)));
     }
 
     @Test
@@ -82,7 +82,7 @@ class FlowDefinitionReservedPrefixTest {
     void aNameThatOnlyContainsThePrefixOrDiffersInCaseIsAllowed() {
         assertDoesNotThrow(() -> FlowDefinition.from(flow(List.of(
                 step("extractKey", "key", "order.rail8.ref", "xpath", "/Order/Id"),
-                step("route", "prop", "Rail8.depth", "routes", List.of(Map.of("when", "true()", "set", "a"))),
+                step("setProp", "prop", "Rail8.depth", "set", "a"),
                 step("to", "byProp", "rail8", "endpoints", Map.of("a", "partner-a"))), null, "RAIL8.ref")));
     }
 }

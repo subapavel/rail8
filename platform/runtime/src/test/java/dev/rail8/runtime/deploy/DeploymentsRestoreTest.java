@@ -5,6 +5,7 @@ import dev.rail8.api.Headers;
 import dev.rail8.api.Runtime;
 import dev.rail8.core.audit.Actor;
 import dev.rail8.core.dlq.InMemoryDlq;
+import dev.rail8.core.flow.FlowDefinition;
 import dev.rail8.core.record.InMemoryMessageStore;
 import dev.rail8.runtime.deploy.DeployRefusedException.Kind;
 import dev.rail8.runtime.git.GitSettings;
@@ -15,6 +16,7 @@ import io.vertx.core.Future;
 import dev.rail8.runtime.deploy.DeploymentStore.PoolLock;
 import dev.rail8.runtime.deploy.DeploymentStore.Snapshot;
 import io.vertx.core.buffer.Buffer;
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -650,6 +652,36 @@ class DeploymentsRestoreTest {
         assertFalse(errorsNaming("junk").isEmpty(), "an ERROR log names junk");
         assertRunning(second.pkg("store"), "store runs");
         assertEquals(List.of("store/c"), second.deployments.flows().stream().map(DeployedFlow::id).toList(), "only store's flow is listed");
+        assertInstanceOf(Ack.Reply.class, second.send("store/c"), "c serves");
+    }
+
+    /**
+     * A record saved before a router could no longer set a prop: its flow holds a {@code route} with {@code prop}. The package is
+     * listed FAILED with the sentence that says what to do, the node starts, and the other package runs.
+     */
+    @Test
+    void aStoredFlowWithARouterThatSetsAPropIsFailedAndTheNodeStarts() throws Exception {
+        Peer first = first();
+        first.deploy(pkg("store", "c"));
+        first.close();
+        JsonArray steps = new JsonArray()
+                .add(new JsonObject().put("type", "route").put("name", "by currency").put("prop", "PARTNER")
+                        .put("routes", new JsonArray().add(new JsonObject().put("when", "/Invoice/Currency = 'CZK'").put("set", "domestic")))
+                        .put("otherwise", "foreign"))
+                .addAll(PackageDraft.toPartner());
+        PackageDraft old = PackageDraft.of("old", "1.0.0").endpoint("partner", "out", new JsonObject().put("url", "rec://partner"))
+                .endpoint("a-in", "in", new JsonObject().put("path", "/a")).flow("a", "1.0.0", "sync", "a-in", 1024, steps);
+        stored("old", old.files(), old.content());
+
+        Peer second = new Peer("node-2", "dev", records);
+        second.restore();
+
+        DeployedPackage refused = second.pkg("old");
+        assertFailed(refused, "old, whose router sets a prop");
+        assertProblemNames(refused, FlowDefinition.ROUTE_PROP_GONE, "the sentence that says what to do");
+        assertFalse(errorsNaming("old").isEmpty(), "an ERROR log names old");
+        assertEquals(List.of(), second.startedOf("old"), "nothing of old started: " + second.doors.events());
+        assertRunning(second.pkg("store"), "store runs");
         assertInstanceOf(Ack.Reply.class, second.send("store/c"), "c serves");
     }
 

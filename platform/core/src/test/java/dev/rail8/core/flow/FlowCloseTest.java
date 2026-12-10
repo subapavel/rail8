@@ -100,10 +100,9 @@ class FlowCloseTest {
             "a", new EndpointConfig("a", URI.create("mock://a"), Map.of()),
             "b", new EndpointConfig("b", URI.create("mock://b"), Map.of()));
 
-    /** route (sets PARTNER), to partner, to audit, to byProp PARTNER → a | b: four producers per pipeline built. */
+    /** setProp PARTNER, to partner, to audit, to byProp PARTNER → a | b: four producers per pipeline built. */
     static final List<Map<String, Object>> FOUR_PRODUCERS = List.of(
-            Map.of("type", "route", "id", "a00001", "language", "header", "prop", "PARTNER",
-                    "routes", List.of(Map.of("when", "id=4711", "set", "a")), "otherwise", "b"),
+            Map.of("type", "setProp", "id", "a00001", "prop", "PARTNER", "set", "a"),
             Map.of("type", "to", "id", "a00002", "name", "toPartner", "endpoint", "partner"),
             Map.of("type", "to", "id", "a00003", "name", "toAudit", "endpoint", "audit"),
             Map.of("type", "to", "id", "a00004", "name", "toChosen", "byProp", "PARTNER", "endpoints", Map.of("a", "a", "b", "b")));

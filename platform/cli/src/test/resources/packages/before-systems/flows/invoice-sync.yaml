@@ -34,20 +34,31 @@ steps:
     xpath: /Invoice/Id
   - type: route
     id: a00003
-    prop: PARTNER
+    name: By currency
     routes:
-      - when: "/Invoice/Currency = 'CZK'"
-        set: domestic
-    otherwise: foreign
-  - type: xslt
-    id: a00004
-    name: toPartner
-    stylesheet: flows/invoice-to-partner.xsl
-  - type: to
-    id: a00005
-    name: partner
-    retryable: true
-    byProp: PARTNER
-    endpoints:
-      domestic: partner-domestic
-      foreign: partner-foreign
+      - id: b00001
+        name: Domestic
+        when: "/Invoice/Currency = 'CZK'"
+        steps:
+          - type: xslt
+            id: a00004
+            name: toDomestic
+            stylesheet: flows/invoice-to-partner.xsl
+          - type: to
+            id: a00005
+            name: domestic partner
+            endpoint: partner-domestic
+            retryable: true
+    otherwise:
+      id: b00002
+      name: Foreign
+      steps:
+        - type: xslt
+          id: a00006
+          name: toForeign
+          stylesheet: flows/invoice-to-partner.xsl
+        - type: to
+          id: a00007
+          name: foreign partner
+          endpoint: partner-foreign
+          retryable: true

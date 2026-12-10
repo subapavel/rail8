@@ -7,4 +7,4 @@ version: 1.0.0
 from: { endpoint: e }
 delivery: { mode: sync }
 limits: { maxBodyBytes: 10 }
-steps: [ { type: route, id: a00001, name: r, prop: P, otherwise: x } ]
+steps: [ { type: route, id: a00001, name: r, otherwise: { id: w00001, steps: [] } } ]

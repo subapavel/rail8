@@ -56,6 +56,12 @@ public enum FailureCode {
 
     /** A {@code validate} {@code step}'s {@code expression} was false. */
     VALIDATION_FAILED("validation-failed"),
+    /** A {@code setProp} step's {@code expression} selected nothing for its {@code prop}, and the step has no default. */
+    SETPROP_NONE("setprop-none"),
+    /** A {@code setProp} step's {@code expression} selected {@code count} items for its {@code prop}, which holds one. */
+    SETPROP_MANY("setprop-many"),
+    /** A {@code setProp} step's value for its {@code prop} is {@code length} characters long, over 256. */
+    SETPROP_LONG("setprop-long"),
     /** A {@code to} {@code step} routes by a {@code prop} that is not set. */
     ROUTE_PROP_UNSET("route-prop-unset"),
     /** A {@code to} {@code step}'s {@code prop} has a {@code value} none of its {@code endpoints} takes. */

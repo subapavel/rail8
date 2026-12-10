@@ -36,13 +36,10 @@ steps:
     id: a00002
     key: invoiceId
     xpath: /Invoice/Id
-  - type: route
+  - type: setProp
     id: a00003
     prop: PARTNER
-    routes:
-      - when: "/Invoice/Currency = 'CZK'"
-        set: domestic
-    otherwise: foreign
+    value: "if (/Invoice/Currency = 'CZK') then 'domestic' else 'foreign'"
   - type: xslt
     id: a00004
     name: toPartner

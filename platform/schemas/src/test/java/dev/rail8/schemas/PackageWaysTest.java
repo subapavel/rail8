@@ -69,7 +69,7 @@ class PackageWaysTest {
                           - { type: to, id: a00004, adapter: http }
                       - { id: w00003, when: /c, steps: [] }
                     otherwise: { id: w00004, steps: [ { type: to, id: a00005, adapter: http } ] }
-                  - { type: route, id: a00006, prop: kind, routes: [ { when: /d, set: d } ] }
+                  - { type: setProp, id: a00006, prop: kind, set: d }
                   - { type: process, id: a00007, process: enrich }
                 processes:
                   enrich:
@@ -82,7 +82,7 @@ class PackageWaysTest {
         List<String> ids = Package.writtenSteps(flow).stream().map(s -> s.entry().getString("id")).toList();
 
         assertEquals(List.of("a00001", "r00001", "a00002", "r00002", "a00003", "a00004", "a00005", "a00006", "a00007", "r00003", "a00008"), ids,
-                "the router, then each way's steps in turn, the otherwise's last, then the step after it; a route with prop holds no steps");
+                "the router, then each way's steps in turn, the otherwise's last, then the step after it");
     }
 
     /**

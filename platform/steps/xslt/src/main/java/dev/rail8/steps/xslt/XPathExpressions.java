@@ -7,6 +7,7 @@ import dev.rail8.api.Expressions;
 import dev.rail8.api.StepResources;
 import io.vertx.core.buffer.Buffer;
 import net.sf.saxon.s9api.SaxonApiException;
+import net.sf.saxon.s9api.SaxonApiUncheckedException;
 import net.sf.saxon.s9api.Serializer;
 import net.sf.saxon.s9api.XPathCompiler;
 import net.sf.saxon.s9api.XPathExecutable;
@@ -18,6 +19,7 @@ import net.sf.saxon.s9api.XdmValue;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -26,9 +28,10 @@ import java.util.function.Predicate;
 
 /**
  * XPath 3.1 over the body's document view: the {@code xpath} language of the flow's {@code route}, {@code filter},
- * {@code extractKey}, {@code validate} and {@code split}. Compiled at build time (a bad expression is an
+ * {@code extractKey}, {@code setProp}, {@code validate} and {@code split}. Compiled at build time (a bad expression is an
  * {@link IllegalArgumentException} there); a condition is the effective boolean value, a value is the string value
- * of the first selected item, empty when nothing is selected; the parts of a split are the selected nodes, each
+ * of the first selected item, empty when nothing is selected; the values are the string values of the selected items in
+ * document order, at most a given number, the evaluation going at most one item past it; the parts of a split are the selected nodes, each
  * serialized (no XML declaration) and stored as an attachment of the parent under the child's step —
  * {@code split-<i>}, through {@link Envelope#nextKey(String)}, so suffixed with the run's attempt from the
  * second on — within the flow's body limit. An atomic item cannot be a part: the message fails.
@@ -66,6 +69,22 @@ public final class XPathExpressions implements Expressions {
         return e -> evaluate(e, expression, () -> {
             XdmValue v = selector(compiled, e).evaluate();
             return v.size() == 0 ? Optional.<String>empty() : Optional.of(v.itemAt(0).getStringValue());
+        });
+    }
+
+    @Override
+    public Function<Envelope, List<String>> values(String expression, int max, StepResources resources) {
+        if (max < 1) throw new IllegalArgumentException("values: max must be at least 1, was " + max);
+        XPathExecutable compiled = compile(expression, resources);
+        return e -> evaluate(e, expression, () -> {
+            List<String> values = new ArrayList<>(Math.min(max, 16));
+            Iterator<XdmItem> items = selector(compiled, e).iterator();
+            try {
+                while (values.size() < max && items.hasNext()) values.add(items.next().getStringValue());   // lazily: Saxon evaluates one item ahead, never more
+            } catch (SaxonApiUncheckedException failed) {
+                throw new SaxonApiException(failed.getCause());
+            }
+            return List.copyOf(values);
         });
     }
 

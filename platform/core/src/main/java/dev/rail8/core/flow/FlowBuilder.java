@@ -38,7 +38,7 @@ import dev.rail8.core.node.Fence;
 import dev.rail8.core.node.FencedException;
 import dev.rail8.core.pattern.Filter;
 import dev.rail8.core.pattern.Retry;
-import dev.rail8.core.pattern.Route;
+import dev.rail8.core.pattern.SetProp;
 import dev.rail8.core.pattern.Split;
 import dev.rail8.core.queue.WorkQueue;
 import dev.rail8.core.record.Meter;
@@ -76,7 +76,7 @@ import java.util.stream.Collectors;
 
 /**
  * Builds a {@link Pipeline} from a {@link FlowDefinition}: one {@link Stage} per configured step, either a built-in
- * ({@code to}, {@code route}, {@code filter}, {@code extractKey}, {@code validate}, {@code split}) or the registered
+ * ({@code to}, {@code route}, {@code filter}, {@code extractKey}, {@code setProp}, {@code validate}, {@code split}) or the registered
  * {@link StepFactory} of its type.
  *
  * <p>Every stage is wrapped so that the envelope it hands on carries the step's number: ingress is 0 and the n-th step
@@ -155,7 +155,7 @@ public final class FlowBuilder {
      * The step types the platform handles itself, so no {@link StepFactory} may register one of them: this builder builds each,
      * except {@value FlowDefinition#PROCESS}, which never reaches it (the flow's definition replaces it by its process's steps).
      */
-    public static final Set<String> BUILT_INS = Set.of("to", "route", "filter", "extractKey", "validate", "split", FlowDefinition.PROCESS);
+    public static final Set<String> BUILT_INS = Set.of("to", "route", "filter", "extractKey", "setProp", "validate", "split", FlowDefinition.PROCESS);
 
     /**
      * The step types besides {@link #BUILT_INS} that no {@link StepFactory} may register, each with why: {@value FlowDefinition#WHEN}
@@ -630,6 +630,7 @@ public final class FlowBuilder {
                     case "to" -> BodyKind.STREAM;
                     case "split" -> language(step).bodyKind() == BodyKind.WHOLE ? BodyKind.WHOLE : BodyKind.SPLIT_ASSEMBLE;   // a splitter over the tree is itself a whole-body step
                     case "route", "filter", "extractKey", "validate" -> language(step).bodyKind();
+                    case "setProp" -> step.config().containsKey("set") ? BodyKind.STREAM : language(step).bodyKind();   // a constant never reads the body
                     default -> factoryFor(step).bodyKind();
                 };
                 kinds[step.index()] = kind;
@@ -638,9 +639,10 @@ public final class FlowBuilder {
                 List<FlowDefinition.Way> ways = flow.ways().get(step.index());
                 Stage stage = switch (step.type()) {
                     case "to" -> flowSecrets.scrubbing(retrying(step, flow, to(step, flow, forward, opened, fence, flowSecrets.endpoints())));
-                    case "route" -> ways == null ? route(step, resources) : router(step, ways, resources, routers);
+                    case "route" -> router(step, ways, resources, routers);
                     case "filter" -> new Filter(predicate(step, step.requireString("when"), resources));
                     case "extractKey" -> extractKey(step, resources);
+                    case "setProp" -> setProp(step, resources);
                     case "validate" -> validate(step, resources);
                     case "split" -> new Split(language(step).parts(step.requireString("xpath"), resources));
                     default -> flowSecrets.scrubbing(factoryFor(step).create(step,
@@ -679,7 +681,7 @@ public final class FlowBuilder {
     }
 
     /**
-     * {@code route} without {@code prop}: a {@link Router} over {@code ways}, each condition in the router's language; it is added
+     * {@code route}: a {@link Router} over {@code ways}, each condition in the router's language; it is added
      * to {@code routers} under its number, for the composition to give it its ways. A condition the language refuses is
      * refused naming the router and the way.
      */
@@ -725,18 +727,25 @@ public final class FlowBuilder {
         });
     }
 
-    /** {@code route}: {@code prop}, {@code routes[]} of {@code when} / {@code set}, optional {@code otherwise}. */
-    private Stage route(StepConfig step, StepResources resources) {
+    /**
+     * {@code setProp}: {@code prop} set to the constant {@code set}, which reads nothing, or to the value of {@code value} in the
+     * step's language, asked for {@value SetProp#ASKED} items, else {@code default} ({@link SetProp}). A language that cannot give
+     * values, or an expression it refuses, is refused naming the step.
+     */
+    private Stage setProp(StepConfig step, StepResources resources) {
         Key<String> prop = new Key<>(step.requireString("prop"));
-        if (!(step.config().get("routes") instanceof List<?> routes) || routes.isEmpty()) throw new IllegalArgumentException(step + ": 'routes' must be a non-empty list");
-        List<Route.Branch> branches = new ArrayList<>(routes.size());
-        for (int i = 0; i < routes.size(); i++) {
-            if (!(routes.get(i) instanceof Map<?, ?> r) || !(r.get("when") instanceof String when) || !(r.get("set") instanceof String set)) {
-                throw new IllegalArgumentException(step + ": routes[" + i + "] needs 'when' and 'set'");
-            }
-            branches.add(new Route.Branch(set, predicate(step, when, resources)));
+        if (step.config().get("set") instanceof String constant) return SetProp.constant(prop, constant);
+        String expression = step.requireString("value");
+        Expressions language = language(step);
+        Function<Envelope, List<String>> values;
+        try {
+            values = language.values(expression, SetProp.ASKED, resources);
+        } catch (UnsupportedOperationException cannot) {
+            throw new IllegalArgumentException(step + ": the language '" + language.language() + "' cannot give a value; set the prop in another language", cannot);
+        } catch (IllegalArgumentException refused) {
+            throw new IllegalArgumentException(step + ": its value '" + expression + "' is refused: " + refused.getMessage(), refused);
         }
-        return new Route(prop, branches, step.string("otherwise"));
+        return SetProp.computed(prop, expression, values, step.string("default"));
     }
 
     /** {@code extractKey}: {@code key} from the value of {@code xpath}; a message without the value keeps no key and goes on. */
@@ -802,7 +811,7 @@ public final class FlowBuilder {
         Map<String, Send> sends = new LinkedHashMap<>();
         choices.forEach((choice, endpoint) -> sends.put(String.valueOf(choice), send(step, flow, String.valueOf(endpoint), opened, fence, secrets)));
         return Stage.of(e -> {
-            String choice = e.get(prop).orElseThrow(() -> Unrouted.of(step, "route-prop-unset", "prop {prop} is not set; a router before it decides",
+            String choice = e.get(prop).orElseThrow(() -> Unrouted.of(step, "route-prop-unset", "prop {prop} is not set; a setProp step before the send sets it",
                     "prop", prop.name()));
             Send send = sends.get(choice);
             if (send == null) {

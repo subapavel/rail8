@@ -1,6 +1,7 @@
 package dev.rail8.cli;
 
 import dev.rail8.cli.CliRuns.Ran;
+import dev.rail8.schemas.Package;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.yaml.snakeyaml.Yaml;
@@ -24,14 +25,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * {@code rail8 migrate <dir> --config <dir> [--systems <file>]} on the demo package as it was before it had systems
  * ({@code packages/before-systems}). The flows it can move are rewritten in place at {@code schemaVersion: 2}, each comment and
- * every other line kept, and so are their tests; a flow whose send step chooses its receiver by a prop stays as it is. The
+ * every other line kept, and so are their tests; a send step that chooses its receiver by a prop, or a route with prop, refuses the
+ * package and nothing is written. The
  * package then holds no file of {@code kind: system}, its endpoint files are untouched, and it validates and passes its tests.
  * Outside the package, a folder of the configuration's import files for the base values and one for each environment an
  * override names, each a system and a connection per endpoint a flow sends through or polls, each with a name for people, its
  * instance name left to enter. A map of systems names a system's key and name. A problem writes nothing. A step of any flow
- * of the package that has no id gets a new one, unique in its file; an id it has is kept. A flow it keeps that is called through
- * {@code direct} by a flow it moves, or that calls one it moves, is named with the other flow and what to do, on a
- * {@code warning: } line.
+ * of the package that has no id gets a new one, unique in its file; an id it has is kept.
  */
 class MigrateCommandTest {
 
@@ -94,13 +94,9 @@ class MigrateCommandTest {
         assertEquals(Map.of("partner-domestic/http", Map.of("fail", 503)), partnerDown.get("mocks"));
 
         for (String flow : List.of("invoice-sync", "invoice-async")) {
-            assertEquals(Files.readString(BEFORE.resolve("flows/" + flow + ".yaml")), Files.readString(pkg.resolve("flows/" + flow + ".yaml")),
-                    "a flow whose receiver is chosen by a prop stays as it was");
-            assertEquals(Files.readString(BEFORE.resolve("flows/" + flow + ".test.yaml")), Files.readString(pkg.resolve("flows/" + flow + ".test.yaml")));
-            assertTrue(ran.out().contains("flows/" + flow + ".yaml"), "the output names the flow it kept: " + ran);
+            assertEquals(2, yaml(pkg.resolve("flows/" + flow + ".yaml")).get("schemaVersion"), "a router with a send in each branch moves");
+            assertEquals(2, yaml(pkg.resolve("flows/" + flow + ".test.yaml")).get("schemaVersion"));
         }
-
-        assertFalse(ran.out().contains("warning: "), "no flow it keeps is called through direct: " + ran);
 
         assertEquals(List.of("connection/partner-domestic/http.yaml", "connection/partner-foreign/http.yaml", "connection/sftp-inbox/sftp.yaml",
                 "system/partner-domestic.yaml", "system/partner-foreign.yaml", "system/sftp-inbox.yaml"), List.copyOf(files(config.resolve("base")).keySet()));
@@ -126,144 +122,48 @@ class MigrateCommandTest {
         assertFalse(tested.out().contains("FAIL"), tested.toString());
     }
 
-    /**
-     * A copy of the package {@code calls} whose flow {@code check}, fed by {@code direct} at {@code /check} and called by
-     * {@code order}, chooses its receiver by a prop, so that migrate keeps it; its test counts the route's row.
-     */
-    Path callsWithAKeptCallee() throws IOException {
+    /** A copy of the package {@code calls} whose flow {@code check} chooses its receiver by a prop, {@code send} the lines of its steps. */
+    Path callsWithSteps(String send) throws IOException {
         Path pkg = CliRuns.copy(FIXTURES.resolve("calls"), work.resolve("calls"));
         Path check = pkg.resolve("flows/check.yaml");
-        Files.writeString(check, Files.readString(check).replace("  - { type: to, id: a00001, name: partner, endpoint: partner }\n", """
-                  - { type: route, id: a00002, prop: PARTNER, routes: [{ when: "/Order/Id", set: main }] }
+        Files.writeString(check, Files.readString(check).replace("  - { type: to, id: a00001, name: partner, endpoint: partner }\n", send));
+        return pkg;
+    }
+
+    @Test
+    void aSendByPropRefusesThePackageAndWritesNothing() throws IOException {
+        Path pkg = callsWithSteps("""
+                  - { type: setProp, id: a00002, prop: PARTNER, set: main }
                   - { type: to, id: a00001, name: partner, byProp: PARTNER, endpoints: { main: partner } }
-                """));
-        Path test = pkg.resolve("flows/check.test.yaml");
-        Files.writeString(test, Files.readString(test).replace("steps: 2", "steps: 3"));
-        return pkg;
+                """);
+        Map<String, String> before = files(pkg);
+        Path config = work.resolve("config");
+
+        Ran ran = run("migrate", pkg.toString(), "--config", config.toString());
+
+        assertEquals(1, ran.exit(), ran.toString());
+        assertEquals(List.of("problem: flows/check.yaml: step 'partner' chooses the receiver by the prop PARTNER, which a flow of schemaVersion 2 cannot do"
+                        + " until the send by connections is built (#477): keep this package at schemaVersion 1 until then, or make that send a router"
+                        + " with branches, each with its own send, and run rail8 migrate again"),
+                ran.out().lines().filter(l -> l.startsWith("problem: ")).toList(), ran.toString());
+        assertEquals(before, files(pkg), "nothing in the package is written, the flows that could move included");
+        assertFalse(Files.exists(config), "no configuration is written");
     }
 
     @Test
-    void aKeptFlowCalledThroughDirectByAMovedFlowIsNamedWithItsCaller() throws IOException {
-        Path pkg = callsWithAKeptCallee();
-        Path check = pkg.resolve("flows/check.yaml");
+    void aRouteWithPropRefusesThePackageAndWritesNothing() throws IOException {
+        Path pkg = callsWithSteps("""
+                  - { type: route, id: a00002, prop: PARTNER, routes: [{ when: "/Order/Id", set: main }] }
+                  - { type: to, id: a00001, name: partner, endpoint: partner }
+                """);
+        Map<String, String> before = files(pkg);
 
         Ran ran = run("migrate", pkg.toString(), "--config", work.resolve("config").toString());
 
-        assertEquals(0, ran.exit(), ran.toString());
-        assertEquals(1, yaml(check).get("schemaVersion"), "check is kept");
-        assertEquals(2, yaml(pkg.resolve("flows/order.yaml")).get("schemaVersion"), "order, which calls check and archive, moves");
-        assertEquals(2, yaml(pkg.resolve("flows/archive.yaml")).get("schemaVersion"), "archive moves");
-        assertEquals(List.of("warning: flows/order.yaml, now at schemaVersion 2, calls flows/check.yaml through direct at /check, and flows/check.yaml"
-                        + " stays at schemaVersion 1: rail8 test fails until both are at schemaVersion 2. Move flows/check.yaml by hand: make its send"
-                        + " that chooses the receiver by a prop a router with one branch per receiver, each branch with its own send."),
-                ran.out().lines().filter(l -> l.startsWith("warning: ")).toList(), "one line for the pair, none for archive, which moved: " + ran);
-        Ran tested = run("test", pkg.toString());
-        assertEquals(1, tested.exit(), "what the warning says: " + tested);
-    }
-
-    @Test
-    void theMoveTheWarningNamesLetsThePackagePassItsTests() throws IOException {
-        Path pkg = callsWithAKeptCallee();
-        assertEquals(0, run("migrate", pkg.toString(), "--config", work.resolve("config").toString()).exit());
-
-        Files.writeString(pkg.resolve("flows/check.yaml"), """
-                schemaVersion: 2
-                kind: flow
-                title: Check
-                id: check
-                version: 0.1.0
-                from: { adapter: direct, settings: { address: /check } }
-                delivery: { mode: sync }
-                recording: { level: all, payload: keep }
-                limits: { maxBodyBytes: 1048576 }
-                steps:
-                  - type: route
-                    id: a00002
-                    routes:
-                      - id: w00001
-                        when: "/Order/Id"
-                        steps: [{ type: to, id: a00001, name: partner, adapter: http, connection: partner/http, maxReplyBytes: 1048576 }]
-                """);
-        Path test = pkg.resolve("flows/check.test.yaml");
-        Files.writeString(test, Files.readString(test).replace("schemaVersion: 1", "schemaVersion: 2").replace("partner:", "partner/http:"));
-
-        Ran tested = run("test", pkg.toString());
-        assertEquals(0, tested.exit(), "check moved by hand, a route with one way per receiver: " + tested);
-        assertFalse(tested.out().contains("FAIL"), tested.toString());
-    }
-
-    /**
-     * A copy of the package {@code calls} whose flow {@code order}, which calls {@code check} and {@code archive} through
-     * {@code direct}, chooses the receiver of its send to {@code archive} by a prop, so that migrate keeps it; its test counts the
-     * route's row.
-     */
-    Path callsWithAKeptCaller() throws IOException {
-        Path pkg = CliRuns.copy(FIXTURES.resolve("calls"), work.resolve("calls"));
-        Path order = pkg.resolve("flows/order.yaml");
-        Files.writeString(order, Files.readString(order).replace("  - { type: to, id: a00003, name: archive, endpoint: call-archive }\n", """
-                  - { type: route, id: a00004, prop: ARCHIVE, routes: [{ when: "/Ack", set: main }] }
-                  - { type: to, id: a00003, name: archive, byProp: ARCHIVE, endpoints: { main: call-archive } }
-                """));
-        Path test = pkg.resolve("flows/order.test.yaml");
-        Files.writeString(test, Files.readString(test).replace("steps: 4", "steps: 5"));
-        return pkg;
-    }
-
-    @Test
-    void aKeptFlowThatCallsAMovedFlowThroughDirectIsNamedWithWhatItCalls() throws IOException {
-        Path pkg = callsWithAKeptCaller();
-
-        Ran ran = run("migrate", pkg.toString(), "--config", work.resolve("config").toString());
-
-        assertEquals(0, ran.exit(), ran.toString());
-        assertEquals(1, yaml(pkg.resolve("flows/order.yaml")).get("schemaVersion"), "order is kept");
-        assertEquals(2, yaml(pkg.resolve("flows/check.yaml")).get("schemaVersion"), "check, which order calls, moves");
-        assertEquals(2, yaml(pkg.resolve("flows/archive.yaml")).get("schemaVersion"), "archive, which order calls by a prop, moves");
-        assertEquals(List.of(
-                        "warning: flows/order.yaml, which stays at schemaVersion 1, calls flows/check.yaml through direct at /check, and flows/check.yaml"
-                                + " is now at schemaVersion 2: rail8 test fails until both are at schemaVersion 2. Move flows/order.yaml by hand: make its send"
-                                + " that chooses the receiver by a prop a router with one branch per receiver, each branch with its own send.",
-                        "warning: flows/order.yaml, which stays at schemaVersion 1, calls flows/archive.yaml through direct at /archive, and flows/archive.yaml"
-                                + " is now at schemaVersion 2: rail8 test fails until both are at schemaVersion 2. Move flows/order.yaml by hand: make its send"
-                                + " that chooses the receiver by a prop a router with one branch per receiver, each branch with its own send."),
-                ran.out().lines().filter(l -> l.startsWith("warning: ")).toList(), "one line for each flow order calls, by a prop or not: " + ran);
-        Ran tested = run("test", pkg.toString());
-        assertEquals(1, tested.exit(), "what the warning says: " + tested);
-        assertFalse(tested.out().contains("deploy refused"), "every case deploys; order's test mocks the sends of check and archive by their endpoints: " + tested);
-    }
-
-    @Test
-    void theMoveTheWarningNamesForAKeptCallerLetsThePackagePassItsTests() throws IOException {
-        Path pkg = callsWithAKeptCaller();
-        assertEquals(0, run("migrate", pkg.toString(), "--config", work.resolve("config").toString()).exit());
-
-        Files.writeString(pkg.resolve("flows/order.yaml"), """
-                schemaVersion: 2
-                kind: flow
-                title: Order
-                id: order
-                version: 0.1.0
-                from: { adapter: http, settings: { address: /order } }
-                delivery: { mode: sync }
-                recording: { level: all, payload: keep }
-                limits: { maxBodyBytes: 1048576 }
-                steps:
-                  - { type: extractKey, id: a00001, name: orderId, key: orderId, xpath: /Order/Id }
-                  - { type: to, id: a00002, name: check, adapter: direct, settings: { address: /check } }
-                  - type: route
-                    id: a00004
-                    routes:
-                      - id: w00001
-                        when: "/Ack"
-                        steps: [{ type: to, id: a00003, name: archive, adapter: direct, settings: { address: /archive } }]
-                """);
-        Path test = pkg.resolve("flows/order.test.yaml");
-        Files.writeString(test, Files.readString(test).replace("schemaVersion: 1", "schemaVersion: 2").replace("call-check:", "direct:/check:")
-                .replace("call-archive:", "direct:/archive:").replace(" partner:", " partner/http:").replace(" archive:", " archive/http:"));
-
-        Ran tested = run("test", pkg.toString());
-        assertEquals(0, tested.exit(), "order moved by hand, a route with one way per receiver: " + tested);
-        assertFalse(tested.out().contains("FAIL"), tested.toString());
+        assertEquals(1, ran.exit(), ran.toString());
+        assertEquals(List.of("problem: flows/check.yaml: step 'route': " + Package.ROUTE_PROP_GONE),
+                ran.out().lines().filter(l -> l.startsWith("problem: ")).toList(), ran.toString());
+        assertEquals(before, files(pkg), "nothing is written");
     }
 
     @Test
@@ -282,24 +182,6 @@ class MigrateCommandTest {
         assertTrue(ids.stream().allMatch(id -> id instanceof String text && text.matches("[a-z][a-z0-9]{5}")), "every step has an id: " + ids);
         assertEquals(4, Set.copyOf(ids).size(), "each id once: " + ids);
         assertEquals(List.of("type", "id", "key", "xpath"), List.copyOf(((Map<?, ?>) steps.get(1)).keySet()), "the id follows the type");
-        assertEquals(0, run("validate", pkg.toString()).exit());
-    }
-
-    @Test
-    void aFlowItKeepsAtSchemaVersion1GetsAnIdForEachStepWithoutOne() throws IOException {
-        Path pkg = pkg();
-        Path flow = pkg.resolve("flows/invoice-sync.yaml");
-        String before = Files.readString(flow);
-        Files.writeString(flow, before.replace("    id: a00002\n", ""));
-
-        Ran ran = run("migrate", pkg.toString(), "--config", work.resolve("config").toString());
-
-        assertEquals(0, ran.exit(), ran.toString());
-        assertEquals(1, yaml(flow).get("schemaVersion"), "kept at schemaVersion 1");
-        Object given = ((Map<?, ?>) ((List<?>) yaml(flow).get("steps")).get(1)).get("id");
-        assertTrue(given instanceof String id && id.matches("[a-z][a-z0-9]{5}") && !before.contains("id: " + id + "\n"), "a new id: " + given);
-        assertEquals(before, Files.readString(flow).replace("    id: " + given + "\n", "    id: a00002\n"), "every other line kept");
-        assertTrue(ran.out().contains("written flows/invoice-sync.yaml: an id for each step"), ran.toString());
         assertEquals(0, run("validate", pkg.toString()).exit());
     }
 
