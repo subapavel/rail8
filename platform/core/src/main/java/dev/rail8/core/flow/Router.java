@@ -65,6 +65,6 @@ final class Router implements Stage {
             if (conditions.get(i).test(e)) return i;
         }
         if (otherwise) return conditions.size();
-        throw new IllegalStateException("no route matched for " + label + " and the route has no 'otherwise'");
+        throw new IllegalStateException("no branch matched for " + label + " and the router has no 'otherwise'");
     }
 }
