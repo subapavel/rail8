@@ -910,7 +910,7 @@ class NodeIT {
     /**
      * FIX-108 (D-094): a node with {@code RAIL8_CPU_SAMPLING=PT0.004S} runs the CPU sampler: after five invoices through the demo,
      * {@code GET /admin/flows/demo%2Finvoice-sync/cpu} answers sampling on with its period and a row per step — validate, extractKey,
-     * route, toPartner, partner — each with five executions (the aggregate trails by one to two read cycles, 5–10 s, F-22: polled, bounded). Its close
+     * By currency, toDomestic, domestic partner — each with five executions (the aggregate trails by one to two read cycles, 5–10 s, F-22: polled, bounded). Its close
      * stops the sampler's stream. The same node started again without the key (it restores the demo) answers sampling off.
      */
     @Test
@@ -949,7 +949,7 @@ class NodeIT {
             Instant.parse(cpu.getString("since"));
             Map<Integer, String> steps = new java.util.TreeMap<>();
             cpu.getJsonArray("items").forEach(i -> steps.put(((JsonObject) i).getInteger("step"), ownName((JsonObject) i)));
-            assertEquals(Map.of(1, "validate", 2, "extractKey", 3, "route", 4, "toPartner", 5, "partner"), steps, "every step of the flow: " + cpu);
+            assertEquals(Map.of(1, "validate", 2, "extractKey", 3, "By currency", 4, "toDomestic", 5, "domestic partner"), steps, "every step of the flow: " + cpu);
             assertEquals(Set.of("samples", "attributed", "pending", "unattributed", "platform", "lost", "dropped"), cpu.getJsonObject("totals").fieldNames(), cpu.encode());
 
             closeNode(first);
@@ -1074,7 +1074,7 @@ class NodeIT {
                 steps.put(item.getInteger("step"), ownName(item));
                 assertEquals(messages, item.getLong("executions"), "the last aggregate: " + failed);
             }
-            assertEquals(Map.of(1, "validate", 2, "extractKey", 3, "route", 4, "toPartner", 5, "partner"), steps, "every step of the flow: " + failed);
+            assertEquals(Map.of(1, "validate", 2, "extractKey", 3, "By currency", 4, "toDomestic", 5, "domestic partner"), steps, "every step of the flow: " + failed);
             assertEquals(Set.of("samples", "attributed", "pending", "unattributed", "platform", "lost", "dropped"), failed.getJsonObject("totals").fieldNames(),
                     failed.encode());
         } finally {
@@ -1918,7 +1918,7 @@ class NodeIT {
 
     /** The demo's five steps of one worker run as {@link #attemptRows} names them: the partner step's outcome last. */
     static List<String> run(int attempt, String partnerOutcome) {
-        return List.of(attempt + " 1 validate OK", attempt + " 2 extractKey OK", attempt + " 3 route OK", attempt + " 4 toPartner OK", attempt + " 5 partner " + partnerOutcome);
+        return List.of(attempt + " 1 validate OK", attempt + " 2 extractKey OK", attempt + " 3 Domestic OK", attempt + " 4 toDomestic OK", attempt + " 5 domestic partner " + partnerOutcome);
     }
 
     /**

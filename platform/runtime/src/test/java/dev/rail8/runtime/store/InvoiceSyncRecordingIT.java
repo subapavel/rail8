@@ -114,11 +114,11 @@ class InvoiceSyncRecordingIT {
         Envelope out = pipeline(flowDoc).apply(in);
         store.flush().await();
         List<Snapshot> t = store.timeline(in.id()).await();
-        assertEquals(List.of("", "a00001", "a00002", "a00003", "a00004", "a00005"), t.stream().map(Snapshot::stepPath).toList());
+        assertEquals(List.of("", "a00001", "a00002", "b00001", "a00004", "a00005"), t.stream().map(Snapshot::stepPath).toList(),
+                "the router's row is written under the path of the way it took, Domestic");
         assertTrue(t.stream().allMatch(s -> s.outcome() == Snapshot.Outcome.OK && s.versions().equals(Map.of("flow", "invoice-sync@0.1.0"))));
         assertEquals(null, t.get(1).keys().get("invoiceId"), "no key before extractKey");
         assertEquals("4711", t.get(2).keys().get("invoiceId"));
-        assertEquals("domestic", t.get(3).props().asMap().get("PARTNER"));
         assertEquals(in.body().hash(), t.get(3).bodyHash(), "route changed no body");
         assertTrue(!t.get(4).bodyHash().equals(in.body().hash()), "the xslt step wrote a new body");
         assertEquals(Optional.of(dev.rail8.api.BlobKey.body(in.id(), 4)), t.get(4).bodyKey());
@@ -158,7 +158,8 @@ class InvoiceSyncRecordingIT {
         Envelope in = rt.ingress("invoice-sync", Headers.empty(), invoice);
         pipeline(ends).apply(in);
         store.flush().await();
-        assertEquals(List.of(0, 5), store.timeline(in.id()).await().stream().map(Snapshot::step).toList());
+        assertEquals(List.of(0, 3, 5), store.timeline(in.id()).await().stream().map(Snapshot::step).toList(),
+                "ends keeps the arrival, the router's decision and the last step");
         http.failNext(4, () -> new IllegalStateException("503 from partner"));
         Envelope down = rt.ingress("invoice-sync", Headers.empty(), invoice);
         dev.rail8.api.Pipeline p = pipeline(flowDoc);
