@@ -61,6 +61,9 @@ service. Each installation's UI has its own host name.
 - Limits by client, and a record of callers' addresses, belong to the proxy. This server reads no caller's address
   and no `Forwarded` or `X-Forwarded-*` header, and it keeps no access log; the node's audit records who did what.
   Its own limits count all callers together: 1,024 connections, 16 calls to the node for logins and 64 for the rest.
+- The proxy need not compress. This server compresses the screens' text files once at its start, Brotli and gzip,
+  and sends the form the browser's `Accept-Encoding` names, with `Vary: Accept-Encoding`; pass that header on as the
+  browser sent it. It compresses no answer of the node.
 - Set `RAIL8_UI_HSTS=on` only when the origin's host name serves nothing else to browsers over plain HTTP: browsers
   then refuse plain HTTP to that host, with any port, for a year.
 

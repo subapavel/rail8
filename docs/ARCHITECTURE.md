@@ -1784,7 +1784,9 @@ plain HTTP on loopback for a proxy on the same machine, or `RAIL8_UI_TLS=off` fo
 token, a working folder, a Node flag or a `NODE_` variable off its lists. It answers `/live`; `/session` and
 `/session/end` as the development server does; `/admin` through the same gate and proxy, sending every call with the
 caller's own session to the node's origin and nowhere else, only for a path that resolves under `/admin`, and following
-no redirect; and the screens' files from memory, read at the start, `/` being `index.html`. `/git`, `/files` and `/api`
+no redirect; and the screens' files from memory, read at the start, `/` being `index.html`; a text file of at least
+512 bytes is also held in Brotli and gzip, compressed once at the start, and sent in the coding the browser's
+`Accept-Encoding` names, with `Vary: Accept-Encoding` and an `ETag` of that form. No other answer is compressed. `/git`, `/files` and `/api`
 are 404 `no-working-folder`, and the page reads that as no working folder. A target that is not the URL parser's own
 writing of itself is 400 `bad-path`. Every answer carries `nosniff`, `no-referrer`, a same-origin resource policy and a
 policy that lets nothing run, except the page, whose policy runs scripts and sends requests to its own origin alone and

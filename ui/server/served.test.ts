@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { connect } from 'node:net';
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { IMPORT_BODY_MAX_BYTES, PROXY_CALL_MS } from './adminProxy';
-import { ask, fakeNode, latch, NODE_SESSION, type Asked, type FakeNode } from './fakeNode';
+import { ask, fakeNode, latch, NODE_SESSION, playNode, type Asked, type FakeNode } from './fakeNode';
 import { gateContract } from './gateContract';
 import { CALL_PLACES, LARGE_BODIES_MAX_BYTES, LOGIN_PLACES, PLACE_WAIT_MS, type Timer } from './places';
 import { serve, type Config } from './serve';
@@ -11,15 +12,37 @@ import { SESSION_CALL_MS } from './session';
 
 const origin = 'https://ui.example';
 
+const etagOf = (bytes: Buffer) => `"${createHash('sha256').update(bytes).digest('base64url')}"`;
+
 const screen = (type: string, text: string, immutable = false): Screen => {
   const bytes = Buffer.from(text);
-  return { type, bytes, etag: `"${createHash('sha256').update(bytes).digest('base64url')}"`, immutable };
+  return { type, bytes, etag: etagOf(bytes), immutable, encoded: [] };
 };
+
+/** A text file of the screens held in Brotli and gzip beside its bytes. */
+const compressed = (type: string, text: string): Screen => {
+  const bytes = Buffer.from(text);
+  const br = brotliCompressSync(bytes);
+  const gzip = gzipSync(bytes);
+  return {
+    type,
+    bytes,
+    etag: etagOf(bytes),
+    immutable: true,
+    encoded: [
+      { coding: 'br', bytes: br, etag: etagOf(br) },
+      { coding: 'gzip', bytes: gzip, etag: etagOf(gzip) },
+    ],
+  };
+};
+
+const LARGE_SCRIPT = 'export const answer = 42;\n'.repeat(100);
 
 const screens = new Map<string, Screen>([
   ['/index.html', screen('text/html; charset=utf-8', '<!doctype html><title>Rail8</title>')],
   ['/assets/index-abc.js', screen('text/javascript; charset=utf-8', 'console.log(1)', true)],
   ['/rail8.svg', screen('image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>')],
+  ['/assets/large-abc.js', compressed('text/javascript; charset=utf-8', LARGE_SCRIPT)],
 ]);
 
 /** A timer whose waits run when the test says so. */
@@ -229,6 +252,72 @@ describe('what it serves', () => {
     expect((await ui.send('GET', '/assets/index-abc.js')).headers.etag).toBe(etag);
     expect((await ui.send('GET', '/assets/index-abc.js', { 'if-none-match': `"other", ${etag}` })).status).toBe(304);
     expect((await ui.send('GET', '/assets/index-abc.js', { 'if-none-match': '"other"' })).status).toBe(200);
+  });
+
+  it('sends a text file in the coding the request names best, with Content-Encoding, Vary and its own ETag', async () => {
+    const target = await node();
+    const ui = await start(target.origin);
+    const file = screens.get('/assets/large-abc.js')!;
+    const [br, gzip] = file.encoded;
+    const asking = (accept: string) => ui.send('GET', '/assets/large-abc.js', { 'accept-encoding': accept });
+    for (const accept of ['gzip, deflate, br, zstd', 'br', 'br;q=1.0, gzip;q=0.5', '*']) {
+      const answer = await asking(accept);
+      expect([accept, answer.status, answer.headers['content-encoding'], answer.headers.vary, answer.headers.etag]).toEqual([accept, 200, 'br', 'Accept-Encoding', br!.etag]);
+      expect([answer.headers['content-length'], answer.headers['content-type'], answer.headers['cache-control']]).toEqual([String(br!.bytes.length), file.type, 'public, max-age=31536000, immutable']);
+      expect(brotliDecompressSync(answer.bytes).toString()).toBe(LARGE_SCRIPT);
+    }
+    for (const accept of ['gzip', 'br;q=0.5, gzip', 'gzip, br;q=0', '*, br;q=0']) {
+      const answer = await asking(accept);
+      expect([accept, answer.headers['content-encoding'], answer.headers.vary, answer.headers.etag]).toEqual([accept, 'gzip', 'Accept-Encoding', gzip!.etag]);
+      expect(gunzipSync(answer.bytes).toString()).toBe(LARGE_SCRIPT);
+    }
+    const head = await ui.send('HEAD', '/assets/large-abc.js', { 'accept-encoding': 'br' });
+    expect([head.status, head.body, head.headers['content-encoding'], head.headers['content-length'], head.headers.etag]).toEqual([200, '', 'br', String(br!.bytes.length), br!.etag]);
+    expect(target.seen).toEqual([]);
+  });
+
+  it('sends the plain bytes to a request that names no coding the file is held in, and a file held in none without Vary', async () => {
+    const target = await node();
+    const ui = await start(target.origin);
+    const file = screens.get('/assets/large-abc.js')!;
+    for (const accept of [undefined, '', 'identity', 'deflate, zstd', 'br;q=0, gzip;q=0', '*;q=0', 'br;q=x, gzip;q=2']) {
+      const answer = await ui.send('GET', '/assets/large-abc.js', accept === undefined ? {} : { 'accept-encoding': accept });
+      expect([accept, answer.status, answer.headers['content-encoding'], answer.headers.vary, answer.headers.etag]).toEqual([accept, 200, undefined, 'Accept-Encoding', file.etag]);
+      expect([answer.body, answer.headers['content-length']]).toEqual([LARGE_SCRIPT, String(file.bytes.length)]);
+    }
+    const svg = await ui.send('GET', '/rail8.svg', { 'accept-encoding': 'br, gzip' });
+    expect([svg.status, svg.headers['content-encoding'], svg.headers.vary, svg.body]).toEqual([200, undefined, undefined, screens.get('/rail8.svg')!.bytes.toString()]);
+  });
+
+  it('answers 304 to an If-None-Match that names the ETag of the form the request would get, and 200 for another form', async () => {
+    const target = await node();
+    const ui = await start(target.origin);
+    const file = screens.get('/assets/large-abc.js')!;
+    const [br, gzip] = file.encoded;
+    const asking = (accept: string | undefined, tag: string) => ui.send('GET', '/assets/large-abc.js', { 'if-none-match': tag, ...(accept === undefined ? {} : { 'accept-encoding': accept }) });
+    for (const [accept, tag] of [['br, gzip', br!.etag], ['gzip', `W/${gzip!.etag}`], [undefined, file.etag]] as const) {
+      const answer = await asking(accept, tag);
+      expect([accept, answer.status, answer.headers.etag, answer.headers.vary, answer.headers['content-encoding'], answer.body]).toEqual([accept, 304, tag.replace('W/', ''), 'Accept-Encoding', undefined, '']);
+    }
+    for (const [accept, tag, coding] of [['br, gzip', file.etag, 'br'], ['gzip', br!.etag, 'gzip'], [undefined, br!.etag, undefined]] as const) {
+      const answer = await asking(accept, tag);
+      expect([accept, answer.status, answer.headers['content-encoding']]).toEqual([accept, 200, coding]);
+    }
+  });
+
+  it('never compresses an answer of the node, of the session routes or of its own', async () => {
+    const large = { items: Array.from({ length: 100 }, (_, n) => ({ name: `user-${n}`, kind: 'person' })) };
+    const target = await node();
+    target.script = (seen) => (seen.url === '/admin/users' ? { status: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify(large) } : playNode(seen));
+    const ui = await start(target.origin);
+    const accept = { 'accept-encoding': 'br, gzip, deflate, zstd, *' };
+    const users = await ui.send('GET', '/admin/users', { ...holding, ...accept });
+    expect([users.status, users.headers['content-encoding'], users.headers.vary, users.body]).toEqual([200, undefined, undefined, JSON.stringify(large)]);
+    expect(target.seen.at(-1)?.headers['accept-encoding']).toBe('identity');
+    for (const answer of [await ui.send('GET', '/session', { ...holding, ...accept }), await ui.send('GET', '/live', accept), await ui.send('GET', '/users', accept), await ui.send('GET', '/api/x', accept)]) {
+      expect([answer.headers['content-encoding'], answer.headers.vary]).toEqual([undefined, undefined]);
+      expect(() => JSON.parse(answer.body) as unknown).not.toThrow();
+    }
   });
 
   it('refuses a target that is not the URL parser\'s own writing of itself, and sends nothing', async () => {
