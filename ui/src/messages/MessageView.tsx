@@ -1,5 +1,5 @@
 import { ProCard } from '@ant-design/pro-components';
-import { Alert, Badge, Button, Descriptions, Empty, Flex, Statistic, Table, theme, Typography, type TableColumnsType } from 'antd';
+import { Alert, Badge, Button, Descriptions, Empty, Flex, Space, Statistic, Table, theme, Tooltip, Typography, type TableColumnsType } from 'antd';
 import { useEffect, useRef, useState, type HTMLAttributes } from 'react';
 import { auditAction, auditActor, AuditHow } from '../audit';
 import { instant, msg, preciseInstant, say, useText, type Message, type Texts } from '../language';
@@ -20,9 +20,9 @@ export interface MessageViewProps {
   id: string;
   /**
    * When given, the message is drawn as a pane beside the list of messages instead of as a page: its header is a card
-   * whose actions end with Open in its tab, which calls this.
+   * whose corner holds Open in its tab, which calls `open`, and Close, which calls `close`, each its icon alone.
    */
-  onOpen?: () => void;
+  pane?: { open: () => void; close: () => void };
 }
 
 type Load = { kind: 'loading' } | { kind: 'missing' } | { kind: 'failed'; message: string } | { kind: 'loaded'; timeline: Timeline };
@@ -66,7 +66,7 @@ const payloadKey = (step: StepRecord) => `${step.attempt}:${step.step}`;
  * step's row opens it there too. The Audit card lists who retried the message, cancelled it or viewed its payloads, and
  * how they proved who they are. Refresh reads the steps and the audit again.
  */
-export function MessageView({ api, id, onOpen }: MessageViewProps) {
+export function MessageView({ api, id, pane }: MessageViewProps) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [reads, setReads] = useState(0);
   const [restart, setRestart] = useState<Restart>({ kind: 'idle' });
@@ -179,17 +179,22 @@ export function MessageView({ api, id, onOpen }: MessageViewProps) {
       <Button icon={<ActionIcon name="refresh" />} onClick={refresh} disabled={load.kind === 'loading'}>
         {t('messages.refresh')}
       </Button>
-      {onOpen !== undefined && (
-        <Button icon={<ActionIcon name="open" />} onClick={onOpen}>
-          {t('messages.openTab')}
-        </Button>
-      )}
       {state?.failed && (
         <Allowed action="message.retry">
           <Button type="primary" icon={<ActionIcon name="restart" />} onClick={runAgain} disabled={restart.kind === 'running' || restart.kind === 'done'}>
             {t('messages.restart')}
           </Button>
         </Allowed>
+      )}
+      {pane !== undefined && (
+        <Space.Compact>
+          <Tooltip title={t('messages.openTab')}>
+            <Button icon={<ActionIcon name="open" />} aria-label={t('messages.openTab')} onClick={pane.open} />
+          </Tooltip>
+          <Tooltip title={t('messages.close')}>
+            <Button icon={<ActionIcon name="close" />} aria-label={t('messages.close')} onClick={pane.close} />
+          </Tooltip>
+        </Space.Compact>
       )}
     </Flex>
   );
@@ -218,7 +223,7 @@ export function MessageView({ api, id, onOpen }: MessageViewProps) {
     </Flex>
   );
 
-  if (onOpen === undefined)
+  if (pane === undefined)
     return (
       <Page title={title} extra={actions} content={facts} extraContent={keyState}>
         {body}
@@ -227,7 +232,7 @@ export function MessageView({ api, id, onOpen }: MessageViewProps) {
   // beside the list the page's header is a card: its title, its actions, and under them the facts and the key state
   return (
     <Flex vertical gap="large">
-      <ProCard title={<h2>{title}</h2>} headerBordered extra={actions}>
+      <ProCard className="rail8-pane-head" title={<h2>{title}</h2>} headerBordered extra={actions}>
         {(facts || keyState) && (
           <Flex gap="large" justify="space-between" wrap>
             {facts}

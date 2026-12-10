@@ -1,7 +1,7 @@
-import { ProCard, ProTable, type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
-import { Alert, Badge, Button, Col, DatePicker, Empty, Flex, Form, Grid, Input, Row, Space, theme, Typography, type GetProps } from 'antd';
+import { ProTable, type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
+import { Alert, Badge, Button, DatePicker, Empty, Flex, Form, Grid, Input, Space, Splitter, theme, Typography, type GetProps } from 'antd';
 import type { Dayjs } from 'dayjs';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { instant, msg, say, useText, type Message, type Texts } from '../language';
 import { ActionIcon, StateTag } from '../rows';
 import { Page } from '../Page';
@@ -14,10 +14,11 @@ export interface MessageListProps {
   /** Opens the message with this id in a tab of its own. */
   onOpen: (id: string) => void;
   /**
-   * Draws the message with this id beside the list, once it is chosen there. When given, and the window is wide enough
-   * for two panes, choosing a message's row shows it beside the list instead of opening it in a tab of its own.
+   * Draws the message with this id beside the list, once it is chosen there, with `close` going back to the list alone.
+   * When given, and the window is wide enough for two panes, choosing a message's row shows it beside the list instead
+   * of opening it in a tab of its own.
    */
-  beside?: (id: string) => ReactNode;
+  beside?: (id: string, close: () => void) => ReactNode;
   /** The time the list's range ends at; the browser's clock by default. */
   now?: () => Date;
   /** The time range and the status the list opens on, and Reset goes back to; the last hour of every status by default. */
@@ -140,13 +141,24 @@ export function StatusBadge({ status }: { status: string }) {
  * from `flows` and is named by its title there, `-` while they are not read, and the id opens the message. The
  * interval's dates and times are in UTC, as the list shows its times; it is shorter than `MAX_DAYS` days, which its
  * panel says.
- * When `beside`, a message is shown beside the list, which then leaves out the flow and the duration, both in that
- * message's header, and gives the start only the width of its text, so the rest fits half the width; the flow stays a
- * field of the search form.
- * They stay the same while `texts`, `flows`, `interval` and `beside` do, so the search form keeps its fields.
+ * When `stacked`, the list is a narrow column beside a message, and its one column holds all of a row, one part under
+ * another: the id, the flow, the status with the start, and the duration with the business keys; the search form keeps
+ * its fields.
+ * They stay the same while `texts`, `flows`, `interval` and `stacked` do, so the search form keeps its fields.
  */
-function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean, beside: boolean): ProColumns<Listed, 'text'>[] {
+function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean, stacked: boolean): ProColumns<Listed, 'text'>[] {
   const { t } = texts;
+  const flowOf = (row: Listed) => {
+    if (flows.kind !== 'loaded') return '-';
+    const flow = flows.flows.find(({ id }) => id === row.flow);
+    return flowTitled(texts, flow?.title, flow?.packageTitle);
+  };
+  const keysOf = (row: Listed) =>
+    Object.keys(row.keys).length === 0
+      ? '-'
+      : Object.entries(row.keys)
+          .map(([name, value]) => `${name}=${value}`)
+          .join(', ');
   // each field carries its name itself: the colon the form draws after a label would be part of it
   const select = { allowClear: false, virtual: false };
   return [
@@ -175,13 +187,34 @@ function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean
       title: t('messages.id'),
       dataIndex: 'id',
       search: false,
+      hideInTable: stacked,
       render: (_, row) => <MessageLink id={row.id} />,
     },
-    { title: t('messages.startedAt'), dataIndex: 'startedAt', search: false, width: beside ? undefined : 240, className: 'rail8-nowrap', render: (_, row) => instant(texts, row.startedAt) },
+    {
+      title: t('messages.message'),
+      key: 'message',
+      search: false,
+      hideInTable: !stacked,
+      render: (_, row) => (
+        <Flex vertical align="flex-start">
+          <MessageLink id={row.id} />
+          <Typography.Text type="secondary">{flowOf(row)}</Typography.Text>
+          <Space size="small" wrap>
+            <StatusBadge status={row.status} />
+            {instant(texts, row.startedAt)}
+          </Space>
+          <Space size="small" wrap>
+            <Typography.Text type="secondary">{duration(texts, row.durationNanos)}</Typography.Text>
+            <Typography.Text type="secondary">{keysOf(row)}</Typography.Text>
+          </Space>
+        </Flex>
+      ),
+    },
+    { title: t('messages.startedAt'), dataIndex: 'startedAt', search: false, hideInTable: stacked, width: 240, render: (_, row) => instant(texts, row.startedAt) },
     {
       title: t('messages.flow'),
       dataIndex: 'flow',
-      hideInTable: beside,
+      hideInTable: stacked,
       valueType: 'select',
       initialValue: start.flow,
       fieldProps: {
@@ -190,32 +223,25 @@ function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean
         disabled: flows.kind !== 'loaded',
         options: [{ label: t('messages.flow.all'), value: '' }, ...(flows.kind === 'loaded' ? flows.flows.map((flow) => ({ label: flowTitled(texts, flow.title, flow.packageTitle), value: flow.id })) : [])],
       },
-      render: (_, row) => {
-        if (flows.kind !== 'loaded') return '-';
-        const flow = flows.flows.find(({ id }) => id === row.flow);
-        return flowTitled(texts, flow?.title, flow?.packageTitle);
-      },
+      render: (_, row) => flowOf(row),
     },
     {
       title: t('messages.status'),
       dataIndex: 'status',
+      hideInTable: stacked,
       valueType: 'select',
       initialValue: start.status,
       className: 'rail8-nowrap',
       fieldProps: { ...select, 'aria-label': t('messages.status'), options: [{ label: t('messages.status.all'), value: '' }, ...STATUSES.map(({ value, label }) => ({ value, label: say(texts, label) }))] },
       render: (_, row) => <StatusBadge status={row.status} />,
     },
-    { title: t('messages.duration'), key: 'duration', search: false, hideInTable: beside, align: 'right', width: 120, render: (_, row) => duration(texts, row.durationNanos) },
+    { title: t('messages.duration'), key: 'duration', search: false, hideInTable: stacked, align: 'right', width: 120, render: (_, row) => duration(texts, row.durationNanos) },
     {
       title: t('messages.keys'),
       key: 'keys',
       search: false,
-      render: (_, row) =>
-        Object.keys(row.keys).length === 0
-          ? '-'
-          : Object.entries(row.keys)
-              .map(([name, value]) => `${name}=${value}`)
-              .join(', '),
+      hideInTable: stacked,
+      render: (_, row) => keysOf(row),
     },
     { title: t('messages.key.name'), dataIndex: 'keyName', hideInTable: true, fieldProps: { 'aria-label': t('messages.key.name') } },
     { title: t('messages.key.value'), dataIndex: 'keyValue', hideInTable: true, fieldProps: { 'aria-label': t('messages.key.value') } },
@@ -255,10 +281,12 @@ const startOf = (initial: MessageListProps['initial']): Filters => ({ ...DEFAULT
  * choosing a count narrows the list to that status, and choosing it again shows every status. In the card's corner, Open
  * opens the message whose id is typed beside it.
  *
- * With `beside`, from the `xl` breakpoint on, the list takes the left half and the message chosen in it the right: a
- * click on a row, or its id from the keyboard, chooses it, marks its row and shows it beside, in a pane that stays in
- * view while the list scrolls; the list keeps its rows, its filters and its place. With nothing chosen the pane says
- * to choose. In a narrower window the list is alone and a row's id opens its message in a tab of its own.
+ * With `beside`, from the `xl` breakpoint on, a click on a row, or its id from the keyboard, chooses its message: the
+ * list narrows to a column of one row under another, with its row marked and kept in view, and the message stands
+ * beside it, the line between the two dragged to share the width. Both keep to the tab's height and scroll each on its
+ * own; the list keeps its rows, its filters and its place, and choosing another row replaces the message. Closing the
+ * message gives the list the whole width again. In a narrower window the list is alone and a row's id opens its message
+ * in a tab of its own.
  */
 export function MessageList({ api, onOpen, beside, now = BROWSER_CLOCK, initial }: MessageListProps) {
   // the filters it opens on stay those it was first given
@@ -275,13 +303,23 @@ export function MessageList({ api, onOpen, beside, now = BROWSER_CLOCK, initial 
   const [chosen, setChosen] = useState<string | null>(null);
   const screens = Grid.useBreakpoint();
   const split = beside !== undefined && screens.xl === true;
+  const shownBeside = split && chosen !== null;
   const { token } = theme.useToken();
+  // the list and the row last chosen in it, which stays in view as the list narrows and widens
+  const listed = useRef<HTMLDivElement>(null);
+  const lastChosen = useRef<string | null>(null);
   const texts = useText();
   const { t } = texts;
   // only the answers to the latest read of the list and of the counts are shown
   const latest = useRef(0);
   const latestCounts = useRef(0);
-  const columns = useMemo(() => columnsIn(texts, flows, start, intervalChosen, split), [texts, flows, start, intervalChosen, split]);
+  const columns = useMemo(() => columnsIn(texts, flows, start, intervalChosen, shownBeside), [texts, flows, start, intervalChosen, shownBeside]);
+
+  useLayoutEffect(() => {
+    const row = chosen ?? lastChosen.current;
+    lastChosen.current = chosen;
+    if (row !== null) listed.current?.querySelector(`[data-row-key="${CSS.escape(row)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [chosen, shownBeside]);
 
   // reads the first page of `query` and its counts by status, and shows them, unless a later read began meanwhile; an
   // answer without `since` shows no numbers, and a node without the counts' address says so in this screen's words
@@ -405,37 +443,31 @@ export function MessageList({ api, onOpen, beside, now = BROWSER_CLOCK, initial 
       </Button>
     </Flex>
   );
-  // beside a message the list's card and Load more take the left half under the search form, the message the right
+  // beside a message the list's card and Load more take a column under the search form, the message the rest
   const besideList = (card: ReactNode) => (
-    <Row gutter={token.marginLG} wrap={false} align="top">
-      <Col span={12}>
-        <Flex vertical gap="large">
+    <Splitter className="rail8-beside">
+      <Splitter.Panel defaultSize="35%" min="25%" max="60%">
+        <Flex vertical gap="large" style={{ paddingInlineEnd: token.padding }}>
           {card}
           {more}
         </Flex>
-      </Col>
-      <Col span={12} className="rail8-beside">
-        <section aria-label={t('messages.chosen')}>
-          {chosen === null || beside === undefined ? (
-            <ProCard>
-              <Empty description={texts.rich('messages.chosen.none', { h2: (chunks) => <h2>{chunks}</h2> })} />
-            </ProCard>
-          ) : (
-            beside(chosen)
-          )}
+      </Splitter.Panel>
+      <Splitter.Panel>
+        <section aria-label={t('messages.chosen')} style={{ paddingInlineStart: token.padding }}>
+          {chosen !== null && beside?.(chosen, () => setChosen(null))}
         </section>
-      </Col>
-    </Row>
+      </Splitter.Panel>
+    </Splitter>
   );
   return (
     <Page title={t('messages.screen.title')}>
       <OpenMessage.Provider value={split ? { open: setChosen, chosen } : { open: onOpen }}>
-        <Flex vertical gap="large">
+        <Flex vertical gap="large" ref={listed}>
           {flows.kind === 'failed' && <Alert showIcon type="error" title={t('messages.flows.unread')} description={flows.message} />}
           <ProTable<Listed, Partial<Filters>>
             aria-label={t('messages.screen.title')}
             rowKey="id"
-            rowClassName={(row) => (split && row.id === chosen ? 'rail8-chosen' : '')}
+            rowClassName={(row) => (shownBeside && row.id === chosen ? 'rail8-chosen' : '')}
             onRow={(row) => (split ? { onClick: () => setChosen(row.id) } : {})}
             size="small"
             columns={columns}
@@ -456,7 +488,7 @@ export function MessageList({ api, onOpen, beside, now = BROWSER_CLOCK, initial 
               setIntervalChosen(false);
               readAgain(start);
             }}
-            tableRender={split ? (_, card) => besideList(card) : undefined}
+            tableRender={shownBeside ? (_, card) => besideList(card) : undefined}
             tableViewRender={(_, table) => {
               if (result.kind === 'loading') return <ReadSpinner label={t('messages.reading')} />;
               if (result.kind === 'failed')
@@ -497,7 +529,7 @@ export function MessageList({ api, onOpen, beside, now = BROWSER_CLOCK, initial 
               </Button>,
             ]}
           />
-          {!split && more}
+          {!shownBeside && more}
         </Flex>
       </OpenMessage.Provider>
     </Page>
