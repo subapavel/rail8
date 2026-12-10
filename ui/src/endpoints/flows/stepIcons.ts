@@ -9,6 +9,7 @@ import process from './icons/process.svg?raw';
 import route from './icons/route.svg?raw';
 import sendAsync from './icons/send-async.svg?raw';
 import sendSync from './icons/send-sync.svg?raw';
+import setProp from './icons/set-prop.svg?raw';
 import split from './icons/split.svg?raw';
 import validate from './icons/validate.svg?raw';
 import xsd from './icons/xsd.svg?raw';
@@ -19,7 +20,7 @@ import xslt from './icons/xslt.svg?raw';
  * step, its kind. A send waits for its receiver's answer, so it shows the synchronous send.
  */
 const icons: ReadonlyMap<string, string> = new Map(Object.entries({
-  route, split, process, filter, extractKey, validate, mapping, xslt, jq, xsd, to: sendSync, destination, end,
+  route, setProp, split, process, filter, extractKey, validate, mapping, xslt, jq, xsd, to: sendSync, destination, end,
 }));
 
 /**

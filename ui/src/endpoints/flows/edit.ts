@@ -211,7 +211,7 @@ export function stepLists(value: unknown, types: Readonly<Record<string, StepTyp
 
 /**
  * The paths of the lists of steps inside the step `item`, relative to it, as its type among `types` gives them in its
- * `stepLists`; a route holds them only in its form with ways, a route without a prop.
+ * `stepLists`; a route of the gone form, with a prop, holds none.
  */
 export function listsInside(item: Record<string, unknown>, types: Readonly<Record<string, StepType>>): Path[] {
   const type = typeof item.type === 'string' ? types[item.type] : undefined;

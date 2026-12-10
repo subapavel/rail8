@@ -166,6 +166,8 @@ const secrets = [visit('secrets'), menu('Secrets')];
 const studio = found('order-id-copy');
 /** Opens the flow orders of the package orders. */
 const orders = [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('orders')];
+/** Opens the pictures with the orders flow as `variant` names it: constant, expression, unset or old. */
+const ordersAs = (variant) => (page) => page.goto(`${page.url().split('?')[0]}?orders=${variant}`);
 /** Opens the flow whose router sends each invoice by its currency. */
 const byCurrency = [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-currency')];
 /** The table of the branches of the router the properties show. */
@@ -402,10 +404,14 @@ const SCENES = {
   'flow-receiver-line-remove': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Edit'), press('Receiver adapter HTTP'),
     hover((page) => page.getByRole('button', { name: 'Delete selected', exact: true }))],
   'flow-receiver-line-removed': [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoice-out'), press('Edit'), press('Receiver adapter HTTP'), press('Delete selected')],
-  'flow-turn': [...orders, press('Edit'), press('Inspect Router'), hover((page) => page.getByRole('button', { name: 'Turn into branches', exact: true }))],
-  'flow-turned': [...orders, press('Edit'), press('Inspect Router'), press('Turn into branches')],
-  'flow-turn-refused': [...orders, press('Edit'), press('Inspect partner'), press('Move down'), press('Inspect Router'),
-    hover((page) => page.getByRole('button', { name: 'Turn into branches', exact: true }))],
+  'flow-palette-set-prop': [...byCurrency, press('Edit'), press('Add a step: After the step validate'), hover((page) => page.getByRole('menuitem', { name: /^setProp/ }))],
+  'flow-set-prop-constant': [ordersAs('constant'), ...orders, press('Edit'), press('Inspect choose partner'), press('Maximize properties')],
+  'flow-set-prop-expression': [ordersAs('expression'), ...orders, press('Edit'), press('Inspect choose partner'), press('Maximize properties'), help('About Default')],
+  'flow-fork-router': [...orders],
+  'flow-fork-constant': [ordersAs('constant'), ...orders],
+  'flow-fork-expression': [ordersAs('expression'), ...orders],
+  'flow-fork-unset': [ordersAs('unset'), ...orders, press('Show the problems')],
+  'flow-route-prop-gone': [ordersAs('old'), ...orders, press('Edit'), press('Inspect Router'), press('Show the problems')],
   'flow-de': [...orders, speak('Deutsch')],
   'flow-cs': [...orders, speak('Čeština')],
   'flow-ru': [...orders, speak('Русский')],

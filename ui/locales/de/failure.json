@@ -17,11 +17,14 @@
   "failure.failure-text": "Das eigene Scheitern des Schritts: {text}",
   "failure.retries-exhausted": "Die Nachricht wurde {attempts}-mal ausgegeben, öfter als die {bound} Male, die ihre Wiederholungen und ihr erster Lauf erlauben, und wurde darum ohne weiteren Lauf geparkt.",
   "failure.route-no-endpoint": "Schritt {step} (Schritt {index}) hat keinen Endpunkt für {prop} = {value}.",
-  "failure.route-prop-unset": "Schritt {step} (Schritt {index}): Die Eigenschaft {prop} ist nicht gesetzt. Ein Routing-Schritt davor legt sie fest.",
+  "failure.route-prop-unset": "Schritt {step} (Schritt {index}): Die Eigenschaft {prop} ist nicht gesetzt. Ein Schritt Eigenschaft setzen vor dem Senden setzt sie.",
   "failure.send-abandoned": "Der Versand der Nachricht {message} an {to} wurde aufgegeben: Er war noch offen, als sich die Sperre des Knotens schloss. Ihr Arbeitseintrag bleibt dem, der ihn als Nächster ausführt.",
   "failure.send-deadline-passed": "Die Nachricht {message} wurde nicht an {to} gesendet: Ihre Frist ist abgelaufen.",
   "failure.send-failed-fenced": "Der Versand der Nachricht {message} an {to} ist fehlgeschlagen, während die Sperre des Knotens geschlossen war. Ihr Arbeitseintrag bleibt dem, der ihn als Nächster ausführt.",
   "failure.send-fenced": "Die Nachricht {message} wurde nicht an {to} gesendet: Die Sperre des Knotens ist geschlossen. Ihr Arbeitseintrag bleibt dem, der ihn als Nächster ausführt.",
+  "failure.setprop-long": "{prop} wäre {length} Zeichen lang; der Wert einer Eigenschaft hat höchstens 256.",
+  "failure.setprop-many": "{prop} hat {count} Werte: {expression} hat mehr als ein Element ausgewählt, und eine Eigenschaft hat einen.",
+  "failure.setprop-none": "{prop} hat keinen Wert: {expression} hat nichts ausgewählt, und der Schritt Eigenschaft setzen hat keinen Standardwert.",
   "failure.step-timed-out": "Das Zeitlimit des Schritts von {after} ist abgelaufen.",
   "failure.validation-failed": "Die Validierung von Schritt {step} ist fehlgeschlagen: {expression}."
 }

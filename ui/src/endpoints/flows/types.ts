@@ -137,6 +137,8 @@ export interface FlowNode {
   /** True when the step has no name of its own. */
   defaultName: boolean;
   detail?: string;
+  /** What the picture shows above the step: the prop a send by prop goes by and the expression that sets it. */
+  above?: string;
   /**
    * The connection a receiver of schemaVersion 2 names, as people read it: its system and its name, else that the
    * environment lacks it, or, while the connections are not read, that it is not read.
@@ -151,8 +153,6 @@ export interface FlowNode {
    * Every other send waits for its partner, and goes on with the reply where the adapter gives one.
    */
   handsOver?: true;
-  /** A route's rules, at most 8. */
-  rows?: string[];
   /** A file of the working folder the node links to. */
   opens?: { flow: string } | { endpoint: string };
   x: number;

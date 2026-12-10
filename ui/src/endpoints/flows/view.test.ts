@@ -164,18 +164,15 @@ describe('view of awkward files', () => {
       { path: ['limits', 'maxInFlight'], message: 'the node reads 0o17 otherwise than the editor: write it in quotes' },
       { path: ['steps', 1, 'schema'], message: 'the key schema is used twice in one mapping' },
     ]);
-    expect(problems('processes.yaml')).toEqual([
-      { path: ['steps', 2, 'endpoints'], message: 'the router route sets PARTNER to euro, which no entry of endpoints covers' },
-    ]);
+    expect(problems('processes.yaml')).toEqual([]);
   });
 
-  it('labels the choices of a to by prop with the conditions its route makes certain', () => {
+  it('shows above the choices of a to by prop the expression the setProp before it sets the prop to, and labels no choice', () => {
     const drawn = view(readFileSync(join(fixtures, 'processes.yaml'), 'utf8'), demo, en);
-    expect(drawn.edges.filter((e) => e.kind === 'choice').map((e) => e.label)).toEqual([
-      "domestic · when /Invoice/Currency = 'CZK'",
-      'foreign · otherwise',
-      'spare · never taken',
-    ]);
+    // the expression is cut as a condition that names a way is: at most 100 characters
+    expect(drawn.nodes.find((n) => n.id === '/steps/2')?.detail).toBe("PARTNER = if (/Invoice/Currency = 'CZK') then 'domestic' else if (/Invoice/Currency = 'EUR') then 'euro' else…");
+    expect(drawn.nodes.find((n) => n.id === '/steps/2')?.above).toBe(drawn.nodes.find((n) => n.id === '/steps/2')?.detail);
+    expect(drawn.edges.filter((e) => e.kind === 'choice').map((e) => e.label)).toEqual(['domestic', 'foreign', 'spare']);
   });
 
   it('counts the paths of ids a process step runs under, and frames what a split in a process repeats', () => {
@@ -439,9 +436,19 @@ describe('view of a file it cannot draw', () => {
 
 describe('the rules of names and processes, shared with the node', () => {
   const file = join(repo, 'platform', 'core', 'src', 'test', 'resources', 'dev', 'rail8', 'core', 'flow', 'flow-rule-cases.json');
-  const { cases, cuts } = JSON.parse(readFileSync(file, 'utf8')) as {
+  const { cases, cuts, forks } = JSON.parse(readFileSync(file, 'utf8')) as {
     cases: { name: string; steps: unknown[]; processes?: Record<string, unknown>; problems: { path: (string | number)[]; message: string }[]; run?: string[] }[];
     cuts: { name: string; condition: string; cut: string }[];
+    forks: {
+      name: string;
+      steps: unknown[];
+      processes?: Record<string, unknown>;
+      send: (string | number)[];
+      choices: Record<string, 'never' | { set: string } | { when: string[]; otherwise: boolean }>;
+      uncovered: string[];
+      shown?: string;
+      notice: boolean;
+    }[];
   };
   const context: FlowContext = {
     endpoints: [{ id: 'in', path: 'p/endpoints/in.yaml', scheme: 'http', direction: 'in' }],
@@ -466,6 +473,32 @@ describe('the rules of names and processes, shared with the node', () => {
 
   it.each(cuts)('cuts a condition: $name', ({ condition, cut }) => {
     expect(cutCondition(condition)).toBe(cut);
+  });
+
+  it.each(forks)('labels a fork: $name', ({ steps, processes, send, choices, uncovered, shown, notice }) => {
+    const receivers = steps.flatMap((s) => (typeof s === 'object' && s !== null && 'endpoints' in s ? Object.values(s.endpoints as Record<string, string>) : []));
+    const endpoints = [...context.endpoints, ...receivers.map((id) => ({ id, path: `p/endpoints/${id}.yaml`, scheme: 'http', direction: 'out' as const }))];
+    const text = stringify({ schemaVersion: 1, kind: 'flow', title: 'Forks', id: 'forks', version: '0.1.0', from: { endpoint: 'in' }, delivery: { mode: 'sync' }, limits: { maxBodyBytes: 1024 }, steps, ...(processes === undefined ? {} : { processes }) });
+    const drawn = view(text, { ...context, endpoints }, en);
+    expect(drawn.problems.filter((p) => p.warning !== true && pointer(p.path) !== pointer([...send, 'endpoints']))).toEqual([]);
+    const at = pointer(send);
+    const to = steps[send.at(-1) as number] as { byProp: string; endpoints: Record<string, string> };
+    // each receiver's edge: its key, and what the file makes certain of it, in the words of the view
+    const words = (key: string) => {
+      const choice = choices[key];
+      if (choice === undefined) return key;
+      if (choice === 'never') return `${key} · never taken`;
+      if ('set' in choice) return `${key} · set by ${choice.set}`;
+      const when = en.intl.formatList(choice.when, { type: 'disjunction' });
+      return choice.when.length === 0 ? `${key} · otherwise` : choice.otherwise ? `${key} · when ${when}, otherwise` : `${key} · when ${when}`;
+    };
+    expect(drawn.edges.filter((e) => e.source === at && e.kind === 'choice').map((e) => e.label)).toEqual(Object.keys(to.endpoints).map(words));
+    const covered = drawn.problems.filter((p) => pointer(p.path) === pointer([...send, 'endpoints'])).map((p) => / to (.*), which no entry of endpoints covers$/.exec(p.message)?.[1]);
+    expect(covered).toEqual(uncovered);
+    expect(drawn.nodes.find((n) => n.id === at)?.above).toBe(shown);
+    expect(drawn.nodes.find((n) => n.id === at)?.detail).toBe(shown ?? `by ${to.byProp}`);
+    const noted = drawn.problems.filter((p) => p.warning === true && pointer(p.path) === pointer([...send, 'byProp']));
+    expect(noted).toEqual(notice ? [{ path: [...send, 'byProp'], message: `no step of this flow sets ${to.byProp}: a Set prop step before the send sets it`, warning: true }] : []);
   });
 });
 
@@ -515,7 +548,6 @@ describe('a route with ways', () => {
     expect(drawn.problems).toEqual([]);
     await expect(golden(drawn)).toMatchFileSnapshot(join('golden', 'ways.txt'));
     expect(drawn.nodes.find((n) => n.id === '/steps/0')).toMatchObject({ label: 'By currency', type: 'route' });
-    expect(drawn.nodes.find((n) => n.id === '/steps/0')?.rows).toBeUndefined();
     const entered = drawn.edges.filter((e) => e.source === '/steps/0');
     expect(entered).toEqual([
       { id: '/steps/0->/steps/0/routes/0/steps/0', source: '/steps/0', target: '/steps/0/routes/0/steps/0', kind: 'choice', label: 'Domestic', insertAt: ['steps', 0, 'routes', 0, 'steps', 0] },
@@ -654,20 +686,26 @@ describe('a route with ways', () => {
     ]);
   });
 
-  it('labels the choices of a send by a prop only from a route right before it: a router with ways between them may set the prop in a way', () => {
+  it('labels the choices of a send by a prop from a setProp before it only when no router stands between them: a way of the router may set the prop', () => {
     const send = '  - type: to\n    id: a00009\n    byProp: P\n    endpoints: { x: partner-domestic, z: partner-foreign }\n';
-    const ruled = `${head}steps:\n  - type: route\n    id: r00001\n    prop: P\n    routes:\n      - { when: /a, set: x }\n    otherwise: y\n`;
-    const plain = view(`${ruled}${send}`, demo, en);
-    expect(plain.edges.filter((e) => e.source === '/steps/1').map((e) => e.label)).toEqual(['x · when /a', 'z · never taken']);
-    const between = view(`${ruled}  - type: route\n    id: r00002\n    routes:\n      - { id: w00001, when: /b, steps: [] }\n${send}`, demo, en);
+    const set = `${head}steps:\n  - { type: setProp, id: a00001, name: Pick, prop: P, set: x }\n`;
+    const plain = view(`${set}${send}`, demo, en);
+    expect(plain.edges.filter((e) => e.source === '/steps/1').map((e) => e.label)).toEqual(['x · set by Pick', 'z · never taken']);
+    const between = view(`${set}  - type: route\n    id: r00002\n    routes:\n      - { id: w00001, when: /b, steps: [] }\n${send}`, demo, en);
     expect(between.edges.filter((e) => e.source === '/steps/2').map((e) => e.label)).toEqual(['x', 'z']);
-    expect(between.problems.filter((p) => p.message.includes('route'))).toEqual([]);
+    expect(between.problems).toEqual([]);
   });
 
-  it('draws a route with a prop as before: one node with its rules, and no list of steps inside it', () => {
-    const drawn = view(`${head}steps:\n  - type: route\n    id: r00001\n    prop: P\n    routes:\n      - { when: /a, set: x, steps: [{ type: to, id: a00001, endpoint: partner-domestic }] }\n    otherwise: y\n`, demo, en);
-    expect(drawn.nodes.filter((n) => n.kind === 'step').map((n) => [n.id, n.detail, n.rows])).toEqual([['/steps/0', 'sets P', ['/a → x', 'otherwise → y']]]);
-    expect(drawn.problems.map((p) => p.message)).toEqual(['A router with a prop sets it and runs no steps']);
+  it('marks a route with a prop at its prop, with no form, no list of steps inside it, and no other problem from inside it', () => {
+    const old = `${head}steps:\n  - type: route\n    id: r00001\n    name: " Router"\n    retryable: maybe\n    prop: P\n    routes:\n      - { when: /a, set: x, steps: [{ type: to, id: a00001, endpoint: partner-domestic }] }\n    otherwise: { id: w00001, steps: [] }\n  - { type: to, id: a00002, byProp: P, endpoints: { x: partner-domestic } }\n`;
+    const drawn = view(old, demo, en);
+    expect(drawn.problems).toEqual([
+      { path: ['steps', 0, 'prop'], message: 'A router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop' },
+      { path: ['steps', 1, 'byProp'], message: 'no step of this flow sets P: a Set prop step before the send sets it', warning: true },
+    ]);
+    expect(drawn.nodes.filter((n) => n.kind === 'step').map((n) => [n.id, n.form])).toEqual([['/steps/0', undefined], ['/steps/1', expect.anything()]]);
+    // nothing before the send sets its prop the editor can tell
+    expect(drawn.edges.filter((e) => e.source === '/steps/1').map((e) => e.label)).toEqual(['x']);
   });
 });
 
@@ -826,7 +864,7 @@ describe('names, never paths', () => {
 
   it('places a problem in the step, the process or the flow it is in, by name, with the field it is in', () => {
     const text = flow(
-      '\n  - type: process\n    id: a00009\n    process: enrich\n  - type: route\n    id: a00010\n    prop: P\n    routes:\n      - when: a\n        set: b\n',
+      '\n  - type: process\n    id: a00009\n    process: enrich\n  - type: route\n    id: a00010\n    routes:\n      - id: w00001\n        when: a\n        steps: []\n',
       'processes:\n  enrich:\n    steps:\n      - type: to\n        id: a00011\n        name: partner\n        byProp: P\n        endpoints: { a: partner-domestic }\n',
     );
     const drawn = view(text, demo, en);
@@ -839,7 +877,7 @@ describe('names, never paths', () => {
     expect(place(['steps'])).toBe('Flow, Steps');
     expect(place(['steps', 0])).toBe('Step enrich');
     expect(place(['steps', 1, 'name'])).toBe('Step Router, Name');
-    expect(place(['steps', 1, 'routes', 0, 'when'])).toBe('Step Router, Rules');
+    expect(place(['steps', 1, 'routes', 0, 'when'])).toBe('Step Router, Branches');
     expect(place(['processes', 'enrich', 'steps', 0, 'endpoints', 'a'])).toBe('Step partner, Endpoints by value');
     expect(place(['processes', 'enrich', 'steps'])).toBe('Process enrich');
     expect(place(['processes', 'gone'])).toBe('Process gone');
@@ -1096,7 +1134,7 @@ describe('which faults of a send are retried', () => {
     const byProp = view(flow('{ type: to, id: a00060, byProp: P, endpoints: { a: partner-domestic, b: order-partner-call } }', 1), context, en);
     expect(send(byProp).form!.retry).toBeUndefined();
     const listedByProp = view(flow('{ type: to, id: a00061, byProp: P, endpoints: { a: partner-domestic, b: order-partner-call }, retryOn: [] }', 1), context, en);
-    expect(listedByProp.problems).toEqual([{ path: ['steps', 0, 'retryOn'], message: 'the adapter Direct call offers no retry condition' }]);
+    expect(listedByProp.problems.filter((p) => p.warning !== true)).toEqual([{ path: ['steps', 0, 'retryOn'], message: 'the adapter Direct call offers no retry condition' }]);
   });
 
   it("gives a send the default list of the adapter first chosen for it, and keeps a list the new adapter takes", () => {

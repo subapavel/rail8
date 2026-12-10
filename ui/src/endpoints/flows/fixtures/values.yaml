@@ -7,13 +7,10 @@ from: { endpoint: http-in }
 delivery: { mode: sync }
 limits: { maxBodyBytes: 1_000, maxInFlight: 0o17 }
 steps:
-  - type: route
+  - type: setProp
     id: a00001
     prop: ANSWER
-    routes:
-      - when: "/Invoice/Paid"
-        set: yes
-    otherwise: no
+    set: yes
   - type: xsd
     id: a00002
     schema: flows/invoice.xsd

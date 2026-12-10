@@ -125,6 +125,21 @@
   font-weight: 600;
   line-height: 15px;
 }
+/* a line above a tile, ending over its middle, cut to one line; beside it on its left when the flow runs down */
+.flow-above {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 50%;
+  width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--ant-color-text-secondary);
+  font-size: 11px;
+  line-height: 14px;
+}
+.vertical .flow-above { bottom: auto; top: 50%; right: calc(100% + 8px); transform: translateY(-50%); }
 .vertical .flow-caption { top: 50%; left: calc(100% + 8px); transform: translateY(-50%); width: 106px; text-align: left; }
 .flow-station .flow-participant {
   pointer-events: auto;

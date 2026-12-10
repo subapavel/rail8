@@ -8,7 +8,7 @@ const drawing = (name: string) => files[`./icons/${name}.svg`];
 const OPENING = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">';
 
 /** The types of the built-in steps and the kinds of the nodes that are no step. */
-const KINDS = ['route', 'split', 'process', 'filter', 'extractKey', 'validate', 'mapping', 'xslt', 'jq', 'xsd', 'to', 'destination', 'end'];
+const KINDS = ['route', 'setProp', 'split', 'process', 'filter', 'extractKey', 'validate', 'mapping', 'xslt', 'jq', 'xsd', 'to', 'destination', 'end'];
 
 it('draws every icon of the set on one grid, with one stroke, in the colour around it', () => {
   expect(Object.keys(files)).toContain('./icons/route.svg');

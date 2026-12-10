@@ -6,7 +6,6 @@ import { Rail8Theme } from '../../theme';
 import { FlowCanvas } from './FlowCanvas';
 import { stepIcon } from './stepIcons';
 import { view } from './view';
-import { branchesOffer } from './branches';
 import { edit } from './edit';
 import { addStep, addWay, copyWay, moveRow, moveToList, removeWay } from './ops';
 import { parse } from 'yaml';
@@ -484,7 +483,7 @@ describe('the picture of a router with ways', () => {
   const context = { endpoints: [], flows: [], steps: [{ type: 'mapping', configSchema: {} }] };
   // what a reader reads on the canvas: the tiles, their names, the systems, the ways' labels, the buttons on the lines and
   // the flow's title and description
-  const read = '.flow-tile, .flow-caption, .flow-participant, .flow-branch-label, .flow-connection-actions .ant-btn, .flow-line-label, '
+  const read = '.flow-tile, .flow-caption, .flow-above, .flow-participant, .flow-branch-label, .flow-connection-actions .ant-btn, .flow-line-label, '
     + '.flow-boundary-title > *, .flow-boundary-header p';
   // the box of what an element shows: the description's text, not the whole line it may take
   const shown = (el: Element) => {
@@ -546,37 +545,28 @@ ${['a', 'b'].map((w, i) => `      - id: w0000${i + 1}\n        name: ${w.toUpper
   const moved = edit(copied, ...moveRow(['steps', 0, 'routes'], 3, 0));
   const removed = edit(moved, ...removeWay(routerOf(moved), ['steps', 0, 'routes', 2]), ...removeWay(routerOf(moved), ['steps', 0, 'otherwise']));
   const intoBranch = edit(blockWays, ...moveToList(view(blockWays, context, en), ['steps', 1], ['steps', 0, 'routes', 1, 'steps']));
-  // the flows Turn into branches leaves: a route with two rules and an otherwise, its send by prop after it, and a step
-  // after that or none
-  const byProp = (after: string) => flow(`  - type: route
-    id: r00001
-    name: By kind
+  // a send by prop whose receiver an expression chooses, shown above it, and a step after it: what is laid over the
+  // expression is checked here, and nothing else
+  const byExpression = flow(`  - { type: log, id: a00001, name: first }
+  - type: setProp
+    id: a00002
+    name: choose
     prop: kind
-    routes:
-      - { when: /a, set: a }
-      - { when: /b, set: b }
-    otherwise: c
+    value: "if (/Invoice/Currency = 'CZK') then 'a' else if (/Invoice/Currency = 'EUR') then 'b' else 'a'"
   - type: to
-    id: a00001
+    id: a00003
     name: send
     byProp: kind
-    endpoints: { a: pa, b: pb, c: pc }
-${after}`);
-  const receivers = { ...context, endpoints: ['pa', 'pb', 'pc'].map(id => ({ id, path: `p/endpoints/${id}.yaml`, scheme: 'http', direction: 'out' as const })) };
-  const turned = (text: string) => {
-    const offer = branchesOffer(view(text, receivers, en), parse(text) as Record<string, unknown>, ['steps', 0], en);
-    if (offer === null || 'why' in offer) throw new Error('not offered');
-    return edit(text, ...offer.turn());
-  };
-  const turnedMiddle = turned(byProp('  - { type: log, id: a00004, name: after }\n'));
-  const turnedLast = turned(byProp(''));
-  // each picture by its name, and a step whose tile shows once it is drawn
-  for (const [title, text, step] of [['By currency', BY_CURRENCY, 'By currency'], ['By region', BY_REGION, 'By region'],
+    endpoints: { a: pa, b: pb }
+  - { type: log, id: a00004, name: after }
+`);
+  // each picture by its name, a step whose tile shows once it is drawn, and the class of what alone is checked, if any
+  for (const [title, text, step, only] of [['By currency', BY_CURRENCY, 'By currency'], ['By region', BY_REGION, 'By region'],
     ['By size', BY_PARTNER, 'By size'], ['a send in every way', everyWay, 'By kind'], ['two sends', twoSends, 'first'],
     ['a straight line', straight, 'first'], ['a router added last', lastRouter, 'Router'], ['a router added in the middle', midRouter, 'Router'],
     ['a step added to an empty branch', stepInBranch, 'log'], ['a branch added', added, 'By kind'], ['a branch copied', copied, 'By kind'],
     ['a branch moved', moved, 'By kind'], ['branches removed', removed, 'By kind'], ['a step moved into a branch', intoBranch, 'after'],
-    ['a route turned into branches', turnedMiddle, 'after'], ['a route last in its list turned into branches', turnedLast, 'By kind']] as const) {
+    ['a send by prop after an expression', byExpression, 'send', 'flow-above']] as const) {
     for (const direction of ['horizontal', 'vertical'] as const) {
       it(`lays nothing a reader reads over anything else: ${title}, ${direction}`, async () => {
         const host = document.createElement('div');
@@ -633,7 +623,7 @@ ${after}`);
             const run = Array.from({ length: 9 }, (_, i) => path.getPointAtLength(kind === 'join' ? (i * JOIN_STRAIGHT) / 8 : length - (i * JOIN_STRAIGHT) / 8));
             if (run.some(p => Math.abs(across(p) - across(run[0]!)) > 0.5)) over.push(`the line ${g.getAttribute('data-id')} turns in its way's row`);
           }
-          expect(over).toEqual([]);
+          expect(only === undefined ? over : over.filter(o => o.includes(only))).toEqual([]);
         } finally {
           root.unmount();
           host.remove();

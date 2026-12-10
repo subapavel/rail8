@@ -157,9 +157,10 @@ const StationNode = memo(function StationNode({ data }: NodeProps<Station>) {
       {item.detail && <small title={item.detail}>{item.detail}</small>}
       {marks}
     </Button> : <Button className="flow-tile" data-type={type} data-change={change} aria-pressed={active} aria-label={t('flows.canvas.inspect', { label: item.label })}
-      title={[item.label, original.detail, ...(original.rows ?? []), original.form?.retry?.summary].filter(Boolean).join('\n')} onClick={select}>
+      title={[item.label, original.detail, original.form?.retry?.summary].filter(Boolean).join('\n')} onClick={select}>
       <span aria-hidden className="flow-step-icon" dangerouslySetInnerHTML={{ __html: stepIcon(type, original.handsOver) }} /><span className="flow-caption">{item.label}</span>{marks}
     </Button>}
+    {!system && original.above !== undefined && <small className="flow-above" title={original.above}>{original.above}</small>}
   </div>;
 });
 

@@ -1,13 +1,12 @@
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusCircleOutlined } from '@ant-design/icons';
-import { Alert, Button, Flex, Form, Input, Select, Table, Tabs, Tooltip, Typography } from 'antd';
+import { Alert, Button, Flex, Form, Input, Segmented, Select, Table, Tabs, Typography } from 'antd';
 import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { say, useText, type Texts } from '../../language';
 import { ActionIcon, RowActions, type RowAction } from '../../rows';
 import { FieldControl, helpTip } from '../FieldControl';
 import { RawOptions } from '../RawOptions';
-import type { BranchesOffer } from './branches';
 import type { Op } from './edit';
-import { addEntry, addOtherwise, addRow, addWay, copyWay, moveRow, removeRow, removeWay, renameEntry, setField, setKeys, stepsHeld } from './ops';
+import { addEntry, addOtherwise, addWay, copyWay, moveRow, removeRow, removeWay, renameEntry, setField, setKeys, setPropKind, stepsHeld } from './ops';
 import { FLOW_PARTS, STEP_KEYS, stepTabFields } from './steps';
 import { stepKind } from '../../stepLabels';
 import type { FlowNode, FlowProblem, Path, StepField, StepForm, ValueField } from './types';
@@ -30,10 +29,6 @@ export interface PanelEdit {
   remove: () => void;
   /** Copies the selected step right after it, the copy and every step in it with new ids. */
   duplicate: () => void;
-  /** Whether the selected step, a route with a prop, turns into branches, or why not; null for any other step. */
-  branches: BranchesOffer | null;
-  /** Turns the selected route into branches, when it does. */
-  turn: () => void;
   /** The ids of the steps and ways of the file, which a new one never takes. */
   ids: ReadonlySet<string>;
   /** Whether the selected step can move up, and down, in its list. */
@@ -121,85 +116,6 @@ function Cell({ field, value, label, problem, onChange }: { field: StepField; va
 }
 
 /** The new row of a list field: each required field of an item, empty. */
-const newRow = (item: readonly StepField[]) => Object.fromEntries(item.filter((f) => f.required).map((f) => [f.name, '']));
-
-/**
- * A list field as a table: one row per item, one column per field of an item. While the flow is edited a row's values
- * change in place, and a row is added at the end, moved up or down, and removed, but the last one: its Remove says why not.
- */
-function ListTable({
-  field,
-  values,
-  at,
-  problems,
-  edit,
-}: {
-  field: Extract<StepField, { type: 'list' }>;
-  values: Record<string, unknown>;
-  at: Path;
-  problems: FlowProblem[];
-  edit?: PanelEdit;
-}) {
-  const texts = useText();
-  const { t } = texts;
-  const items = Array.isArray(values[field.name]) ? (values[field.name] as unknown[]) : [];
-  const step = at.slice(0, -1);
-  const label = labelOf(texts, field);
-  // a row moves up but the first, down but the last, and is removed but the only one, whose Remove says why not
-  const actions = (i: number): RowAction[] => [
-    ...(i > 0 ? [{ key: 'up', icon: 'up' as const, label: t('flows.panel.up'), rare: true, run: () => void edit?.change(moveRow(at, i, i - 1)) }] : []),
-    ...(i < items.length - 1 ? [{ key: 'down', icon: 'down' as const, label: t('flows.panel.down'), rare: true, run: () => void edit?.change(moveRow(at, i, i + 1)) }] : []),
-    {
-      key: 'remove', icon: 'delete', label: t('flows.panel.row.remove'), danger: true, run: () => void edit?.change(removeRow(at, i)),
-      ...(items.length > 1 ? {} : { may: t('flows.panel.row.last') }),
-    },
-  ];
-  return (
-    <Form.Item label={label} tooltip={helpTip(texts, label, say(texts, field.help))}>
-      <Table
-        aria-label={label}
-        size="small"
-        pagination={false}
-        dataSource={items.map((item, index) => ({ key: index, item }))}
-        columns={[
-          ...field.item.map((f) => ({
-            title: labelOf(texts, f),
-            key: f.name,
-            render: (_: unknown, { item, key: i }: { item: unknown; key: number }) => {
-              const row = isRecord(item) ? item : {};
-              return (
-                <Cell
-                  field={f}
-                  value={row[f.name]}
-                  label={t('flows.panel.cell', { name: labelOf(texts, f), row: i + 1 })}
-                  problem={inside(problems, [...at, i, f.name]).length > 0}
-                  {...(edit === undefined || !isRecord(item)
-                    ? {}
-                    : { onChange: (next: unknown) => edit.change(setField([...at, i], row, f.name, next, f.required), pointer([...at, i, f.name])) })}
-                />
-              );
-            },
-          })),
-          ...(edit === undefined
-            ? []
-            : [
-                {
-                  title: t('flows.panel.rowActions'),
-                  key: 'actions',
-                  render: (_: unknown, { key: i }: { key: number }) => <RowActions actions={actions(i)} />,
-                },
-              ]),
-        ]}
-      />
-      {edit !== undefined && (
-        <Button type="link" icon={<PlusCircleOutlined aria-hidden />} onClick={() => edit.change(addRow(step, values, field.name, newRow(field.item)))}>
-          {t('flows.panel.addRow')}
-        </Button>
-      )}
-      <Problems problems={inside(problems, at)} />
-    </Form.Item>
-  );
-}
 
 /**
  * The ways of a router as a table: one row per way, by its name and its condition, with how many steps it holds, then
@@ -489,7 +405,7 @@ function PickField({ field, pick, value, problem, onChange }: { field: ValueFiel
 
 /**
  * The fields of a form, but hidden ones, each with its value from `values` and its problem, and editable with `edit`;
- * lists and maps are tables.
+ * a list is the ways of a router, and a map is a table.
  */
 function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; values: Record<string, unknown>; at: Path; problems: FlowProblem[]; edit?: PanelEdit }) {
   const texts = useText();
@@ -500,8 +416,8 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
         if (f.type !== 'list' && f.type !== 'map' && f.hidden === true) return null;
         const path = [...at, ...f.name.split('.')];
         const value = f.name.split('.').reduce<unknown>((v, k) => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>)[k] : undefined), values);
-        if (f.type === 'list' && f.name === 'routes' && holdsWays(values)) return <WaysTable key={f.name} field={f} values={values} at={path} problems={problems} {...(edit === undefined ? {} : { edit })} />;
-        if ((f.type === 'list' || f.type === 'map') && (value === undefined || value === null)) {
+        if (f.type === 'list') return <WaysTable key={f.name} field={f} values={values} at={path} problems={problems} {...(edit === undefined ? {} : { edit })} />;
+        if (f.type === 'map' && (value === undefined || value === null)) {
           return (
             <Form.Item key={f.name} label={labelOf(texts, f)} tooltip={helpTip(texts, labelOf(texts, f), say(texts, f.help))}>
               <Typography.Text type="secondary">{t('endpoints.field.notSet')}</Typography.Text>
@@ -510,7 +426,7 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
                   type="link"
 
                   icon={<PlusCircleOutlined aria-hidden />}
-                  onClick={() => edit.change(f.type === 'list' ? addRow(at, values, f.name, newRow(f.item)) : addEntry(at, values, f.name, ''))}
+                  onClick={() => edit.change(addEntry(at, values, f.name, ''))}
                 >
                   {t('flows.panel.addRow')}
                 </Button>
@@ -519,7 +435,6 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
           );
         }
         const own = edit === undefined ? {} : { edit };
-        if (f.type === 'list') return <ListTable key={f.name} field={f} values={values} at={path} problems={problems} {...own} />;
         if (f.type === 'map') return <MapTable key={f.name} field={f} values={values} at={path} problems={problems} {...own} />;
         const problem = problems.find((p) => samePath(p.path, path));
         const key = pointer(path);
@@ -553,6 +468,40 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
         );
       })}
     </Form>
+  );
+}
+
+/**
+ * The fields of a setProp: its prop; then what it sets the prop to, a constant or the value of an expression, the
+ * expression when the file holds one; then the fields of that kind, the constant, or the expression with its language
+ * and its default. Choosing the other kind takes away the keys of the one before.
+ */
+function SetPropFields({ fields, values, at, problems, edit }: { fields: StepField[]; values: Record<string, unknown>; at: Path; problems: FlowProblem[]; edit?: PanelEdit }) {
+  const texts = useText();
+  const { t } = texts;
+  const kind = values.value !== undefined && values.value !== null ? 'value' : 'set';
+  const named = (names: string[]) => fields.filter((f) => names.includes(f.name));
+  const editing = edit === undefined ? {} : { edit };
+  const label = t('flows.field.setProp.kind');
+  return (
+    <Flex vertical>
+      <Fields fields={named(['prop'])} values={values} at={at} problems={problems} {...editing} />
+      <Form className="rail8-property-form" size="small" labelAlign="start" labelWrap colon={false}>
+        <Form.Item label={label} tooltip={helpTip(texts, label, t('flows.help.setProp.kind'))}>
+          <Segmented
+            aria-label={label}
+            aria-readonly={edit === undefined}
+            value={kind}
+            options={[
+              { value: 'set', label: t('flows.field.setProp.kind.set') },
+              { value: 'value', label: t('flows.field.setProp.kind.value') },
+            ]}
+            onChange={(next) => edit?.change(setPropKind(at, values, next === 'value' ? 'value' : 'set'))}
+          />
+        </Form.Item>
+      </Form>
+      <Fields fields={named(kind === 'set' ? ['set'] : ['value', 'language', 'default'])} values={values} at={at} problems={problems} {...editing} />
+    </Flex>
   );
 }
 
@@ -604,7 +553,12 @@ function StepTabs({ node, form, kind, problems, edit }: { node: FlowNode; form: 
           children: (
             <Flex vertical gap="middle">
               {form.missing !== undefined && <Alert type="info" showIcon title={form.missing} />}
-              {form.settings.described && <Fields fields={fieldsOn(null)} values={form.values} at={form.path} problems={problems} {...editing} />}
+              {form.settings.described &&
+                (form.values.type === 'setProp' ? (
+                  <SetPropFields fields={fieldsOn(null)} values={form.values} at={form.path} problems={problems} {...editing} />
+                ) : (
+                  <Fields fields={fieldsOn(null)} values={form.values} at={form.path} problems={problems} {...editing} />
+                ))}
               {(!form.settings.described || Object.keys(undescribed).length > 0) && (
                 <RawOptions
                   key={`${node.id}-${edit?.generation ?? 0}`}
@@ -848,18 +802,6 @@ function Panel({ title, settings, node, line, calls, laneCalls, problems, endpoi
           <Button size="small" icon={<ActionIcon name="duplicate" />} onClick={editable.duplicate}>
             {t('flows.panel.duplicate')}
           </Button>
-          {editable.branches !== null &&
-            ('why' in editable.branches ? (
-              <Tooltip title={editable.branches.why}>
-                <Button size="small" icon={<ActionIcon name="branches" />} disabled>
-                  {t('flows.turn')}
-                </Button>
-              </Tooltip>
-            ) : (
-              <Button size="small" icon={<ActionIcon name="branches" />} onClick={editable.turn}>
-                {t('flows.turn')}
-              </Button>
-            ))}
           <Button danger size="small" icon={<DeleteOutlined aria-hidden />} onClick={editable.remove}>
             {t('flows.panel.delete')}
           </Button>

@@ -7,7 +7,7 @@
 
 === add a to step last
 {"op":"add","path":["steps",4],"value":{"type":"to","id":"naaaaa","endpoint":"partner-domestic"}}
-@@ line 28
+@@ line 25
 +  - type: to
 +    id: naaaaa
 +    endpoint: partner-domestic
@@ -15,13 +15,10 @@
 === delete the first step
 {"op":"remove","path":["steps",0]}
 @@ line 10
--  - type: route
+-  - type: setProp
 -    id: a00001
 -    prop: ANSWER
--    routes:
--      - when: "/Invoice/Paid"
--        set: yes
--    otherwise: no
+-    set: yes
 
 === move the last step first
 {"op":"move","from":["steps",3],"path":["steps",0]}
@@ -30,7 +27,7 @@
 +    id: a00004
 +    key: slot
 +    xpath: 10:30
-@@ line 24
+@@ line 21
 -  - type: extractKey
 -    id: a00004
 -    key: slot
@@ -39,25 +36,19 @@
 === move the first step last
 {"op":"move","from":["steps",0],"path":["steps",3]}
 @@ line 10
--  - type: route
+-  - type: setProp
 -    id: a00001
 -    prop: ANSWER
--    routes:
--      - when: "/Invoice/Paid"
--        set: yes
--    otherwise: no
-@@ line 28
-+  - type: route
+-    set: yes
+@@ line 25
++  - type: setProp
 +    id: a00001
 +    prop: ANSWER
-+    routes:
-+      - when: "/Invoice/Paid"
-+        set: yes
-+    otherwise: no
++    set: yes
 
 === name the first step
 {"op":"add","path":["steps",0,"name"],"value":"renamed"}
-@@ line 17
+@@ line 14
 +    name: renamed
 
 === take the name of the first step
@@ -65,24 +56,18 @@ unchanged
 
 === record all of the first step
 {"op":"add","path":["steps",0,"recording"],"value":{"level":"all"}}
-@@ line 17
+@@ line 14
 +    recording:
 +      level: all
 
 === write a note of several lines on the first step
 {"op":"add","path":["steps",0,"note"],"value":"first line\nsecond line\n"}
-@@ line 17
+@@ line 14
 +    note: |
 +      first line
 +      second line
 
 === write a note the node reads as true
 {"op":"add","path":["steps",0,"note"],"value":"yes"}
-@@ line 17
+@@ line 14
 +    note: "yes"
-
-=== add a rule to the first route
-{"op":"add","path":["steps",0,"routes",1],"value":{"when":"true()","set":"other"}}
-@@ line 16
-+      - when: true()
-+        set: other

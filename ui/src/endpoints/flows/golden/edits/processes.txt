@@ -7,7 +7,7 @@
 
 === add a to step last
 {"op":"add","path":["steps",5],"value":{"type":"to","id":"naaaaa","endpoint":"partner-domestic"}}
-@@ line 38
+@@ line 33
 +  - type: to
 +    id: naaaaa
 +    endpoint: partner-domestic
@@ -27,7 +27,7 @@
 +    id: a00005
 +    name: hand-over
 +    endpoint: order-partner-call
-@@ line 34
+@@ line 29
 -  - type: to
 -    id: a00005
 -    name: hand-over
@@ -40,7 +40,7 @@
 -    id: a00001
 -    name: first
 -    process: enrich
-@@ line 38
+@@ line 33
 +  - type: process
 +    id: a00001
 +    name: first
@@ -82,7 +82,7 @@
 -    id: a00001
 -    name: first
 -    process: enrich
-@@ line 41
+@@ line 36
 +      - type: process
 +        id: a00001
 +        name: first
@@ -90,7 +90,7 @@
 
 === add a step to the first process
 {"op":"add","path":["processes","enrich","steps",1],"value":{"type":"validate","id":"naaaaa","required":"true()"}}
-@@ line 45
+@@ line 40
 +      - type: validate
 +        id: naaaaa
 +        required: true()
@@ -102,15 +102,9 @@
 @@ line 13
 -    process: enrich
 +    process: renamed
-@@ line 33
+@@ line 28
 -    process: enrich
 +    process: renamed
-@@ line 39
+@@ line 34
 -  enrich:
 +  renamed:
-
-=== add a rule to the first route
-{"op":"add","path":["steps",1,"routes",2],"value":{"when":"true()","set":"other"}}
-@@ line 22
-+      - when: true()
-+        set: other

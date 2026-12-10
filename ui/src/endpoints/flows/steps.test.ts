@@ -20,18 +20,25 @@ type Then = { required?: string[]; properties?: Record<string, Record<string, un
 /** The keys of a `to` the editor writes on a tab of their own, outside its fields. */
 const ownTab = ['retryOn'];
 
-/** What the flow schema says of a step type: its keys, but those edited on a tab of their own, and those it requires. */
+/** The keys of a router edited outside its fields: its otherwise is the last row of its table of branches. */
+const inTable = ['otherwise'];
+
+/**
+ * What the flow schema says of a step type: its keys, but those edited on a tab or in a table of their own and those it
+ * refuses (`not: {}`), and those it requires.
+ */
 const known = (then: Then) => {
   const parts = [then, ...(then.anyOf ?? [])];
+  const refused = (p: Then, k: string) => p.properties?.[k]?.not !== undefined;
   return {
-    keys: new Set(parts.flatMap((p) => Object.keys(p.properties ?? {})).filter((k) => !ownTab.includes(k))),
+    keys: new Set(parts.flatMap((p) => Object.keys(p.properties ?? {}).filter((k) => !refused(p, k))).filter((k) => !ownTab.includes(k) && !inTable.includes(k))),
     required: new Set(then.required ?? []),
     properties: Object.assign({}, ...parts.map((p) => p.properties ?? {})) as Record<string, Record<string, unknown>>,
     propertyNames: then.propertyNames?.enum,
   };
 };
 
-/** A type of two forms, told apart by an `if`, as the editor describes it: `route`'s form with a prop. */
+/** A type of two forms, told apart by an `if`, as the editor describes it. */
 const form = (then: Then & { if?: unknown; then?: Then }): Then => (then.if === undefined ? then : then.then!);
 
 /** What the flow schema says of each step type it knows; `to` as a flow of schemaVersion 1 writes it. */
@@ -99,12 +106,6 @@ describe('the built-in steps the UI describes', () => {
     expect(STEP_ID.source).toBe(schema.$defs.stepId!.pattern);
   });
 
-  it('take empty text where the node does', () => {
-    const route = BUILT_IN.route!.fields;
-    const set = (route.find((f) => f.name === 'routes') as Extract<StepField, { type: 'list' }>).item.find((f) => f.name === 'set')!;
-    expect(set).toMatchObject({ emptyAllowed: true });
-    expect(route.find((f) => f.name === 'otherwise')).toMatchObject({ emptyAllowed: true });
-  });
 });
 
 describe('the flow’s own settings', () => {
@@ -157,7 +158,7 @@ describe('checkStep', () => {
 
   it('judges a list field item by item and a map field entry by entry', () => {
     const route = settingsOf(BUILT_IN.route!.fields);
-    expect(checkStep(en, route, { type: 'route', prop: 'P', routes: [{ when: 'x', set: '' }, { set: 'b' }, 'c'] }, ['steps', 1], false)).toEqual([
+    expect(checkStep(en, route, { type: 'route', routes: [{ id: 'w00001', when: 'x', steps: [] }, { name: 'b' }, 'c'] }, ['steps', 1], false)).toEqual([
       { path: ['steps', 1, 'routes', 1, 'when'], message: 'is required' },
       { path: ['steps', 1, 'routes', 2], message: 'must be a mapping' },
     ]);
@@ -168,7 +169,7 @@ describe('checkStep', () => {
 
   it('names a key no field describes only when the step is closed', () => {
     const route = settingsOf(BUILT_IN.route!.fields);
-    const values = { type: 'route', prop: 'P', routes: [{ when: 'x', set: 'a' }], colour: 'red', name: 'r' };
+    const values = { type: 'route', routes: [{ id: 'w00001', when: 'x', steps: [] }], colour: 'red', name: 'r' };
     expect(checkStep(en, route, values, ['steps', 0], false)).toEqual([]);
     expect(checkStep(en, route, values, ['steps', 0], true)).toEqual([{ path: ['steps', 0, 'colour'], message: 'no such setting' }]);
   });

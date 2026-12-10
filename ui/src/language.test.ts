@@ -36,8 +36,8 @@ const CHANGES = /^packages\.(note|commit\.note|commit\.reloaded|discard)\./;
 /** git's word for what a commit will take, in every language of the UI. */
 const INDEX = /\b(index|indexu|staged|unstaged)\b|индекс/iu;
 
-/** Texts about a router or its branches: its problems, its kind, its help, turning it into branches, its failures, a message's branches. */
-const ROUTER = /^(flows\.(view\.(way|ways|route)\.|ways\.|turn(\.|$)|kind\.route$|help\.(route\.|to\.byProp$)|view\.uncovered$|list\.way$)|failure\.route-|messages\.(unknownWay|untaken)$)/;
+/** Texts about a router or its branches: its problems, its kind, its help, its failures, a message's branches. */
+const ROUTER = /^(flows\.(view\.(way|ways|route)\.|ways\.|kind\.route$|help\.(route\.|to\.byProp$)|view\.uncovered$|list\.way$)|failure\.route-|messages\.(unknownWay|untaken)$)/;
 
 /** The words for a way or a route, which a router's texts do not use, by language: they say branch and router. */
 const NOT_ROUTER: Record<string, RegExp> = {
