@@ -11,7 +11,7 @@ import java.util.Map;
  * Business correlation keys operators search by (invoiceId, orderNo, …). Filled by extractKey,
  * declared per flow, indexed in the monitoring store. Never reaches producers.
  *
- * <p>A key's value is at most {@value #MAX_VALUE_LENGTH} code points. Every way of making keys checks it, so a step that
+ * <p>A key's value is at most 256 code points. Every way of making keys checks it, so a step that
  * sets a longer value fails its message at that step with the platform's sentence {@code key-long}, a fault of
  * {@link Fault.Kind#INVALID}; the value is never cut.
  *
@@ -19,14 +19,10 @@ import java.util.Map;
  */
 public record Keys(Map<String, String> asMap) {
 
-    /**
-     * The most code points a key's value has.
-     *
-     * @since 0.5
-     */
-    public static final int MAX_VALUE_LENGTH = 256;
+    /** The most code points a key's value has. */
+    private static final int MAX_VALUE_LENGTH = 256;
 
-    /** @throws RuntimeException a value longer than {@value #MAX_VALUE_LENGTH} code points: a {@link Fault} and {@link Phrased}, {@code key-long} */
+    /** @throws RuntimeException a value longer than 256 code points: a {@link Fault} and {@link Phrased}, {@code key-long} */
     public Keys {
         asMap = Map.copyOf(asMap);
         for (Map.Entry<String, String> key : asMap.entrySet()) {
@@ -42,7 +38,7 @@ public record Keys(Map<String, String> asMap) {
     public String get(String name) { return asMap.get(name); }
     public Keys with(String name, String value) { var m = new HashMap<>(asMap); m.put(name, value); return new Keys(m); }
 
-    /** A key's value over {@value #MAX_VALUE_LENGTH} code points: {@code key-long} with the key and the value's length. */
+    /** A key's value over 256 code points: {@code key-long} with the key and the value's length. */
     private static final class KeyTooLongException extends RuntimeException implements Fault, Phrased {
 
         private final @Nullable Phrase phrase;
