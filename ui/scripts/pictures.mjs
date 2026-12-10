@@ -279,6 +279,7 @@ const SCENES = {
   'messages-completed': [menu('Messages'), beside('m-7f39')],
   'messages-failed-chosen': [menu('Messages'), beside('m-7f3a')],
   'messages-failed-chosen-cs': [menu('Messages'), beside('m-7f3a'), speak('Čeština')],
+  'messages-failed-chosen-steps': [menu('Messages'), beside('m-7f3a'), stepsTable],
   'messages-narrow': sized([{ width: 1024, height: 768 }], [menu('Messages')]),
   'messages-failed': [menu('Messages'), press('Failed 1')],
   'messages-key': [menu('Messages'), fill('Key name', 'order'), fill('Key value', 'A-6'), press('Search')],
