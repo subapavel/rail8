@@ -4,5 +4,5 @@ kind: package
 title: Demo invoices and orders
 name: demo
 version: 0.1.0
-description: Sample package: receives an invoice over HTTP, checks it, sends it to the right partner and replies with the partner's acknowledgement.
+description: A sample package that receives an invoice over HTTP, checks it, sends it to the right partner and replies with the partner's acknowledgement.
 dependencies: []
