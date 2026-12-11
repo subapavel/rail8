@@ -26,7 +26,8 @@ import java.util.TreeMap;
  * A flow file as core sees it: a plain map in (the YAML as {@code rail8-schemas} parsed and validated it), a typed definition
  * out. Core does not depend on the schema module, so the parts it needs are checked again here with the same paths in the
  * messages ({@code steps[2]}); a file that passed the schema never fails here, except for a zero {@code saveTimeout} or
- * {@code timeout}, or a {@code timeout} over {@link #MAX_TIMEOUT}, which the schema admits. {@code recording} is the flow's policy (default:
+ * {@code timeout}, a {@code timeout} over {@link #MAX_TIMEOUT}, or a {@code language} of a {@code route}, {@code filter},
+ * {@code extractKey}, {@code validate} or {@code split} that is no text or empty text, which the schema admits. {@code recording} is the flow's policy (default:
  * all, keep); a step's own {@code recording} stays in its config and overrides it in the builder. {@code saveTimeout} bounds
  * an at-least-once flow's durable save ({@code delivery.saveTimeout}, default {@link #DEFAULT_SAVE_TIMEOUT}); {@code timeout} is
  * the time each run of a message has, in any delivery mode: its deadline is the run's start plus it ({@code delivery.timeout},
@@ -45,6 +46,9 @@ import java.util.TreeMap;
  * the path names. A problem inside a process names its step as {@code processes.<process>.steps[i]}. Processes run inside each other at most {@link #MAX_NESTING}
  * deep, and a flow runs at most {@link #MAX_STEPS} steps. The key of an {@code extractKey}, the prop of a {@code setProp}, the
  * {@code byProp} of a {@code to} and {@code partitionBy} may not start with {@link Envelope#RESERVED_PREFIX}, the platform's own.
+ * The {@code language} of a built-in step that reads one ({@code route}, {@code setProp}, {@code filter}, {@code extractKey},
+ * {@code validate}, {@code split}) is the name of an expression language in text; a number, an empty text or any other value is
+ * refused at its place, naming the step, and never taken as {@link FlowBuilder#DEFAULT_LANGUAGE}.
  *
  * <p>A {@code setProp} sets its {@code prop} either to the constant {@code set} or to the value of the expression {@code value}
  * (with an optional {@code language} and {@code default}); exactly one of {@code set} and {@code value} is given, and
@@ -138,6 +142,13 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
 
     /** The option of a step that names a key or a prop, by the step's type: none of them may start with {@link Envelope#RESERVED_PREFIX}. */
     static final Map<String, String> NAMES_A_KEY_OR_PROP = Map.of("extractKey", "key", "setProp", "prop", "to", "byProp");
+
+    /**
+     * The built-in steps that read an expression language, other than the router and {@code setProp}, by type: what of the step
+     * its {@code language} reads, as a refusal says it.
+     */
+    private static final Map<String, String> READS_A_LANGUAGE = Map.of("filter", "a filter's condition", "extractKey", "an extractKey's expression",
+            "validate", "a validate's requirement", "split", "a split's expression");
 
     /** What a flow that still holds a {@code route} with {@code prop} is told, at that {@code prop}: the form is gone. */
     public static final String ROUTE_PROP_GONE = "a router no longer sets a prop: give it branches, each with its own steps, or set the prop with a"
@@ -612,6 +623,8 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
                 config.remove("otherwise");
             } else if ("setProp".equals(type)) {
                 setProp(m, at, named);
+            } else if (READS_A_LANGUAGE.containsKey(type)) {
+                language(m, at, named, READS_A_LANGUAGE.get(type), "the step");
             }
             entries.add(new Written(at, type, id, label, Boolean.TRUE.equals(m.get("retryable")), config, null, ways, named));
         }
@@ -667,6 +680,18 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
         }
     }
 
+    /**
+     * The {@code language} of the step {@code m} at {@code at}, whose chain people read as {@code named}: absent, null or the name of
+     * an expression language in text; else refused, saying that it is the language of {@code what} and that without it
+     * {@code taker} takes {@link FlowBuilder#DEFAULT_LANGUAGE}.
+     */
+    private static void language(Map<?, ?> m, String at, String named, String what, String taker) {
+        if (m.get("language") != null && !(m.get("language") instanceof String language && !language.isEmpty())) {
+            throw new IllegalArgumentException(at + ".language" + in(named) + ": the language of " + what + " is the name of an"
+                    + " expression language, in text; without it " + taker + " takes " + FlowBuilder.DEFAULT_LANGUAGE);
+        }
+    }
+
     /** The text {@code m} holds under {@code key} at {@code path}, of 1 to {@code max} code points; else refused naming {@code named}. */
     private static void text(Map<?, ?> m, String path, String key, int max, String named) {
         if (!(m.get(key) instanceof String s) || s.isEmpty() || s.codePointCount(0, s.length()) > max) {
@@ -689,10 +714,7 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
             throw new IllegalArgumentException(at + ".retryable ('" + named + "'): a router is never retried, since it decides the same each time;"
                     + " remove retryable");
         }
-        if (m.get("language") != null && !(m.get("language") instanceof String language && !language.isEmpty())) {
-            throw new IllegalArgumentException(at + ".language" + in(named) + ": the language of a router's conditions is the name of an"
-                    + " expression language, in text; without it the router takes " + FlowBuilder.DEFAULT_LANGUAGE);
-        }
+        language(m, at, named, "a router's conditions", "the router");
         if (!(m.get("routes") instanceof List<?> routes) || routes.isEmpty() || routes.size() > MAX_WAYS) {
             throw new IllegalArgumentException(at + ".routes ('" + named + "'): a router holds 1 to " + MAX_WAYS
                     + " branches in its routes, each with its when and its steps");

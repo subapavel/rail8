@@ -686,6 +686,35 @@ class DeploymentsRestoreTest {
     }
 
     /**
+     * A record saved while a filter took a language that is no text: the package is listed FAILED with the refusal that names the
+     * filter and says what its language is, the node starts, and the other package runs.
+     */
+    @Test
+    void aStoredFlowWithAFilterWhoseLanguageIsNoTextIsFailedAndTheNodeStarts() throws Exception {
+        Peer first = first();
+        first.deploy(pkg("store", "c"));
+        first.close();
+        JsonArray steps = new JsonArray()
+                .add(new JsonObject().put("type", "filter").put("name", "only domestic").put("language", 5).put("when", "/Invoice/Currency = 'CZK'"))
+                .addAll(PackageDraft.toPartner());
+        PackageDraft old = PackageDraft.of("old", "1.0.0").endpoint("partner", "out", new JsonObject().put("url", "rec://partner"))
+                .endpoint("a-in", "in", new JsonObject().put("path", "/a")).flow("a", "1.0.0", "sync", "a-in", 1024, steps);
+        stored("old", old.files(), old.content());
+
+        Peer second = new Peer("node-2", "dev", records);
+        second.restore();
+
+        DeployedPackage refused = second.pkg("old");
+        assertFailed(refused, "old, whose filter's language is no text");
+        assertProblemNames(refused, "steps[0].language ('only domestic'): the language of a filter's condition is the name of an expression language",
+                "the refusal that names the filter");
+        assertFalse(errorsNaming("old").isEmpty(), "an ERROR log names old");
+        assertEquals(List.of(), second.startedOf("old"), "nothing of old started: " + second.doors.events());
+        assertRunning(second.pkg("store"), "store runs");
+        assertInstanceOf(Ack.Reply.class, second.send("store/c"), "c serves");
+    }
+
+    /**
      * Each record's package folder is written into {@code .incoming} and deleted whatever happened next: after a restore of a good
      * package, a commit not found, a tree the seam refuses and a content other than the record's, {@code .incoming} holds nothing.
      */
