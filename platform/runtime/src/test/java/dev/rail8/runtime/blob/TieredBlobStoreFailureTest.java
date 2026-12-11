@@ -111,9 +111,18 @@ class TieredBlobStoreFailureTest {
 
     @Test
     void aSlowSinkPausesTheSourceAtTheHighWaterMarkAndResumesItBelowHalf(@TempDir Path dir) {
-        TieredBlobStore s = LocalStores.store(dir, new TieredBlobStore.Config(4096, 0, 1 << 20, LocalStores.DURABLE), 100, TieredBlobStoreTest.key());
+        // the sink is slow because the test holds it at its open (the spool key's gate), not because the scheduler happens to be:
+        // the source is synchronous, so write() delivers on this thread until the queue reaches the mark and the store pauses it
+        TieredBlobStoreBackpressureTest.HeldKey key = new TieredBlobStoreBackpressureTest.HeldKey(false);
+        TieredBlobStore s = LocalStores.store(dir, new TieredBlobStore.Config(4096, 0, 1 << 20, LocalStores.DURABLE), 100, key);
         CountingStream source = new CountingStream(new GeneratedReadStream(5000, 60));
-        Body body = BlobStoreContract.await(s.write(BlobKey.body("m-1", 0), source, 10_000));
+        Future<Body> write;
+        try {
+            write = s.write(BlobKey.body("m-1", 0), source, 10_000);
+        } finally {
+            key.gate.countDown();   // the sink opens and drains from here on
+        }
+        Body body = BlobStoreContract.await(write);
         assertEquals(5000, body.size());
         assertEquals(GeneratedReadStream.expectedHash(TieredBlobStoreTest.HASHER, 5000), body.hash());
         assertTrue(source.pauses.get() >= 1, "60-byte chunks against a 100-byte high-water mark: the source was paused");
