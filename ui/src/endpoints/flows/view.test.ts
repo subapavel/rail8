@@ -1224,7 +1224,7 @@ describe('a value that a step of the same flow sets', () => {
       inWay: 'Extracted inside a branch, which not every message takes',
       late: 'Extracted after a split or a send: the key is read from the message as it arrived',
       two: 'Extracted by 2 steps the flow runs: one step extracts the ordering key',
-      unrun: 'Extracted only by a step the flow never runs, such as one in a process nothing calls',
+      unrun: 'Extracted only by steps the flow never runs, such as those in a process nothing calls',
     });
     expect(drawn.problems).toEqual([
       { path: ['partitionBy'], message: 'the node refuses the key late as the ordering key: it is extracted after a split or a send, but the key is read from the message as it arrived', warning: true },
