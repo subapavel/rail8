@@ -88,6 +88,25 @@ function canonical(target: string, origin: string): URL | undefined {
   return url;
 }
 
+/**
+ * The handler of the redirect from plain HTTP to the one `origin` browsers open. It reads the request's method and
+ * target and nothing else: no header, no cookie and no body, and it calls nothing. `GET` and `HEAD` are 308 to the same
+ * path and query on `origin`; a target that is not the URL parser's own writing of itself is 400 `bad-path`, so the
+ * answer never leads off `origin`; every other method is 405 `method-not-allowed`, with `Allow: GET, HEAD`. Every answer
+ * carries {@link FIXED_HEADERS} and `Connection: close`, and no `Strict-Transport-Security`, which a browser ignores
+ * over plain HTTP.
+ */
+export function redirected(origin: string): (req: IncomingMessage, res: ServerResponse) => void {
+  return (req, res) => {
+    for (const [name, value] of Object.entries(FIXED_HEADERS)) res.setHeader(name, value);
+    res.setHeader('connection', 'close');
+    if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(res, 405, 'method-not-allowed', 'this port takes GET and HEAD, and sends them to the origin', { allow: 'GET, HEAD' });
+    const url = canonical(req.url ?? '', origin);
+    if (url === undefined) return refuse(res, 400, 'bad-path', 'this server takes only a path as the URL parser writes it');
+    res.writeHead(308, { location: url.href, 'content-length': '0' }).end();
+  };
+}
+
 /** Whether the request carries a body: a `Transfer-Encoding`, or a `Content-Length` other than 0. */
 const hasBody = (req: IncomingMessage) => req.headers['transfer-encoding'] !== undefined || (req.headers['content-length'] ?? '0') !== '0';
 

@@ -26,6 +26,7 @@ process.
 | `RAIL8_UI_TLS_CERT`, `RAIL8_UI_TLS_KEY` | PEM files, at most 64 KiB each, read once at the start: the certificate first, then its chain in order; the key unencrypted and the first certificate's. With them it serves HTTPS only, TLS 1.2 at least. A new certificate takes a restart, which logs nobody out. |
 | `RAIL8_UI_TLS=off` | States that what stands in front serves the origin's HTTPS, and that the network from it to this listener is protected another way. It logs a WARNING at the start. |
 | `RAIL8_UI_HSTS=on` | Sends `Strict-Transport-Security: max-age=31536000` on every answer. Unset, none is sent. |
+| `RAIL8_UI_REDIRECT_PORT` | Only with `RAIL8_UI_TLS_CERT`: a second port, on `RAIL8_UI_HOST`, that sends browsers opening plain HTTP to the origin. Unset, there is none. |
 | `RAIL8_ADMIN_URL` | The node's admin API, `http://127.0.0.1:8081` by default: an origin only, with no path, query or user. A plain `http://` URL to a host other than loopback needs `RAIL8_ADMIN_TLS=off`. |
 | `RAIL8_ADMIN_TLS=off` | States that the network to the node is protected another way. It logs a WARNING at the start. |
 | `RAIL8_ADMIN_CA` | A PEM file of the certificates to trust for an `https://` node in place of Node's default list. |
@@ -33,6 +34,7 @@ process.
 It does not start, and writes one line on stderr that names the variable and never its value, when:
 - a variable has a value other than those above;
 - `RAIL8_TOKEN`, `RAIL8_ADMIN_TOKEN` or `RAIL8_WORKSPACE` is set: this server holds no token and no folder;
+- `RAIL8_UI_REDIRECT_PORT` is set without a certificate of its own, is the port of `RAIL8_UI_PORT`, or cannot be bound;
 - Node was started with a flag of its own or a `NODE_` variable other than `NODE_ENV` and `NODE_VERSION`;
 - `ui/dist` is missing.
 
@@ -48,6 +50,28 @@ the node admin port's rule:
    origin's HTTPS.
 3. **A proxy elsewhere.** No certificate, another host, and `RAIL8_UI_TLS=off`: the network between the proxy and this
    listener must be protected another way.
+
+## The redirect from plain HTTP
+
+With its own certificate the server can also answer a browser that opens `http://` on the UI's host name: set
+`RAIL8_UI_REDIRECT_PORT`, usually to 80. That second listener serves plain HTTP on `RAIL8_UI_HOST` and:
+
+- answers `GET` and `HEAD` with `308 Permanent Redirect` to the same path and query on `RAIL8_UI_ORIGIN`. The
+  destination is the origin of the configuration, never the request's `Host`, so it sends nobody to another host;
+- answers every other method with 405 `method-not-allowed` and `Allow: GET, HEAD`. Such a request has already crossed
+  the network unprotected, with its body; it is refused, not passed on to HTTPS;
+- answers a path that is not written plainly with 400 `bad-path`;
+- reads nothing of a request but its method and its path: no cookie, no other header, no body. It calls nothing, keeps
+  nothing, and closes the connection after each answer;
+- has the listener's limits: 1,024 connections, a head of 16 KiB in 10 s, a request in 30 s. Its answers carry the
+  headers of every answer of this server, but never `Strict-Transport-Security`, which browsers ignore over plain HTTP.
+
+A port below 1024 needs the right to bind it. In a container, publish the host's port 80 to a higher
+`RAIL8_UI_REDIRECT_PORT`, such as 8080; on a host, give the service that right, for example systemd's
+`AmbientCapabilities=CAP_NET_BIND_SERVICE`. Behind a proxy there is no second listener: the proxy answers plain HTTP.
+
+The redirect still lets a browser's first request go out in plain HTTP. `RAIL8_UI_HSTS=on` makes a browser that has
+once seen the origin over HTTPS go straight to HTTPS for a year.
 
 Give the UI a host name of its own and serve nothing else on it: not another installation's UI, and not a development
 service. Each installation's UI has its own host name.
@@ -66,6 +90,20 @@ service. Each installation's UI has its own host name.
   browser sent it. It compresses no answer of the node.
 - Set `RAIL8_UI_HSTS=on` only when the origin's host name serves nothing else to browsers over plain HTTP: browsers
   then refuse plain HTTP to that host, with any port, for a year.
+
+## `includeSubDomains` and preloading
+
+This server sends `Strict-Transport-Security` with `max-age` alone. `includeSubDomains` and `preload` are the operator's
+to set, because each decides about host names other than the UI's:
+
+- `includeSubDomains` makes browsers refuse plain HTTP to every name under the host that sent it. Under the UI's own
+  host name, which serves nothing else, it adds nothing; sent from the domain above it, it binds every service of that
+  domain. Set it on the domain's own site, once every name under the domain serves HTTPS only.
+- Preloading puts a domain into the list that browsers ship, so that even a browser's first request goes over HTTPS. It
+  is asked for a registrable domain as a whole, such as `example.org` and not `ui.example.org`, with `includeSubDomains`
+  and `preload` sent by that domain's own HTTPS site, and leaving the list takes as long as browsers take to ship a new
+  one. It is the domain owner's decision, for every service of the domain; the UI's host name is then covered with the
+  rest.
 
 ## Instances and the node
 

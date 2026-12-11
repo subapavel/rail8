@@ -9,7 +9,7 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { adminProxy, nodeOf, trustAdminCa } from './adminProxy.ts';
 import { placesOf, type Timer } from './places.ts';
 import { refusalBody } from './refusal.ts';
-import { FIXED_HEADERS, refusalCounter, served, type Encoded, type Screen } from './served.ts';
+import { FIXED_HEADERS, redirected, refusalCounter, served, type Encoded, type Screen } from './served.ts';
 import { loopbackHost, uiSession, type Mode } from './session.ts';
 import { uiPort } from './uiPort.ts';
 
@@ -30,6 +30,8 @@ export interface Config {
   https: { kind: 'certificate'; cert: Buffer; key: Buffer; certificate: X509Certificate } | { kind: 'loopback' } | { kind: 'off' };
   /** Whether every answer carries `Strict-Transport-Security`. */
   hsts: boolean;
+  /** The port of the redirect from plain HTTP to the origin, on the listener's host; undefined when there is none. */
+  redirectPort?: number;
   /** The node's admin API, its origin alone. */
   node: string;
   /** Whether RAIL8_ADMIN_TLS=off. */
@@ -77,6 +79,7 @@ export const READ = [
   'RAIL8_UI_TLS_KEY',
   'RAIL8_UI_TLS',
   'RAIL8_UI_HSTS',
+  'RAIL8_UI_REDIRECT_PORT',
   'RAIL8_ADMIN_URL',
   'RAIL8_ADMIN_TLS',
   'RAIL8_ADMIN_CA',
@@ -198,7 +201,8 @@ function recentEnough(version: string): boolean {
  * 3. RAIL8_UI_TLS is neither `off` nor unset, or `off` with a certificate; one of RAIL8_UI_TLS_CERT and RAIL8_UI_TLS_KEY
  *    lacks the other; a file cannot be read, passes {@link PEM_MAX_BYTES}, holds no PEM, or the key is not the first
  *    certificate's; without a certificate and without `off` the host is not loopback; RAIL8_UI_HSTS is neither `on` nor
- *    unset; RAIL8_UI_HOST is no IP literal and not `localhost`; RAIL8_UI_PORT is no port;
+ *    unset; RAIL8_UI_HOST is no IP literal and not `localhost`; RAIL8_UI_PORT is no port; RAIL8_UI_REDIRECT_PORT is set
+ *    without a certificate, is no port, or is RAIL8_UI_PORT;
  * 4. `nodeOf` or `trustAdminCa` refuses; RAIL8_ADMIN_URL carries a path other than `/`, a query or a user;
  * 5. Node is older than 22.19; the permission model is off, or grants starting a process or a worker, a write to the
  *    server's or the screens' files, or reads of every file; a flag other than `--permission` and `--allow-fs-read=<path>`
@@ -256,6 +260,17 @@ export function configOf(env: Env, permission: Permission | undefined, execArgv:
   else throw new StartRefused('RAIL8_UI_HOST is not loopback, and there is neither RAIL8_UI_TLS_CERT nor RAIL8_UI_TLS=off');
   const hsts = valueOf(env, 'RAIL8_UI_HSTS');
   if (hsts !== undefined && hsts !== 'on') throw new StartRefused('RAIL8_UI_HSTS must be on or not set');
+  const redirect = valueOf(env, 'RAIL8_UI_REDIRECT_PORT');
+  let redirectPort: number | undefined;
+  if (redirect !== undefined) {
+    if (https.kind !== 'certificate') throw new StartRefused('RAIL8_UI_REDIRECT_PORT is set without RAIL8_UI_TLS_CERT: behind a proxy, the proxy answers plain HTTP');
+    try {
+      redirectPort = uiPort(redirect);
+    } catch {
+      throw new StartRefused('RAIL8_UI_REDIRECT_PORT must be an integer from 1 to 65535');
+    }
+    if (redirectPort === port) throw new StartRefused('RAIL8_UI_REDIRECT_PORT is the port of RAIL8_UI_PORT: the redirect listens on a port of its own');
+  }
 
   let target: string;
   try {
@@ -272,7 +287,16 @@ export function configOf(env: Env, permission: Permission | undefined, execArgv:
   } catch {
     throw new StartRefused('RAIL8_ADMIN_CA cannot be trusted: a readable file of at most 65536 bytes that holds a PEM certificate, on Node 22.19 or newer');
   }
-  return { origin, host, port, https, hsts: hsts === 'on', node: node.origin, nodeTlsOff: valueOf(env, 'RAIL8_ADMIN_TLS') === 'off' };
+  return {
+    origin,
+    host,
+    port,
+    https,
+    hsts: hsts === 'on',
+    ...(redirectPort === undefined ? {} : { redirectPort }),
+    node: node.origin,
+    nodeTlsOff: valueOf(env, 'RAIL8_ADMIN_TLS') === 'off',
+  };
 }
 
 /**
@@ -366,6 +390,28 @@ export function listenerOf(https: Config['https'], answer: (req: IncomingMessage
   return server;
 }
 
+/** The listener of the redirect from plain HTTP to `origin`, not yet listening: plain HTTP, with the limits of {@link LIMITS}. */
+export function redirectListenerOf(origin: string): Server {
+  return listenerOf({ kind: 'loopback' }, redirected(origin));
+}
+
+/** Binds `server` to `port` on `host`; it rejects with Node's error when the port cannot be bound. */
+function listen(server: Server, port: number, host: string): Promise<void> {
+  return new Promise<void>((bound, failed) => {
+    server.once('error', failed);
+    server.listen(port, host, () => {
+      server.off('error', failed);
+      bound();
+    });
+  });
+}
+
+/** The port `server` listens on, or `port` when it has no address. */
+function portOf(server: Server, port: number): number {
+  const address = server.address();
+  return typeof address === 'object' && address !== null ? address.port : port;
+}
+
 /** The code and name of a failed call to the node, never its text. */
 function causeOf(failed: unknown): { code?: string; name: string } {
   const error = failed instanceof Error ? failed : new Error('not an error');
@@ -379,10 +425,15 @@ function causeOf(failed: unknown): { code?: string; name: string } {
  * follows no redirect, the admission of the places, the session's routes, the proxy and the handler, on a listener with
  * the limits of {@link LIMITS}. It logs `started`, a WARNING for each `off` and for a certificate that ends within 14
  * days or does not name the origin's host, and for each failed call to the node its host and the failure's code and
- * name. `close` stops taking connections, closes the idle ones, gives the requests in flight {@link LIMITS.stopMs},
- * then closes every connection. It rejects when the port cannot be bound.
+ * name. With a `redirectPort` it also listens there, on the same host, for the redirect from plain HTTP to the origin,
+ * which reads no header and calls nothing. `close` stops taking connections on both, closes the idle ones, gives the
+ * requests in flight {@link LIMITS.stopMs}, then closes every connection. It rejects when the port cannot be bound, and
+ * with a {@link StartRefused} when the redirect's port cannot, then leaving no listener bound.
  */
-export async function serve(config: Config & { screens: ReadonlyMap<string, Screen> }, deps: ServeDeps): Promise<{ port: number; close(): Promise<void> }> {
+export async function serve(
+  config: Config & { screens: ReadonlyMap<string, Screen> },
+  deps: ServeDeps,
+): Promise<{ port: number; redirectPort?: number; close(): Promise<void> }> {
   const nodeHost = new URL(config.node).host;
   const send: typeof fetch = (input, init) => {
     const url = input instanceof URL || typeof input === 'string' ? new URL(input) : undefined;
@@ -403,8 +454,9 @@ export async function serve(config: Config & { screens: ReadonlyMap<string, Scre
   };
 
   const server = listenerOf(config.https, answer);
+  const redirect = config.redirectPort === undefined ? undefined : redirectListenerOf(config.origin);
   const counted = refusalCounter(deps.log);
-  server.on('clientError', (error: NodeJS.ErrnoException, socket: Socket) => {
+  const parserRefusal = (hsts: boolean) => (error: NodeJS.ErrnoException, socket: Socket) => {
     // a refusal follows a finished answer on a connection kept open; an answer on its way, or a connection that its
     // answer or its request closes, ends without one
     const last = answering.get(socket);
@@ -413,21 +465,29 @@ export async function serve(config: Config & { screens: ReadonlyMap<string, Scre
       socket.destroy();
       return;
     }
-    const raw = parserAnswer(error, config.hsts);
+    const raw = parserAnswer(error, hsts);
     const code = error.code === 'HPE_HEADER_OVERFLOW' ? 'headers-too-large' : error.code === 'ERR_HTTP_REQUEST_TIMEOUT' ? 'request-timeout' : 'bad-request';
     counted(code, code === 'headers-too-large' ? 431 : code === 'request-timeout' ? 408 : 400, '', '');
     socket.end(raw);
-  });
+  };
+  server.on('clientError', parserRefusal(config.hsts));
+  redirect?.on('clientError', parserRefusal(false));
 
-  await new Promise<void>((bound, failed) => {
-    server.once('error', failed);
-    server.listen(config.port, config.host, () => {
-      server.off('error', failed);
-      bound();
-    });
-  });
-  const address = server.address();
-  const port = typeof address === 'object' && address !== null ? address.port : config.port;
+  await listen(server, config.port, config.host);
+  const port = portOf(server, config.port);
+  let redirectPort: number | undefined;
+  if (redirect !== undefined && config.redirectPort !== undefined) {
+    try {
+      await listen(redirect, config.redirectPort, config.host);
+    } catch (failed) {
+      await new Promise((closed) => server.close(closed));
+      const code = (failed as NodeJS.ErrnoException).code;
+      throw new StartRefused(
+        code === 'EADDRINUSE' ? 'RAIL8_UI_REDIRECT_PORT is in use' : code === 'EACCES' ? 'RAIL8_UI_REDIRECT_PORT cannot be bound: a port below 1024 needs the right to bind it' : 'RAIL8_UI_REDIRECT_PORT cannot be bound',
+      );
+    }
+    redirectPort = portOf(redirect, config.redirectPort);
+  }
 
   const warn = (event: string, message: string) => deps.log(JSON.stringify({ level: 'WARNING', event, message }));
   const certificate = config.https.kind === 'certificate' ? config.https.certificate : undefined;
@@ -438,6 +498,7 @@ export async function serve(config: Config & { screens: ReadonlyMap<string, Scre
       origin: config.origin,
       listener: `${config.host}:${port}`,
       https: config.https.kind,
+      ...(redirectPort === undefined ? {} : { redirect: `${config.host}:${redirectPort}` }),
       node: nodeHost,
       ...(certificate === undefined ? {} : { certificateEnds: new Date(certificate.validTo).toISOString() }),
     }),
@@ -451,16 +512,25 @@ export async function serve(config: Config & { screens: ReadonlyMap<string, Scre
     if (named === undefined) warn('certificate-host', "the certificate of RAIL8_UI_TLS_CERT does not name the origin's host");
   }
 
+  const listeners = redirect === undefined ? [server] : [server, redirect];
   return {
     port,
+    ...(redirectPort === undefined ? {} : { redirectPort }),
     close: () =>
       new Promise<void>((closed) => {
-        const cancel = deps.timer.after(LIMITS.stopMs, () => server.closeAllConnections());
-        server.close(() => {
-          cancel();
-          closed();
+        const cancel = deps.timer.after(LIMITS.stopMs, () => {
+          for (const listener of listeners) listener.closeAllConnections();
         });
-        server.closeIdleConnections();
+        let open = listeners.length;
+        for (const listener of listeners) {
+          listener.close(() => {
+            open -= 1;
+            if (open > 0) return;
+            cancel();
+            closed();
+          });
+          listener.closeIdleConnections();
+        }
       }),
   };
 }

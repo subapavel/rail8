@@ -7,7 +7,7 @@ import { ask, fakeNode, latch, NODE_SESSION, playNode, type Asked, type FakeNode
 import { gateContract } from './gateContract';
 import { CALL_PLACES, LARGE_BODIES_MAX_BYTES, LOGIN_PLACES, PLACE_WAIT_MS, type Timer } from './places';
 import { serve, type Config } from './serve';
-import { FIXED_HEADERS, PAGE_POLICY, type Screen } from './served';
+import { FIXED_HEADERS, PAGE_POLICY, redirected, type Screen } from './served';
 import { SESSION_CALL_MS } from './session';
 
 const origin = 'https://ui.example';
@@ -91,6 +91,8 @@ function carriesHeaders(answer: Asked): void {
 
 interface Running {
   base: string;
+  /** The redirect's listener, or '' when it was not started. */
+  redirect: string;
   log: string[];
   timer: ReturnType<typeof fakeTimer>;
   deadlines: ReturnType<typeof fakeDeadlines>;
@@ -112,6 +114,7 @@ async function start(target: string, change: Partial<Config> = {}): Promise<Runn
   const config: Config = { origin, host: '127.0.0.1', port: 0, https: { kind: 'loopback' }, hsts: false, node: new URL(target).origin, nodeTlsOff: false, ...change };
   const running = await serve({ ...config, screens }, { send: fetch, deadline: deadlines.deadline, timer, now: () => new Date('2026-01-01T00:00:00Z'), log: (line) => log.push(line) });
   const base = `http://127.0.0.1:${running.port}`;
+  const redirect = running.redirectPort === undefined ? '' : `http://127.0.0.1:${running.redirectPort}`;
   let closed = false;
   const close = async () => {
     if (closed) return;
@@ -123,6 +126,7 @@ async function start(target: string, change: Partial<Config> = {}): Promise<Runn
   stops.push(close);
   return {
     base,
+    redirect,
     log,
     timer,
     deadlines,
@@ -580,6 +584,94 @@ describe('the places', () => {
 });
 
 const PROXY_BODY_MAX_BYTES_PLUS = 64 * 1024 + 1;
+
+describe('the redirect from plain HTTP', () => {
+  it('answers GET and HEAD with 308 to the same path and query on the origin, every other method 405, each with the fixed headers', async () => {
+    const target = await node();
+    const ui = await start(target.origin, { redirectPort: 0, hsts: true });
+    for (const path of ['/', '/live', '/admin/me', '/session', '/git/packages', '/assets/index-abc.js?v=1', '/nothing?a=1&b=%20']) {
+      for (const method of METHODS) {
+        const answer = await ask(ui.redirect, method, path);
+        carriesHeaders(answer);
+        expect([path, method, answer.headers['cache-control'], answer.headers.connection, answer.headers['strict-transport-security']]).toEqual([path, method, 'no-store', 'close', undefined]);
+        if (method === 'GET' || method === 'HEAD') {
+          expect([path, method, answer.status, answer.headers.location, answer.body]).toEqual([path, method, 308, `${origin}${path}`, '']);
+        } else {
+          expect([path, method, answer.status, code(answer), answer.headers.allow, answer.headers.location]).toEqual([path, method, 405, 'method-not-allowed', 'GET, HEAD', undefined]);
+        }
+      }
+    }
+    expect(target.seen).toEqual([]);
+  });
+
+  it("refuses a target that is not the URL parser's own writing of itself, and never redirects off the origin", async () => {
+    const target = await node();
+    const ui = await start(target.origin, { redirectPort: 0 });
+    const targets = ['//elsewhere.example/x', '/\\elsewhere.example/x', '/admin/../live', '/./x', '/a//b', '/x?y\\z', '/live?', 'http://elsewhere.example/x', '*'];
+    for (const path of targets) {
+      const answer = await rawAsk(ui.redirect, `GET ${path} HTTP/1.1\r\nhost: ui.example\r\n\r\n`);
+      expect([path, answer.split('\r\n')[0], /"code":"([a-z-]+)"/.exec(answer)?.[1], /^location:/im.test(answer)]).toEqual([path, 'HTTP/1.1 400 Bad Request', 'bad-path', false]);
+    }
+    expect(target.seen).toEqual([]);
+  });
+
+  it('redirects to the origin of its configuration whatever Host, forwarded header or cookie a request names, and calls nothing', async () => {
+    const target = await node();
+    const ui = await start(target.origin, { redirectPort: 0 });
+    const answer = await ask(ui.redirect, 'GET', '/admin/me', {
+      host: 'elsewhere.example', 'x-forwarded-host': 'elsewhere.example', 'x-forwarded-proto': 'http', forwarded: 'host=elsewhere.example',
+      cookie: `__Host-rail8-session=${NODE_SESSION}`, authorization: `Bearer ${NODE_SESSION}`, 'sec-fetch-site': 'same-origin', origin,
+    });
+    expect([answer.status, answer.headers.location, answer.headers['set-cookie']]).toEqual([308, `${origin}/admin/me`, undefined]);
+    expect(target.seen).toEqual([]);
+  });
+
+  it('reads the method and the target of a request and nothing else', () => {
+    const read: string[] = [];
+    const req = new Proxy({ method: 'GET', url: '/admin/me?x=1', headers: new Proxy({}, { get: (_, name) => { throw new Error(`read the header ${String(name)}`); } }) }, {
+      get(given, name: string) {
+        read.push(name);
+        return (given as Record<string, unknown>)[name];
+      },
+    });
+    const sent: { status?: number; headers: Record<string, string>; ended: boolean } = { headers: {}, ended: false };
+    const res = {
+      setHeader: (name: string, value: string) => void (sent.headers[name] = value),
+      writeHead(status: number, headers: Record<string, string> = {}) {
+        sent.status = status;
+        Object.assign(sent.headers, headers);
+        return res;
+      },
+      end: () => void (sent.ended = true),
+    };
+    redirected(origin)(req as never, res as never);
+    expect([...new Set(read)].sort()).toEqual(['method', 'url']);
+    expect([sent.status, sent.headers.location, sent.headers.connection, sent.ended]).toEqual([308, `${origin}/admin/me?x=1`, 'close', true]);
+  });
+
+  it("answers a head over 16 KiB 431 on its own listener, with the fixed headers and without Strict-Transport-Security, and counts it", async () => {
+    const target = await node();
+    const ui = await start(target.origin, { redirectPort: 0, hsts: true });
+    const large = await rawAsk(ui.redirect, `GET / HTTP/1.1\r\nhost: ui.example\r\nx-large: ${'x'.repeat(17 * 1024)}\r\n\r\n`);
+    expect(large.split('\r\n')[0]).toBe('HTTP/1.1 431 Request Header Fields Too Large');
+    for (const [name, value] of Object.entries(FIXED_HEADERS)) expect(large).toContain(`${name}: ${value}\r\n`);
+    expect(large).not.toContain('strict-transport-security');
+    expect(ui.log.filter((line) => line.includes('"event":"refused"')).map((line) => (JSON.parse(line) as { code: string }).code)).toEqual(['headers-too-large']);
+    expect(target.seen).toEqual([]);
+  });
+
+  it('names its listener in the start, stops with the server, and is not started without its port', async () => {
+    const target = await node();
+    const ui = await start(target.origin, { redirectPort: 0 });
+    const port = Number(new URL(ui.redirect).port);
+    expect(JSON.parse(ui.log[0]!)).toMatchObject({ event: 'started', redirect: `127.0.0.1:${port}` });
+    await ui.close();
+    await expect(ask(ui.redirect, 'GET', '/')).rejects.toThrow();
+    const without = await start(target.origin);
+    expect(without.redirect).toBe('');
+    expect(JSON.parse(without.log[0]!)).not.toHaveProperty('redirect');
+  });
+});
 
 describe('the stop', () => {
   it('closes idle connections at once, gives a request in flight until the timer, then closes it', async () => {
