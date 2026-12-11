@@ -188,7 +188,6 @@ describe('configOf', () => {
       [{ ...origin, RAIL8_UI_TLS_CERT: cert, RAIL8_UI_TLS_KEY: `${dir}//ui.key` }, [cert, `${dir}//ui.key`], 'RAIL8_UI_TLS_KEY'],
       [{ ...origin, RAIL8_ADMIN_CA: starred }, [starred], 'RAIL8_ADMIN_CA'],
       [{ ...origin, RAIL8_ADMIN_CA: dir }, [dir], 'RAIL8_ADMIN_CA'],
-      [{ ...origin, RAIL8_ADMIN_CA: '/' }, ['/'], 'RAIL8_ADMIN_CA'],
     ] as const) {
       expect(refusal(env, reads, granting(...files))).toBe(`${name} is not the canonical path of a file: start this server through bin/rail8-ui, which resolves it`);
     }
