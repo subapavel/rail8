@@ -169,8 +169,8 @@ the field at all. A text field is for a value only the author knows: a name, an 
   does, and the case goes to the owner.
 - **The default is marked**: an empty optional field reads "Not set (default: …)", and the default's option carries
   the note Default under its name.
-- **A value the file holds that the set lacks** stays shown as it is, never offered, with a warning that names it; the
-  platform's check refuses it as before.
+- **A value the file holds that the set lacks** stays shown as it is, with a warning that names it, and the field
+  offers no way to type another; the platform's check refuses it as before.
 
 ## Tables
 

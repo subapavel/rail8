@@ -902,6 +902,18 @@ steps:
     expect(systems).toHaveBeenCalled();
   });
 
+  test("a step's expression language is chosen from the languages the node's modules and plugins bring", async () => {
+    const languages = vi.fn(async () => ['jq', 'xpath']);
+    await open(fakeFlows(undefined, { languages }));
+    await button('Edit').click();
+    await canvas().getByRole('button', { name: 'Inspect Router' }).click();
+    const properties = page.getByRole('region', { name: 'Flow properties' });
+    const language = properties.getByRole('combobox', { name: 'Expression language', exact: true });
+    await expect.element(language).toBeEnabled();
+    await expectOptions(language, ['jq', 'xpathDefault']);
+    expect(languages).toHaveBeenCalled();
+  });
+
   test("a step that sends picks its connection from the environment's, each with its state in words, and one the environment lacks is marked in words, never by its key", async () => {
     const named = `schemaVersion: 2
 kind: flow
