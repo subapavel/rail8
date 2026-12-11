@@ -1790,13 +1790,14 @@ removed or is now another file is never overwritten. At most 9 writes are under 
 waiting, counted from each write's arrival, and one more is refused with 503.
 
 Outside development `bin/rail8-ui` serves the UI (`docs/UI-SERVER.md`): `ui/server/serve.ts`, which `npm run build`
-compiles to `ui/server-build`, run by Node with no npm package, under Node's permission model with reads only. Its
-configuration is its environment, read once: one HTTPS origin (`RAIL8_UI_ORIGIN`), its listener with its own certificate,
+compiles to `ui/server-build`, run by Node with no npm package, under Node's permission model with reads only, in an
+environment that holds only the variables the server reads and `NODE_ENV`. Its configuration is its environment, read once: one HTTPS origin (`RAIL8_UI_ORIGIN`), its listener with its own certificate,
 plain HTTP on loopback for a proxy on the same machine, or `RAIL8_UI_TLS=off` for a proxy elsewhere, and the node by
 `RAIL8_ADMIN_URL`. With its own certificate it may also listen on `RAIL8_UI_REDIRECT_PORT` over plain HTTP,
 answering `GET` and `HEAD` with 308 to the same path on the origin and every other method with 405; that listener reads
 nothing of a request but its method and target, and calls nothing. It runs in session mode only, with the cookie `__Host-rail8-session`, and refuses to start with a
-token, a working folder, a Node flag or a `NODE_` variable off its lists. It answers `/live`; `/session` and
+token, a working folder, Node flags other than exactly `--permission` and the reads of its folders and files by their
+canonical paths, or a `NODE_` variable off its list. It answers `/live`; `/session` and
 `/session/end` as the development server does; `/admin` through the same gate and proxy, sending every call with the
 caller's own session to the node's origin and nowhere else, only for a path under `/admin` of segments of unreserved
 characters and percent-encoded bytes, none of `/`, `\`, `%`, a control character or a dot segment and none empty, and following

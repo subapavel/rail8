@@ -1,5 +1,5 @@
 import { createHash, createPrivateKey, X509Certificate } from 'node:crypto';
-import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerOptions, type ServerResponse } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { isIP, type Socket } from 'node:net';
@@ -188,6 +188,24 @@ function certificateOf(certPath: string, keyPath: string): { cert: Buffer; key: 
   return { cert, key, certificate };
 }
 
+/**
+ * `path`, which the file variable `variable` names, when it is the canonical path of a regular file: absolute, with no
+ * symbolic link, no `.` or `..` segment and no `//`, and without `*`, which Node's permission model reads as a wildcard.
+ * Under that model it is resolved only when it is granted. It throws a {@link StartRefused} otherwise.
+ */
+function canonicalFile(path: string, variable: string): string {
+  let resolved: string;
+  let file: boolean;
+  try {
+    resolved = realpathSync.native(path);
+    file = statSync(path).isFile();
+  } catch {
+    throw new StartRefused(`${variable} names a file that cannot be read`);
+  }
+  if (resolved !== path || !file || path.includes('*')) throw new StartRefused(`${variable} is not the canonical path of a file: start this server through bin/rail8-ui, which resolves it`);
+  return path;
+}
+
 /** Whether the running Node is at least {@link OLDEST_NODE}. */
 function recentEnough(version: string): boolean {
   const [major = 0, minor = 0] = version.split('.').map(Number);
@@ -208,8 +226,11 @@ function recentEnough(version: string): boolean {
  *    RAIL8_UI_REDIRECT_PORT is set without a certificate, is no port, or is RAIL8_UI_PORT;
  * 4. `nodeOf` or `trustAdminCa` refuses; RAIL8_ADMIN_URL carries a path other than `/`, a query or a user;
  * 5. Node is older than 22.19; the permission model is off, or grants starting a process or a worker, a write to the
- *    server's or the screens' files, or reads of every file; a flag other than `--permission` and `--allow-fs-read=<path>`
- *    started Node; a variable whose name begins `NODE_` other than `NODE_ENV` and `NODE_VERSION` is set.
+ *    server's or the screens' files, or reads of every file; a variable whose name begins `NODE_` other than `NODE_ENV`
+ *    and `NODE_VERSION` is set;
+ * 6. RAIL8_UI_TLS_CERT, RAIL8_UI_TLS_KEY or RAIL8_ADMIN_CA is not the canonical path of a regular file, without `*`;
+ *    Node's flags are not exactly `--permission` followed by `--allow-fs-read=<path>` of the server's folder, the
+ *    screens' folder and each file of those three that is set, in that order.
  *
  * With RAIL8_ADMIN_CA it makes that file's certificates the only ones the process's calls to the node trust.
  */
@@ -219,9 +240,6 @@ export function configOf(env: Env, permission: Permission | undefined, execArgv:
   }
   if (!recentEnough(version)) throw new StartRefused(`Node ${OLDEST_NODE.join('.')} or newer is needed`);
   if (permission === undefined) throw new StartRefused("Node's permission model is off: start this server through bin/rail8-ui");
-  for (const flag of execArgv) {
-    if (flag !== '--permission' && !flag.startsWith('--allow-fs-read=')) throw new StartRefused('Node was started with a flag other than --permission and --allow-fs-read: start this server through bin/rail8-ui');
-  }
   if (permission.has('child') || permission.has('worker')) throw new StartRefused("Node's permission model lets this server start a process or a worker");
   if (permission.has('fs.write', SERVER_DIR) || permission.has('fs.write', SCREENS_DIR)) throw new StartRefused("Node's permission model lets this server write its own files");
   if (permission.has('fs.read')) throw new StartRefused("Node's permission model lets this server read every file");
@@ -289,6 +307,14 @@ export function configOf(env: Env, permission: Permission | undefined, execArgv:
     trustAdminCa(env);
   } catch {
     throw new StartRefused('RAIL8_ADMIN_CA cannot be trusted: a readable file of at most 65536 bytes that holds a PEM certificate, on Node 22.19 or newer');
+  }
+  const files = (['RAIL8_UI_TLS_CERT', 'RAIL8_UI_TLS_KEY', 'RAIL8_ADMIN_CA'] as const).flatMap((name) => {
+    const path = valueOf(env, name);
+    return path === undefined ? [] : [canonicalFile(path, name)];
+  });
+  const grants = ['--permission', ...[SERVER_DIR, SCREENS_DIR, ...files].map((path) => `--allow-fs-read=${path}`)];
+  if (execArgv.length !== grants.length || execArgv.some((flag, at) => flag !== grants[at])) {
+    throw new StartRefused('Node was started with flags other than exactly --permission and the reads of its folders and files: start this server through bin/rail8-ui');
   }
   return {
     origin,
