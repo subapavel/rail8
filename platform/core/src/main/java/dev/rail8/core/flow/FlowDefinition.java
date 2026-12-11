@@ -144,8 +144,8 @@ public record FlowDefinition(String id, String version, String fromEndpoint, Str
     static final Map<String, String> NAMES_A_KEY_OR_PROP = Map.of("extractKey", "key", "setProp", "prop", "to", "byProp");
 
     /**
-     * The built-in steps that read an expression language, other than the router and {@code setProp}, by type: what of the step
-     * its {@code language} reads, as a refusal says it.
+     * The built-in steps that read an expression language, other than the router and {@code setProp}, by type: the words a
+     * refusal uses for what the step's {@code language} applies to.
      */
     private static final Map<String, String> READS_A_LANGUAGE = Map.of("filter", "a filter's condition", "extractKey", "an extractKey's expression",
             "validate", "a validate's requirement", "split", "a split's expression");
