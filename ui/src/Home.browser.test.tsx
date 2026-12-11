@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { homeScreen } from './Home';
+import { opened } from './motion-test';
 import { HOURS, type Failure, type OverviewApi, type PoolNode, type StatusCounts, type WorkCounts } from './overview';
 import { RegisteredScreens, type Screen } from './screens';
 import { SessionGate } from './SessionGate';
@@ -155,7 +156,7 @@ describe('Home', () => {
   });
 
   test("opens a bar's tooltip below the bars, where it covers no count and lets the pointer through", async () => {
-    const opened = await show(busy());
+    const screens = await show(busy());
     const messages = region('Messages in the last 24 hours');
     const failed = messages.getByRole('button', { name: 'Failed 3', exact: true });
     await expect.element(failed).toBeVisible();
@@ -170,7 +171,8 @@ describe('Home', () => {
       })!;
     await userEvent.hover(bar);
     const tooltip = page.getByRole('tooltip');
-    await expect.element(tooltip).toBeVisible();
+    // measured once placed and zoomed in, at its own size and place
+    await opened(tooltip);
     const shown = tooltip.element().getBoundingClientRect();
     expect(shown.top).toBeGreaterThanOrEqual(bar.getBoundingClientRect().bottom);
     for (const count of messages.getByRole('button').elements()) {
@@ -179,7 +181,7 @@ describe('Home', () => {
     }
     expect(getComputedStyle(tooltip.element().closest('.ant-tooltip')!).pointerEvents).toBe('none');
     await failed.click();
-    expect(opened).toEqual(['messages:{"status":"failed","minutes":"1440"}']);
+    expect(screens).toEqual(['messages:{"status":"failed","minutes":"1440"}']);
   });
 
   test('marks each count as a lower bound when the node counted only the newest messages', async () => {

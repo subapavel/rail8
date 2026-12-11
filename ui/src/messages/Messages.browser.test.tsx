@@ -505,7 +505,23 @@ describe('Messages', () => {
     await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
   });
 
-  test('searches an interval of dates and times in UTC, at most 31 days long, beside the fixed ranges; Reset goes back to the last hour', async () => {
+  const interval = { from: '2026-11-01T06:30:00.000Z', to: '2026-11-03T18:00:00.000Z' };
+
+  /** Chooses Interval as the time range and types its two ends, each taken with Enter; returns once the list is read over them. */
+  async function chooseInterval(api: AdminApi) {
+    await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
+    await page.getByRole('combobox', { name: 'Time range' }).click();
+    await opened(page.getByRole('option', { name: 'Interval', exact: true }));
+    await page.getByRole('option', { name: 'Interval', exact: true }).click();
+    const start = page.getByPlaceholder('Start date');
+    await start.fill('2026-11-01 06:30');
+    await userEvent.keyboard('{Enter}');
+    await page.getByPlaceholder('End date').fill('2026-11-03 18:00');
+    await userEvent.keyboard('{Enter}');
+    await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith(interval));
+  }
+
+  test('searches an interval of dates and times in UTC, at most 31 days long, beside the fixed ranges', async () => {
     const api = fakeApi();
     render(api);
     await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
@@ -532,11 +548,18 @@ describe('Messages', () => {
     await end.fill('2026-11-03 18:00');
     await opened(page.getByRole('button', { name: 'OK' }));
     await page.getByRole('button', { name: 'OK' }).click();
-    const interval = { from: '2026-11-01T06:30:00.000Z', to: '2026-11-03T18:00:00.000Z' };
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith(interval));
     expect(api.counts).toHaveBeenLastCalledWith(interval);
     // both ends show their date and time whole
     for (const field of [start, end]) expect(field.element().scrollWidth).toBeLessThanOrEqual(field.element().clientWidth);
+  });
+
+  test('reads nothing for a cleared interval, and Refresh reads the same interval again', async () => {
+    const api = fakeApi();
+    render(api);
+    await chooseInterval(api);
+    const start = page.getByPlaceholder('Start date');
+    const end = page.getByPlaceholder('End date');
 
     // a cleared interval reads nothing, and the list stays as it was
     await start.hover();
@@ -555,6 +578,13 @@ describe('Messages', () => {
     await page.getByRole('button', { name: 'Refresh' }).click();
     await vi.waitFor(() => expect(api.list).toHaveBeenCalledTimes(4));
     expect(api.list).toHaveBeenLastCalledWith(interval);
+  });
+
+  test('refuses an interval longer than 31 days or one that ends where it starts; Reset goes back to the last hour', async () => {
+    const api = fakeApi();
+    render(api);
+    await chooseInterval(api);
+    const start = page.getByPlaceholder('Start date');
 
     // a start more than 31 days before the end is refused, and so is an interval that ends where it starts
     const read = () => vi.mocked(api.list).mock.calls.map(([query]) => query);
