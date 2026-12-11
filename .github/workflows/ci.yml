@@ -17,6 +17,9 @@ on:
   schedule:
     - cron: '23 2 * * *'
 
+permissions:
+  contents: read
+
 env:
   MAVEN_OPTS: -Xmx3g
   # Central rate-limits shared IPs; the Google mirror of Central serves the same artefacts.
