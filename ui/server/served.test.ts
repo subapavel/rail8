@@ -111,7 +111,7 @@ async function start(target: string, change: Partial<Config> = {}): Promise<Runn
   const log: string[] = [];
   const timer = fakeTimer();
   const deadlines = fakeDeadlines();
-  const config: Config = { origin, host: '127.0.0.1', port: 0, https: { kind: 'loopback' }, hsts: false, node: new URL(target).origin, nodeTlsOff: false, ...change };
+  const config: Config = { origin, host: '127.0.0.1', port: 0, https: { kind: 'loopback' }, node: new URL(target).origin, nodeTlsOff: false, ...change };
   const running = await serve({ ...config, screens }, { send: fetch, deadline: deadlines.deadline, timer, now: () => new Date('2026-01-01T00:00:00Z'), log: (line) => log.push(line) });
   const base = `http://127.0.0.1:${running.port}`;
   const redirect = running.redirectPort === undefined ? '' : `http://127.0.0.1:${running.redirectPort}`;
@@ -365,12 +365,17 @@ describe('what it serves', () => {
     expect(target.seen).toEqual([]);
   });
 
-  it('sends Strict-Transport-Security on every answer when it is turned on, and none otherwise', async () => {
+  it('sends the Strict-Transport-Security it is given on every answer, and none without one', async () => {
     const target = await node();
-    const on = await start(target.origin, { hsts: true });
-    for (const path of ['/', '/live', '/git/packages', '/admin/me', '/nothing']) expect((await on.send('GET', path)).headers['strict-transport-security']).toBe('max-age=31536000');
-    const off = await start(target.origin);
-    expect((await off.send('GET', '/')).headers['strict-transport-security']).toBeUndefined();
+    const paths = ['/', '/live', '/git/packages', '/admin/me', '/nothing'];
+    for (const hsts of ['max-age=31536000', 'max-age=0']) {
+      const ui = await start(target.origin, { hsts });
+      for (const path of paths) {
+        for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS']) expect([hsts, method, path, (await ui.send(method, path)).headers['strict-transport-security']]).toEqual([hsts, method, path, hsts]);
+      }
+    }
+    const none = await start(target.origin);
+    for (const path of paths) expect([path, (await none.send('GET', path)).headers['strict-transport-security']]).toEqual([path, undefined]);
   });
 });
 
@@ -389,7 +394,7 @@ function rawAsk(base: string, raw: string): Promise<string> {
 describe("Node's parser", () => {
   it('answers a malformed request 400 and a head over 16 KiB 431, each with the fixed headers', async () => {
     const target = await node();
-    const ui = await start(target.origin, { hsts: true });
+    const ui = await start(target.origin, { hsts: 'max-age=31536000' });
     const malformed = await rawAsk(ui.base, 'NOT HTTP AT ALL\r\n\r\n');
     expect(malformed.split('\r\n')[0]).toBe('HTTP/1.1 400 Bad Request');
     expect(malformed).toContain('{"error":"the request is not well-formed HTTP","code":"bad-request","values":{}}');
@@ -403,6 +408,16 @@ describe("Node's parser", () => {
     }
     expect(ui.log.filter((line) => line.includes('"event":"refused"')).map((line) => (JSON.parse(line) as { code: string }).code)).toEqual(['headers-too-large']);
     expect(target.seen).toEqual([]);
+  });
+
+  it('answers a malformed request with the Strict-Transport-Security it is given, and none without one', async () => {
+    const target = await node();
+    const retiring = await rawAsk((await start(target.origin, { hsts: 'max-age=0' })).base, 'NOT HTTP AT ALL\r\n\r\n');
+    expect(retiring.split('\r\n')[0]).toBe('HTTP/1.1 400 Bad Request');
+    expect(retiring.match(/^strict-transport-security: [^\r\n]*/gim)).toEqual(['strict-transport-security: max-age=0']);
+    const none = await rawAsk((await start(target.origin)).base, 'NOT HTTP AT ALL\r\n\r\n');
+    expect(none.split('\r\n')[0]).toBe('HTTP/1.1 400 Bad Request');
+    expect(none).not.toContain('strict-transport-security');
   });
 });
 
@@ -588,16 +603,18 @@ const PROXY_BODY_MAX_BYTES_PLUS = 64 * 1024 + 1;
 describe('the redirect from plain HTTP', () => {
   it('answers GET and HEAD with 308 to the same path and query on the origin, every other method 405, each with the fixed headers', async () => {
     const target = await node();
-    const ui = await start(target.origin, { redirectPort: 0, hsts: true });
-    for (const path of ['/', '/live', '/admin/me', '/session', '/git/packages', '/assets/index-abc.js?v=1', '/nothing?a=1&b=%20']) {
-      for (const method of METHODS) {
-        const answer = await ask(ui.redirect, method, path);
-        carriesHeaders(answer);
-        expect([path, method, answer.headers['cache-control'], answer.headers.connection, answer.headers['strict-transport-security']]).toEqual([path, method, 'no-store', 'close', undefined]);
-        if (method === 'GET' || method === 'HEAD') {
-          expect([path, method, answer.status, answer.headers.location, answer.body]).toEqual([path, method, 308, `${origin}${path}`, '']);
-        } else {
-          expect([path, method, answer.status, code(answer), answer.headers.allow, answer.headers.location]).toEqual([path, method, 405, 'method-not-allowed', 'GET, HEAD', undefined]);
+    for (const hsts of [undefined, 'max-age=31536000', 'max-age=0']) {
+      const ui = await start(target.origin, { redirectPort: 0, ...(hsts === undefined ? {} : { hsts }) });
+      for (const path of ['/', '/live', '/admin/me', '/session', '/git/packages', '/assets/index-abc.js?v=1', '/nothing?a=1&b=%20']) {
+        for (const method of METHODS) {
+          const answer = await ask(ui.redirect, method, path);
+          carriesHeaders(answer);
+          expect([hsts, path, method, answer.headers['cache-control'], answer.headers.connection, answer.headers['strict-transport-security']]).toEqual([hsts, path, method, 'no-store', 'close', undefined]);
+          if (method === 'GET' || method === 'HEAD') {
+            expect([path, method, answer.status, answer.headers.location, answer.body]).toEqual([path, method, 308, `${origin}${path}`, '']);
+          } else {
+            expect([path, method, answer.status, code(answer), answer.headers.allow, answer.headers.location]).toEqual([path, method, 405, 'method-not-allowed', 'GET, HEAD', undefined]);
+          }
         }
       }
     }
@@ -651,12 +668,14 @@ describe('the redirect from plain HTTP', () => {
 
   it("answers a head over 16 KiB 431 on its own listener, with the fixed headers and without Strict-Transport-Security, and counts it", async () => {
     const target = await node();
-    const ui = await start(target.origin, { redirectPort: 0, hsts: true });
-    const large = await rawAsk(ui.redirect, `GET / HTTP/1.1\r\nhost: ui.example\r\nx-large: ${'x'.repeat(17 * 1024)}\r\n\r\n`);
-    expect(large.split('\r\n')[0]).toBe('HTTP/1.1 431 Request Header Fields Too Large');
-    for (const [name, value] of Object.entries(FIXED_HEADERS)) expect(large).toContain(`${name}: ${value}\r\n`);
-    expect(large).not.toContain('strict-transport-security');
-    expect(ui.log.filter((line) => line.includes('"event":"refused"')).map((line) => (JSON.parse(line) as { code: string }).code)).toEqual(['headers-too-large']);
+    for (const hsts of ['max-age=31536000', 'max-age=0']) {
+      const ui = await start(target.origin, { redirectPort: 0, hsts });
+      const large = await rawAsk(ui.redirect, `GET / HTTP/1.1\r\nhost: ui.example\r\nx-large: ${'x'.repeat(17 * 1024)}\r\n\r\n`);
+      expect(large.split('\r\n')[0]).toBe('HTTP/1.1 431 Request Header Fields Too Large');
+      for (const [name, value] of Object.entries(FIXED_HEADERS)) expect(large).toContain(`${name}: ${value}\r\n`);
+      expect([hsts, large.includes('strict-transport-security')]).toEqual([hsts, false]);
+      expect(ui.log.filter((line) => line.includes('"event":"refused"')).map((line) => (JSON.parse(line) as { code: string }).code)).toEqual(['headers-too-large']);
+    }
     expect(target.seen).toEqual([]);
   });
 
@@ -681,7 +700,7 @@ describe('the stop', () => {
     const log: string[] = [];
     const timer = fakeTimer();
     const running = await serve(
-      { origin, host: '127.0.0.1', port: 0, https: { kind: 'loopback' }, hsts: false, node: target.origin, nodeTlsOff: false, screens },
+      { origin, host: '127.0.0.1', port: 0, https: { kind: 'loopback' }, node: target.origin, nodeTlsOff: false, screens },
       { send: fetch, deadline: () => new AbortController().signal, timer, now: () => new Date(), log: (line) => log.push(line) },
     );
     const base = `http://127.0.0.1:${running.port}`;

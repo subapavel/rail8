@@ -25,7 +25,7 @@ process.
 | `RAIL8_UI_HOST`, `RAIL8_UI_PORT` | Where it listens: `127.0.0.1` and `8443` by default. The host is an IP address or `localhost`. |
 | `RAIL8_UI_TLS_CERT`, `RAIL8_UI_TLS_KEY` | PEM files, at most 64 KiB each, read once at the start: the certificate first, then its chain in order; the key unencrypted and the first certificate's. With them it serves HTTPS only, TLS 1.2 at least. A new certificate takes a restart, which logs nobody out. |
 | `RAIL8_UI_TLS=off` | States that what stands in front serves the origin's HTTPS, and that the network from it to this listener is protected another way. It logs a WARNING at the start. |
-| `RAIL8_UI_HSTS=on` | Sends `Strict-Transport-Security: max-age=31536000` on every answer. Unset, none is sent. |
+| `RAIL8_UI_HSTS` | `on` sends `Strict-Transport-Security: max-age=31536000` on every answer; `retire` sends `max-age=0`, which makes a browser drop the policy (see [Turning HSTS off](#turning-hsts-off)). Unset, none is sent. |
 | `RAIL8_UI_REDIRECT_PORT` | Only with `RAIL8_UI_TLS_CERT`: a second port, on `RAIL8_UI_HOST`, that sends browsers opening plain HTTP to the origin. Unset, there is none. |
 | `RAIL8_ADMIN_URL` | The node's admin API, `http://127.0.0.1:8081` by default: an origin only, with no path, query or user. A plain `http://` URL to a host other than loopback needs `RAIL8_ADMIN_TLS=off`. |
 | `RAIL8_ADMIN_TLS=off` | States that the network to the node is protected another way. It logs a WARNING at the start. |
@@ -64,7 +64,8 @@ With its own certificate the server can also answer a browser that opens `http:/
 - reads nothing of a request but its method and its path: no cookie, no other header, no body. It calls nothing, keeps
   nothing, and closes the connection after each answer;
 - has the listener's limits: 1,024 connections, a head of 16 KiB in 10 s, a request in 30 s. Its answers carry the
-  headers of every answer of this server, but never `Strict-Transport-Security`, which browsers ignore over plain HTTP.
+  headers of every answer of this server, but never `Strict-Transport-Security`, whatever `RAIL8_UI_HSTS` says:
+  browsers ignore it over plain HTTP.
 
 A port below 1024 needs the right to bind it. In a container, publish the host's port 80 to a higher
 `RAIL8_UI_REDIRECT_PORT`, such as 8080; on a host, give the service that right, for example systemd's
@@ -90,6 +91,26 @@ service. Each installation's UI has its own host name.
   browser sent it. It compresses no answer of the node.
 - Set `RAIL8_UI_HSTS=on` only when the origin's host name serves nothing else to browsers over plain HTTP: browsers
   then refuse plain HTTP to that host, with any port, for a year.
+
+## Turning HSTS off
+
+A browser that has seen `RAIL8_UI_HSTS=on` refuses plain HTTP to the UI's host name, with any port, and lets nobody past
+a certificate error there, until a year after the last answer it had from the origin. Unsetting the variable changes
+nothing for such a browser. To give the host name back to plain HTTP:
+
+1. Set `RAIL8_UI_HSTS=retire`, and keep serving the origin over HTTPS with a valid certificate. Every answer then
+   carries `Strict-Transport-Security: max-age=0`, and a browser drops the policy at its next request to the origin.
+2. Keep it so for a year after the last answer sent with `on`: a browser that does not open the origin in that time
+   drops the policy by itself at its end.
+3. Only then serve plain HTTP on that host name, let the certificate lapse, or unset `RAIL8_UI_HSTS`.
+
+The redirect from plain HTTP sends no `max-age=0`, and needs none: a browser that still holds the policy turns
+`http://` into `https://` before it sends anything, so it never asks the redirect, and over plain HTTP a browser
+ignores the header anyway. A browser that does reach the redirect is sent to the origin, whose answers carry it.
+
+`retire` takes back only what this server sent. An `includeSubDomains` sent by the domain above the UI's host name is
+taken back by that domain's own site sending `max-age=0`, and a preloaded domain by its owner's request to leave the
+list.
 
 ## `includeSubDomains` and preloading
 
