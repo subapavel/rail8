@@ -149,10 +149,28 @@ needs every pixel. Their toolbar and panes are their own.
   `Form.Item`'s `tooltip`. Tab reaches the icon, its text shows on hover and on focus, and a screen reader hears it as
   "About" the field's label. A heading's help, such as a card's, is `HelpIcon` after it, in the same way.
 - Under a field shows only what is wrong with it, in words.
-- A choice is a choice: a `Segmented` of up to three options, else a `Select`; never a text with an explanation of what
-  to type.
+- A closed set is chosen, never typed: see below.
 - A dialog has no sentence of what it does above its fields. A warning before an action that cannot be undone stays
   in the dialog, in words.
+
+### A closed set is chosen
+
+A setting whose values are a known, closed set offers those values, and a value outside them cannot be entered through
+the field at all. A text field is for a value only the author knows: a name, an expression, an address, a number.
+
+- **A set fixed by the platform**, such as a delivery mode: a `Segmented` of up to three options, "Not set" counted
+  among them, else a `Select`.
+- **A long set**: a `Select` with `showSearch`, searched by the labels its options show, from eight options on.
+- **A set the installation answers**, such as the expression languages, the adapters or the connections of the
+  environment: the values come from the node's admin API, so that what a module or plugin brings is offered too; the
+  UI's code holds no list of them. It is a searchable `Select` however few they are now, since the set grows. While the
+  node is asked, the select shows it is loading. When the node cannot be asked, or has none, the select is disabled and
+  its help says why, and what to add first. When the admin API does not tell the set, the screen waits for a route that
+  does, and the case goes to the owner.
+- **The default is marked**: an empty optional field reads "Not set (default: …)", and the default's option carries
+  the note Default under its name.
+- **A value the file holds that the set lacks** stays shown as it is, never offered, with a warning that names it; the
+  platform's check refuses it as before.
 
 ## Tables
 

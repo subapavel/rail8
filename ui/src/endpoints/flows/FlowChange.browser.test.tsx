@@ -44,6 +44,7 @@ const api: FlowsApi = {
     throw new Error('read-only');
   },
   steps: async () => [],
+  languages: async () => ['xpath'],
   ingress: async () => ({ environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, names: NAMES }),
   systems: async () => [],
 };

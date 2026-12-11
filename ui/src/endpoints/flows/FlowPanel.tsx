@@ -341,9 +341,9 @@ function MapTable({
 }
 
 /**
- * A field that picks an object by its name, while the flow is edited: a select searched by the names, with "Not set"
- * when the field may be empty, and each choice's note, when it has one, below its name in the list. With none to choose
- * it is disabled, and its help says why.
+ * A field that picks an object by its name, while the flow is edited: a select searched by the names, with "Not set",
+ * and the default when there is one, when the field may be empty, and each choice's note, when it has one, below its name
+ * in the list. With none to choose it is disabled, and its help says why.
  */
 function PickField({ field, pick, value, problem, onChange }: { field: ValueField; pick: NonNullable<ValueField['pick']>; value: unknown; problem?: string; onChange: (value: unknown) => void }) {
   const texts = useText();
@@ -377,7 +377,7 @@ function PickField({ field, pick, value, problem, onChange }: { field: ValueFiel
         virtual={false}
         showSearch={{ optionFilterProp: 'label' }}
         allowClear={field.required !== true}
-        placeholder={t('endpoints.field.notSet')}
+        placeholder={field.default === undefined ? t('endpoints.field.notSet') : t('endpoints.field.notSetDefault', { value: String(field.default) })}
         loading={pick.loading === true}
         disabled={choices.length === 0 && current === undefined}
         value={current}
