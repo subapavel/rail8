@@ -436,18 +436,19 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
 
   // the extractKey steps as the node runs them, each call followed into its process and a router followed by the steps of
   // its ways: by key, how many run, and for the first whether it stands inside a way or after a split or a send. The node
-  // orders the flow by a key only when exactly one runs, in no way and after no split or send
+  // orders the flow by a key only when exactly one runs, in no way and after no split or send. The walk stops once it has
+  // taken as many steps and calls as a flow the node runs can hold
   const keyRuns = new Map<string, { count: number; inWay: boolean; late: boolean }>();
-  let ran = 0;
+  let taken = 0;
   let sent = false;
   const run = (items: unknown[], inWay: boolean, calling: string[]) => {
     for (const item of items) {
-      if (!isRecord(item) || ran > MAX_STEPS) continue;
+      if (!isRecord(item) || taken >= MAX_STEPS * MAX_NESTING) continue;
+      taken++;
       if (item.type === 'process' && typeof item.process === 'string' && Object.hasOwn(processes, item.process)) {
         if (!calling.includes(item.process)) run(stepsOf(item.process), inWay, [...calling, item.process]);
         continue;
       }
-      ran++;
       if (item.type === 'extractKey' && typeof item.key === 'string' && item.key !== '') {
         const seen = keyRuns.get(item.key);
         keyRuns.set(item.key, seen === undefined ? { count: 1, inWay, late: sent } : { ...seen, count: seen.count + 1 });

@@ -1231,6 +1231,15 @@ describe('a value that a step of the same flow sets', () => {
     ]);
   });
 
+  it('reads the ordering key of a flow whose processes each call the next one twice, following a bounded number of calls', () => {
+    const depth = 30;
+    const processes = Array.from({ length: depth }, (_, i) =>
+      i === depth - 1 ? `  p${i}:\n    steps: [1]\n` : `  p${i}:\n    steps:\n      - { type: process, id: b${String(2 * i).padStart(5, '0')}, process: p${i + 1} }\n      - { type: process, id: b${String(2 * i + 1).padStart(5, '0')}, process: p${i + 1} }\n`,
+    ).join('');
+    const drawn = view(`${head}partitionBy: orderId\nsteps:\n  - { type: extractKey, id: a00001, key: orderId, xpath: /o }\n  - { type: process, id: a00002, process: p0 }\nprocesses:\n${processes}`, demo, en);
+    expect(flowField(drawn, 'partitionBy').refusedChoices).toEqual({});
+  }, 2_000);
+
   it('takes as the ordering key one extracted once in a process the flow calls once, before any send', () => {
     const drawn = view(`${head}partitionBy: customer\nsteps:\n  - { type: process, id: a00002, process: enrich }\n  - { type: to, id: a00003, endpoint: partner-domestic }\n${keys}`, demo, en);
     expect(flowField(drawn, 'partitionBy').refusedChoices).toEqual({});
