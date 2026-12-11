@@ -51,7 +51,7 @@
 # reaches the node. Then the median of each state's rounds is compared with the median of the off rounds in the band of
 # check_regression.py (msg/s more than 20 % lower, p50 or p99 more than 50 % higher fails), each state's spread (highest minus lowest
 # over the median) is printed, and a drain past 5 minutes fails.
-# BENCH_IO_DEVICE (unset) names the block device of Postgres' data directory as /proc/diskstats lists it (--io-device,
+# In the `open` scenario, BENCH_IO_DEVICE (unset) names the block device of Postgres' data directory as /proc/diskstats lists it (--io-device,
 # the record's per-second `io` series); BENCH_PG_STATEMENTS=1 (unset/0: off) creates the pg_stat_statements extension in BENCH_DB
 # before the run (the server must preload it, shared_preload_libraries; a refusal is printed and the run goes on, its record
 # then says the statements are unknown). The summary adds the window's totals from the record's `db` series: commits/s and WAL
