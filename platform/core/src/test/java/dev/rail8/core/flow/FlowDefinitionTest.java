@@ -251,4 +251,73 @@ class FlowDefinitionTest {
         dupIds.put("steps", List.of(Map.of("type", "a", "id", "a00008", "name", "one"), Map.of("type", "b", "id", "a00008", "name", "two")));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> FlowDefinition.from(dupIds)).getMessage().contains("a00008"), "a step's id is unique in its file");
     }
+    /** A built-in step that reads an expression language, other than the router and setProp: its options, and what its language reads. */
+    private record Reads(Map<String, Object> options, String what) {
+        String type() { return (String) options.get("type"); }
+
+        /** The step with {@code id}, the name {@code Pick} and, unless {@code absent}, {@code language}, null included. */
+        Map<String, Object> step(String id, Object language, boolean absent) {
+            Map<String, Object> step = new java.util.HashMap<>(options);
+            step.put("id", id);
+            step.put("name", "Pick");
+            if (!absent) step.put("language", language);
+            return step;
+        }
+    }
+
+    private static final List<Reads> READS_A_LANGUAGE = List.of(
+            new Reads(Map.of("type", "filter", "when", "/a"), "a filter's condition"),
+            new Reads(Map.of("type", "extractKey", "key", "invoiceId", "xpath", "/a"), "an extractKey's expression"),
+            new Reads(Map.of("type", "validate", "required", "/a"), "a validate's requirement"),
+            new Reads(Map.of("type", "split", "xpath", "/a"), "a split's expression"));
+
+    /** The demo flow with {@code steps} and the processes {@code processes}. */
+    private static Map<String, Object> withSteps(List<Map<String, Object>> steps, Map<String, Object> processes) {
+        Map<String, Object> doc = new java.util.HashMap<>(demo());
+        doc.remove("partitionBy");
+        doc.put("steps", steps);
+        if (!processes.isEmpty()) doc.put("processes", processes);
+        return doc;
+    }
+
+    /**
+     * A filter, extractKey, validate or split whose language is no text, or empty text, does not load, wherever it stands: in
+     * the flow's list, a process's or a router's branch. The refusal names the place and the step, says what the language is,
+     * and that without it the step takes the default.
+     */
+    @Test
+    void aBuiltInStepWithAMalformedLanguageIsRefusedNamingTheStep() {
+        for (Reads reads : READS_A_LANGUAGE) {
+            String type = reads.type();
+            String says = ": the language of " + reads.what() + " is the name of an expression language, in text; without it the step takes "
+                    + FlowBuilder.DEFAULT_LANGUAGE;
+            for (Object bad : List.<Object>of(5, "", true, List.of("xpath"), Map.of("name", "xpath"))) {
+                IllegalArgumentException flat = assertThrows(IllegalArgumentException.class,
+                        () -> FlowDefinition.from(withSteps(List.of(reads.step("a00001", bad, false)), Map.of())), type + " " + bad);
+                assertEquals("steps[0].language ('Pick')" + says, flat.getMessage(), type + " " + bad);
+            }
+            IllegalArgumentException inProcess = assertThrows(IllegalArgumentException.class, () -> FlowDefinition.from(withSteps(
+                    List.of(Map.of("type", "process", "id", "a00001", "process", "enrich")),
+                    Map.of("enrich", Map.of("steps", List.of(reads.step("a00002", "", false)))))), type);
+            assertEquals("processes.enrich.steps[0].language ('Pick')" + says, inProcess.getMessage(), type + " in a process");
+            IllegalArgumentException inWay = assertThrows(IllegalArgumentException.class, () -> FlowDefinition.from(withSteps(
+                    List.of(Map.of("type", "route", "id", "a00001", "name", "R", "routes", List.of(Map.of("id", "a00002", "name", "W", "when", "/a",
+                            "steps", List.of(reads.step("a00003", 7, false)))))), Map.of())), type);
+            assertEquals("steps[0].routes[0].steps[0].language ('R › W › Pick')" + says, inWay.getMessage(), type + " in a way");
+        }
+    }
+
+    /** A filter, extractKey, validate or split that names its language in text loads, and so does one without a language or with none written. */
+    @Test
+    void aBuiltInStepWithItsLanguageInTextOrWithoutOneLoads() {
+        for (Reads reads : READS_A_LANGUAGE) {
+            String type = reads.type();
+            assertEquals("lines", FlowDefinition.from(withSteps(List.of(reads.step("a00001", "lines", false)), Map.of()))
+                    .steps().get(0).config().get("language"), type);
+            assertEquals(Optional.empty(), FlowDefinition.from(withSteps(List.of(reads.step("a00001", null, true)), Map.of()))
+                    .steps().get(0).string("language"), type + " without a language");
+            assertEquals(Optional.empty(), FlowDefinition.from(withSteps(List.of(reads.step("a00001", null, false)), Map.of()))
+                    .steps().get(0).string("language"), type + " with language: null, as a router takes it");
+        }
+    }
 }

@@ -504,6 +504,19 @@ steps:
 Built-in step types: `to`, `route`, `setProp`, `filter`, `extractKey`, `validate`, `split`, `process`. Shipped
 step modules: `xslt` (Saxon-HE), `xsd`, `jq` and `mapping`. Conditions are XPath by default.
 
+The built-in steps that read an expression (`route`, `setProp` with `value`, `filter`, `extractKey`, `validate`,
+`split`) take an optional `language`: the name of an expression language, in text, XPath (`xpath`) without one. Any other
+value, such as a number, an empty text, a list or an object, is refused when the flow loads, at its place and naming the
+step: "steps[2].language ('Only domestic'): the language of a filter's condition is the name of an expression language,
+in text; without it the step takes xpath".
+
+**Upgrading: a malformed `language` is refused.** Earlier versions refused it only on a router with branches and on a
+`setProp`; a `filter`, `extractKey`, `validate` or `split` took it silently and ran its expression as XPath. A flow with
+such a step no longer loads: the deploy, `rail8 validate` and `rail8 test` refuse it, and a stored deployment of it is
+listed as FAILED when the node starts, its stored messages kept. Before the upgrade, correct each such step: write the
+language's name in text (`language: xpath`), or remove `language` for XPath, and deploy the flow again. Nothing is
+converted and there is no period in which it is only warned of.
+
 An endpoint names its scheme, direction and options, with an optional overlay per environment
 (`environments.<env>.config`), so one flow file is the same in every environment. An option whose
 whole value is `secret://<name>` is a secret. A node reads it from its secret store, the only source, in
