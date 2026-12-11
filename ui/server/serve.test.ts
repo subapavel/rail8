@@ -103,6 +103,7 @@ describe('configOf', () => {
     ['HSTS other than on or retire', { RAIL8_UI_HSTS: 's3cret' }, 'RAIL8_UI_HSTS must be on, retire or not set'],
     ['HSTS off', { RAIL8_UI_HSTS: 'off' }, 'RAIL8_UI_HSTS must be on, retire or not set'],
     ['HSTS in capitals', { RAIL8_UI_HSTS: 'RETIRE' }, 'RAIL8_UI_HSTS must be on, retire or not set'],
+    ['HSTS that names what every object has', { RAIL8_UI_HSTS: 'toString' }, 'RAIL8_UI_HSTS must be on, retire or not set'],
     ['plain HTTP to another node', { RAIL8_ADMIN_URL: 'http://s3cret.example:8081' }, 'RAIL8_ADMIN_URL and RAIL8_ADMIN_TLS name no node'],
     ['a node with a path', { RAIL8_ADMIN_URL: 'http://127.0.0.1:8081/s3cret' }, 'RAIL8_ADMIN_URL carries a path, a query or a user'],
     ['a node with a query', { RAIL8_ADMIN_URL: 'http://127.0.0.1:8081/?s3cret' }, 'RAIL8_ADMIN_URL carries a path, a query or a user'],
