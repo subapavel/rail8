@@ -56,16 +56,22 @@ function refusal(env: Record<string, string>, ...given: [permission?: Permission
 describe('configOf', () => {
   it('starts on loopback by default: 127.0.0.1:8443, the node at 127.0.0.1:8081', () => {
     expect(configOf(origin, reads, flags, '22.19.0')).toEqual({
-      origin: 'https://ui.example', host: '127.0.0.1', port: 8443, https: { kind: 'loopback' }, hsts: false, node: 'http://127.0.0.1:8081', nodeTlsOff: false,
+      origin: 'https://ui.example', host: '127.0.0.1', port: 8443, https: { kind: 'loopback' }, node: 'http://127.0.0.1:8081', nodeTlsOff: false,
     });
   });
 
   it('takes a certificate and its key, off behind a proxy, HSTS on, and the node with a closing slash', () => {
     const own = configOf({ ...origin, RAIL8_UI_HOST: '0.0.0.0', RAIL8_UI_PORT: '9443', RAIL8_UI_TLS_CERT: cert, RAIL8_UI_TLS_KEY: key, RAIL8_UI_HSTS: 'on' }, reads, flags, '22.19.0');
-    expect([own.host, own.port, own.https.kind, own.hsts]).toEqual(['0.0.0.0', 9443, 'certificate', true]);
+    expect([own.host, own.port, own.https.kind, own.hsts]).toEqual(['0.0.0.0', 9443, 'certificate', 'max-age=31536000']);
     const off = configOf({ ...origin, RAIL8_UI_HOST: '::', RAIL8_UI_TLS: 'off', RAIL8_ADMIN_URL: 'https://node.example:8443/' }, reads, flags, '22.19.0');
     expect([off.https.kind, off.node]).toEqual(['off', 'https://node.example:8443']);
     expect(configOf({ ...origin, RAIL8_UI_HOST: '::1', NODE_ENV: 'production', NODE_VERSION: '22', RAIL8_TOKEN: ' ' }, reads, flags, '23.0.0').https.kind).toBe('loopback');
+  });
+
+  it('takes RAIL8_UI_HSTS=retire as a Strict-Transport-Security of max-age=0, and a blank one as none', () => {
+    expect(configOf({ ...origin, RAIL8_UI_HSTS: 'retire' }, reads, flags, '22.19.0').hsts).toBe('max-age=0');
+    expect(configOf({ ...origin, RAIL8_UI_HSTS: ' retire ' }, reads, flags, '22.19.0').hsts).toBe('max-age=0');
+    expect(configOf({ ...origin, RAIL8_UI_HSTS: ' ' }, reads, flags, '22.19.0').hsts).toBeUndefined();
   });
 
   it('takes a port for the redirect from plain HTTP beside its own certificate, and none by default', () => {
@@ -94,7 +100,9 @@ describe('configOf', () => {
     ['another host without a certificate', { RAIL8_UI_HOST: '0.0.0.0' }, 'RAIL8_UI_HOST is not loopback'],
     ['a host that is a name', { RAIL8_UI_HOST: 's3cret.example' }, 'RAIL8_UI_HOST is no IP literal'],
     ['a port that is none', { RAIL8_UI_PORT: 's3cret' }, 'RAIL8_UI_PORT must be an integer'],
-    ['HSTS other than on', { RAIL8_UI_HSTS: 's3cret' }, 'RAIL8_UI_HSTS must be on or not set'],
+    ['HSTS other than on or retire', { RAIL8_UI_HSTS: 's3cret' }, 'RAIL8_UI_HSTS must be on, retire or not set'],
+    ['HSTS off', { RAIL8_UI_HSTS: 'off' }, 'RAIL8_UI_HSTS must be on, retire or not set'],
+    ['HSTS in capitals', { RAIL8_UI_HSTS: 'RETIRE' }, 'RAIL8_UI_HSTS must be on, retire or not set'],
     ['plain HTTP to another node', { RAIL8_ADMIN_URL: 'http://s3cret.example:8081' }, 'RAIL8_ADMIN_URL and RAIL8_ADMIN_TLS name no node'],
     ['a node with a path', { RAIL8_ADMIN_URL: 'http://127.0.0.1:8081/s3cret' }, 'RAIL8_ADMIN_URL carries a path, a query or a user'],
     ['a node with a query', { RAIL8_ADMIN_URL: 'http://127.0.0.1:8081/?s3cret' }, 'RAIL8_ADMIN_URL carries a path, a query or a user'],
@@ -238,7 +246,7 @@ describe('screensOf', () => {
     const node = await fakeNode();
     const gone = folder({ 'index.html': '<!doctype html>', 'assets/a.js': 'x' });
     const running = await serve(
-      { origin: 'https://ui.example', host: '127.0.0.1', port: 0, https: { kind: 'loopback' }, hsts: false, node: node.origin, nodeTlsOff: false, screens: screensOf(gone) },
+      { origin: 'https://ui.example', host: '127.0.0.1', port: 0, https: { kind: 'loopback' }, node: node.origin, nodeTlsOff: false, screens: screensOf(gone) },
       { send: fetch, deadline: () => new AbortController().signal, timer: { after: () => () => undefined }, now: () => new Date(), log: () => undefined },
     );
     rmSync(gone, { recursive: true });
@@ -275,7 +283,7 @@ describe('the listener', () => {
     const log: string[] = [];
     await expect(
       serve(
-        { origin: 'https://ui.example', host: '127.0.0.1', port, https: { kind: 'loopback' }, hsts: false, node: node.origin, nodeTlsOff: false, redirectPort: takenPort, screens: new Map() },
+        { origin: 'https://ui.example', host: '127.0.0.1', port, https: { kind: 'loopback' }, node: node.origin, nodeTlsOff: false, redirectPort: takenPort, screens: new Map() },
         { send: fetch, deadline: () => new AbortController().signal, timer: { after: () => () => undefined }, now: () => new Date(), log: (line) => log.push(line) },
       ),
     ).rejects.toThrow(new StartRefused('RAIL8_UI_REDIRECT_PORT is in use'));

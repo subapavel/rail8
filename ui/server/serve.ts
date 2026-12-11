@@ -28,8 +28,8 @@ export interface Config {
   port: number;
   /** How HTTPS comes to be: this server's own certificate, a proxy on the same machine, or a proxy the operator vouches for. */
   https: { kind: 'certificate'; cert: Buffer; key: Buffer; certificate: X509Certificate } | { kind: 'loopback' } | { kind: 'off' };
-  /** Whether every answer carries `Strict-Transport-Security`. */
-  hsts: boolean;
+  /** The value of the `Strict-Transport-Security` every answer of the listener carries; none when undefined. */
+  hsts?: string;
   /** The port of the redirect from plain HTTP to the origin, on the listener's host; undefined when there is none. */
   redirectPort?: number;
   /** The node's admin API, its origin alone. */
@@ -87,6 +87,9 @@ export const READ = [
   'RAIL8_ADMIN_TOKEN',
   'RAIL8_WORKSPACE',
 ] as const;
+
+/** The `Strict-Transport-Security` of each value of RAIL8_UI_HSTS: a year, or zero, which makes a browser drop the policy. */
+const HSTS: Readonly<Record<string, string>> = { on: 'max-age=31536000', retire: 'max-age=0' };
 
 /** The `NODE_` variables the process may start with. */
 const NODE_VARIABLES = new Set(['NODE_ENV', 'NODE_VERSION']);
@@ -200,9 +203,9 @@ function recentEnough(version: string): boolean {
  * 2. RAIL8_UI_ORIGIN is unset, not `https:`, or not exactly an origin as the URL parser writes one;
  * 3. RAIL8_UI_TLS is neither `off` nor unset, or `off` with a certificate; one of RAIL8_UI_TLS_CERT and RAIL8_UI_TLS_KEY
  *    lacks the other; a file cannot be read, passes {@link PEM_MAX_BYTES}, holds no PEM, or the key is not the first
- *    certificate's; without a certificate and without `off` the host is not loopback; RAIL8_UI_HSTS is neither `on` nor
- *    unset; RAIL8_UI_HOST is no IP literal and not `localhost`; RAIL8_UI_PORT is no port; RAIL8_UI_REDIRECT_PORT is set
- *    without a certificate, is no port, or is RAIL8_UI_PORT;
+ *    certificate's; without a certificate and without `off` the host is not loopback; RAIL8_UI_HSTS is neither `on`,
+ *    `retire` nor unset; RAIL8_UI_HOST is no IP literal and not `localhost`; RAIL8_UI_PORT is no port;
+ *    RAIL8_UI_REDIRECT_PORT is set without a certificate, is no port, or is RAIL8_UI_PORT;
  * 4. `nodeOf` or `trustAdminCa` refuses; RAIL8_ADMIN_URL carries a path other than `/`, a query or a user;
  * 5. Node is older than 22.19; the permission model is off, or grants starting a process or a worker, a write to the
  *    server's or the screens' files, or reads of every file; a flag other than `--permission` and `--allow-fs-read=<path>`
@@ -259,7 +262,7 @@ export function configOf(env: Env, permission: Permission | undefined, execArgv:
   else if (loopbackHost(host)) https = { kind: 'loopback' };
   else throw new StartRefused('RAIL8_UI_HOST is not loopback, and there is neither RAIL8_UI_TLS_CERT nor RAIL8_UI_TLS=off');
   const hsts = valueOf(env, 'RAIL8_UI_HSTS');
-  if (hsts !== undefined && hsts !== 'on') throw new StartRefused('RAIL8_UI_HSTS must be on or not set');
+  if (hsts !== undefined && !Object.hasOwn(HSTS, hsts)) throw new StartRefused('RAIL8_UI_HSTS must be on, retire or not set');
   const redirect = valueOf(env, 'RAIL8_UI_REDIRECT_PORT');
   let redirectPort: number | undefined;
   if (redirect !== undefined) {
@@ -292,7 +295,7 @@ export function configOf(env: Env, permission: Permission | undefined, execArgv:
     host,
     port,
     https,
-    hsts: hsts === 'on',
+    ...(hsts === undefined ? {} : { hsts: HSTS[hsts] }),
     ...(redirectPort === undefined ? {} : { redirectPort }),
     node: node.origin,
     nodeTlsOff: valueOf(env, 'RAIL8_ADMIN_TLS') === 'off',
@@ -355,7 +358,7 @@ export interface ServeDeps {
 }
 
 /** The answer to a request Node's parser refused, written on the socket as it is. */
-function parserAnswer(error: NodeJS.ErrnoException, hsts: boolean): string {
+function parserAnswer(error: NodeJS.ErrnoException, hsts: string | undefined): string {
   const [status, reason, code, text] =
     error.code === 'HPE_HEADER_OVERFLOW'
       ? [431, 'Request Header Fields Too Large', 'headers-too-large', `the request's head passes ${LIMITS.headerBytes} bytes`]
@@ -363,7 +366,7 @@ function parserAnswer(error: NodeJS.ErrnoException, hsts: boolean): string {
         ? [408, 'Request Timeout', 'request-timeout', 'the request did not arrive in time']
         : [400, 'Bad Request', 'bad-request', 'the request is not well-formed HTTP'];
   const body = JSON.stringify(refusalBody(code, text));
-  const headers = { ...FIXED_HEADERS, ...(hsts ? { 'strict-transport-security': 'max-age=31536000' } : {}) };
+  const headers = { ...FIXED_HEADERS, ...(hsts === undefined ? {} : { 'strict-transport-security': hsts }) };
   const lines = [`HTTP/1.1 ${status} ${reason}`, 'content-type: application/json', `content-length: ${Buffer.byteLength(body)}`, 'connection: close'];
   for (const [name, value] of Object.entries(headers)) lines.push(`${name}: ${value}`);
   return `${lines.join('\r\n')}\r\n\r\n${body}`;
@@ -449,14 +452,14 @@ export async function serve(
   const answering = new WeakMap<Socket, ServerResponse>();
   const answer = (req: IncomingMessage, res: ServerResponse) => {
     answering.set(req.socket, res);
-    if (config.hsts) res.setHeader('strict-transport-security', 'max-age=31536000');
+    if (config.hsts !== undefined) res.setHeader('strict-transport-security', config.hsts);
     handler(req, res);
   };
 
   const server = listenerOf(config.https, answer);
   const redirect = config.redirectPort === undefined ? undefined : redirectListenerOf(config.origin);
   const counted = refusalCounter(deps.log);
-  const parserRefusal = (hsts: boolean) => (error: NodeJS.ErrnoException, socket: Socket) => {
+  const parserRefusal = (hsts: string | undefined) => (error: NodeJS.ErrnoException, socket: Socket) => {
     // a refusal follows a finished answer on a connection kept open; an answer on its way, or a connection that its
     // answer or its request closes, ends without one
     const last = answering.get(socket);
@@ -471,7 +474,7 @@ export async function serve(
     socket.end(raw);
   };
   server.on('clientError', parserRefusal(config.hsts));
-  redirect?.on('clientError', parserRefusal(false));
+  redirect?.on('clientError', parserRefusal(undefined));
 
   await listen(server, config.port, config.host);
   const port = portOf(server, config.port);
