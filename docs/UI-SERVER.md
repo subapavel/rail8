@@ -60,7 +60,8 @@ With its own certificate the server can also answer a browser that opens `http:/
   destination is the origin of the configuration, never the request's `Host`, so it sends nobody to another host;
 - answers every other method with 405 `method-not-allowed` and `Allow: GET, HEAD`. Such a request has already crossed
   the network unprotected, with its body; it is refused, not passed on to HTTPS;
-- answers a path that is not written plainly with 400 `bad-path`;
+- answers a path that is not written plainly, or that this server refuses (see "The paths it takes"), with 400
+  `bad-path`;
 - reads nothing of a request but its method and its path: no cookie, no other header, no body. It calls nothing, keeps
   nothing, and closes the connection after each answer;
 - has the listener's limits: 1,024 connections, a head of 16 KiB in 10 s, a request in 30 s. Its answers carry the
@@ -77,10 +78,20 @@ once seen the origin over HTTPS go straight to HTTPS for a year.
 Give the UI a host name of its own and serve nothing else on it: not another installation's UI, and not a development
 service. Each installation's UI has its own host name.
 
+## The paths it takes
+
+One grammar of paths holds for what stands in front, this server and the node. A path must be written as the URL
+parser writes it: no `\`, no `.` or `..` segment, and no empty segment but the root's. Under `/admin` a path is
+segments of unreserved characters (`A`-`Z`, `a`-`z`, `0`-`9`, `-`, `.`, `_`, `~`) and percent-encoded bytes that decode
+as UTF-8; a percent-encoding of `/`, `\`, `%`, a control character or a dot segment, an empty segment (a closing `/`
+among them), and any other character is 400 `bad-path`, before anything is sent to the node. The path alone decides
+the route: the query is read apart from it, passed on to the node as it came, and never read for routing.
+
 ## Behind a proxy
 
-- Pass the path and the query exactly as the browser sent them, at the root of the origin. A proxy that rewrites
-  paths, or serves the UI under a prefix, is not supported; this server refuses a path that is not written plainly.
+- Pass the path and the query exactly as the browser sent them, at the root of the origin, and paths of the grammar
+  above unchanged: no decoding of a percent-encoded byte, no merging of slashes, no removal of dot segments. A proxy
+  that rewrites paths, or serves the UI under a prefix, is not supported.
 - Give the proxy a read timeout of at least 660 s. A deploy that fetches from git can take 10 minutes at the node; this
   server waits 660 s for it, then answers 504, and the node may still finish it.
 - Limits by client, and a record of callers' addresses, belong to the proxy. This server reads no caller's address

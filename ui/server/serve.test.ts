@@ -375,7 +375,7 @@ describe('a kept-alive connection', () => {
 });
 
 /** The files that `npm run build` compiles from ui/server and serve.js reaches: a literal list. */
-const REACHED = ['adminProxy.js', 'places.js', 'refusal.js', 'serve.js', 'served.js', 'session.js', 'uiPort.js'];
+const REACHED = ['adminProxy.js', 'paths.js', 'places.js', 'refusal.js', 'serve.js', 'served.js', 'session.js', 'uiPort.js'];
 
 /** The built-ins of Node they may import. */
 const BUILT_INS = ['node:crypto', 'node:fs', 'node:http', 'node:https', 'node:net', 'node:path', 'node:stream', 'node:stream/web', 'node:tls', 'node:url', 'node:zlib'];

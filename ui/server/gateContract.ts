@@ -1,7 +1,7 @@
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ask, fakeNode, NODE_SESSION, type Asked, type FakeNode } from './fakeNode.ts';
-import { PROXY_BODY_MAX_BYTES } from './adminProxy.ts';
+import { refusals } from './boundary.ts';
 
 // The contract of the session gate and the `/admin` proxy, one suite run by every UI server that mounts them: the
 // development server's composition and the UI's server outside development.
@@ -73,71 +73,27 @@ export function gateContract(name: string, start: (target: string) => Promise<St
       expect(target.seen.map((seen) => [seen.method, seen.url, seen.headers.authorization])).toEqual([['POST', '/admin/me/logout', `Bearer ${NODE_SESSION}`]]);
     });
 
-    it('refuses what the gate refuses, sending nothing', async () => {
-      const target = await node();
-      const ui = await server(target.origin);
-      const cookie = `${ui.cookie}=${NODE_SESSION}`;
-      const refused: [string, string, Record<string, string>, number, string][] = [
-        ['GET', '/admin/me', { cookie }, 403, 'foreign-origin'],
-        ['GET', '/admin/me', { cookie, 'sec-fetch-site': 'cross-site' }, 403, 'foreign-origin'],
-        ['GET', '/admin/me', { cookie, 'sec-fetch-site': 'same-site' }, 403, 'foreign-origin'],
-        ['GET', '/admin/me', { cookie, 'sec-fetch-site': 'none' }, 403, 'foreign-origin'],
-        ['GET', '/admin/me', { cookie, 'sec-fetch-site': 'same-origin', origin: 'https://other.example' }, 403, 'foreign-origin'],
-        ['GET', '/session', { cookie, 'sec-fetch-site': 'cross-site' }, 403, 'foreign-origin'],
-        ['POST', '/session', { 'sec-fetch-site': 'same-site', 'content-type': 'application/json' }, 403, 'foreign-origin'],
-        ['GET', '/admin/me', page(ui), 401, 'no-credential'],
-        ['GET', '/admin/me', { ...page(ui), cookie: `${ui.cookie}=rail8s_short` }, 401, 'no-credential'],
-        ['GET', '/admin/me', { ...page(ui), cookie: `${ui.cookie === 'rail8-session' ? '__Host-rail8-session' : 'rail8-session'}=${NODE_SESSION}` }, 401, 'no-credential'],
-        ['POST', '/admin/users', { ...page(ui), cookie }, 409, 'session-changed'],
-        ['GET', '/admin/me', { ...holding(ui), 'rail8-session': 'ffffffffffffffff' }, 409, 'session-changed'],
-        ['POST', '/session/end', { ...page(ui), cookie }, 409, 'session-changed'],
-      ];
-      for (const [method, path, headers, status, expected] of refused) {
-        const answer = await ui.send(method, path, headers);
-        expect([method, path, answer.status, code(answer)]).toEqual([method, path, status, expected]);
-      }
-      expect(target.seen).toEqual([]);
-    });
+    for (const [by, what] of [['gate', 'the gate refuses'], ['proxy', 'the proxy refuses'], ['grammar', 'is outside the grammar of paths under /admin']] as const) {
+      it(`refuses each request that ${what}, sending nothing`, async () => {
+        const target = await node();
+        const ui = await server(target.origin);
+        for (const { method, path, headers, body, status, code: expected } of refusals(ui, { secret: NODE_SESSION, id: '0123456789abcdef' })[by]) {
+          const answer = await ui.send(method, path, headers, body);
+          expect([method, path, answer.status, code(answer)]).toEqual([method, path, status, expected]);
+        }
+        expect(target.seen).toEqual([]);
+      });
+    }
 
-    it('refuses what the proxy refuses, sending nothing', async () => {
+    it('passes a path of the grammar on unchanged, its query read apart from it and passed as it came', async () => {
       const target = await node();
       const ui = await server(target.origin);
-      const json = { ...holding(ui), 'content-type': 'application/json' };
-      const refused: [string, string, Record<string, string>, (string | Buffer)?][] = [
-        ['DELETE', '/admin/users/anna', holding(ui)],
-        ['POST', '/admin/sessions', json, '{}'],
-        ['POST', '/admin/%73essions', json, '{}'],
-        ['POST', '/admin/Sessions/x', json, '{}'],
-        ['GET', '/admin/%2e%2e/live', holding(ui)],
-        ['GET', '/admin/x/../../live', holding(ui)],
-        ['GET', '/admin/.%2E/session', holding(ui)],
-        ['POST', '/admin/users', { ...holding(ui), 'content-type': 'text/plain' }, 'name=anna'],
-        ['POST', '/admin/users', json, Buffer.alloc(PROXY_BODY_MAX_BYTES + 1, 0x20)],
-      ];
-      const answers = [];
-      for (const [method, path, headers, body] of refused) {
-        const answer = await ui.send(method, path, headers, body);
-        answers.push([method, path, answer.status, code(answer)]);
+      const passed = ['/admin/users/Az09-._~', '/admin/users/a%41%3B%3F%23%40%C3%A9', '/admin/users/.hidden', '/admin/users/a..b', '/admin/messages?q=a%2Fb%5C%25%00/../..//x;y', '/admin?x=/'];
+      for (const path of passed) {
+        const answer = await ui.send('GET', path, holding(ui));
+        expect([path, answer.status]).toEqual([path, 200]);
       }
-      expect(answers).toEqual([
-        ['DELETE', '/admin/users/anna', 405, 'method-not-allowed'],
-        ['POST', '/admin/sessions', 403, 'sessions-refused'],
-        ['POST', '/admin/%73essions', 403, 'sessions-refused'],
-        ['POST', '/admin/Sessions/x', 403, 'sessions-refused'],
-        ['GET', '/admin/%2e%2e/live', 400, 'bad-path'],
-        ['GET', '/admin/x/../../live', 400, 'bad-path'],
-        ['GET', '/admin/.%2E/session', 400, 'bad-path'],
-        ['POST', '/admin/users', 415, 'unsupported-media-type'],
-        ['POST', '/admin/users', 413, 'too-large'],
-      ]);
-      expect(target.seen).toEqual([]);
-    });
-
-    it('passes a parameter of a segment on as it is, with the caller\'s session: the node does not read it as the login', async () => {
-      const target = await node();
-      const ui = await server(target.origin);
-      await ui.send('POST', '/admin/sessions;x', { ...holding(ui), 'content-type': 'application/json' }, '{"name":"anna","password":"pw"}');
-      expect(target.seen.map((seen) => [seen.url, seen.headers.authorization])).toEqual([['/admin/sessions;x', `Bearer ${NODE_SESSION}`]]);
+      expect(target.seen.map((seen) => seen.url)).toEqual(passed);
     });
 
     it("passes the delete of a secret and the undeploy of a package on with the caller's session and no body", async () => {

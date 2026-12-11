@@ -69,7 +69,7 @@ class AdminServerAccessTest extends AdminAccessFixture {
                 assertTrue(actions == null && name == null, "a route outside /admin carries no action: " + path);
                 continue;
             }
-            assertTrue(actions == null ^ name == null, "a route of /admin carries its actions or is one of the three: " + route.methods() + " " + path);
+            assertTrue(actions == null ^ name == null, "a route of /admin carries its actions or is one of those without: " + route.methods() + " " + path);
             if (name != null) {
                 unchecked.add(name);
                 continue;
@@ -87,7 +87,8 @@ class AdminServerAccessTest extends AdminAccessFixture {
     void everyRouteOfAdminIsMountedWithTheActionsTheTableGivesIt() {
         Walked walked = walk();
 
-        assertEquals(List.of("browser guard", "login", "authentication"), walked.unchecked(), "the three routes without an action, in this order");
+        assertEquals(List.of("browser guard", "login with a credential", "login", "authentication"), walked.unchecked(),
+                "the routes without an action, in this order");
         walked.routes().forEach((route, actions) -> assertEquals(table.of(route).stream().map(ActionsTable.Row::id).toList(),
                 actions.stream().map(Action::id).toList(), "the actions of " + route + " are the table's"));
         Set<String> unmounted = new TreeSet<>(table.routes());

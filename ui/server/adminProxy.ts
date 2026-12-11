@@ -4,6 +4,7 @@ import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:
 import { Readable, Transform } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import tls from 'node:tls';
+import { canonical } from './paths.ts';
 import { markRefusal, refusalBody, type RefusalValues } from './refusal.ts';
 import { busy, foreign, isJson, isLoopbackName, isNoPlace, isSessionRefused, nodeFor, refusedSession } from './session.ts';
 
@@ -206,9 +207,8 @@ export type Forward = { refused: { status: number; code: string; error: string }
 /**
  * Decides whether a browser request of `method` to `url` may reach the node at `target`, where, and with which headers. It must come
  * from a page of this server (403 as {@link foreign} refuses). The URL is parsed once against the origin of `target`,
- * and that same URL is the one sent. It must keep that origin, and its path as the parser resolves it, dot segments,
- * plain or percent-encoded, taken away, must be `/admin` or under `/admin/` (400 `bad-path`). That path, each segment percent-decoded (400 when one does
- * not decode), empty segments dropped and lower-cased, may not begin `admin`, `sessions` (403 `sessions-refused`): no
+ * and that same URL is the one sent. {@link canonical} must take it, and its path must be `/admin` or under `/admin/`
+ * (400 `bad-path`). That path, each segment percent-decoded and lower-cased, may not begin `admin`, `sessions` (403 `sessions-refused`): no
  * page script ever sees a session's secret. The method and those segments, decoded but not lower-cased, must match a
  * row of {@link ROUTES} (405 `method-not-allowed`), which gives `max`. Only `Accept` and `Content-Type` go on; the
  * credential is set by the session gate's client.
@@ -216,17 +216,11 @@ export type Forward = { refused: { status: number; code: string; error: string }
 export function forward(method: string, url: string, headers: IncomingHttpHeaders, options: Pick<AdminProxyOptions, 'origins' | 'target'>): Forward {
   const refused = foreign(headers, options.origins, 'the admin API');
   if (refused !== undefined) return { refused: { status: 403, code: 'foreign-origin', error: refused } };
-  const origin = new URL(options.target).origin;
-  const sent = new URL(url, origin);
-  if (sent.origin !== origin || (sent.pathname !== '/admin' && !sent.pathname.startsWith('/admin/'))) {
-    return { refused: { status: 400, code: 'bad-path', error: 'this server passes only paths under /admin on to the admin API' } };
+  const sent = canonical(url, new URL(options.target).origin);
+  if (sent === undefined || (sent.pathname !== '/admin' && !sent.pathname.startsWith('/admin/'))) {
+    return { refused: { status: 400, code: 'bad-path', error: 'this server passes on to the admin API only paths under /admin of segments of unreserved characters and percent-encoded bytes' } };
   }
-  let segments: string[];
-  try {
-    segments = segmentsOf(sent.pathname);
-  } catch {
-    return { refused: { status: 400, code: 'bad-path', error: 'a segment of the path is not well encoded' } };
-  }
+  const segments = segmentsOf(sent.pathname);
   if (segments[0]?.toLowerCase() === 'admin' && segments[1]?.toLowerCase() === 'sessions') {
     return { refused: { status: 403, code: 'sessions-refused', error: "the UI server passes nothing to the node's sessions: log in through /session" } };
   }
