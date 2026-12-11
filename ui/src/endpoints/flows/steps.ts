@@ -38,14 +38,15 @@ const field = (name: string, label: Label, type: ValueField['type'], help: Label
   ...extra,
 });
 
-const language = field('language', msg('flows.field.language'), 'text', msg('flows.help.language'), { default: 'xpath' });
+/** The expression language of a step: one of those the node has, chosen; `xpath` when the step names none. */
+const language = field('language', msg('flows.field.language'), 'choice', msg('flows.help.language'), { default: 'xpath', choices: [], reference: 'language' });
 
 /** The most characters of a value a `setProp` sets, its constant or its default, as the node counts them: code points. */
 export const MAX_PROP_VALUE = 256;
 /** The most characters of the expression of a `setProp`. */
 export const MAX_EXPRESSION = 1024;
 
-/** The built-in steps, described in the UI. The choices of `endpoint` and `process` are filled from the flow and its context. */
+/** The built-in steps, described in the UI. The choices of `endpoint`, `process` and `language` are filled from the flow and its context. */
 export const BUILT_IN: Readonly<Record<string, StepType>> = {
   to: {
     fields: [
@@ -318,9 +319,10 @@ function judge(texts: Texts, field: StepField, value: unknown, at: Path): FlowPr
   if ('patternText' in field && field.patternText !== undefined && field.pattern !== undefined && typeof value === 'string' && value !== '' && !new RegExp(`^(?:${field.pattern})$`).test(value)) {
     return [{ path: at, message: say(texts, field.patternText) }];
   }
-  // what a reference names is judged against the flow and its context, which knows when the working folder was read in part
-  if ('reference' in field && field.reference !== undefined) return typeof value === 'string' ? [] : [{ path: at, message: t('endpoints.check.text') }];
-  const problem = fieldProblem(texts, field as SettingsField, value);
+  // what a reference names is judged against the flow and its context, which knows when the working folder was read in part;
+  // a language as a text here, and against the node's languages once they are known
+  if ('reference' in field && field.reference !== undefined && field.reference !== 'language') return typeof value === 'string' ? [] : [{ path: at, message: t('endpoints.check.text') }];
+  const problem = fieldProblem(texts, ('reference' in field && field.reference === 'language' ? { ...field, type: 'text' } : field) as SettingsField, value);
   return problem === null ? [] : [{ path: at, message: problem }];
 }
 

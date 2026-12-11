@@ -23,10 +23,10 @@ describe('httpFlowsApi', () => {
     const api = httpFlowsApi(send);
     const controller = new AbortController();
     const signal = controller.signal;
-    const requests = [api.list(signal), api.read('demo/flows/order.yaml', signal), api.steps(signal), api.ingress(signal), api.systems(signal)];
+    const requests = [api.list(signal), api.read('demo/flows/order.yaml', signal), api.steps(signal), api.ingress(signal), api.systems(signal), api.languages(signal)];
     controller.abort();
     await Promise.all(requests);
-    expect(send).toHaveBeenCalledTimes(5);
+    expect(send).toHaveBeenCalledTimes(6);
     for (const [, init] of send.mock.calls) {
       expect(init?.signal).toBe(signal);
     }
@@ -132,5 +132,18 @@ describe('httpFlowsApi', () => {
     expect(await httpFlowsApi(send).systems()).toEqual(systems);
     expect(send).toHaveBeenCalledWith('/admin/systems', expect.anything());
     expect(await httpFlowsApi(async () => answer(403, { error: 'not allowed' })).systems()).toEqual({ missing: 'not allowed' });
+  });
+
+  it('gives the expression languages the modules and plugins of the node bring, each once and sorted, or why they could not be read', async () => {
+    const brings = (languages: string[]) => ({ schemes: [], steps: [], languages, services: [], command: false });
+    const items = [
+      { kind: 'module', name: 'xslt', version: null, api: '1.0', sha256: null, from: null, brings: brings(['xpath']) },
+      { kind: 'module', name: 'http', version: null, api: '1.0', sha256: null, from: null, brings: brings([]) },
+      { kind: 'plugin', name: 'acme', version: '1.2.0', api: '1.0', sha256: 'ab', from: 'acme.jar', brings: brings(['xquery', 'jsonpath']) },
+    ];
+    const send = vi.fn(async () => answer(200, { items }));
+    expect(await httpFlowsApi(send).languages()).toEqual(['jsonpath', 'xpath', 'xquery']);
+    expect(send).toHaveBeenCalledWith('/admin/modules', expect.anything());
+    expect(await httpFlowsApi(async () => answer(403, { error: 'not allowed' })).languages()).toEqual({ missing: 'not allowed' });
   });
 });

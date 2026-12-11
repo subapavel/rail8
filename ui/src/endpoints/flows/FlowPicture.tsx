@@ -19,7 +19,7 @@ import { readFlow } from './flowYaml';
 import { addProcess, addStep, callable, insertPlace, callOf, callsOf, copyStep, deleteProcess, deleteStep, listName, moveStep, moveToList, namedCall, renameProcess, repairIds, stepListsOf } from './ops';
 import type { SimulationRange } from './simulationRange';
 import { BUILT_IN, NAMED_TO } from './steps';
-import type { FlowIngress, FlowNode, FlowProblem, Path, ServedSteps, ServedSystems } from './types';
+import type { FlowIngress, FlowNode, FlowProblem, Path, ServedLanguages, ServedSteps, ServedSystems } from './types';
 import { onLine, pointer, problemPlace, view } from './view';
 import { stepKind } from '../../stepLabels';
 import { adapterTextsOf } from './adapterForm';
@@ -87,6 +87,7 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
   const [steps, setSteps] = useState<ServedSteps>();
   const [ingress, setIngress] = useState<FlowIngress>();
   const [systems, setSystems] = useState<ServedSystems>();
+  const [languages, setLanguages] = useState<ServedLanguages>();
   const [adapterTexts, setAdapterTexts] = useState<ComponentTexts>();
   const [asked, setAsked] = useState(0);
   // the read that ended last: while a later one is under way, Edit waits, so a working copy always starts from the text it saves over
@@ -152,6 +153,7 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
       () => !signal.aborted && setIngress(undefined),
     );
     api.systems(signal).then((served) => !signal.aborted && setSystems(served));
+    api.languages(signal).then((served) => !signal.aborted && setLanguages(served));
     return () => controller.abort();
   }, [api, path, asked]);
 
@@ -169,9 +171,9 @@ export function FlowPicture({ api, path, step: first, chooser, endpointForm, ope
   const drawn = useMemo(() => {
     if (result.kind !== 'read') return null;
     const read = readFlow(text);
-    const context = { ...result.stored.file.context, steps, ingress, systems, ...(adapterTexts === undefined ? {} : { adapterTexts }) };
+    const context = { ...result.stored.file.context, steps, ingress, systems, languages, ...(adapterTexts === undefined ? {} : { adapterTexts }) };
     return { view: view(text, context, texts), value: read.kind === 'flow' ? read.value : {} };
-  }, [result, text, steps, ingress, systems, adapterTexts, texts]);
+  }, [result, text, steps, ingress, systems, languages, adapterTexts, texts]);
   const searchable = useMemo(() => {
     if (!drawn?.view.readable) return [];
     return canvasGraph(drawn.view, false, false).nodes.flatMap((item) =>

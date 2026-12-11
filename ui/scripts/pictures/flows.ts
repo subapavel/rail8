@@ -376,6 +376,8 @@ export function pictureFlows(packages: PackagesApi, unfinished = false, orders: 
     }),
     // the systems of the pictures' environment, whose connections the flow of schemaVersion 2 names
     systems: async () => (await pictureSystems().list()).systems,
+    // the expression languages of the node: the xslt module's xpath, and a plugin's jsonpath
+    languages: async () => ['jsonpath', 'xpath'],
   };
 }
 

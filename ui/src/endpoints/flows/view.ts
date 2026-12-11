@@ -14,7 +14,7 @@ import { inboundAddress } from '../inbound';
 import { say, type Texts } from '../../language';
 import { MAX_TITLE, titleRule } from '../../titles';
 import { connectionName, systemTitle } from '../../systemNames';
-import type { AdapterLine, FlowContext, FlowEdge, FlowNode, FlowProblem, FlowView, Path, ServedSystems, StepField, StepForm } from './types';
+import type { AdapterLine, FlowContext, FlowEdge, FlowNode, FlowProblem, FlowView, Path, ServedSystems, StepField, StepForm, ValueField } from './types';
 import type { SettingsTab } from '../settings';
 
 /** The most nodes drawn, paths listed in `runsAs`, processes inside each other, and the deepest path. */
@@ -417,6 +417,15 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
 
   const served = Array.isArray(context.steps) ? new Map(context.steps.map((s) => [s.type, s.configSchema])) : null;
   const outEndpoints = context.endpoints.filter((e) => e.direction === 'out').map((e) => e.id);
+  const languages = context.languages;
+  // a step's expression language, chosen from those the node has, the default marked; while they are asked for it is read,
+  // and with none to choose it says why
+  const pickLanguage = (field: ValueField): StepField => {
+    if (languages === undefined) return { ...field, pick: { loading: true } };
+    if (!Array.isArray(languages)) return { ...field, pick: { none: t('flows.pick.language.unread', { reason: languages.missing }) } };
+    const marked = typeof field.default === 'string' && languages.includes(field.default) ? { [field.default]: t('flows.pick.language.default') } : {};
+    return { ...field, choices: languages, choiceNotes: marked, pick: languages.length === 0 ? { none: t('flows.pick.language.none') } : {} };
+  };
 
   const systems = context.systems;
   const connections = connectionsOf(texts, systems);
@@ -617,7 +626,10 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     problems.push(...checkStepTab(texts, values, entry.path));
     const builtIn = types[entry.type];
     if (builtIn !== undefined) {
-      const fields = builtIn.fields.map((f) => withChoices(f, outEndpoints, processNames));
+      const fields = builtIn.fields.map((f) => withChoices(f, outEndpoints, processNames, pickLanguage));
+      if (typeof values.language === 'string' && Array.isArray(languages) && !languages.includes(values.language)) {
+        problems.push({ path: [...entry.path, 'language'], message: t('flows.view.unknownLanguage', { language: values.language }), warning: true });
+      }
       const settings = settingsOf(fields, builtIn.rules);
       // a process call's keys are judged by the rules of calls above; a route's ways by the rules of ways, and its own keys
       // besides its ways here
@@ -1067,12 +1079,16 @@ function fromDetail(from: Record<string, unknown>, title: (scheme: string) => st
   return {};
 }
 
-/** `field` with the choices of the references it makes: the out endpoints of the package, or the processes of the flow. */
-function withChoices(field: StepField, endpoints: string[], processes: string[]): StepField {
-  if (field.type === 'map') return { ...field, value: withChoices(field.value, endpoints, processes) };
-  if (field.type === 'list') return { ...field, item: field.item.map((f) => withChoices(f, endpoints, processes)) };
-  if ('reference' in field && field.reference === 'endpoint') return { ...field, choices: endpoints };
-  if ('reference' in field && field.reference === 'process') return { ...field, choices: processes };
+/**
+ * `field` with the choices of the references it makes: the out endpoints of the package, the processes of the flow, or
+ * the expression languages of the node, as `language` picks them.
+ */
+function withChoices(field: StepField, endpoints: string[], processes: string[], language: (field: ValueField) => StepField): StepField {
+  if (field.type === 'map') return { ...field, value: withChoices(field.value, endpoints, processes, language) };
+  if (field.type === 'list') return { ...field, item: field.item.map((f) => withChoices(f, endpoints, processes, language)) };
+  if (field.reference === 'endpoint') return { ...field, choices: endpoints };
+  if (field.reference === 'process') return { ...field, choices: processes };
+  if (field.reference === 'language') return language(field);
   return field;
 }
 

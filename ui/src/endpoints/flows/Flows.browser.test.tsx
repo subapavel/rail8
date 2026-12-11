@@ -117,6 +117,7 @@ function fakeFlows(texts: Record<string, string> = { 'demo/flows/invoice.yaml': 
     steps: vi.fn(async () => [{ type: 'xsd', configSchema: { type: 'object', required: ['schema'], properties: { schema: { type: 'string', description: 'The XSD file.' } } } }]),
     ingress: vi.fn(async () => undefined),
     systems: vi.fn(async () => []),
+    languages: vi.fn(async () => ['xpath']),
     ...overrides,
   };
 }

@@ -2,6 +2,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { textsIn } from '../../language';
+import { opened } from '../../motion-test';
 import { chooseOption, expectOptions } from '../../select-test';
 import { Rail8Theme } from '../../theme';
 import { DIRECT_FORMS, HTTP_FORMS, HTTP_RETRY_ON, NAMES, SFTP_FORMS } from '../fake/forms';
@@ -353,6 +354,77 @@ describe('a field that names an endpoint or a process', () => {
   test("of the flow's own settings is a select too", async () => {
     panel({ endpoints }, v1('  - { type: to, id: a00009, endpoint: erp-out }\n'));
     await expect.element(page.getByRole('combobox', { name: 'Inbound endpoint', exact: true })).toBeVisible();
+  });
+});
+
+describe("a step's expression language", () => {
+  const filter = (language = '') => v1(`  - { type: filter, id: a00020, name: big, when: /a${language} }\n`);
+  const field = () => combobox('Expression language');
+
+  test('offers the languages the node has, marks the default, and sets the one chosen', async () => {
+    const change = stepPanel(filter(), 'big', { languages: ['jq', 'xpath', 'xquery'] });
+    await expect.element(field()).toBeEnabled();
+    await expect.element(page.getByText('Not set (default: xpath)', { exact: true })).toBeVisible();
+    await field().click();
+    const options = page.getByRole('listbox').getByRole('option');
+    await opened(options.first());
+    expect(options.elements().map((o) => o.getAttribute('aria-label'))).toEqual(['jq', 'xpath', 'xquery']);
+    // the list as it shows: the default with its note under its name
+    expect([...document.querySelectorAll('.ant-select-dropdown .ant-select-item-option')].map((o) => o.textContent)).toEqual(['jq', 'xpathDefault', 'xquery']);
+    await userEvent.keyboard('{Escape}');
+    await chooseOption(field(), 'xquery');
+    expect(change.mock.lastCall![0]).toEqual([{ op: 'add', path: ['steps', 0, 'language'], value: 'xquery' }]);
+  });
+
+  test('takes no language that is typed and not offered', async () => {
+    const change = stepPanel(filter(), 'big', { languages: ['jq', 'xpath'] });
+    await field().click();
+    await opened(page.getByRole('listbox').getByRole('option').first());
+    await userEvent.keyboard('groovy');
+    expect(page.getByRole('listbox').getByRole('option').elements()).toHaveLength(0);
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{Escape}');
+    expect(change).not.toHaveBeenCalled();
+    await expect.element(page.getByText('Not set (default: xpath)', { exact: true })).toBeVisible();
+  });
+
+  test("shows the language the file names that the node does not have, and says so", async () => {
+    stepPanel(filter(', language: groovy'), 'big', { languages: ['jq', 'xpath'] });
+    await expect.element(page.getByText('groovy', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('the node has no expression language groovy', { exact: true })).toBeVisible();
+  });
+
+  test('while the node is asked it is read, and when the node cannot be asked it says why and is disabled', async () => {
+    stepPanel(filter(), 'big');
+    await expect.element(field()).toBeDisabled();
+    expect(host!.querySelector('.ant-select-loading')).not.toBeNull();
+    root!.unmount();
+    host!.remove();
+    stepPanel(filter(), 'big', { languages: { missing: 'not allowed' } });
+    await expect.element(field()).toBeDisabled();
+    await expect.element(page.getByText("The node's expression languages could not be read: not allowed", { exact: true })).toBeVisible();
+    root!.unmount();
+    host!.remove();
+    stepPanel(filter(), 'big', { languages: [] });
+    await expect.element(field()).toBeDisabled();
+    await expect.element(page.getByText('The node has no expression language: add a module with one to the node first.', { exact: true })).toBeVisible();
+  });
+
+  test('is a choice on every step that takes one', async () => {
+    const steps = [
+      '  - { type: extractKey, id: a00021, name: k, key: KEY, xpath: /a }\n',
+      '  - { type: split, id: a00022, name: s, xpath: /a }\n',
+      '  - { type: validate, id: a00023, name: v, required: /a }\n',
+      '  - { type: setProp, id: a00024, name: p, prop: P, value: /a }\n',
+      '  - type: route\n    id: a00025\n    name: r\n    routes:\n      - { name: a, when: /a, steps: [] }\n',
+    ];
+    for (const [i, step] of steps.entries()) {
+      stepPanel(v1(step), ['k', 's', 'v', 'p', 'r'][i]!, { languages: ['xpath'] });
+      await expect.element(field()).toBeEnabled();
+      expect(page.getByRole('textbox', { name: 'Expression language', exact: true }).elements()).toHaveLength(0);
+      root!.unmount();
+      host!.remove();
+    }
   });
 });
 

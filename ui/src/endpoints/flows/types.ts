@@ -29,6 +29,9 @@ export interface ServedSystem {
 /** The systems of the node's environment with their connections, or why they could not be read. */
 export type ServedSystems = ServedSystem[] | { missing: string };
 
+/** The names of the expression languages the node's modules and plugins bring, sorted, or why they could not be read. */
+export type ServedLanguages = string[] | { missing: string };
+
 /**
  * What a flow refers to, from the development server (`endpoints`, `flows`, `partial`) and the node (`steps`, `ingress`,
  * `systems`). The endpoints are those of the flow's package; `address` is an endpoint's own, `overlaid` says an environment
@@ -36,13 +39,15 @@ export type ServedSystems = ServedSystem[] | { missing: string };
  * the one their inbound `direct` endpoint serves. `partial` says the working folder was not read whole, so that what is
  * not found may still exist. `ingress`, when the node could be asked, is where the node takes requests; `systems`, once
  * asked for, the systems whose connections a flow of schemaVersion 2 names; `adapterTexts`, once asked for, the
- * translations of the adapters' texts into the UI's language.
+ * translations of the adapters' texts into the UI's language; `languages`, once asked for, the expression languages the
+ * node has.
  */
 export type FlowContext = Omit<ServedContext, 'partial'> & {
   partial?: boolean;
   steps: ServedSteps | undefined;
   ingress?: FlowIngress;
   systems?: ServedSystems;
+  languages?: ServedLanguages;
   adapterTexts?: ComponentTexts;
 };
 
@@ -64,7 +69,8 @@ export interface FlowIngress extends NodeIngress {
 
 /**
  * A field of a step's form: an endpoint's kinds of field, and lists and maps, shown as tables. `emptyAllowed` takes empty
- * text as a value; `reference` marks a field that names an endpoint of the package or a process of the flow.
+ * text as a value; `reference` marks a field that names an endpoint of the package, a process of the flow or an
+ * expression language of the node.
  */
 export type StepField =
   | ValueField
@@ -82,7 +88,7 @@ export type ValueField = Omit<SettingsField, 'type'> & {
   type: 'text' | 'secret' | 'integer' | 'boolean' | 'choice' | 'raw';
   emptyAllowed?: boolean;
   patternText?: Label;
-  reference?: 'endpoint' | 'process';
+  reference?: 'endpoint' | 'process' | 'language';
   hidden?: true;
   pick?: { none?: string; loading?: true };
   choiceNotes?: Record<string, string>;

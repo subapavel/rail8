@@ -2,7 +2,7 @@ import { currentLanguage, textsIn } from '../../language';
 import type { FlowFile, FlowItem, FlowsUnder } from '../files/flowFiles';
 import type { NodeComponents } from '../api';
 import { adapterNames } from '../../adapterTitles';
-import type { FlowIngress, ServedSteps, ServedSystem, ServedSystems } from './types';
+import type { FlowIngress, ServedLanguages, ServedSteps, ServedSystem, ServedSystems } from './types';
 import { refusalOf, refusalText } from '../../refusal';
 import { uiFetch } from '../../session';
 
@@ -43,6 +43,8 @@ export interface FlowsApi {
   ingress(signal?: AbortSignal): Promise<FlowIngress | undefined>;
   /** The systems of the node's environment with their connections, from its admin API, or why they could not be read. */
   systems(signal?: AbortSignal): Promise<ServedSystems>;
+  /** The expression languages the node's modules and plugins bring, from its admin API, or why they could not be read. */
+  languages(signal?: AbortSignal): Promise<ServedLanguages>;
 }
 
 /** A refusal: its HTTP status (0 when the server did not answer), the error text it gave and its code, if any. */
@@ -73,8 +75,8 @@ async function refusal(res: Response): Promise<FlowsError> {
 
 /**
  * The working folder's flow files at `/files/flows`, and the node's step types at `/admin/steps`, components at
- * `/admin/components` and systems at `/admin/systems`, of the server that serves the UI, through `send` (the page's
- * `uiFetch` by default).
+ * `/admin/components`, systems at `/admin/systems` and modules at `/admin/modules`, of the server that serves the UI,
+ * through `send` (the page's `uiFetch` by default).
  */
 export function httpFlowsApi(send: typeof fetch = uiFetch): FlowsApi {
   async function call(url: string, init: RequestInit = {}): Promise<Response> {
@@ -137,6 +139,14 @@ export function httpFlowsApi(send: typeof fetch = uiFetch): FlowsApi {
     async systems(signal) {
       try {
         return ((await (await call('/admin/systems', { signal })).json()) as { systems: ServedSystem[] }).systems;
+      } catch (failed) {
+        return { missing: failed instanceof Error ? failed.message : String(failed) };
+      }
+    },
+    async languages(signal) {
+      try {
+        const { items } = (await (await call('/admin/modules', { signal })).json()) as { items: { brings: { languages: string[] } }[] };
+        return [...new Set(items.flatMap((item) => item.brings.languages))].sort();
       } catch (failed) {
         return { missing: failed instanceof Error ? failed.message : String(failed) };
       }
