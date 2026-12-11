@@ -1,32 +1,33 @@
-# When a pull request from this repository closes, merged or not, deletes the branch `pictures-<its branch>` that
-# showed its pictures, if there is one (ci/pictures delete, which refuses every other name). It runs main's copy of this
-# file and of ci/pictures and never checks out the pull request's code; pull requests from forks are skipped.
+# Once a day, and on demand, deletes each branch `pictures-<branch>` whose pull request from this repository with the
+# head <branch> is closed, merged or not (ci/pictures sweep, which deletes through ci/pictures delete, which refuses
+# every other name). A branch with an open pull request, or with none, is left. A schedule and a run started by hand
+# both run main's copy of this file and of ci/pictures; no pull request's code ever runs here.
 name: pictures-cleanup
 
 on:
-  pull_request_target:
-    types: [closed]
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  delete:
-    name: delete the pull request's pictures branch
-    if: github.event.pull_request.head.repo.full_name == github.repository
+  sweep:
+    name: delete the pictures branches of closed pull requests
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: ci/pictures
           sparse-checkout-cone-mode: false
-      - name: ci/pictures delete
+      - name: ci/pictures sweep
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
-        run: ci/pictures delete "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "pictures-$HEAD_BRANCH"
+        run: ci/pictures sweep "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$GITHUB_REPOSITORY"

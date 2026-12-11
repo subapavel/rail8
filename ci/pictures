@@ -7,13 +7,24 @@
 #                                           the folder has no pro/, the branch's last pro/ is carried over.
 #   ci/pictures delete <remote> <branch>    deletes the branch <branch> when it exists; <branch> must be
 #                                           `pictures-<a pull request's branch>`, and any other name is refused
+#   ci/pictures sweep <remote> <owner/repository> [--dry-run]
+#                                           deletes, through `delete`, each branch pictures-<branch> of the remote whose
+#                                           pull requests in the GitHub repository with the head <branch> (of that
+#                                           repository, not a fork) are all closed; one with an open pull request, or
+#                                           with none, is left. Asks GitHub with `gh api`; one lookup or delete that
+#                                           fails leaves its branch, the others are still swept. --dry-run prints what
+#                                           it would delete and deletes nothing.
 #
 # Exits 0 when done, 1 when refused or failed, 2 on a usage error.
 set -euo pipefail
 
 frame=docs/ui/frame
 
-usage() { echo "usage: ci/pictures publish <remote> <folder> | ci/pictures delete <remote> <branch>" >&2; exit 2; }
+usage() {
+  echo "usage: ci/pictures publish <remote> <folder> | ci/pictures delete <remote> <branch>" \
+    "| ci/pictures sweep <remote> <owner/repository> [--dry-run]" >&2
+  exit 2
+}
 
 publish() {
   local remote=$1 taken=$2
@@ -61,9 +72,55 @@ delete() {
   fi
 }
 
-[ $# = 3 ] || usage
-case $1 in
-  publish) publish "$2" "$3" ;;
-  delete) delete "$2" "$3" ;;
+# The pull requests of <owner/repository> whose head is <branch> of that repository: "open #n..." when one is open,
+# "closed #n..." when there are some and all are closed, "none" when there is none. Fails when GitHub cannot be asked
+# or its answer fills a page, which only a head filter GitHub did not apply gives.
+pull_requests() {
+  local repository=$1 branch=$2 listed
+  listed=$(gh api -X GET "repos/$repository/pulls" -f state=all -f "head=${repository%%/*}:$branch" -f per_page=100) || return 1
+  jq -er --arg repository "$repository" --arg branch "$branch" '
+    if length >= 100 then error("a full page")
+    else [.[] | select(.head.ref == $branch and .head.repo.full_name == $repository)]
+      | (map("#\(.number)") | join(" ")) as $numbers
+      | if any(.state == "open") then "open \($numbers)" elif length > 0 then "closed \($numbers)" else "none" end
+    end' <<< "$listed"
+}
+
+sweep() {
+  local remote=$1 repository=$2 dry_run=$3 listing line branch found failed=0
+  listing=$(git ls-remote --heads "$remote")
+  while IFS= read -r line; do
+    branch=${line#*$'\t'refs/heads/}
+    [[ $branch == pictures-?* ]] || continue
+    if ! found=$(pull_requests "$repository" "${branch#pictures-}"); then
+      echo "ci/pictures: could not read the pull requests of $branch, left" >&2
+      failed=1
+      continue
+    fi
+    case $found in
+      closed*)
+        if [ "$dry_run" ]; then
+          echo "would delete $branch: pull request $found"
+        elif "$0" delete "$remote" "$branch"; then
+          echo "deleted $branch: pull request $found"
+        else
+          failed=1
+        fi ;;
+      none) echo "left $branch: no pull request" ;;
+      *) echo "left $branch: pull request $found" ;;
+    esac
+  done <<< "$listing"
+  return $failed
+}
+
+case ${1:-} in
+  publish) [ $# = 3 ] || usage; publish "$2" "$3" ;;
+  delete) [ $# = 3 ] || usage; delete "$2" "$3" ;;
+  sweep)
+    case $# in
+      3) sweep "$2" "$3" "" ;;
+      4) [ "$4" = --dry-run ] || usage; sweep "$2" "$3" yes ;;
+      *) usage ;;
+    esac ;;
   *) usage ;;
 esac
