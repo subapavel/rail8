@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * be), the live set before the body plus one copy of the body do not fit into it (FIX-65), the sync reply is 200 with the whole
  * body, the flow's {@code copy} step recorded the whole body (its size and its content
  * hash in the database are the sent body's), and the partner's sha256 is the sent one. Correctness only: no timing
- * thresholds (D-036).
+ * thresholds.
  */
 @Timeout(value = 600, unit = TimeUnit.SECONDS)
 class StreamHeapIT {
@@ -127,7 +127,7 @@ class StreamHeapIT {
         assertDoesNotThrow(() -> Instant.parse(json.getString("date")), "date is an ISO-8601 instant: " + json.getString("date"));
         JsonObject machine = json.getJsonObject("machine");
         assertNotNull(machine, "the record carries the machine: " + json.encode());
-        assertEquals(BenchMain.machine().getString("label"), machine.getString("label"), "the machine label picks the baseline (D-037)");
+        assertEquals(BenchMain.machine().getString("label"), machine.getString("label"), "the machine label picks the baseline");
     }
 
     // --- fixtures

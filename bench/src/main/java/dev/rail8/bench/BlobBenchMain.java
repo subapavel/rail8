@@ -29,7 +29,7 @@ import java.util.Map;
 
 /**
  * P1-01 numbers: a body of {@code --mb} megabytes streamed through the tiered BlobStore — memory tier
- * and the journal's encrypted spill (CORE-4c2, D-105: the tier the spool was; still reported as {@code spool}, so the
+ * and the journal's encrypted spill (the tier the spool was; still reported as {@code spool}, so the
  * numbers compare with the earlier rows) — written and read back {@code --rounds} times; MB/s per direction, hash checked
  * every round. Each tier writes through a journal of its own, without Postgres, under {@code --spool-dir} (default a temp
  * dir on the VM's disk): the memory tier's takes a record as large as the body, the spill's the smallest RECORD_MAX and a

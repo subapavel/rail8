@@ -19,7 +19,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 /**
- * The open record's {@code db} object (CORE-15b, F-27 I1): the database read at each backlog sample from a source of
+ * The open record's {@code db} object: the database read at each backlog sample from a source of
  * cumulative readings ({@link PgSource} in a run). A reading is a JSON object — {@code xactCommit} (pg_stat_database of the run's
  * database), {@code walSync}, {@code walSyncTimeMs}, {@code walFpi}, {@code walBytes} (pg_stat_wal), {@code workDeadTup},
  * {@code workLiveTup}, {@code workHotUpd}, {@code workUpd}, {@code workLastAutovacuum}, {@code workLastAutoanalyze}

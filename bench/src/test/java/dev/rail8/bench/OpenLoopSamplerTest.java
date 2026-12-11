@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15b: the open loop's per-second series are taken with its backlog sampler — at the window's start, each second after it
+ * The open loop's per-second series are taken with its backlog sampler — at the window's start, each second after it
  * and at its end — through {@link OpenLoop.Sampler}s handed to the loop by name; each sampler's {@code series()} goes into the
  * record under its name, so a series has one entry per backlog sample. Fake clock and timer ({@link OpenLoopTest}'s world: the
  * clock moves in 0.5 ms steps, which land exactly on each whole-millisecond sample instant), never a sleep.

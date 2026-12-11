@@ -19,14 +19,14 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15 self-test: {@code --scenario echo} runs the open loop straight at the raw echo — no node, no Postgres (the run is
+ * The self-test: {@code --scenario echo} runs the open loop straight at the raw echo — no node, no Postgres (the run is
  * pointed at a port nothing listens on) — in real time, short. Its pass is a count within 1 %, not a timing sleep.
  */
 @Timeout(value = 120, unit = TimeUnit.SECONDS)
 @Tag("serial")   // holds a real-time rate: runs alone, never beside the module's other test JVMs
 class NodeBenchOpenEchoIT {
 
-    /** Every field of the record's {@code open} object (CORE-15 packet, Scope 2). */
+    /** Every field of the record's {@code open} object. */
     static final List<String> OPEN_FIELDS = List.of("offeredRate", "scheduled", "sent", "achievedRate", "accepted", "refused",
             "refused503", "timeouts", "errors", "clientSaturated", "p50Ms", "p99Ms", "p999Ms", "maxMs", "receipts", "backlog",
             "backlogGrowth", "backlogGrowthPercent", "cpuMs", "cpuNotes", "valid", "invalidReasons");

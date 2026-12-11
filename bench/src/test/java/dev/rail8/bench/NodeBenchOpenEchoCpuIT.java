@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15, the implementer's cases: {@code --pg-cpu-source} reaches the record of a real (short) echo self-test — a pid it can
+ * {@code --pg-cpu-source} reaches the record of a real (short) echo self-test — a pid it can
  * read is measured over the window without a note, a cgroup it cannot read is null with the reason naming it.
  */
 @Timeout(value = 120, unit = TimeUnit.SECONDS)

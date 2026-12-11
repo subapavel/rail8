@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The per-sample series of the open record (CORE-15b): one entry per backlog sample, null where the sample could not be read.
+ * The per-sample series of the open record: one entry per backlog sample, null where the sample could not be read.
  * A delta series' first entry is 0, the window's start being the baseline, and each later one the value minus the one before.
  *
  * @since 0.1

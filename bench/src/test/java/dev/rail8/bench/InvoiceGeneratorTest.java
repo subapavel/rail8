@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** CORE-2's payloads: reproducible, varied, the target size, well-formed, and the same content in both formats. */
+/** The invoice payloads: reproducible, varied, the target size, well-formed, and the same content in both formats. */
 class InvoiceGeneratorTest {
 
     private static final long SEED = 42;

@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15b: {@code bench/run.sh}'s open scenario and the database series. {@code BENCH_IO_DEVICE} is passed as
+ * {@code bench/run.sh}'s open scenario and the database series. {@code BENCH_IO_DEVICE} is passed as
  * {@code --io-device}; {@code BENCH_PG_STATEMENTS} creates the pg_stat_statements extension in {@code BENCH_DB} before the run
  * (a refusal leaves the run going: its record then says the statements are unknown); the summary prints the window's totals —
  * commits/s and WAL syncs/s (the {@code db} series summed over the window) and the top statement by time — and "n/a" for an

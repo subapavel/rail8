@@ -7,8 +7,8 @@ import io.vertx.sqlclient.Tuple;
 import java.util.List;
 
 /**
- * The prototype's fixed-shape unnest insert into {@code messages} by (id, step, attempt), the attempt V19's default 1 (FIX-175),
- * each row carrying its body hash and the hash's algorithm ({@code payloads} is gone since V11, D-097); one batch = one statement in one transaction through
+ * The prototype's fixed-shape unnest insert into {@code messages} by (id, step, attempt), the attempt V19's default 1,
+ * each row carrying its body hash and the hash's algorithm ({@code payloads} is gone since V11); one batch = one statement in one transaction through
  * {@link PgBatchSink}.
  *
  * @since 0.1

@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The bench's batch shape: the prototype's messages insert by (id, step). P2-07c (D-097): {@code payloads} is gone, so a batch
+ * The bench's batch shape: the prototype's messages insert by (id, step). {@code payloads} is gone, so a batch
  * is that one statement, each row carrying its hash and the hash's algorithm.
  */
 class V1MessageStatementsTest {

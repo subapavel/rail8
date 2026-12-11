@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A window's settle (FIX-67, F-13) against a fake {@link NodeBenchMain.Probe}: the landed query, the node's /health
+ * A window's settle against a fake {@link NodeBenchMain.Probe}: the landed query, the node's /health
  * {@code snapshotWriteFailures}, the clock and the pause between polls are the probe's, so no case sleeps or needs a node. The
  * fake pause advances the fake clock; the counter and the landed answer are functions of how many pauses have passed, so
  * the cases hold however often a poll reads them.

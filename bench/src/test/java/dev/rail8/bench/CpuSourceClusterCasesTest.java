@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15b, the implementer's cases on the cluster's CPU (decision 3): the postmaster's cutime + cstime — its exited backends —
+ * Cases on the cluster's CPU: the postmaster's cutime + cstime — its exited backends —
  * count, and so do a child's (what it ran and reaped, an archive_command), each process' four fields; a postmaster whose stat
  * cannot be parsed is unreadable naming it; the per-sample series starts at 0 and leaves an unread sample's entries null.
  */

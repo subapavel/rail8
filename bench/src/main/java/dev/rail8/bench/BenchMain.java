@@ -131,7 +131,7 @@ public final class BenchMain {
                 .put("arch", System.getProperty("os.arch"))
                 .put("cpus", Runtime.getRuntime().availableProcessors())
                 .put("java", System.getProperty("java.version"))
-                // the label picks the baseline a run is judged against (D-037): never a borrowed one, so the default is this host's name
+                // the label picks the baseline a run is judged against: never a borrowed one, so the default is this host's name
                 .put("label", System.getenv().getOrDefault("BENCH_MACHINE", "host:" + hostname()));
     }
 }

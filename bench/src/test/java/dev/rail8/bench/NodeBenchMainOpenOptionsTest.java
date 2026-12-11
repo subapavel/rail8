@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15: the open loop's options. {@code --rate} (1..100 000 msg/s) switches an ack or sync run to the open loop (and
+ * The open loop's options. {@code --rate} (1..100 000 msg/s) switches an ack or sync run to the open loop (and
  * {@code --scenario echo} is the harness' self-test); {@code --ramp} (PT0S..PT10M, default PT1M), {@code --window} (PT1S..PT1H,
  * default PT10M), {@code --max-outstanding} (a positive number, default rate × 2 s) and {@code --pg-cpu-source} (unset by
  * default) shape it. Without {@code --rate} the run is the closed loop as before: {@code open()} is null.

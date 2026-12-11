@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15b (F-27): the open settle's probe no longer counts {@code distinct id} over every message each 5 ms. Its landed check
+ * The open settle's probe does not count {@code distinct id} over every message each 5 ms. Its landed check
  * ({@link NodeBenchMain#landed(java.util.function.BooleanSupplier, java.util.function.LongSupplier)}) asks first whether
  * {@code work} is empty (cheap) and counts the recorded messages only then, once per check; one check per pause, and the pause
  * is one second ({@link NodeBenchMain#SETTLE_PAUSE}). The world is {@link NodeBenchMainOpenSettleTest}'s: every read is a

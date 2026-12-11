@@ -102,14 +102,14 @@ class LedgerIT {
         assertTrue(unfinished > 0, "ACKed messages had no final-step row when node 1 died: " + json.encode());
         Instant killedAt = Instant.parse(json.getString("killedAt"));
         List<String> ackedIds = strings(json.getJsonArray("ackedIds"));
-        // CORE-4c2 (D-105): "saved before the kill" is the ingress row (step 0, committed in the save's one transaction), no
-        // longer a bodies row — bodies take no inserts; the ingress body is in node 1's journal
+        // "saved before the kill" is the ingress row (step 0, committed in the save's one transaction), not
+        // a bodies row — bodies take no inserts; the ingress body is in node 1's journal
         long finishedByNode2 = count(c.db, "select count(distinct f.id) from messages f join messages s on s.id = f.id and s.step = 0"
                 + " where " + finalRow("f") + " and s.created_at < ?::timestamptz and f.created_at > ?::timestamptz and f.id = any(?)",
                 killedAt.toString(), killedAt.toString(), ackedIds);
         assertTrue(finishedByNode2 >= 1, "an id saved and ACKed before the kill got its final-step row after it, from node 2: " + json.encode());
         // a run commits its final-step row first and deletes its work row afterwards: killed between the two, the takeover runs it
-        // again from the ingress, its rows kept beside the first attempt's (D-135, D-140) — finished after the kill though not
+        // again from the ingress, its rows kept beside the first attempt's — finished after the kill though not
         // unfinished at it. Inequalities: a commit of the dead node that Postgres completes after the snapshot may put one id on
         // both sides.
         long rerun = count(c.db, "select count(distinct b.id) from messages b join messages a on a.id = b.id where " + finalRow("b")
@@ -210,7 +210,7 @@ class LedgerIT {
         assertDoesNotThrow(() -> Instant.parse(json.getString("killedAt")), "killedAt is an ISO-8601 instant: " + json.getString("killedAt"));
         JsonObject machine = json.getJsonObject("machine");
         assertNotNull(machine, "the record carries the machine: " + json.encode());
-        assertEquals(BenchMain.machine().getString("label"), machine.getString("label"), "the machine label picks the baseline (D-037)");
+        assertEquals(BenchMain.machine().getString("label"), machine.getString("label"), "the machine label picks the baseline");
         assertTrue(machine.getInteger("cpus") > 0);
     }
 

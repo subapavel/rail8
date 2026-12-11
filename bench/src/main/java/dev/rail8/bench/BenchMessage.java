@@ -8,7 +8,7 @@ import java.util.Objects;
 
 /**
  * One message row as the prototype wrote it: id + step, flow, the payload bytes and their content hash (dedup visible as
- * equal hash and algorithm across {@code messages} rows since V11, D-097).
+ * equal hash and algorithm across {@code messages} rows since V11).
  *
  * @since 0.1
  */

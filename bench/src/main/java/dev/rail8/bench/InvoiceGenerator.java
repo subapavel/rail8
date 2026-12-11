@@ -5,7 +5,7 @@ import java.util.Arrays;
 import java.util.SplittableRandom;
 
 /**
- * CORE-2 payloads: invoices in the demo's XML shape ({@code examples/demo/fixtures/sample-invoice.xml}: {@code Invoice},
+ * Payloads: invoices in the demo's XML shape ({@code examples/demo/fixtures/sample-invoice.xml}: {@code Invoice},
  * {@code Id}, {@code Currency}, {@code Lines/Line} with {@code Sku}, {@code Qty}, {@code Price}), extended by issue and due
  * date, partner, line text, unit, amount and total; or the same content as compact JSON. Seeded and reproducible: document
  * {@code index} of a generator is the same bytes on every call and every run, and differs from every other index (own

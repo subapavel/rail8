@@ -57,7 +57,7 @@ import java.util.function.BooleanSupplier;
  * node 2, so the ledger reads N/N over all N messages. The in-flight work at the kill is made certain, not left to timing:
  * the partner answers the first {@code --kill-after / 2} calls and holds every later one until node 1 is dead, so at least
  * {@code --kill-after − --kill-after / 2} ACKed messages are queued or leased, unfinished. Node 2 then starts in this JVM: node 1
- * restarted under its id and on its journal (CORE-4c2, D-105: the unfinished items' bodies are records in that journal, and a
+ * restarted under its id and on its journal (the unfinished items' bodies are records in that journal, and a
  * node claims only the items whose body it holds), on an empty data directory otherwise, and restores the package from the
  * deployment record, no deploy: the record's commit, read from the run's package repository, which both nodes read. The rest
  * is sent to node 2, which also re-runs what
@@ -184,7 +184,7 @@ public final class LedgerMain {
         Map<String, String> env = new HashMap<>(Map.of("RAIL8_ENV", "dev", "RAIL8_NODE_ID", nodeId, "RAIL8_INSTALLATION", "bench", "RAIL8_ADMIN_PORT", String.valueOf(adminPort),
                 "RAIL8_DATA_DIR", data.toString(), "RAIL8_PG_HOST", o.host(), "RAIL8_PG_PORT", String.valueOf(o.port()),
                 "RAIL8_PG_DATABASE", o.db(), "RAIL8_PG_USER", o.user(), "RAIL8_PG_PASSWORD", o.password()));
-        env.put("RAIL8_JOURNAL_KEY", NodeBenchMain.JOURNAL_KEY);   // one key for both nodes: they share journal_keys (D-106)
+        env.put("RAIL8_JOURNAL_KEY", NodeBenchMain.JOURNAL_KEY);   // one key for both nodes: they share journal_keys
         env.put("RAIL8_SECRETS_KEY", NodeBenchMain.SECRETS_KEY);   // one secret store's key for both nodes, as every node of a pool
         env.put("RAIL8_PEER_PORT", "0");   // the peer link on any free port: two nodes, or two runs, on one host
         env.put("RAIL8_HTTP_PORT", "0");   // the node's HTTP port on any free port too, until the run picks the one both nodes take

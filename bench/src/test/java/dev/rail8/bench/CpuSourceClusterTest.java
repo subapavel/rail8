@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15b: Postgres' CPU is the whole cluster's — a pid source ({@code --pg-cpu-source <postmaster pid>}) sums utime + stime of
+ * Postgres' CPU is the whole cluster's — a pid source ({@code --pg-cpu-source <postmaster pid>}) sums utime + stime of
  * the postmaster and of every process whose parent it is (its backends, checkpointer, walwriter, ...), read from
  * {@code <proc>/<pid>/stat}; {@link CpuSource#of(String, Path)} takes the proc root, here a fake one in a temp dir. Its
  * per-sample series ({@link CpuSource#sampler}) is a delta in ms per backlog sample, null with a note when unreadable.

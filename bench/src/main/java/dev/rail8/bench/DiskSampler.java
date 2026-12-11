@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.function.LongSupplier;
 
 /**
- * The open record's {@code io} object (CORE-15b, {@code --io-device}): the block device holding Postgres' data directory, as
+ * The open record's {@code io} object ({@code --io-device}): the block device holding Postgres' data directory, as
  * {@code /proc/diskstats} names it, read at each backlog sample — reads completed (field 4), writes completed (8), ms writing
  * (11) and ms doing I/O (13), each as the delta since the sample before (the first entry 0, the window's start) — and
  * {@code utilPercent}, the ms doing I/O over the sample's own interval on {@code nanoTime}. The line is the one whose name is

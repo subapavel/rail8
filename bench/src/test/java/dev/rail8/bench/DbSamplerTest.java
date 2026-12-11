@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15b (F-27 I1): the open record's {@code db} object ({@link DbSampler}) over a fake source, never a database. Each
+ * The open record's {@code db} object ({@link DbSampler}) over a fake source, never a database. Each
  * {@code sample()} reads the source once: a cumulative reading as a JSON object — pg_stat_database {@code xactCommit},
  * pg_stat_wal {@code walSync} / {@code walSyncTimeMs} / {@code walFpi} / {@code walBytes}, pg_stat_user_tables of {@code work}
  * ({@code workDeadTup}, {@code workLiveTup}, {@code workHotUpd}, {@code workUpd}, {@code workLastAutovacuum},

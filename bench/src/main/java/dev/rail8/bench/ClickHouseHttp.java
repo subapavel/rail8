@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * ClickHouse over its HTTP interface with the JDK client (CORE-2: no new dependency). The statement is the request body, or
+ * ClickHouse over its HTTP interface with the JDK client (no new dependency). The statement is the request body, or
  * the {@code query} parameter when the body carries insert data; {@code param_<name>} binds {@code {name:Type}} placeholders.
  * A status other than 200 is a {@link Failed} with ClickHouse's message.
  *

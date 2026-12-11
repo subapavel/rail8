@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15b, the implementer's cases on {@link DiskSampler}: every series starts at 0 (decision 1), a device that shows up only
+ * Cases on {@link DiskSampler}: every series starts at 0, a device that shows up only
  * after the window's start is null until there is a sample before to subtract, a garbled line is unreadable naming the file,
  * and no {@code --io-device} reads nothing and says so.
  */

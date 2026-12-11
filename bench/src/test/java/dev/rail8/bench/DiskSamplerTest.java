@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * CORE-15b: {@code --io-device <name>} ({@link DiskSampler}) reads the device's line of a {@code /proc/diskstats} file at each
+ * {@code --io-device <name>} ({@link DiskSampler}) reads the device's line of a {@code /proc/diskstats} file at each
  * backlog sample — reads completed (field 4), writes completed (8), ms writing (11), ms doing I/O (13) — into the record's
  * {@code io} object as per-sample deltas, and {@code utilPercent}, the ms doing I/O over the sample's own interval on the
  * sampler's clock. A fake diskstats in a temp dir, rewritten between samples; a fake nanosecond clock. A device the file does not
