@@ -17,6 +17,14 @@ the build compiles the server to `ui/server-build`. It runs under Node's permiss
 `ui/server-build`, `ui/dist` and the files its variables name, and nothing else; it writes no file and starts no
 process.
 
+`bin/rail8-ui` finds `node` on the caller's `PATH` and starts it with an environment that holds only the variables of
+the table below that are set, `RAIL8_TOKEN`, `RAIL8_ADMIN_TOKEN` and `RAIL8_WORKSPACE` (which stop the start), and
+`NODE_ENV`. Nothing else of the caller's environment reaches Node: not `PATH`, `HOME`, `NODE_OPTIONS` or any other
+variable. It resolves each file that `RAIL8_UI_TLS_CERT`, `RAIL8_UI_TLS_KEY` and `RAIL8_ADMIN_CA` name to its
+canonical path, without symbolic links, and passes on that path, so a certificate may be named through a link. Node's
+flags are `--permission` and one `--allow-fs-read` for each folder and file above, by its canonical path, and no
+other.
+
 ## Variables
 
 | Variable | Meaning |
@@ -35,7 +43,10 @@ It does not start, and writes one line on stderr that names the variable and nev
 - a variable has a value other than those above;
 - `RAIL8_TOKEN`, `RAIL8_ADMIN_TOKEN` or `RAIL8_WORKSPACE` is set: this server holds no token and no folder;
 - `RAIL8_UI_REDIRECT_PORT` is set without a certificate of its own, is the port of `RAIL8_UI_PORT`, or cannot be bound;
-- Node was started with a flag of its own or a `NODE_` variable other than `NODE_ENV` and `NODE_VERSION`;
+- Node was started with flags other than exactly those `bin/rail8-ui` gives, or with a `NODE_` variable other than
+  `NODE_ENV` and `NODE_VERSION`;
+- `RAIL8_UI_TLS_CERT`, `RAIL8_UI_TLS_KEY` or `RAIL8_ADMIN_CA` does not name a file by its canonical path, which
+  `bin/rail8-ui` gives, or the path holds `*`;
 - `ui/dist` is missing.
 
 ## The three ways to HTTPS

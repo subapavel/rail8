@@ -2,12 +2,39 @@
 # rail8-ui: the UI's server outside development. It runs ui/server-build/serve.js, which `npm run build` in ui/ compiles
 # from ui/server, over the screens the same build writes to ui/dist. It runs under Node's permission model with reads
 # only: of ui/server-build, of ui/dist, and of each file that RAIL8_UI_TLS_CERT, RAIL8_UI_TLS_KEY and RAIL8_ADMIN_CA
-# name.
+# name, by its canonical path, which is also the path the server is given.
+# Node starts with an environment that holds only the variables the server reads, as its list READ names them, and
+# NODE_ENV: nothing else of the caller's environment reaches it. The list is asked of the built server itself.
 # Usage: RAIL8_UI_ORIGIN=https://ui.example bin/rail8-ui
-set -eu
+set -euf
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
-set -- --permission "--allow-fs-read=$root/ui/server-build" "--allow-fs-read=$root/ui/dist"
-for file in "${RAIL8_UI_TLS_CERT:-}" "${RAIL8_UI_TLS_KEY:-}" "${RAIL8_ADMIN_CA:-}"; do
-  if [ -n "$file" ]; then set -- "$@" "--allow-fs-read=$file"; fi
+server=$root/ui/server-build
+node=$(command -v node) || { echo 'rail8-ui does not start: node is not on PATH' >&2; exit 1; }
+names=$(env -i "$node" --permission "--allow-fs-read=$server" --input-type=module --eval '
+  import { pathToFileURL } from "node:url";
+  const { READ } = await import(pathToFileURL(`${process.argv[1]}/serve.js`).href);
+  process.stdout.write(READ.join(" "));' -- "$server") ||
+  { echo 'rail8-ui does not start: the server is not built: run npm run build in ui/' >&2; exit 1; }
+
+for name in RAIL8_UI_TLS_CERT RAIL8_UI_TLS_KEY RAIL8_ADMIN_CA; do
+  eval "file=\${$name:-}"
+  case $file in
+    *[![:space:]]*) if canonical=$(realpath -- "$file" 2>/dev/null); then eval "$name=\$canonical"; fi ;;
+  esac
 done
-exec node "$@" "$root/ui/server-build/serve.js"
+
+set --
+for name in $names NODE_ENV; do
+  case $name in
+    '' | *[!A-Z0-9_]*) echo 'rail8-ui does not start: the built server names no list of variables' >&2; exit 1 ;;
+  esac
+  if eval "[ -n \"\${$name+set}\" ]"; then eval "set -- \"\$@\" \"$name=\${$name}\""; fi
+done
+set -- "$@" "$node" --permission "--allow-fs-read=$server" "--allow-fs-read=$root/ui/dist"
+for name in RAIL8_UI_TLS_CERT RAIL8_UI_TLS_KEY RAIL8_ADMIN_CA; do
+  eval "file=\${$name:-}"
+  case $file in
+    *[![:space:]]*) set -- "$@" "--allow-fs-read=$file" ;;
+  esac
+done
+exec env -i "$@" "$server/serve.js"
