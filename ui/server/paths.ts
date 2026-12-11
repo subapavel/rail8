@@ -8,10 +8,10 @@ const SEGMENT = /^(?:[A-Za-z0-9\-._~]|%[0-9A-Fa-f]{2})+$/;
 const UNTAKEN = /[/\\%\p{Cc}]/u;
 
 /**
- * Whether `path`, a path without its query, is of the grammar of paths under `/admin`: `/admin` alone, or `/admin`
- * followed by segments, each of {@link SEGMENT}, decoding as UTF-8 to something other than `.` or `..` that holds none
- * of {@link UNTAKEN}. So a percent-encoding of `/`, `\`, `%`, a control character or a dot segment, and an empty
- * segment, a trailing `/` among them, are outside it.
+ * Whether `path`, a path without its query and without dot segments, is of the grammar of paths under `/admin`:
+ * `/admin` alone, or `/admin` followed by segments, each of {@link SEGMENT}, decoding as UTF-8 to text that holds none
+ * of {@link UNTAKEN}. So a percent-encoding of `/`, `\`, `%` or a control character, and an empty segment, a closing
+ * `/` among them, are outside it.
  */
 function adminPath(path: string): boolean {
   return path
@@ -25,14 +25,14 @@ function adminPath(path: string): boolean {
       } catch {
         return false;
       }
-      return decoded !== '.' && decoded !== '..' && !UNTAKEN.test(decoded);
+      return !UNTAKEN.test(decoded);
     });
 }
 
 /**
  * The request's `target` parsed against `origin`, or undefined when the server refuses it (400 `bad-path`): it must
  * begin with a single `/`, hold no `\`, keep `origin`, and be the URL parser's own writing of itself, so it has no dot
- * segment and the query is as the parser writes it; its path has no empty segment but the root's; and a path that is
+ * segment, plain or percent-encoded, and the query is as the parser writes it; its path has no empty segment but the root's; and a path that is
  * `/admin` or under `/admin/` must be of the grammar of {@link adminPath}. The grammar reads the path apart from its query,
  * of which only its writing is checked.
  */
