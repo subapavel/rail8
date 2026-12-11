@@ -1,4 +1,5 @@
 import { createServer, request, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import type { AddressInfo } from 'node:net';
 
 // For tests: a node's admin API that plays scripted answers on loopback and records every request, and a client that
@@ -94,11 +95,15 @@ export interface Asked {
   bytes: Buffer;
 }
 
-/** Sends `method path` to `base` as it is written, with `headers` and `body`, and gives the whole answer. */
-export function ask(base: string, method: string, path: string, headers: OutgoingHttpHeaders = {}, body?: string | Buffer): Promise<Asked> {
+/**
+ * Sends `method path` to `base` as it is written, with `headers` and `body`, and gives the whole answer. A `base` of
+ * HTTPS is called trusting the certificates of `ca` alone.
+ */
+export function ask(base: string, method: string, path: string, headers: OutgoingHttpHeaders = {}, body?: string | Buffer, ca?: Buffer): Promise<Asked> {
   return new Promise((done, fail) => {
     const url = new URL(base);
-    const req = request({ host: url.hostname, port: url.port, method, path, headers, agent: false }, (res) => {
+    const send = url.protocol === 'https:' ? httpsRequest : request;
+    const req = send({ host: url.hostname, port: url.port, method, path, headers, agent: false, ...(ca === undefined ? {} : { ca }) }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (chunk: Buffer) => chunks.push(chunk));
       res.on('end', () => {

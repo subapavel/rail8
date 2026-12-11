@@ -1798,12 +1798,14 @@ answering `GET` and `HEAD` with 308 to the same path on the origin and every oth
 nothing of a request but its method and target, and calls nothing. It runs in session mode only, with the cookie `__Host-rail8-session`, and refuses to start with a
 token, a working folder, a Node flag or a `NODE_` variable off its lists. It answers `/live`; `/session` and
 `/session/end` as the development server does; `/admin` through the same gate and proxy, sending every call with the
-caller's own session to the node's origin and nowhere else, only for a path that resolves under `/admin`, and following
+caller's own session to the node's origin and nowhere else, only for a path under `/admin` of segments of unreserved
+characters and percent-encoded bytes, none of `/`, `\`, `%`, a control character or a dot segment and none empty, and following
 no redirect; and the screens' files from memory, read at the start, `/` being `index.html`; a text file of at least
 512 bytes is also held in Brotli and gzip, compressed once at the start, and sent in the coding the browser's
 `Accept-Encoding` names, with `Vary: Accept-Encoding` and an `ETag` of that form. No other answer is compressed. `/git`, `/files` and `/api`
 are 404 `no-working-folder`, and the page reads that as no working folder. A target that is not the URL parser's own
-writing of itself is 400 `bad-path`. Every answer carries `nosniff`, `no-referrer`, a same-origin resource policy and a
+writing of itself, or under `/admin` not of that grammar, is 400 `bad-path`, the path read apart from its query; the
+redirect from plain HTTP refuses the same targets. Every answer carries `nosniff`, `no-referrer`, a same-origin resource policy and a
 policy that lets nothing run, except the page, whose policy runs scripts and sends requests to its own origin alone and
 takes styles, images and fonts from it too, with inline styles, `data:` fonts and `data:` and `blob:` images. Every limit is a constant: 1,024 connections, a head of 16 KiB in 10 s, a request in 30 s, two pools of calls to
 the node (16 for logins, 64 for the rest; a call waits 2 s for a place, then 503 `busy`), 16 MiB of large bodies held

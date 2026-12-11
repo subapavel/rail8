@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bodyMax, PROXY_BODY_MAX_BYTES } from './adminProxy.ts';
+import { canonical } from './paths.ts';
 import { NotConfirmed, type Places } from './places.ts';
 import { markRefusal, refusalBody, refusalOf } from './refusal.ts';
 import { busy, isNoPlace, isSessionRefused, refusedSession } from './session.ts';
@@ -75,24 +76,11 @@ function refuse(res: ServerResponse, status: number, code: string, error: string
   res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(refusalBody(code, error)));
 }
 
-/** The request's target, when it begins with `/` and is the URL parser's own writing of itself against `origin`. */
-function canonical(target: string, origin: string): URL | undefined {
-  if (!target.startsWith('/') || target.startsWith('//') || target.includes('\\')) return undefined;
-  let url: URL;
-  try {
-    url = new URL(target, origin);
-  } catch {
-    return undefined;
-  }
-  if (url.origin !== origin || `${url.pathname}${url.search}` !== target || url.pathname.includes('//')) return undefined;
-  return url;
-}
-
 /**
  * The handler of the redirect from plain HTTP to the one `origin` browsers open. It reads the request's method and
  * target and nothing else: no header, no cookie and no body, and it calls nothing. `GET` and `HEAD` are 308 to the same
- * path and query on `origin`; a target that is not the URL parser's own writing of itself is 400 `bad-path`, so the
- * answer never leads off `origin`; every other method is 405 `method-not-allowed`, with `Allow: GET, HEAD`. Every answer
+ * path and query on `origin`; a target {@link canonical} refuses is 400 `bad-path`, so the answer never leads off
+ * `origin` nor to a path the server refuses; every other method is 405 `method-not-allowed`, with `Allow: GET, HEAD`. Every answer
  * carries {@link FIXED_HEADERS} and `Connection: close`, and no `Strict-Transport-Security`, which a browser ignores
  * over plain HTTP.
  */
@@ -102,7 +90,7 @@ export function redirected(origin: string): (req: IncomingMessage, res: ServerRe
     res.setHeader('connection', 'close');
     if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(res, 405, 'method-not-allowed', 'this port takes GET and HEAD, and sends them to the origin', { allow: 'GET, HEAD' });
     const url = canonical(req.url ?? '', origin);
-    if (url === undefined) return refuse(res, 400, 'bad-path', 'this server takes only a path as the URL parser writes it');
+    if (url === undefined) return refuse(res, 400, 'bad-path', 'this server takes only a path as the URL parser writes it, and under /admin only segments of unreserved characters and percent-encoded bytes');
     res.writeHead(308, { location: url.href, 'content-length': '0' }).end();
   };
 }
@@ -155,7 +143,7 @@ function formOf(req: IncomingMessage, file: Screen): Encoded | undefined {
 /**
  * The handler of the UI's server outside development, for the one `origin` browsers open. Every answer carries
  * {@link FIXED_HEADERS}; an answer given without reading a body the request carries carries `Connection: close`. It
- * reads the request's target once, and refuses one that is not the URL parser's own writing of itself (400 `bad-path`).
+ * reads the request's target once, and refuses one that {@link canonical} refuses (400 `bad-path`), before anything is sent.
  * Then, by the first segment of the path:
  *
  * - `live`: `GET` and `HEAD` of `/live` answer 200 `{"status":"UP"}`, calling nothing.
@@ -245,7 +233,7 @@ export function served(parts: {
 
   const route = (req: IncomingMessage, res: ServerResponse): void | Promise<void> => {
     const url = canonical(req.url ?? '', origin);
-    if (url === undefined) return refuse(res, 400, 'bad-path', 'this server takes only a path as the URL parser writes it');
+    if (url === undefined) return refuse(res, 400, 'bad-path', 'this server takes only a path as the URL parser writes it, and under /admin only segments of unreserved characters and percent-encoded bytes');
     const path = url.pathname;
     const segment = path.split('/')[1] ?? '';
     switch (segment) {

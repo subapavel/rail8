@@ -283,8 +283,8 @@ import org.jspecify.annotations.Nullable;
  * never the CLI. Then {@code POST /admin/sessions}, the login, takes no credential; on a listener that refuses logins
  * ({@link Config#refusesLogins}: plain HTTP on a bind other than loopback, without {@code RAIL8_ADMIN_TLS=off}) it is 403
  * {@code {error, code: "tls-required"}} before its body is read, and so is any request that presents a session's credential
- * or a named token, known by its form before the store is asked. Every
- * other request is authenticated
+ * or a named token, known by its form before the store is asked; a login that carries {@code Authorization} is 400
+ * {@code bad-request} before its body is read. Every other request is authenticated
  * ({@link Access#authenticate}) from {@code Authorization: Bearer <credential>} before the router looks at its path, so a
  * path no route takes is authenticated too: a session; the emergency key, a {@code RAIL8_ADMIN_TOKEN} of its form; and while
  * the bridge is open, the shared token, a {@code RAIL8_ADMIN_TOKEN} of another form, and on a node without one a request
@@ -378,8 +378,9 @@ public final class AdminServer {
     private static final String KEY = "(?<key>(?!-(?:/|$))[^/]*(?:/(?!-(?:/|$))[^/]*)*)";
     /**
      * The metadata of every route of {@code /admin}: {@value #ACTIONS} the list of actions its door lets through, or for the routes
-     * mounted without one — the browser guard, the login and the authentication, and on a listener that refuses logins the
-     * refusal of a login before it, {@code plain HTTP} — {@value #UNCHECKED} their name.
+     * mounted without one — the browser guard, the refusal of a login that carries a credential, the login and the
+     * authentication, and on a listener that refuses logins the refusal of a login before them, {@code plain HTTP} —
+     * {@value #UNCHECKED} their name.
      */
     static final String ACTIONS = "rail8.actions";
     static final String UNCHECKED = "rail8.unchecked";
@@ -804,11 +805,13 @@ public final class AdminServer {
             routes.get("/live").handler(offload(context, (c, who) -> Json.of(200, new JsonObject().put("status", Health.Status.UP.name()))));   // reads nothing
             routes.get("/ready").handler(offload(context, (c, who) -> ready(c)));
             // the routes of /admin without an action, in this order: the guard, the login, the authentication; on a listener that
-            // refuses logins, a refusal of the login comes before the login, so a password sent there is never read
+            // refuses logins, a refusal of the login comes before the login, and so does the refusal of a login that carries a
+            // credential, so a password sent there is never read
             routes.route("/admin/*").putMetadata(UNCHECKED, "browser guard").handler(AdminServer::browserGuard);
             if (config.refusesLogins()) {
                 routes.post("/admin/sessions").putMetadata(UNCHECKED, "plain HTTP").handler(ctx -> refuse(ctx, failed(plainHttp(), ctx)));
             }
+            routes.post("/admin/sessions").putMetadata(UNCHECKED, "login with a credential").handler(AdminServer::loginWithoutCredential);
             routes.post("/admin/sessions").putMetadata(UNCHECKED, "login").handler(BodyHandler.create(false).setBodyLimit(LOGIN_BODY_MAX)).handler(offload(context, (c, who) -> login(c)));
             routes.route("/admin/*").putMetadata(UNCHECKED, "authentication").handler(this::authenticate);
             Admin admin = new Admin(routes, context);
@@ -1246,6 +1249,18 @@ public final class AdminServer {
         } else {
             answer(ctx.response(), refusal(AccessRefused.forbidden(RefusalCode.BROWSER,
                     "the admin API does not answer a browser: a request with Origin, Referer or Sec-Fetch-Site other than none is refused", Map.of(), Set.of()), false));
+        }
+    }
+
+    /**
+     * The login takes no credential: one that carries an {@code Authorization} header, in any copy and of any scheme, is 400
+     * {@code bad-request}, its body unread.
+     */
+    private static void loginWithoutCredential(RoutingContext ctx) {
+        if (!ctx.request().headers().contains(HttpHeaders.AUTHORIZATION)) {
+            ctx.next();
+        } else {
+            refuse(ctx, failed(new Refused("the login takes no Authorization header"), ctx));
         }
     }
 

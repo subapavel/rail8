@@ -624,7 +624,8 @@ describe('the redirect from plain HTTP', () => {
   it("refuses a target that is not the URL parser's own writing of itself, and never redirects off the origin", async () => {
     const target = await node();
     const ui = await start(target.origin, { redirectPort: 0 });
-    const targets = ['//elsewhere.example/x', '/\\elsewhere.example/x', '/admin/../live', '/./x', '/a//b', '/x?y\\z', '/live?', 'http://elsewhere.example/x', '*'];
+    const targets = ['//elsewhere.example/x', '/\\elsewhere.example/x', '/admin/../live', '/./x', '/a//b', '/x?y\\z', '/live?', 'http://elsewhere.example/x', '*',
+      '/admin/a%2Fb', '/admin/a%5Cb', '/admin/a%25b', '/admin/a%00b', '/admin/me/', '/admin/a;b'];
     for (const path of targets) {
       const answer = await rawAsk(ui.redirect, `GET ${path} HTTP/1.1\r\nhost: ui.example\r\n\r\n`);
       expect([path, answer.split('\r\n')[0], /"code":"([a-z-]+)"/.exec(answer)?.[1], /^location:/im.test(answer)]).toEqual([path, 'HTTP/1.1 400 Bad Request', 'bad-path', false]);

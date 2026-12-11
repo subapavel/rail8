@@ -178,6 +178,21 @@ class AdminServerTlsTest extends AdminAccessFixture {
     }
 
     @Test
+    void aLoginThatCarriesAuthorizationIsRefusedBeforeItsBodyIsRead() throws Exception {
+        String root = root();
+
+        for (Optional<String> credential : List.of(Optional.of(KEY), Optional.of(root), Optional.of(""))) {
+            Answer tooLarge = send(key, "POST", "/admin/sessions", credential, "x".repeat(AdminServer.LOGIN_BODY_MAX + 1));
+            assertEquals(400, tooLarge.status(), "not 413: the body is never read");
+            assertEquals("bad-request", tooLarge.code());
+            assertEquals(400, send(key, "POST", "/admin/sessions", credential, loginBody("root")).status(), "a good login with it too");
+        }
+        Answer basic = send(key, "POST", "/admin/sessions", Optional.empty(), loginBody("root"), Map.of("Authorization", "Basic cm9vdDpwdw=="));
+        assertEquals(400, basic.status(), "whatever its scheme");
+        assertEquals(201, send(key, "POST", "/admin/sessions", Optional.empty(), loginBody("root")).status(), "the same login without it");
+    }
+
+    @Test
     void offTakesLoginsAndSessionsOnAPlainBindAndWarns() throws Exception {
         String root = root();
         logged.clear();

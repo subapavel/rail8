@@ -167,13 +167,12 @@ describe('forward', () => {
     });
   });
 
-  it.each(['/admin/sessions', '/admin/sessions/x', '/admin//sessions', '/admin/%73essions', '/admin/Sessions', '/admin/sessions?x=1',
-    '/admin/./sessions', '/admin/x/../sessions', '/admin/%2e/sessions', '/admin/sessions/'])('refuses %s: no page script reaches the node\'s sessions', (url) => {
+  it.each(['/admin/sessions', '/admin/sessions/x', '/admin/%73essions', '/admin/Sessions', '/admin/sessions?x=1'])('refuses %s: no page script reaches the node\'s sessions', (url) => {
     expect(forward('GET', url, page, { origins, target })).toEqual({ refused: expect.objectContaining({ status: 403, code: 'sessions-refused' }) });
   });
 
   it.each(['/admin/..', '/admin/../x', '/admin/%2e%2e/x', '/admin/%2E%2e', '/admin/.%2e/live', '/admin/x/../../x', '/admin\\..\\x', '/ADMIN/me',
-    '/administration', '/x', '//node.example/admin/me'])('refuses %s, whose path does not resolve to /admin or under it, and sends nothing', (url) => {
+    '/administration', '/x', '//node.example/admin/me'])('refuses %s, whose path is not /admin or under it, and sends nothing', (url) => {
     expect(forward('GET', url, page, { origins, target })).toEqual({ refused: expect.objectContaining({ status: 400, code: 'bad-path' }) });
   });
 
@@ -184,9 +183,15 @@ describe('forward', () => {
     }
   });
 
+  it.each(['/admin//sessions', '/admin/./sessions', '/admin/x/../sessions', '/admin/%2e/sessions', '/admin/sessions/', '/admin/x/../config/import',
+    '/admin/config%2Fimport', '/admin/secrets/a%2Fb', '/admin/x/../secrets/db', '/admin/secrets/%2E%2E/users/anna', '/admin/work/../workbench/x',
+    '/admin/work/%2e%2e/workbench/x', '/admin/work/%2E%2E/workbench'])('refuses %s, which is under /admin but not of the grammar of its paths, and sends nothing', (url) => {
+    for (const method of ['GET', 'POST', 'DELETE']) expect(forward(method, url, page, { origins, target })).toEqual({ refused: expect.objectContaining({ status: 400, code: 'bad-path' }) });
+  });
+
   it('sends exactly the URL it checked', () => {
-    const decided = forward('GET', '/admin/x/../me', page, { origins, target });
-    expect('url' in decided && decided.url.href).toBe('http://127.0.0.1:8081/admin/me');
+    const decided = forward('GET', '/admin/%6De', page, { origins, target });
+    expect('url' in decided && decided.url.href).toBe('http://127.0.0.1:8081/admin/%6De');
     expect('url' in forward('GET', '/admin/session', page, { origins, target })).toBe(true);
   });
 
@@ -213,18 +218,14 @@ describe('forward', () => {
     ['POST', '/admin/config/connections/crm/orders/-/save', 128 * KiB],
     ['POST', '/admin/config/import', 4096 * KiB],
     ['POST', '/admin/config/import?check=true', 4096 * KiB],
-    ['POST', '/admin/x/../config/import', 4096 * KiB],
     ['POST', '/admin/config/%69mport', 4096 * KiB],
     ['POST', '/admin/CONFIG/import', 64 * KiB],
-    ['POST', '/admin/config%2Fimport', 64 * KiB],
     ['POST', '/admin/dlq/m-1/retry', 64 * KiB],
     ['POST', '/admin/work/7/release', 64 * KiB],
     ['POST', '/admin/feed/messages/rebuild', 64 * KiB],
     ['POST', '/admin', 64 * KiB],
     ['DELETE', '/admin/secrets/db', 0],
     ['DELETE', '/admin/secrets/db?confirm=db', 0],
-    ['DELETE', '/admin/secrets/a%2Fb', 0],
-    ['DELETE', '/admin/x/../secrets/db', 0],
     ['DELETE', '/admin/packages/demo?expect=any', 0],
     ['DELETE', '/admin/packages/demo', 0],
   ] as const)('passes %s %s, a POST with a body of at most the node\'s limit of its route: %i bytes', (method, url, max) => {
@@ -237,7 +238,6 @@ describe('forward', () => {
     ['DELETE', '/admin/secrets'],
     ['DELETE', '/admin/secrets/a/b'],
     ['DELETE', '/admin/Secrets/db'],
-    ['DELETE', '/admin/secrets/%2E%2E/users/anna'],
     ['PUT', '/admin/secrets/db'],
     ['PATCH', '/admin/users/anna'],
     ['HEAD', '/admin/me'],
@@ -249,9 +249,6 @@ describe('forward', () => {
   // Paths near /admin/workbench go to the node, as every other path under /admin does
   it.each([
     ['/admin/workbenchx', 'http://127.0.0.1:8081/admin/workbenchx'],
-    ['/admin/work/../workbench/x', 'http://127.0.0.1:8081/admin/workbench/x'],
-    ['/admin/work/%2e%2e/workbench/x', 'http://127.0.0.1:8081/admin/workbench/x'],
-    ['/admin/work/%2E%2E/workbench', 'http://127.0.0.1:8081/admin/workbench'],
     ['/admin/workbench%78', 'http://127.0.0.1:8081/admin/workbench%78'],
     ['/admin/%77orkbench/x', 'http://127.0.0.1:8081/admin/%77orkbench/x'],
   ])('sends GET and POST of %s to the node at %s', (url, sent) => {
@@ -499,7 +496,8 @@ describe('adminProxy', () => {
   it('refuses the node\'s sessions before anything is sent', async () => {
     const target = await node();
     const base = await proxy(target.url);
-    for (const path of ['/admin/sessions', '/admin/%73essions', '/admin//Sessions']) expect((await send(base, 'POST', path, browser)).status).toBe(403);
+    for (const path of ['/admin/sessions', '/admin/%73essions', '/admin/Sessions']) expect((await send(base, 'POST', path, browser)).status).toBe(403);
+    expect((await send(base, 'POST', '/admin//Sessions', browser)).status).toBe(400);
     expect(target.seen).toHaveLength(0);
   });
 
