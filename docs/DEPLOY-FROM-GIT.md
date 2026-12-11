@@ -314,7 +314,11 @@ At its start, before its admin port opens, a node installs each record:
   restore does, and undeploys a package that has no record. It writes no record, only its own rows of
   what it runs ("What each node runs"). At every tick it
   tries again a package it lists `FAILED` because its commit could not be fetched. A node that cannot
-  reconcile is `DEGRADED`, naming the packages, and tries again at the next tick.
+  reconcile is `DEGRADED`, naming the packages, and tries again at the next tick. A tick that cannot start
+  a flow of a running package keeps the version before serving, and each try closes the ways in of the
+  flows the record changes or removes, then opens them again. So while such a node stays behind, a caller
+  of one of those flows on it can get `busy` (503, with `Retry-After`) for a moment at every tick, for as
+  long as the try takes. A deploy of a version whose flows start ends it.
 - **Retiring.** A removed flow retires only when no node holds its work. A flow the pool no longer runs
   at-least-once (an undeploy, or a redeploy that removes it or changes its delivery) is marked in the
   table `retiring`, in the transaction that writes or deletes the record, with a copy of the record

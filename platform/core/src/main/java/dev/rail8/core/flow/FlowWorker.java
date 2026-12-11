@@ -343,21 +343,35 @@ public final class FlowWorker {
      * reserved. Items already claimed — those of a claim in flight and of a fast path in flight included — and slots already
      * reserved run to their end and keep their lease renewed; a finished item takes no next one and polls no more, except that a fast
      * path sent before the stop and sent again after it runs the next item its first try leased, and that item's chain then ends. The worker
-     * stays one of its flow's holders until it holds nothing: no claim in flight, no item running, no slot reserved.
+     * stays one of its flow's holders until it holds nothing: no claim in flight, no item running, no slot reserved. A timer's
+     * cancel that throws is rethrown once the other timers were cancelled and the worker left both the registry and, when it holds
+     * nothing, its flow's holders.
      */
     public void stop() {
         try {
             synchronized (lock) {
                 stopped = true;
-                if (tick != null) tick.cancel();
-                if (leaseEnd != null) leaseEnd.cancel();
+                List<Timer.Cancellable> armed = new ArrayList<>(3);
+                if (tick != null) armed.add(tick);
+                if (leaseEnd != null) armed.add(leaseEnd);
+                if (retryWake != null) armed.add(retryWake);
                 leaseEnd = null;
                 laterEnd = null;
-                if (retryWake != null) retryWake.cancel();
                 retryWake = null;
                 retryWakeAt = null;
                 dues.clear();   // the rows wait in the queue for whichever worker claims them at their due
                 letGoWhenDone();
+                // each cancel on its own: one that throws leaves the others cancelled, and the first throw is rethrown
+                RuntimeException failed = null;
+                for (Timer.Cancellable c : armed) {
+                    try {
+                        c.cancel();
+                    } catch (RuntimeException e) {
+                        if (failed == null) failed = e;
+                        else failed.addSuppressed(e);
+                    }
+                }
+                if (failed != null) throw failed;
             }
         } finally {
             workers.deregister(flow, this);   // even when a cancel threw: a stopped worker never keeps the place

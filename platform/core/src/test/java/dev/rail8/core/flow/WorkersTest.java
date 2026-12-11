@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static dev.rail8.core.flow.FlowWorkerHandoffTest.World;
 import static dev.rail8.core.flow.FlowWorkerHandoffTest.until;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -103,6 +104,32 @@ class WorkersTest {
 
         assertThrows(IllegalStateException.class, later::stop, "fixture: the cancel of its tick throws");
         reserved();   // the earlier worker holds the place again
+    }
+
+    /**
+     * A worker that holds nothing and whose timer throws when its tick is cancelled lets go all the same: it is no longer one of
+     * its flow's holders, and its other wakes are cancelled too.
+     */
+    @Test
+    void aStopWhoseTickCancelThrowsStillLetsTheWorkerGo() {
+        dev.rail8.api.Timer timer = w.rt.timer();
+        AtomicBoolean throwOnce = new AtomicBoolean(true);
+        dev.rail8.api.Timer throwing = (delay, task) -> {
+            dev.rail8.api.Timer.Cancellable armed = timer.schedule(delay, task);
+            return () -> {
+                boolean cancelled = armed.cancel();
+                if (throwOnce.getAndSet(false)) throw new IllegalStateException("the timer cannot cancel");
+                return cancelled;
+            };
+        };
+        Runtime base = w.rt.runtime();
+        Runtime runtime = new Runtime(base.clock(), throwing, base.ids(), base.blobs(), base.hasher(), base.components());
+        FlowWorker worker = w.started(worker(runtime, 1, new AtomicBoolean(true)));
+        until(() -> w.queue.claimsInFlight() == 0, () -> "fixture: no claim in flight; claims " + w.queue.claims());
+        assertTrue(w.workers.holders(FlowWorkerHandoffTest.FLOW).contains(worker), "fixture: the started worker is a holder");
+
+        assertThrows(IllegalStateException.class, worker::stop, "fixture: the cancel of its tick throws");
+        assertFalse(w.workers.holders(FlowWorkerHandoffTest.FLOW).contains(worker), "a stopped worker that holds nothing lets go");
     }
 
     @Test
