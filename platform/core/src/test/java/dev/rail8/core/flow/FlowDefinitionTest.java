@@ -251,6 +251,7 @@ class FlowDefinitionTest {
         dupIds.put("steps", List.of(Map.of("type", "a", "id", "a00008", "name", "one"), Map.of("type", "b", "id", "a00008", "name", "two")));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> FlowDefinition.from(dupIds)).getMessage().contains("a00008"), "a step's id is unique in its file");
     }
+
     /** A built-in step that reads an expression language, other than the router and setProp: its options, and what its language reads. */
     private record Reads(Map<String, Object> options, String what) {
         String type() { return (String) options.get("type"); }
