@@ -108,7 +108,7 @@ class WorkersTest {
 
     /**
      * A worker that holds nothing and whose timer throws when its tick is cancelled lets go all the same: it is no longer one of
-     * its flow's holders, and its other wakes are cancelled too.
+     * its flow's holders.
      */
     @Test
     void aStopWhoseTickCancelThrowsStillLetsTheWorkerGo() {
