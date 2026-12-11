@@ -170,12 +170,18 @@ the field at all. A text field is for a value only the author knows: a name, an 
 - **A set the flow being edited holds**, such as the keys its steps extract or the props and values its Set prop steps
   set: the values are read out of the flow in front of the person, so nothing is loaded and nothing is asked. While the
   platform reads the value from that set only, as the ordering key, which a step of the flow must extract, it is a
-  searchable `Select`, disabled while the set is empty, with help that names the step to add. While the value may also
+  searchable `Select`, disabled while the set is empty, with help that names the step to add. A value of the set that
+  the platform still refuses, as a key extracted inside a branch, is listed but cannot be chosen, and its note under
+  its name says why; the rules the editor cannot read from the flow are left to the platform's check. While the value may also
   come from where the editor cannot see, as a prop an adapter sets when the message arrives or a module's step sets, it
   is an `AutoComplete`: opened it lists the flow's values, then those that hold what is typed, and any other typed value
-  is taken. While the set is empty its help says what to add, or that a value may be typed.
+  is taken. While the set is empty and the field holds no value, its help says what to add, or that a value may be
+  typed; a value it holds is judged by its warning alone, so the field never says one thing twice.
 - **The default is marked**: an empty optional field reads "Not set (default: …)", and the default's option carries
   the note Default under its name.
+- **A problem** is written to follow the place it names, in a list after its place and under its field after the
+  field's label: from a small letter, with no full stop, as "no step of this flow extracts the key invoiceId". A help
+  line that says why a set is empty stands alone and is a whole sentence.
 - **A value the file holds that the set lacks** stays shown as it is, with a warning that names it, and a `Select`
   offers no way to type another; the platform's check refuses it as before. The field shows the warning as a warning,
   never as an error. A value of an `AutoComplete` is warned of only when the flow tells all the values it may take: a

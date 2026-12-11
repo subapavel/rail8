@@ -424,9 +424,9 @@ describe('view of a file it cannot draw', () => {
 
   it.each([
     ['', 'is required'],
-    ["title: ' Orders'\n", 'The title starts or ends with a space'],
-    ['title: "Orders\\u200Bin"\n', 'The title holds a control or format character'],
-    [`title: ${'x'.repeat(101)}\n`, 'The title is longer than 100 characters'],
+    ["title: ' Orders'\n", 'the title starts or ends with a space'],
+    ['title: "Orders\\u200Bin"\n', 'the title holds a control or format character'],
+    [`title: ${'x'.repeat(101)}\n`, 'the title is longer than 100 characters'],
   ])('draws a flow whose title is %j, with the problem at its title', (title, message) => {
     const drawn = view(`schemaVersion: 1\nkind: flow\n${title}id: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n  - type: to\n    id: a00004\n    endpoint: partner-domestic\n`, demo, en);
     expect(drawn.readable).toBe(true);
@@ -701,7 +701,7 @@ describe('a route with ways', () => {
     const old = `${head}steps:\n  - type: route\n    id: r00001\n    name: " Router"\n    retryable: maybe\n    prop: P\n    routes:\n      - { when: /a, set: x, steps: [{ type: to, id: a00001, endpoint: partner-domestic }] }\n    otherwise: { id: w00001, steps: [] }\n  - { type: to, id: a00002, byProp: P, endpoints: { x: partner-domestic } }\n`;
     const drawn = view(old, demo, en);
     expect(drawn.problems).toEqual([
-      { path: ['steps', 0, 'prop'], message: 'A router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop' },
+      { path: ['steps', 0, 'prop'], message: 'a router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop' },
       { path: ['steps', 1, 'byProp'], message: 'no step of this flow sets P: a Set prop step before the send sets it', warning: true },
     ]);
     expect(drawn.nodes.filter((n) => n.kind === 'step').map((n) => [n.id, n.form])).toEqual([['/steps/0', undefined], ['/steps/1', expect.anything()]]);
@@ -721,8 +721,8 @@ describe('the names of steps', () => {
       en,
     );
     expect(drawn.problems).toEqual([
-      { path: ['processes', 'p', 'steps', 0, 'name'], message: 'Another step of the flow has this name too', warning: true },
-      { path: ['steps', 0, 'name'], message: 'Another step of the flow has this name too', warning: true },
+      { path: ['processes', 'p', 'steps', 0, 'name'], message: 'another step of the flow has this name too', warning: true },
+      { path: ['steps', 0, 'name'], message: 'another step of the flow has this name too', warning: true },
     ]);
   });
 
@@ -740,7 +740,7 @@ describe('the names of steps', () => {
 
   it.each([
     ["''", 'must not be empty'],
-    ['"Send\\u200Bnow"', 'The name holds a control or format character'],
+    ['"Send\\u200Bnow"', 'the name holds a control or format character'],
   ])('refuses the name %s', (name, message) => {
     const drawn = view(flow(`  - { type: xsd, id: a00001, name: ${name}, schema: flows/invoice.xsd }\n`), demo, en);
     expect(drawn.problems).toEqual([{ path: ['steps', 0, 'name'], message }]);
@@ -893,7 +893,7 @@ describe('names, never paths', () => {
   it("keeps the flow's id out of its settings form, and checks it all the same", () => {
     const drawn = view(flow('\n  - type: to\n    id: a00012\n    endpoint: partner-domestic\n').replace('id: x', 'id: X'), demo, en);
     expect(drawn.settings!.settings.fields.find((f) => f.name === 'id')).toMatchObject({ hidden: true });
-    expect(drawn.problems).toEqual([{ path: ['id'], message: 'Start with a small letter, then use only small letters, digits and -.' }]);
+    expect(drawn.problems).toEqual([{ path: ['id'], message: 'start with a small letter, then use only small letters, digits and -' }]);
   });
 
   const ingress = { names: NAMES, environment: 'dev', httpOrigin: null, prefixes: {}, modes: {}, adapters: { in: ['http', 'sftp'], out: ['direct', 'http'] } };
@@ -1156,6 +1156,24 @@ describe('which faults of a send are retried', () => {
   });
 });
 
+describe('the lines that say what is wrong', () => {
+  it('are written to follow the place they name: from a small letter, with no full stop', () => {
+    const route = [
+      '  - type: route',
+      '    id: r00001',
+      '    retryable: true',
+      '    routes:',
+      '      - { name: " x", set: a, steps: [] }',
+      '      - { id: w00002, id2: 1, steps: [] }',
+      '    otherwise: { id: w00003, when: /b, steps: [] }',
+    ].join('\n');
+    const steps = `  - { type: filter, when: /a }\n  - { type: filter, id: bad, when: /a }\n  - { type: filter, id: a00001, name: " lead", when: /a }\n  - { type: filter, id: a00001, name: twin, when: /a }\n  - { type: filter, id: a00002, name: twin, when: /a }\n${route}\n`;
+    const drawn = view(`schemaVersion: 1\nkind: flow\ntitle: " X"\nid: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: sync }\nlimits: { maxBodyBytes: 1 }\nsteps:\n${steps}`, demo, en);
+    expect(drawn.problems.length).toBeGreaterThan(10);
+    for (const { message } of drawn.problems) expect(message, message).toMatch(/^[^A-Z].*[^.]$/s);
+  });
+});
+
 describe('a value that a step of the same flow sets', () => {
   const head = 'schemaVersion: 1\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: at-least-once }\nlimits: { maxBodyBytes: 1 }\n';
   const flowField = (v: FlowView, name: string) => v.settings!.settings.fields.find((f) => f.name === name) as ValueField;
@@ -1184,6 +1202,41 @@ describe('a value that a step of the same flow sets', () => {
     expect(drawn.settings!.values.partitionBy).toBe('invoiceId');
   });
 
+  it('offers the keys that the node would refuse as the ordering key, each with why, and warns of one the file names', () => {
+    const extract = (id: string, key: string) => `{ type: extractKey, id: ${id}, key: ${key}, xpath: /k }`;
+    const router = `  - type: route\n    id: r00001\n    routes:\n      - id: w00001\n        when: /a\n        steps:\n          - ${extract('a00002', 'inWay')}\n    otherwise: { id: w00002, steps: [] }`;
+    const processes = `processes:\n  twice:\n    steps:\n      - ${extract('a00009', 'called')}\n  never:\n    steps:\n      - ${extract('a00010', 'unrun')}\n`;
+    const steps = [
+      `  - ${extract('a00001', 'orderId')}`,
+      router,
+      `  - ${extract('a00003', 'two')}`,
+      `  - ${extract('a00004', 'two')}`,
+      '  - { type: process, id: a00005, process: twice }',
+      '  - { type: process, id: a00006, process: twice }',
+      '  - { type: split, id: a00007, xpath: /o }',
+      `  - ${extract('a00008', 'late')}`,
+    ].join('\n');
+    const drawn = view(`${head}partitionBy: late\nsteps:\n${steps}\n${processes}`, demo, en);
+    const field = flowField(drawn, 'partitionBy');
+    expect(field.choices).toEqual(['called', 'inWay', 'late', 'orderId', 'two', 'unrun']);
+    expect(field.refusedChoices).toEqual({
+      called: 'Extracted by 2 steps the flow runs: one step extracts the ordering key',
+      inWay: 'Extracted inside a branch, which not every message takes',
+      late: 'Extracted after a split or a send: the key is read from the message as it arrived',
+      two: 'Extracted by 2 steps the flow runs: one step extracts the ordering key',
+      unrun: 'Extracted only by a step the flow never runs, such as one in a process nothing calls',
+    });
+    expect(drawn.problems).toEqual([
+      { path: ['partitionBy'], message: 'the node refuses the key late as the ordering key: it is extracted after a split or a send, but the key is read from the message as it arrived', warning: true },
+    ]);
+  });
+
+  it('takes as the ordering key one extracted once in a process the flow calls once, before any send', () => {
+    const drawn = view(`${head}partitionBy: customer\nsteps:\n  - { type: process, id: a00002, process: enrich }\n  - { type: to, id: a00003, endpoint: partner-domestic }\n${keys}`, demo, en);
+    expect(flowField(drawn, 'partitionBy').refusedChoices).toEqual({});
+    expect(drawn.problems).toEqual([]);
+  });
+
   it("offers as a send's prop the props that the setProp steps of the flow set, and takes any other, which may arrive with the message", () => {
     const steps = `steps:\n  - { type: setProp, id: a00001, prop: PARTNER, set: domestic }\n  - { type: setProp, id: a00002, prop: COUNTRY, value: /c }\n`;
     const offered = view(`${head}${steps}${send('PARTNER', '{ domestic: partner-domestic }')}`, demo, en);
@@ -1208,6 +1261,16 @@ describe('a value that a step of the same flow sets', () => {
     const drawn = view(`${head}steps:\n${router}  - { type: setProp, id: a00003, prop: Q, set: z }\n${send('P', '{ x: partner-domestic }')}`, demo, en);
     const field = stepField(drawn, '/steps/2', 'endpoints');
     expect(field.type === 'map' && field.key.offers).toEqual(['x', 'y']);
+  });
+
+  it('says why the values of a send by prop are not offered while every step that sets its prop reads it from the message', () => {
+    const read = view(`${head}steps:\n  - { type: setProp, id: a00001, prop: P, value: /p }\n${send('P', '{ x: partner-domestic }')}`, demo, en);
+    const field = stepField(read, '/steps/1', 'endpoints');
+    expect(field.type === 'map' && field.key).toEqual({ offers: [], none: 'Each step that sets P reads it from the message: type the values it may take.' });
+    // with no step that sets the prop, the prop's own field says so, and the table nothing more
+    const unset = view(`${head}steps:\n${send('P', '{ x: partner-domestic }')}`, demo, en);
+    const bare = stepField(unset, '/steps/0', 'endpoints');
+    expect(bare.type === 'map' && bare.key.none).toBeUndefined();
   });
 
   it('warns at its key of a value that no step sets the prop to, only while every step that sets the prop sets a constant', () => {

@@ -140,7 +140,7 @@ describe('the flow’s own settings', () => {
 
   it('are judged key inside key, a required one left out at its own path', () => {
     expect(checkFields(en, FLOW_FIELDS, { title: 'A', id: 'a', version: '1.0.0', from: { endpoint: 'in' }, delivery: { mode: 'sync', timeout: '30 s' }, limits: {} }, [])).toEqual([
-      { path: ['delivery', 'timeout'], message: 'Write a whole number followed by ms, s, m or h, such as 30s.' },
+      { path: ['delivery', 'timeout'], message: 'write a whole number followed by ms, s, m or h, such as 30s' },
       { path: ['limits', 'maxBodyBytes'], message: 'is required' },
     ]);
   });

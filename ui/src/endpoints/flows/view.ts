@@ -20,6 +20,8 @@ import type { SettingsTab } from '../settings';
 /** The most nodes drawn, paths listed in `runsAs`, processes inside each other, and the deepest path. */
 export const MAX_NODES = 2048;
 const MAX_RUNS_AS = 8;
+/** The most steps a flow runs once its processes are expanded; the node refuses a flow that runs more. */
+const MAX_STEPS = 1024;
 const MAX_PATH = 32;
 
 /** The sizes of the nodes, by kind. */
@@ -431,6 +433,37 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
     else if (e.value.set !== '') setter.constants.add(e.value.set);
     propsSet.set(e.value.prop, setter);
   }
+
+  // the extractKey steps as the node runs them, each call followed into its process and a router followed by the steps of
+  // its ways: by key, how many run, and for the first whether it stands inside a way or after a split or a send. The node
+  // orders the flow by a key only when exactly one runs, in no way and after no split or send
+  const keyRuns = new Map<string, { count: number; inWay: boolean; late: boolean }>();
+  let ran = 0;
+  let sent = false;
+  const run = (items: unknown[], inWay: boolean, calling: string[]) => {
+    for (const item of items) {
+      if (!isRecord(item) || ran > MAX_STEPS) continue;
+      if (item.type === 'process' && typeof item.process === 'string' && Object.hasOwn(processes, item.process)) {
+        if (!calling.includes(item.process)) run(stepsOf(item.process), inWay, [...calling, item.process]);
+        continue;
+      }
+      ran++;
+      if (item.type === 'extractKey' && typeof item.key === 'string' && item.key !== '') {
+        const seen = keyRuns.get(item.key);
+        keyRuns.set(item.key, seen === undefined ? { count: 1, inWay, late: sent } : { ...seen, count: seen.count + 1 });
+      }
+      if (item.type === 'split' || item.type === 'to') sent = true;
+      for (const way of waysOf(item, [])) if (isRecord(way.value) && Array.isArray(way.value.steps)) run(way.value.steps, true, calling);
+    }
+  };
+  run(stepsOf(null), false, []);
+  /** Why the node refuses the key `key`, which a step of the file extracts, as the ordering key: none when it takes it. */
+  const keyRefusal = (key: string): 'unrun' | 'twice' | 'inWay' | 'late' | undefined => {
+    const runs = keyRuns.get(key);
+    if (runs === undefined) return 'unrun';
+    if (runs.count > 1) return 'twice';
+    return runs.inWay ? 'inWay' : runs.late ? 'late' : undefined;
+  };
   // a step's expression language, chosen from those the node has, the default marked; while they are asked for it is read,
   // and with none to choose it says why
   const pickLanguage = (field: ValueField): StepField => {
@@ -521,7 +554,13 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const flowFields = (named ? NAMED_FLOW_FIELDS : FLOW_FIELDS).map((f) => {
     if (f.name === 'from.endpoint') return { ...f, choices: context.endpoints.filter((e) => e.direction === 'in').map((e) => e.id) };
     // the ordering key is one that a step of the flow extracts: none other is read
-    if (f.name === 'partitionBy') return { ...f, choices: [...keysSet].sort(), pick: keysSet.size === 0 ? { none: t('flows.pick.key.none') } : {} };
+    if (f.name === 'partitionBy') {
+      const refused = Object.fromEntries([...keysSet].flatMap((key) => {
+        const why = keyRefusal(key);
+        return why === undefined ? [] : [[key, t('flows.pick.key.refused', { why, count: keyRuns.get(key)?.count ?? 0 })]];
+      }));
+      return { ...f, choices: [...keysSet].sort(), refusedChoices: refused, pick: keysSet.size === 0 ? { none: t('flows.pick.key.none') } : {} };
+    }
     return f;
   });
   const sender = isRecord(flow.from) ? flow.from : {};
@@ -537,8 +576,11 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   problems.push(...checkFields(texts, flowFields, flow, []).filter((p) => !found.has(pointer(p.path))));
   const titleProblem = typeof flow.title === 'string' && flow.title !== '' ? titleRule(flow.title) : null;
   if (titleProblem !== null && !found.has(pointer(['title']))) problems.push({ path: ['title'], message: t(`flows.view.title.${titleProblem}`, { max: MAX_TITLE }) });
-  if (typeof flow.partitionBy === 'string' && flow.partitionBy !== '' && !keysSet.has(flow.partitionBy)) {
-    problems.push({ path: ['partitionBy'], message: t('flows.view.unknownKey', { key: flow.partitionBy }), warning: true });
+  if (typeof flow.partitionBy === 'string' && flow.partitionBy !== '') {
+    const key = flow.partitionBy;
+    const why = keysSet.has(key) ? keyRefusal(key) : undefined;
+    if (!keysSet.has(key)) problems.push({ path: ['partitionBy'], message: t('flows.view.unknownKey', { key }), warning: true });
+    else if (why !== undefined) problems.push({ path: ['partitionBy'], message: t('flows.view.refusedKey', { key, why, count: keyRuns.get(key)?.count ?? 0 }), warning: true });
   }
   if (mode === 'rounds' && !scheduled) problems.push({ path: ['from', 'schedule', 'every'], message: t('flows.view.schedule.required', { adapter: title(adapter!) }) });
   if (mode !== undefined && mode !== 'rounds' && scheduled) problems.push({ path: ['from', 'schedule'], message: t('flows.view.schedule.refused', { adapter: title(adapter!) }) });
@@ -674,7 +716,9 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         const fields = settings.fields.map((f): StepField => {
           if (f.name === 'endpoint') return { ...f, alsoChanges: newReceivers(values, entry.path, 'endpoint', outEndpoints) } as StepField;
           if (f.name === 'byProp' && f.type === 'text') return { ...f, offer: props.length === 0 ? { values: [], none: t('flows.pick.prop.none') } : { values: props } };
-          if (f.type === 'map') return { ...f, key: { ...f.key, offers: constants } };
+          // with every step that sets the prop reading it from the message, the values it takes are not known to the flow
+          const setter = typeof values.byProp === 'string' ? propsSet.get(values.byProp) : undefined;
+          if (f.type === 'map') return { ...f, key: { ...f.key, offers: constants, ...(setter?.read === true && constants.length === 0 ? { none: t('flows.pick.value.none', { prop: values.byProp as string }) } : {}) } };
           return f;
         });
         return { path: entry.path, settings: { ...settings, fields }, values, ...retrying };

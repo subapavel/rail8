@@ -289,7 +289,8 @@ function EntryKey({ field, name, taken, at, edit, warning }: { field: Extract<St
 
 /**
  * A map field as a table: one row per entry, its key and its value. While the flow is edited an entry's value changes
- * in place, its key is renamed in place, and an entry is added at the end and removed, but the last one: its Remove says why not.
+ * in place, its key is renamed in place, and an entry is added at the end, under the first key offered that no entry has,
+ * and removed, but the last one: its Remove says why not. Under the table is why no key is offered, when the field says.
  */
 function MapTable({
   field,
@@ -311,7 +312,7 @@ function MapTable({
   const keys = entries.map(([k]) => k);
   const label = labelOf(texts, field);
   return (
-    <Form.Item label={label} tooltip={helpTip(texts, label, say(texts, field.help))}>
+    <Form.Item label={label} tooltip={helpTip(texts, label, say(texts, field.help))} extra={edit === undefined ? undefined : field.key.none}>
       <Table
         aria-label={label}
         size="small"
@@ -365,7 +366,7 @@ function MapTable({
         ]}
       />
       {edit !== undefined && (
-        <Button type="link" icon={<PlusCircleOutlined aria-hidden />} onClick={() => edit.change(addEntry(at.slice(0, -1), values, field.name, ''))}>
+        <Button type="link" icon={<PlusCircleOutlined aria-hidden />} onClick={() => edit.change(addEntry(at.slice(0, -1), values, field.name, '', field.key.offers))}>
           {t('flows.panel.addRow')}
         </Button>
       )}
@@ -374,10 +375,41 @@ function MapTable({
   );
 }
 
+/** How a field marks the problem the check gives it: a warning as a warning, anything else as an error. */
+const statusOf = (problem: FlowProblem | undefined) => (problem === undefined ? undefined : problem.warning === true ? 'warning' : 'error');
+
+/**
+ * The form item of a field that picks or offers values: its label, with its help behind an icon, and under it `none`,
+ * why there is nothing to choose, while the field is `empty`, and the field's problem. A value held is judged by its
+ * problem alone. `id` is the control's, and the help's id is `id-help`.
+ */
+function ChoiceItem({ field, id, empty, none, problem, children }: { field: ValueField; id: string; empty: boolean; none: string | undefined; problem: FlowProblem | undefined; children: ReactNode }) {
+  const texts = useText();
+  const label = labelOf(texts, field);
+  return (
+    <Form.Item
+      label={label}
+      htmlFor={id}
+      required={field.required}
+      validateStatus={statusOf(problem)}
+      tooltip={helpTip(texts, label, say(texts, field.help))}
+      help={
+        <div id={`${id}-help`}>
+          {empty && none !== undefined && <div>{none}</div>}
+          {problem !== undefined && <div>{problem.message}</div>}
+        </div>
+      }
+    >
+      {children}
+    </Form.Item>
+  );
+}
+
 /**
  * A field that picks an object by its name, while the flow is edited: a select searched by the names, with "Not set",
  * and the default when there is one, when the field may be empty, and each choice's note, when it has one, below its name
- * in the list. With none to choose it is disabled, and its help says why.
+ * in the list. A refused choice is listed but cannot be chosen, with why as its note. With none to choose it is
+ * disabled, and its help says why.
  */
 function PickField({ field, pick, value, problem, onChange }: { field: ValueField; pick: NonNullable<ValueField['pick']>; value: unknown; problem?: FlowProblem; onChange: (value: unknown) => void }) {
   const texts = useText();
@@ -386,21 +418,9 @@ function PickField({ field, pick, value, problem, onChange }: { field: ValueFiel
   const choices = field.choices ?? [];
   const current = typeof value === 'string' && value !== '' ? value : undefined;
   const label = labelOf(texts, field);
-  const status = problem === undefined ? undefined : problem.warning === true ? 'warning' : 'error';
+  const status = statusOf(problem);
   return (
-    <Form.Item
-      label={label}
-      htmlFor={id}
-      required={field.required}
-      validateStatus={status}
-      tooltip={helpTip(texts, label, say(texts, field.help))}
-      help={
-        <div id={`${id}-help`}>
-          {pick.none !== undefined && <div>{pick.none}</div>}
-          {problem !== undefined && <div>{problem.message}</div>}
-        </div>
-      }
-    >
+    <ChoiceItem field={field} id={id} empty={current === undefined} none={pick.none} problem={problem}>
       <Select
         id={id}
         aria-label={label}
@@ -419,8 +439,9 @@ function PickField({ field, pick, value, problem, onChange }: { field: ValueFiel
           ...(current !== undefined && !choices.includes(current) ? [{ value: current, label: field.choiceLabels?.[current] ?? current, note: undefined }] : []),
           ...choices.map((c) => {
             const label = field.choiceLabels?.[c] ?? c;
-            const note = field.choiceNotes?.[c];
-            return { value: c, label, note, 'aria-label': label, ...(note === undefined ? {} : { 'aria-description': note }) };
+            const refused = field.refusedChoices?.[c];
+            const note = refused ?? field.choiceNotes?.[c];
+            return { value: c, label, note, disabled: refused !== undefined, 'aria-label': label, ...(note === undefined ? {} : { 'aria-description': note }) };
           }),
         ]}
         optionRender={({ data }) => (
@@ -431,7 +452,7 @@ function PickField({ field, pick, value, problem, onChange }: { field: ValueFiel
         )}
         onChange={(chosen: string | undefined) => onChange(chosen)}
       />
-    </Form.Item>
+    </ChoiceItem>
   );
 }
 
@@ -443,25 +464,12 @@ function OfferField({ field, offer, value, problem, onChange }: { field: ValueFi
   const texts = useText();
   const { t } = texts;
   const id = `${useId()}-${field.name}`;
-  const label = labelOf(texts, field);
-  const status = problem === undefined ? undefined : problem.warning === true ? 'warning' : 'error';
+  const status = statusOf(problem);
   return (
-    <Form.Item
-      label={label}
-      htmlFor={id}
-      required={field.required}
-      validateStatus={status}
-      tooltip={helpTip(texts, label, say(texts, field.help))}
-      help={
-        <div id={`${id}-help`}>
-          {offer.none !== undefined && <div>{offer.none}</div>}
-          {problem !== undefined && <div>{problem.message}</div>}
-        </div>
-      }
-    >
+    <ChoiceItem field={field} id={id} empty={shown(value) === ''} none={offer.none} problem={problem}>
       <OfferInput
         id={id}
-        aria-label={label}
+        aria-label={labelOf(texts, field)}
         aria-describedby={`${id}-help`}
         aria-invalid={status === 'error'}
         aria-required={field.required}
@@ -472,7 +480,7 @@ function OfferField({ field, offer, value, problem, onChange }: { field: ValueFi
         value={shown(value)}
         onChange={(text: string | undefined) => onChange(text === undefined || text === '' ? undefined : text)}
       />
-    </Form.Item>
+    </ChoiceItem>
   );
 }
 

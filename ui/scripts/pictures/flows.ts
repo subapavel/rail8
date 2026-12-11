@@ -302,7 +302,8 @@ const FLOWS: Record<string, string> = {
  * The orders flow with what sets the prop its send chooses the receiver by, other than its router of constants: a Set prop
  * step of a constant, one of an expression, nothing at all, or a router that sets the prop, as flows had it. As `sets` it
  * runs in order by the key it extracts, extracts a second key, sets a second prop and has a third way of its router, whose
- * value no entry of its send covers yet; as `stray` it names an ordering key it does not extract and chooses its receiver by
+ * value no entry of its send covers yet; as `refused` it runs in order by a key that two of its steps extract, which the
+ * node refuses; as `stray` it names an ordering key it does not extract and chooses its receiver by
  * a prop it does not set.
  */
 const ORDERS_ROUTER = ORDERS.slice(ORDERS.indexOf('  - type: route\n'), ORDERS.indexOf('  - type: to\n'));
@@ -313,6 +314,8 @@ const ORDERS_AS: Record<string, string> = {
   sets: ORDERS.replace('{ mode: sync }', '{ mode: at-least-once }\npartitionBy: orderId')
     .replace('  - type: xsd\n', '  - { type: extractKey, id: a00010, key: orderId, xpath: /Order/Id }\n  - { type: extractKey, id: a00011, key: customer, xpath: /Order/Customer }\n  - { type: setProp, id: a00012, name: region, prop: REGION, value: /Order/Region }\n  - type: xsd\n')
     .replace('    otherwise:\n', `      - id: a00013\n        name: neighbour\n        when: "/Order/Currency = 'EUR'"\n        steps:\n          - { type: setProp, id: a00014, name: set neighbour, prop: PARTNER, set: neighbour }\n    otherwise:\n`),
+  refused: ORDERS.replace('{ mode: sync }', '{ mode: at-least-once }\npartitionBy: customer')
+    .replace('  - type: xsd\n', '  - { type: extractKey, id: a00010, key: orderId, xpath: /Order/Id }\n  - { type: extractKey, id: a00011, key: customer, xpath: /Order/Customer }\n  - { type: extractKey, id: a00015, key: customer, xpath: /Order/Buyer }\n  - type: xsd\n'),
   stray: ORDERS.replace('{ mode: sync }', '{ mode: at-least-once }\npartitionBy: invoiceId')
     .replace('  - type: xsd\n', '  - { type: extractKey, id: a00010, key: orderId, xpath: /Order/Id }\n  - type: xsd\n')
     .replace('byProp: PARTNER', 'byProp: CHANNEL'),

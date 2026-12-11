@@ -179,7 +179,7 @@ const orders = [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('ord
 const into = (name) => (page) => shown(page).getByRole('combobox', { name, exact: true }).scrollIntoViewIfNeeded();
 /** Clicks into the combobox `name` in the shown tab, which opens its list when it has one. */
 const opens = (name) => (page) => shown(page).getByRole('combobox', { name, exact: true }).click();
-/** Opens the pictures with the orders flow as `variant` names it: constant, expression, unset, old, sets or stray. */
+/** Opens the pictures with the orders flow as `variant` names it: constant, expression, unset, old, sets, refused or stray. */
 const ordersAs = (variant) => (page) => page.goto(`${page.url().split('?')[0]}?orders=${variant}`);
 /** Opens the flow whose router sends each invoice by its currency. */
 const byCurrency = [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-currency')];
@@ -444,7 +444,11 @@ const SCENES = {
   'flow-by-prop-empty': sized(SMALL, [ordersAs('unset'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties'), opens('Chosen by prop')]),
   'flow-by-prop-stray': sized(SMALL, [ordersAs('stray'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties')]),
   'flow-prop-value': sized(SMALL, [ordersAs('sets'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties'), into('Value domestic')]),
-  'flow-prop-value-open': sized(SMALL, [ordersAs('sets'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties'), press('Add a row'), into('Value value'), opens('Value value')]),
+  'flow-prop-value-open': sized(SMALL, [ordersAs('sets'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties'), press('Add a row'), into('Value neighbour'), opens('Value neighbour')]),
+  'flow-prop-value-added': sized(SMALL, [ordersAs('sets'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties'), press('Add a row'), into('Value neighbour')]),
+  'flow-order-key-refused': sized(SMALL, [ordersAs('refused'), ...orders, press('Edit'), press('Maximize properties'), into('Ordering key')]),
+  'flow-order-key-refused-open': sized(SMALL, [ordersAs('refused'), ...orders, press('Edit'), press('Maximize properties'), into('Ordering key'), opens('Ordering key')]),
+  'flow-by-prop-unset': sized(SMALL, [ordersAs('unset'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties')]),
   'flow-prop-value-empty': sized(SMALL, [ordersAs('expression'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties'), into('Value domestic'), opens('Value domestic')]),
   'flow-prop-value-stray': sized(SMALL, [ordersAs('constant'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties'), into('Value foreign')]),
   'flow-de': [...orders, speak('Deutsch')],
