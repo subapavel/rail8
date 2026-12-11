@@ -1265,8 +1265,9 @@ describe('the Messages screen with the chosen message beside its list', () => {
     await expect.element(chosen().getByRole('heading', { name: 'Attempt 2' })).toBeVisible();
     await expect.element(chosen().getByText('Step 1 (send) of attempt 2 failed', { exact: false })).toBeVisible();
     await expect.element(list().getByRole('button', { name: 'm-1' })).toHaveAttribute('aria-pressed', 'true');
-    expect(headers()).toEqual(['Message']);
-    const first = list().getByRole('row').nth(1);
+    // the list's one column holds whole rows, under the card's title that says how they are sorted: it has no header
+    expect(headers()).toEqual([]);
+    const first = list().getByRole('row').first();
     for (const part of ['m-1', 'Orders to the partner in Demo', 'Failed', 'Nov 19, 2026, 07:50 UTC', '2.5 ms', 'order=A-7'])
       await expect.element(first.getByText(part, { exact: true })).toBeVisible();
     // the flow stays a filter while its column is left out
@@ -1305,6 +1306,51 @@ describe('the Messages screen with the chosen message beside its list', () => {
     await expect.element(list().getByRole('button', { name: 'm-41' })).toBeInTheDocument();
     await expect.element(page.getByRole('textbox', { name: 'Key name' })).toHaveValue('order');
     expect(api.list).toHaveBeenCalledTimes(reads);
+  });
+
+  test.each([
+    { width: 1440, height: 900 },
+    { width: 1280, height: 800 },
+  ])('fits the list and the message under the search form at $width×$height, each scrolling on its own and the tab not at all', async ({ width, height }) => {
+    await page.viewport(width, height);
+    render(fakeApi({ list: async () => longList() }));
+    await list().getByRole('button', { name: 'm-1' }).click();
+    await expect.element(chosen().getByRole('heading', { name: 'Message m-1' })).toBeVisible();
+    const tabPanel = list().element().closest('.rail8-panel')!;
+    const [listPane, messagePane] = [list().element().closest('.ant-splitter-panel')!, chosen().element().closest('.ant-splitter-panel')!];
+    await expect.poll(() => tabPanel.scrollHeight).toBeLessThanOrEqual(tabPanel.clientHeight);
+    await expect.element(page.getByRole('form', { name: 'Filters' })).toBeInViewport({ ratio: 1 });
+    for (const pane of [listPane, messagePane]) {
+      expect(pane.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+      expect(pane.scrollHeight).toBeGreaterThan(pane.clientHeight);
+    }
+    // the end of the list is reached by scrolling its pane alone
+    listPane.scrollTop = listPane.scrollHeight;
+    await expect.element(page.getByRole('button', { name: 'Load more' })).toBeInViewport();
+    expect(tabPanel.scrollTop).toBe(0);
+    await expect.element(page.getByRole('form', { name: 'Filters' })).toBeInViewport({ ratio: 1 });
+  });
+
+  test('moves the line between the list and the message with the arrow keys once its grip has the focus, within its bounds', async () => {
+    render(fakeApi());
+    await list().getByRole('button', { name: 'm-1' }).click();
+    await expect.element(chosen().getByRole('heading', { name: 'Message m-1' })).toBeVisible();
+    const share = () => {
+      const pane = list().element().closest('.ant-splitter-panel')!;
+      return Math.round((100 * pane.getBoundingClientRect().width) / pane.parentElement!.getBoundingClientRect().width);
+    };
+    expect(share()).toBe(35);
+    const grip = page.getByRole('button', { name: 'Resize the list with arrow keys' });
+    grip.element().focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.poll(share).toBe(40);
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
+    await expect.poll(share).toBe(30);
+    await userEvent.keyboard('{End}{ArrowRight}');
+    await expect.poll(share).toBe(60);
+    await userEvent.keyboard('{Home}{ArrowLeft}');
+    await expect.poll(share).toBe(25);
+    expect(document.activeElement).toBe(grip.element());
   });
 
   test('chooses a message from the keyboard: Tab reaches its id after the list\'s Refresh, and Enter chooses it', async () => {
@@ -1362,7 +1408,7 @@ describe('the Messages screen with the chosen message beside its list', () => {
 });
 
 describe('the Messages screen in another language', () => {
-  test('names the list\'s one column, the chosen message, its tab and its closing in the language chosen', async () => {
+  test('names the chosen message, its tab, its closing and the grip between it and the list in the language chosen', async () => {
     render(fakeApi());
     await expect.element(page.getByRole('button', { name: 'm-1' })).toBeVisible();
     await page.getByRole('button', { name: 'Language: English' }).click();
@@ -1372,7 +1418,7 @@ describe('the Messages screen in another language', () => {
     const chosen = page.getByRole('region', { name: 'Vybraná zpráva' });
     await expect.element(chosen.getByRole('button', { name: 'Otevřít ve vlastní kartě' })).toBeVisible();
     await expect.element(chosen.getByRole('button', { name: 'Zavřít' })).toBeVisible();
-    await expect.element(page.getByRole('table', { name: 'Zprávy' }).getByRole('columnheader', { name: 'Zpráva' })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Změnit šířku seznamu šipkami' })).toBeInTheDocument();
   });
   test("shows a failure's phrase in the language chosen, an adapter's in its own texts, and no key", async () => {
     const texts = vi.fn(async (scheme: string, language: string) => (scheme === 'http' && language === 'cs' ? { 'http.phrase.status-from': 'HTTP {status} od {connection}' } : null));
