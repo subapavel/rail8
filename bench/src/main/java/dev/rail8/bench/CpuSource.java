@@ -11,10 +11,10 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * The cumulative CPU of a process outside the bench JVM (CORE-15 {@code --pg-cpu-source}): a cgroup v2 directory, read from
+ * The cumulative CPU of a process outside the bench JVM ({@code --pg-cpu-source}): a cgroup v2 directory, read from
  * its {@code cpu.stat} {@code usage_usec}, or a pid (all digits), read from {@code /proc/<pid>/stat} utime + stime in clock
  * ticks of USER_HZ 100 (the kernel's fixed user-space tick on every Linux architecture the bench runs on). Each
- * {@link #read()} reads the file again. CORE-15b: a pid under a proc root ({@link #of(String, Path)}) is a Postgres cluster's
+ * {@link #read()} reads the file again. A pid under a proc root ({@link #of(String, Path)}) is a Postgres cluster's
  * postmaster, read with every process whose parent it is.
  *
  * @since 0.1
@@ -65,7 +65,7 @@ abstract sealed class CpuSource {
     abstract long nanos() throws IOException;
 
     /**
-     * The open record's per-sample series of {@code source} (CORE-15b, {@code pgCpu}): {@code cpuMs}, the CPU in milliseconds
+     * The open record's per-sample series of {@code source} ({@code pgCpu}): {@code cpuMs}, the CPU in milliseconds
      * spent since the sample before (the first entry 0, the window's start), null for a sample whose reading (or the one
      * before it) failed, with the first failure in {@code notes.cpuMs}; JSON null when no sample was read.
      */
@@ -139,7 +139,7 @@ abstract sealed class CpuSource {
     }
 
     /**
-     * A Postgres cluster under a proc root (CORE-15b): utime + stime + cutime + cstime (fields 14 to 17) of its postmaster and
+     * A Postgres cluster under a proc root: utime + stime + cutime + cstime (fields 14 to 17) of its postmaster and
      * of every process whose parent (field 4) it is — its backends, checkpointer, walwriter, archiver and the rest. The c-times
      * are the CPU of the children a process waited for: the postmaster's hold its exited backends, a child's what it ran and
      * reaped (an archive_command); the kernel moves an exiting child's four into its parent's c-times, so nothing is counted

@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
- * CORE-15, the implementer's cases on {@code bench/run.sh}'s {@code open} scenario (the architect's reading): BENCH_RATE
+ * Cases on {@code bench/run.sh}'s {@code open} scenario: BENCH_RATE
  * defaults to 5000 and is passed through as given — NodeBenchMain, not the script, refuses a bad rate — and an unset
  * BENCH_RAMP or BENCH_WINDOW leaves NodeBenchMain's own default. Runs the script as {@link BenchRunScriptOpenTest} does.
  */

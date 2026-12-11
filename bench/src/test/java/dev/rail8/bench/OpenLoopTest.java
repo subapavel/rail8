@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15: the open-loop scheduler ({@link OpenLoop}) on a fake clock and timer, never a sleep. The target is a function of the
+ * The open-loop scheduler ({@link OpenLoop}) on a fake clock and timer, never a sleep. The target is a function of the
  * request's index that answers with a status (a Vert.x future the case completes on its own thread, or never); the partner's
  * receipts are a counter the case sets. The clock moves in 0.5 ms steps unless a case jumps on purpose (a timer that fires
  * late); every checkpoint sits at least 0.5 ms away from a due time, so a scheduler that sends on a 1 ms tick passes as one

@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15: the open loop's schedule, fixed in advance. Request i is due at the instant the cumulative offered count reaches i:
+ * The open loop's schedule, fixed in advance. Request i is due at the instant the cumulative offered count reaches i:
  * during the ramp the rate grows linearly from 0 to {@code rate} (N(t) = rate·t²/(2·ramp), so t_i = sqrt(2·ramp·i/rate)), after
  * it the rate is constant (t_i = ramp + (i − rate·ramp/2)/rate). The window is [ramp, ramp + window): it holds rate × window
  * requests, and nothing is scheduled after it. Every expected value below is worked out by hand from those two formulas.

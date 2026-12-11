@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
- * CORE-15b, the implementer's cases on {@link DbSampler}: the window's start is every delta series' baseline (decision 1: its
+ * Cases on {@link DbSampler}: the window's start is every delta series' baseline (its
  * first entry is 0), a sample that could not be read leaves its entries null with the reason while the rest stays measured,
  * the statements need both ends of the window and a call in it, a vacuum time the window's start already saw is not a change; and the reading
  * {@link DbSampler.PgSource}'s statement gives, column by column ({@link DbSampler#reading}).

@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15b, the implementer's cases on {@link OpenLoop#offloaded}: a run's samplers read the database and /proc, which must not
+ * Cases on {@link OpenLoop#offloaded}: a run's samplers read the database and /proc, which must not
  * block the loop's timer (an event loop in a run). Each sample runs on a virtual thread, in order; the record waits until the
  * last one finished; a sample that throws fails the record instead of leaving a series short, and the samples queued after it
  * never run. {@link OpenLoopSamplerTest}'s fake clock and timer; a hand-run executor shows what is handed over when.

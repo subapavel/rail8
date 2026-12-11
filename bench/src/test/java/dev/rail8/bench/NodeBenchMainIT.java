@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The node bench harness (P1-10a) end to end on a container: an in-process node over Postgres with the bench package, a local
  * echo as the partner, one JSON per scenario. Correctness only — small counts, no timing thresholds; numbers are recorded from
- * native runs only (D-036). Every case runs on its own database, so the rows a case counts are the rows its run wrote.
+ * native runs only. Every case runs on its own database, so the rows a case counts are the rows its run wrote.
  */
 @Timeout(value = 300, unit = TimeUnit.SECONDS)
 class NodeBenchMainIT {
@@ -78,17 +78,17 @@ class NodeBenchMainIT {
         assertEquals(true, json.getBoolean("syncCommit"), "observed on the server: " + json.encode());
         assertEquals("test", json.getString("commit"));
         assertNotNull(json.getString("date"), "the record carries its date");
-        // the major of the image this run started (PostgresImage, D-129), not a literal: the record reads it from the server
+        // the major of the image this run started (PostgresImage), not a literal: the record reads it from the server
         String major = PostgresImage.name().replaceFirst("^.*:(\\d+).*$", "$1") + ".";
         assertTrue(json.getString("postgres").startsWith(major), "server_version of the container: " + json.getString("postgres"));
         JsonObject machine = json.getJsonObject("machine");
         assertNotNull(machine, "the record carries the machine: " + json.encode());
-        assertEquals(BenchMain.machine().getString("label"), machine.getString("label"), "the machine label picks the baseline (D-037)");
+        assertEquals(BenchMain.machine().getString("label"), machine.getString("label"), "the machine label picks the baseline");
         assertTrue(machine.getInteger("cpus") > 0);
 
         assertDistribution(json, scenario);
         assertTrue(json.getDouble("elapsedMs") > 0, "elapsedMs: " + json.encode());
-        // CORE-4c2: bodies are journal records (D-105): the body rates are the journal's growth, no longer the bodies table's
+        // bodies are journal records: the body rates are the journal's growth, not the bodies table's
         for (String rate : List.of("walBytesPerSecond", "journalBytesPerSecond", "journalGrowthPerHour")) {
             assertNotNull(json.getDouble(rate), scenario + " records " + rate + ": " + json.encode());
             assertTrue(json.getDouble(rate) >= 0, rate + " is a delta of a growing quantity: " + json.getDouble(rate));
@@ -113,7 +113,7 @@ class NodeBenchMainIT {
                 "every measured " + scenario + " message went through the node and was recorded");
         switch (scenario) {
             case "ack" -> assertEquals(MESSAGES, count(db, "select count(distinct message_id) from body_refs where step = 0"),
-                    "every 202 came after the durable save of the ingress body, its ref (D-061, CORE-4c2)");
+                    "every 202 came after the durable save of the ingress body, its ref");
             case "worker" -> assertEquals(0, count(db, "select count(*) from work"),
                     "every queued item was claimed and completed: no work row is left");
             default -> { }
@@ -184,7 +184,7 @@ class NodeBenchMainIT {
     @Test
     void ackRunsWithSynchronousCommitOn() throws Exception {
         String db = database();
-        // the database's default is off: a record that says on was observed on the node's sessions, and a node over off refuses to start (D-061)
+        // the database's default is off: a record that says on was observed on the node's sessions, and a node over off refuses to start
         sql(pg.getDatabaseName(), "ALTER DATABASE \"" + db + "\" SET synchronous_commit = off");
         assertEquals("off", text(db, "show synchronous_commit"), "a new session on the case database commits asynchronously before the run");
 
@@ -196,7 +196,7 @@ class NodeBenchMainIT {
         assertEquals(true, json.getBoolean("syncCommit"), "observed with show synchronous_commit, not echoed from the flag: " + json.encode());
         assertEquals(0, json.getInteger("failed"), json.encode());
         assertEquals(MESSAGES, count(db, "select count(distinct message_id) from body_refs where step = 0"),
-                "each 202 is a durable save including the body's ref insert (D-061; CORE-4c2: a ref, no bodies row)");
+                "each 202 is a durable save including the body's ref insert (a ref, no bodies row)");
     }
 
     /**
@@ -215,7 +215,7 @@ class NodeBenchMainIT {
             assertEquals(text(db, "select setting from pg_settings where name = '" + name + "'"), String.valueOf(json.getValue(name)),
                     name + " as pg_settings shows it on the run's database: " + json.encode());
         }
-        assertEquals(21, json.getInteger("poolSize"), "the node's Postgres pool (RAIL8_PG_POOL_SIZE default, F-33): " + json.encode());
+        assertEquals(21, json.getInteger("poolSize"), "the node's Postgres pool (RAIL8_PG_POOL_SIZE default): " + json.encode());
         assertNotNull(json.getDouble("commitsPerMessage"), "the ack record carries commitsPerMessage: " + json.encode());
         assertTrue(json.getDouble("commitsPerMessage") >= 1.0, "each 202 is at least one commit: " + json.encode());
         // fsync off: pg_stat_wal.wal_sync does not count, the field is there and zero
@@ -223,7 +223,7 @@ class NodeBenchMainIT {
     }
 
     @Test
-    /** CORE-4c2: "no body" is no {@code body_refs} row and no journal growth (was: no {@code bodies} row, no table growth). */
+    /** "No body" is no {@code body_refs} row and no journal growth. */
     void recordingMetadataOnlyWritesNoBodies() throws Exception {
         String metadataOnly = database();
         Path out = dir.resolve("metadata-only.json");
@@ -242,14 +242,14 @@ class NodeBenchMainIT {
         assertEquals(0, NodeBenchMain.run(args(keep, "sync", "keep", 4, kept)));
         assertEquals("keep", new JsonObject(Files.readString(kept)).getString("recording"));
         assertEquals(MESSAGES, count(keep, "select count(distinct id) from messages"));
-        assertTrue(count(keep, "select count(distinct message_id) from body_refs") > 0, "keep persists the recorded steps' bodies (D-064)");
+        assertTrue(count(keep, "select count(distinct message_id) from body_refs") > 0, "keep persists the recorded steps' bodies");
         assertTrue(new JsonObject(Files.readString(kept)).getDouble("journalBytesPerSecond") > 0, "and its journal grew");
     }
 
     /**
-     * CORE-4c2 changed the body rate to the journal's ({@code journalBytesPerSecond}, {@code journalGrowthPerHour}; the
-     * {@code bodies} table no longer grows, D-105). Its upper bound (the table's final size) and "the WAL holds the ingress
-     * bytes" are gone with the bytes in Postgres: the WAL carries refs, and the journal directory is the bench's temp dir.
+     * The body rate is the journal's ({@code journalBytesPerSecond}, {@code journalGrowthPerHour}; the {@code bodies} table
+     * does not grow). It has no upper bound from the table's final size and no "the WAL holds the ingress bytes" check, as
+     * the bytes are not in Postgres: the WAL carries refs, and the journal directory is the bench's temp dir.
      */
     @Test
     void walAndJournalRatesArePositiveAfterARun() throws Exception {
@@ -313,7 +313,7 @@ class NodeBenchMainIT {
 
     /**
      * Items with a body recorded after the ingress whose bytes differ from the ingress body, by the rows' body hashes
-     * (CORE-4c2: was by the {@code bodies} rows' bytes; the bytes are journal records now).
+     * (the bytes are journal records).
      */
     static final String TRANSFORMED = "select count(distinct m0.id) from messages m0 join messages m"
             + " on m.id = m0.id and m.step > 0 and m.body_hash <> m0.body_hash where m0.step = 0";

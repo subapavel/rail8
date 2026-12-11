@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The CORE-2 harness end to end against the pinned ClickHouse image: a small matrix through {@link ClickHouseCompressionMain#run},
+ * The compression harness end to end against the pinned ClickHouse image: a small matrix through {@link ClickHouseCompressionMain#run},
  * judged by its JSON record; failures as ClickHouse reports them (users without the INSERT / OPTIMIZE or the table SELECT
  * privilege); {@link ClickHouseHttp}'s error answer; the argument checks. The numbers it produces are not recorded from here.
  */

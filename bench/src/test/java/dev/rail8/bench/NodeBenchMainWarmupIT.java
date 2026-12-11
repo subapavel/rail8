@@ -97,7 +97,7 @@ class NodeBenchMainWarmupIT {
 
     @Test
     /**
-     * CORE-4c2: kept bodies are journal records, no {@code bodies} rows (D-105), so the window's body rate is the journal's
+     * Kept bodies are journal records, no {@code bodies} rows, so the window's body rate is the journal's
      * growth ({@code journalBytesPerSecond}, was {@code bodiesBytesPerSecond} over the {@code bodies} table) and what the
      * messages recorded is the length of the distinct records their {@code body_refs} rows name.
      */

@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15b, the implementer's cases on {@link DbSampler.PgSource} against a real server with fsync off and a database without a
+ * Cases on {@link DbSampler.PgSource} against a real server with fsync off and a database without a
  * work table or the pg_stat_statements extension: the source reads on a session of its own (its
  * application_name; its statement_timeout ends a read held by a lock), says why the WAL syncs, the work table and the statements are unknown, and a read
  * once its connection is gone is a reading of nulls naming the failure.

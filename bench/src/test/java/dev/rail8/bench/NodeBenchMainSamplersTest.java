@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * CORE-15b, decision 6: the open record's series keys — {@code db} (from the run's database source; the echo self-test has
+ * The open record's series keys — {@code db} (from the run's database source; the echo self-test has
  * none), {@code pgCpu} (the Postgres cluster's CPU per sample, from {@code --pg-cpu-source}) and {@code io} (the
  * {@code --io-device} counters) — each read from its own source ({@link NodeBenchMain.Harness#samplers}), over a fake proc root
  * and diskstats; and the window's {@code cpuMs.postgres} reads the same cluster.

@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15: the ack scenario open loop against an in-process node over a container's Postgres, at a low rate (correctness, no
+ * The ack scenario open loop against an in-process node over a container's Postgres, at a low rate (correctness, no
  * timing threshold): every request sent is accepted (202), the partner's receipts reach the accepted count once the run settled,
  * and the record carries every open field. Without a ramp and a warm-up, the partner receives only the window's messages.
  */

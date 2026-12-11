@@ -58,7 +58,7 @@ class NodeBenchAckCommitsIT {
         assertEquals("7", text(db, "select setting from pg_settings where name = 'commit_delay'"), "the container's commit_delay before the run");
         JsonObject json = ack(db, 4, "settings");
 
-        // the bench sets synchronous_commit on for the database (D-061): the record shows what the node's sessions commit with
+        // the bench sets synchronous_commit on for the database: the record shows what the node's sessions commit with
         assertEquals("on", setting(json, "synchronous_commit"), "synchronous_commit as the node's sessions see it, not the server default off: " + json.encode());
         // commit_delay 7 µs survives the run: NodeBenchMain never sets it (the runner does, ALTER SYSTEM), at no level a session sees
         assertEquals("7", setting(json, "commit_delay"), "commit_delay as the server has it: " + json.encode());
@@ -66,14 +66,14 @@ class NodeBenchAckCommitsIT {
         for (String name : List.of("commit_siblings", "wal_sync_method", "fsync", "full_page_writes")) {
             assertEquals(SERVER.get(name), setting(json, name), name + " as pg_settings shows it, not a default: " + json.encode());
         }
-        assertEquals(21, json.getInteger("poolSize"), "the node's Postgres pool (RAIL8_PG_POOL_SIZE default, F-33; the bench does not set it): " + json.encode());
+        assertEquals(21, json.getInteger("poolSize"), "the node's Postgres pool (RAIL8_PG_POOL_SIZE default; the bench does not set it): " + json.encode());
     }
 
     @Test
     void anAtLeastOnceAckCostsAtLeastOneCommitPerMessageAndItsWalSyncsAreCountedPerMessage() throws Exception {
         String db = database();
         JsonObject json = ack(db, 1, "commits");
-        // CORE-4c2: the durable ingress body is a journal record named by its body_refs row, no bodies row (D-105)
+        // the durable ingress body is a journal record named by its body_refs row, no bodies row
         assertEquals(MESSAGES, count(db, "select count(distinct message_id) from body_refs where step = 0"), "every 202 saved its ingress body's ref");
         assertEquals(0, count(db, "select count(*) from bodies"), "and no bodies row");
 

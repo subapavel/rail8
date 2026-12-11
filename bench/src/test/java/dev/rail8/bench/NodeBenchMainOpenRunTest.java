@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15, the implementer's cases on the open run's edges: the architect's option readings (worker refuses {@code --rate},
+ * Cases on the open run's edges: the option readings (worker refuses {@code --rate},
  * echo needs it), the exit code of an open record (errors and timeouts fail it, refusals do not), the node's CPU reading from
  * its cpu answer, and the 99.9th percentile's nearest rank.
  */

@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15: the CPU of a process outside the bench JVM over the window ({@code --pg-cpu-source}): a cgroup v2 directory (its
+ * The CPU of a process outside the bench JVM over the window ({@code --pg-cpu-source}): a cgroup v2 directory (its
  * {@code cpu.stat} {@code usage_usec}) or a pid ({@code /proc/<pid>/stat} utime + stime, in clock ticks). A reading is the
  * cumulative CPU in nanoseconds or the reason it could not be read; the window's figure goes into the record's {@code cpuMs}
  * as milliseconds, or as JSON null with a {@code cpuNotes} reason when either end was unreadable — never 0.

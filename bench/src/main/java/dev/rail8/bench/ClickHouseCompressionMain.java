@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.CRC32C;
 
 /**
- * CORE-2 numbers: invoice payloads ({@link InvoiceGenerator}) stored in a ClickHouse MergeTree table as a {@code payload String
+ * Compression numbers: invoice payloads ({@link InvoiceGenerator}) stored in a ClickHouse MergeTree table as a {@code payload String
  * CODEC(ZSTD(n))} column, ordered by {@code (flow, created_at, id)}, inserted over HTTP in RowBinary batches of at most
  * {@code --batch-bytes} as a mover would, then {@code OPTIMIZE … FINAL}. One cell is size × mix × format × zstd level; per
  * run: compression ratio from {@code system.parts_columns} (payload column and whole part), insert duration and peak memory

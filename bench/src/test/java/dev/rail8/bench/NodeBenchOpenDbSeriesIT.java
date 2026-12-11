@@ -28,14 +28,14 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15b (F-27 I1): an ack open loop at a low rate against an in-process node over a container's Postgres with
+ * An ack open loop at a low rate against an in-process node over a container's Postgres with
  * pg_stat_statements preloaded, {@code fsync} on with {@code wal_sync_method=fsync} (pg_stat_wal.wal_sync counts only then) and
  * {@code track_wal_io_timing} on. The record's {@code db} object carries one non-null entry per backlog sample for the commits
  * and the WAL syncs, summing at least to one commit per intake group of the accepted messages (a group holds at most 64, the
  * node's default, NodeConfig.IntakeGroup.defaults); the intake's leased insert of a work row and the work queue's COMPLETE are
- * among the top statements, and the sampler's own reads are not. P2-16b (D-121 (b) B5): the worker reconciles — claims — every
+ * among the top statements, and the sampler's own reads are not. The worker reconciles — claims — every
  * 30 s, first 30 s and the flow's offset after its start, past the 3-s window; the intake hands each row off leased to the worker
- * (D-121 A1), so the window holds no CLAIM: that statement was among the top only while a 1-s tick claimed thrice in it. A database without the extension records the statements as null with a note, never as none.
+ * so the window holds no CLAIM: that statement was among the top only while a 1-s tick claimed thrice in it. A database without the extension records the statements as null with a note, never as none.
  */
 @Timeout(value = 300, unit = TimeUnit.SECONDS)
 class NodeBenchOpenDbSeriesIT {

@@ -50,7 +50,7 @@ class CheckRegressionTest(unittest.TestCase):
         self.assertEqual(["batched-persistence-sync [cloud VM, 4 vCPU]: throughputPerSecond 1590.0 is 20.5 % below the baseline 2000.0 (limit 20 %)"], problems)
 
     def test_p99_has_the_wider_fifty_percent_band_of_its_observed_run_to_run_spread(self):
-        self.run_with("batched-persistence-sync", 2000.0, 5.9)      # p99 +47.5 %: inside the band (D-037: three baseline runs spread 12.0–18.1 ms)
+        self.run_with("batched-persistence-sync", 2000.0, 5.9)      # p99 +47.5 %: inside the band (three baseline runs spread 12.0–18.1 ms)
         self.assertEqual([], cr.compare(self.root / "out", cr.baselines(self.root / "RESULTS.md")))
         self.run_with("batched-persistence-sync", 2000.0, 6.1)      # p99 +52.5 %
         self.assertEqual(["batched-persistence-sync [cloud VM, 4 vCPU]: p99Ms 6.1 is 52.5 % above the baseline 4.0 (limit 50 %)"],

@@ -76,7 +76,7 @@ import java.util.stream.Stream;
  *   <li>{@code sync}: HTTP → the sync flow → the echo → the reply, against {@code raw} (the same client straight to the echo,
  *       measured first); the record carries both distributions and {@code overheadP50Ms = p50(sync) − p50(raw)};</li>
  *   <li>{@code ack}: the at-least-once flow's 202 latency (the durable save — the ingress body's journal record forced, then
- *       its rows — included, D-061, CORE-4c2);</li>
+ *       its rows — included);</li>
  *   <li>{@code worker}: the same flow's items, queued through the ingress and run by its worker: the distribution is each
  *       item's claim → complete, from triggers on {@code work} into an unlogged {@code bench_work_log}; the window runs from
  *       the first request until the queue is empty, and the record adds the ingress' own distribution ({@code ingress}) and
@@ -104,10 +104,10 @@ import java.util.stream.Stream;
  * ({@code refused}, the flow's admission) apart from its {@code errors} (any other status, a failed request); {@code failed} is
  * both, and the record adds the warm-up's ({@code warmupFailed}). A sync window's wait for its rows fails at once when the
  * node's /health {@code snapshotWriteFailures} rises above its value before the load. The partner's pool has
- * {@code --concurrency} connections, and its target limit (D-099) as many calls as the run sends at once: {@code --concurrency}
+ * {@code --concurrency} connections, and its target limit as many calls as the run sends at once: {@code --concurrency}
  * for sync, the flow's {@code maxInFlight} for at-least-once and at-most-once. Every record carries
  * {@code walBytesPerSecond} ({@code pg_current_wal_lsn} delta), {@code journalBytesPerSecond} (the delta of the node's journal
- * segment files, {@code <journal>/segments}: the bodies are journal records since CORE-4c2, D-105) — both taken once what the
+ * segment files, {@code <journal>/segments}: the bodies are journal records) — both taken once what the
  * window accepted landed (recorded, the work queue empty) and divided by the window's {@code elapsedMs} — and
  * {@code journalGrowthPerHour} (the latter × 3600). Every record also carries the server's commit settings
  * as a session of the run's database reads them from pg_settings ({@link #SETTINGS}, text values) and the node's Postgres pool
@@ -128,7 +128,7 @@ import java.util.stream.Stream;
  * {@code --host --port --db --user --password --messages --warmup --concurrency --name --out --sync-commit --commit} plus
  * {@code --scenario sync|ack|worker} (required), {@code --recording keep|metadata-only} (keep), {@code --step passthrough|xslt|mapping}
  * (passthrough), {@code --max-in-flight} (a positive number), {@code --cpu-sampling off|<ISO-8601 period>} (off: the node's
- * {@code RAIL8_CPU_SAMPLING}, D-094, refused as the node refuses it). {@code --sync-commit} is on or off, and off is refused by the run; a {@code --db} whose name lacks "bench" is
+ * {@code RAIL8_CPU_SAMPLING}, refused as the node refuses it). {@code --sync-commit} is on or off, and off is refused by the run; a {@code --db} whose name lacks "bench" is
  * refused before anything connects.
  *
  * <p>FIX-108: a sync or ack window also carries {@code processCpuMsPerMessage} (the bench process' CPU time over the window's load
@@ -140,10 +140,9 @@ import java.util.stream.Stream;
  * the bench process allocated per message: a sync or ack window over its load, a worker or at-most-once window from the first
  * request until what it accepted landed, so the runs behind the 202s are in it.
  *
- * <p>CORE-15: {@code --rate} runs {@code ack}, {@code sync} or {@code at-most-once} open loop ({@link OpenLoop}) after the warm-up instead of the
+ * <p>{@code --rate} runs {@code ack}, {@code sync} or {@code at-most-once} open loop ({@link OpenLoop}) after the warm-up instead of the
  * closed-loop window — {@code --ramp}, {@code --window}, {@code --max-outstanding}, {@code --pg-cpu-source} ({@link #open}) —
- * and the record carries its {@code open} object; {@code --scenario echo} runs it at the raw echo alone. bench/RESULTS.md,
- * "Harness: open loop (CORE-15)", says what each field means. CORE-15b: the {@code open} object also carries per-sample series
+ * and the record carries its {@code open} object; {@code --scenario echo} runs it at the raw echo alone. The {@code open} object also carries per-sample series
  * — {@code db} ({@link DbSampler}, on a connection of its own), {@code pgCpu} (the Postgres cluster's CPU) and {@code io}
  * ({@code --io-device}, {@link DiskSampler}) — and the open settle checks the work queue before it counts the recorded
  * messages, once per {@link #SETTLE_PAUSE}.
@@ -158,7 +157,7 @@ import java.util.stream.Stream;
 public final class NodeBenchMain {
 
     /**
-     * What a run measures; the CLI name is the lower-case name. {@code ECHO} (CORE-15) is the open loop's self-test: the open
+     * What a run measures; the CLI name is the lower-case name. {@code ECHO} is the open loop's self-test: the open
      * loop straight at the raw echo, no node and no Postgres — the harness' own ceiling; it needs {@code --rate}.
      */
     public enum Scenario {
@@ -181,9 +180,9 @@ public final class NodeBenchMain {
     public enum Step { PASSTHROUGH, XSLT, MAPPING }
 
     /**
-     * The open loop of CORE-15 ({@code --rate}): {@code rate} requests per second after a linear {@code ramp} from 0, for
+     * The open loop ({@code --rate}): {@code rate} requests per second after a linear {@code ramp} from 0, for
      * {@code window}; at most {@code maxOutstanding} requests in flight; the Postgres CPU source ({@link CpuSource}) or null;
-     * the block device of Postgres' data directory as /proc/diskstats names it ({@link DiskSampler}, CORE-15b) or null.
+     * the block device of Postgres' data directory as /proc/diskstats names it ({@link DiskSampler}) or null.
      */
     public record Open(int rate, Duration ramp, Duration window, int maxOutstanding, String pgCpuSource, String ioDevice) {}
 
@@ -233,7 +232,7 @@ public final class NodeBenchMain {
     /** How long a run waits for what a window accepted to land (recorded, the work queue empty) before it gives up. */
     static final Duration DRAIN = Duration.ofMinutes(10);
     /**
-     * The pause between an open settle's probes (CORE-15b, F-27): one second, so the settle's own reads add no load the
+     * The pause between an open settle's probes: one second, so the settle's own reads add no load the
      * node's figures would show; a closed-loop settle polls every {@link #POLL} (the worker window ends when its queue is empty).
      */
     static final Duration SETTLE_PAUSE = Duration.ofSeconds(1);
@@ -373,7 +372,7 @@ public final class NodeBenchMain {
                 open(scenario, a), level);
     }
 
-    /** The highest {@code --rate}, the longest {@code --ramp} and the longest {@code --window} (CORE-15). */
+    /** The highest {@code --rate}, the longest {@code --ramp} and the longest {@code --window}. */
     static final int MAX_RATE = 100_000;
     static final Duration MAX_RAMP = Duration.ofMinutes(10);
     static final Duration MAX_WINDOW = Duration.ofHours(1);
@@ -549,7 +548,7 @@ public final class NodeBenchMain {
                 .put("syncCommit", "on".equals(server.getString(0))).put("postgres", server.getString(1))
                 .put("schemaVersion", migrated.schemaVersion()).put("bodyBytes", body.length()).put("machine", BenchMain.machine())
                 .put("date", Instant.now().toString()).put("commit", o.commit()).put("poolSize", config.pg().poolSize())
-                .put("intakePoolSize", config.pg().intakePoolSize());   // CORE-17 (D-130 draft): the intake pool's share of poolSize
+                .put("intakePoolSize", config.pg().intakePoolSize());   // the intake pool's share of poolSize
         for (Row r : pool.query("select name, setting from pg_settings where name in ('" + String.join("', '", SETTINGS) + "')").execute().await()) {
             json.put(r.getString(0), r.getString(1));
         }
@@ -557,7 +556,7 @@ public final class NodeBenchMain {
     }
 
     /**
-     * The echo self-test (CORE-15, {@code --scenario echo}): a closed-loop warm-up of {@code --warmup} requests at the raw echo,
+     * The echo self-test ({@code --scenario echo}): a closed-loop warm-up of {@code --warmup} requests at the raw echo,
      * then the open loop straight at it — no node, no Postgres. The record carries the {@code open} object; the node's CPU is
      * null (there is none).
      */
@@ -650,7 +649,7 @@ public final class NodeBenchMain {
     }
 
     /**
-     * Whether {@code recorded} messages landed (CORE-15b, F-27): the work queue's emptiness is asked first, a cheap check, and
+     * Whether {@code recorded} messages landed: the work queue's emptiness is asked first, a cheap check, and
      * the recorded messages are counted only when it is empty, once.
      */
     static LongPredicate landed(java.util.function.BooleanSupplier workEmpty, LongSupplier messages) {
@@ -856,7 +855,7 @@ public final class NodeBenchMain {
     }
 
     /**
-     * The journal master key of every node this bench JVM starts (D-106: a node needs one), the ledger's two included and the
+     * The journal master key of every node this bench JVM starts (a node needs one), the ledger's two included and the
      * children it hands it to in their environment: 256 bits made per run, never stored, never printed; a run's journal goes
      * with its data directory.
      */
@@ -987,7 +986,7 @@ public final class NodeBenchMain {
         }
 
         /**
-         * The open loop (CORE-15) at the flow, after the warm-up's {@code recorded} messages landed: its record ({@code open}),
+         * The open loop at the flow, after the warm-up's {@code recorded} messages landed: its record ({@code open}),
          * then an open settle ({@link #settleOpen}) until every request it accepted (ramp included) landed or {@link #DRAIN}
          * passed.
          */
@@ -1005,7 +1004,7 @@ public final class NodeBenchMain {
         /**
          * Runs {@code --rate}'s open loop at 127.0.0.1:{@code port}{@code path} ({@code status} accepted) on the Vert.x timer
          * and the system clock, and adds the window's CPU per process: the bench JVM's, {@code node} and Postgres' from
-         * {@code --pg-cpu-source}, each read when the window starts and when it ends. CORE-15b: the record also carries the
+         * {@code --pg-cpu-source}, each read when the window starts and when it ends. The record also carries the
          * per-sample series of {@link #samplers} ({@code db} from {@code db}, none when it is null), each sample read off the
          * loop's timer ({@link OpenLoop#offloaded}).
          */
@@ -1039,7 +1038,7 @@ public final class NodeBenchMain {
         }
 
         /**
-         * The open record's per-sample series by record key (CORE-15b): {@code db} from {@code db} (absent when it is null: the
+         * The open record's per-sample series by record key: {@code db} from {@code db} (absent when it is null: the
          * echo self-test has no database), {@code pgCpu} Postgres' CPU per sample ({@link #postgresCpu}), {@code io} the
          * {@code --io-device} counters of {@code diskstats} on {@code nanoTime} ({@link DiskSampler}).
          */
@@ -1052,7 +1051,7 @@ public final class NodeBenchMain {
         }
 
         /**
-         * The node's CPU so far from its cpu answer ({@link #cpu}): the bench flow's step CPU its sampler attributed (D-094, the
+         * The node's CPU so far from its cpu answer ({@link #cpu}): the bench flow's step CPU its sampler attributed (the
          * sum of its items' {@code cpuNanos}); unreadable unless sampling is on.
          */
         static CpuSource.Reading nodeCpu(JsonObject answer) {
@@ -1342,7 +1341,7 @@ public final class NodeBenchMain {
             vertx.timer(pause.toMillis()).await();
         }
 
-        /** The node's CPU by step of the bench flow (D-094): its rows and totals with sampling on, {@code sampling:"off"} without. */
+        /** The node's CPU by step of the bench flow: its rows and totals with sampling on, {@code sampling:"off"} without. */
         JsonObject cpu(int admin) {
             return new JsonObject(exchange(HttpMethod.GET, admin, "/admin/flows/bench%2Fbench/cpu", "text/plain", Buffer.buffer()).body());
         }

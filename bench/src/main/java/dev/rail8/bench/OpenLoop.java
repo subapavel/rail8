@@ -22,7 +22,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 
 /**
- * The open-loop load of CORE-15 (GATE.md §CORE-GATE condition 2): request i is sent at an instant fixed in advance by the
+ * The open-loop load: request i is sent at an instant fixed in advance by the
  * {@link Schedule}, whatever the answers to the requests before it — the loop never waits for an answer, so a slow target shows
  * as latency and backlog, not as a lower offered rate. At most {@code maxOutstanding} requests are in flight: a request due
  * while the bound is full is never sent and counts {@code clientSaturated}, and the run is then invalid (the client, not the
@@ -38,7 +38,7 @@ import java.util.function.LongSupplier;
 final class OpenLoop {
 
     /**
-     * A per-second series of the record (CORE-15b): sampled with the backlog — at the window's start, each second after it and
+     * A per-second series of the record: sampled with the backlog — at the window's start, each second after it and
      * at its end — and put into the record under its name ({@link #series()}). {@link #sample()} runs on the loop's timer under
      * its lock, so it must not block: a sampler that reads the outside world is {@link #offloaded}.
      */
@@ -181,7 +181,7 @@ final class OpenLoop {
 
     /**
      * A loop that also takes each of {@code samplers} with every backlog sample, in the map's order, and puts each one's series
-     * into the record under its name (CORE-15b); the record is complete once every sampler settled.
+     * into the record under its name; the record is complete once every sampler settled.
      */
     OpenLoop(Schedule schedule, long maxOutstanding, int acceptedStatus, Clock clock, Timer timer, Target target, LongSupplier receipts,
              Map<String, Sampler> samplers) {

@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CORE-15, the implementer's cases beside {@link OpenLoopTest} (same fake world): the architect's readings — the backlog counts
+ * Cases beside {@link OpenLoopTest} (same fake world): the backlog counts
  * every accepted request, ramp included, while its growth % is over the window's accepted; a ramp request's saturation is not
  * the window's — plus a fractional schedule, a run without one accepted answer, and the window's start and end signals the run
  * reads the CPU on. Rate 10/s with a 1 s ramp dues requests 0..4 at 0, 447, 632, 775, 894 ms and 5..14 at 1000..1900 ms.

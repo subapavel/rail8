@@ -6,12 +6,12 @@
 # recorded in RESULTS.md, by hand, with machine, date, configuration and commit.
 #
 # Environment: PGHOST (localhost — loopback: the node benches start nodes with RAIL8_PG_SSL_MODE's loopback default disable;
-# a remote PGHOST defaults to verify-full for the nodes, but the bench's own migration and pool links carry no TLS — FIX-166, D-124), PGPORT (5432), PGUSER (rail8), PGPASSWORD (rail8),
+# a remote PGHOST defaults to verify-full for the nodes, but the bench's own migration and pool links carry no TLS), PGPORT (5432), PGUSER (rail8), PGPASSWORD (rail8),
 # BENCH_DB (rail8_bench — created if missing, via psql as PGUSER), BENCH_MESSAGES (20000),
 # BENCH_WARMUP (1000), BENCH_CONCURRENCY (64), BENCH_MACHINE (the machine label the run is judged
-# against in RESULTS.md, D-037; unset → "host:<hostname>", which no baseline matches: set it on purpose,
+# against in RESULTS.md; unset → "host:<hostname>", which no baseline matches: set it on purpose,
 # e.g. BENCH_MACHINE="cloud VM, 4 vCPU" on the coordinator's VM), BENCH_SCENARIOS (batched — what runs, space-separated:
-# `batched` the BatchingWriter pair, the CI regression job's; the node bench (NodeBenchMain, P1-10a): `sync` keep and
+# `batched` the BatchingWriter pair, the CI regression job's; the node bench (NodeBenchMain): `sync` keep and
 # metadata-only against the raw echo, `ack` the at-least-once 202 at c=1, c=8 and c=64, `exclusive` the bench's own input that
 # receives on one node at a time (FeedAdapter, at-least-once) at c=64 alone, beside the http input (half each) and beside it with the
 # node's fence closed once mid-window (node-exclusive-c64, -mixed-c64, -fenced-c64), `worker` passthrough, xslt and mapping (the
@@ -27,20 +27,19 @@
 # the default limit 64×c, a permit outliving its reply (FIX-113), and FIX-112 judges their share. Every node run's summary names its
 # refused and warm-up failures ("refused R of M", "warm-up failed W"); the flow's limit stays NodeBenchMain's default (no --max-in-flight)
 # but in the open scenario with BENCH_MAX_IN_FLIGHT set.
-# `clickhouse` (CORE-2, needs Docker, not Postgres): ClickHouseCompressionMain against clickhouse/clickhouse-server:25.8.33.6 (the compose
+# `clickhouse` (needs Docker, not Postgres): ClickHouseCompressionMain against clickhouse/clickhouse-server:25.8.33.6 (the compose
 # pin) started with `docker run` on 127.0.0.1:BENCH_CH_PORT (18123), default server settings, data inside the container on the host's
 # disk; stopped and removed with its data when the scenario ends, failed or not. BENCH_CH_ARGS (unset: the full matrix) passes harness
 # arguments, e.g. "--sizes 100 --counts 50 --levels 1 --runs 1". Writes bench/out/clickhouse-compression.{json,log}, prints the table.
-# `open` (CORE-15): one NodeBenchMain run open loop (requests sent at times fixed in advance, whatever the answers) of
+# `open`: one NodeBenchMain run open loop (requests sent at times fixed in advance, whatever the answers) of
 # BENCH_OPEN_SCENARIO (ack; sync, at-most-once, or echo — the raw echo alone, the harness' own ceiling) at BENCH_RATE msg/s (5000, passed through:
 # NodeBenchMain refuses a value outside 1..100000), after a linear BENCH_RAMP (NodeBenchMain's PT1M unless set) for BENCH_WINDOW
 # (PT10M unless set); BENCH_PG_CPU (unset) names Postgres' cgroup v2 directory or pid for its CPU over the window
-# (--pg-cpu-source). BENCH_RECORDING_LEVEL (unset: NodeBenchMain's all) is passed as --recording-level (none|all, FIX-124: the
-# CORE-GATE cell runs none; NodeBenchMain refuses none for sync and at-most-once), BENCH_MAX_IN_FLIGHT (unset: NodeBenchMain's default) as
+# (--pg-cpu-source). BENCH_RECORDING_LEVEL (unset: NodeBenchMain's all) is passed as --recording-level (none|all; NodeBenchMain refuses none for sync and at-most-once), BENCH_MAX_IN_FLIGHT (unset: NodeBenchMain's default) as
 # --max-in-flight, each as given for NodeBenchMain to judge. Named node-open-<scenario>-r<rate>, with -<level> appended when
 # BENCH_RECORDING_LEVEL is set (an all and a none run never share a file); its summary prints the record's open fields, its
-# recording level and whether it settled (bench/RESULTS.md, "Harness: open loop (CORE-15)"). A run whose settle did not land
-# within PT10M writes its record and exits 4 (FIX-124), which stops the script as any non-zero exit does.
+# recording level and whether it settled. A run whose settle did not land
+# within PT10M writes its record and exits 4, which stops the script as any non-zero exit does.
 # `feed` (needs Docker and Postgres): the http `ack` at c=64 with its node's feed of message history in five states, in
 # BENCH_FEED_ROUNDS (3) rounds, each round starting one state later so none always runs first: node-feed-off-c64-<round> without
 # ClickHouse; node-feed-healthy-c64-<round> shipping to clickhouse/clickhouse-server:25.8.33.6 started with `docker run` on
@@ -52,7 +51,7 @@
 # reaches the node. Then the median of each state's rounds is compared with the median of the off rounds in the band of
 # check_regression.py (msg/s more than 20 % lower, p50 or p99 more than 50 % higher fails), each state's spread (highest minus lowest
 # over the median) is printed, and a drain past 5 minutes fails.
-# CORE-15b: BENCH_IO_DEVICE (unset) names the block device of Postgres' data directory as /proc/diskstats lists it (--io-device,
+# BENCH_IO_DEVICE (unset) names the block device of Postgres' data directory as /proc/diskstats lists it (--io-device,
 # the record's per-second `io` series); BENCH_PG_STATEMENTS=1 (unset/0: off) creates the pg_stat_statements extension in BENCH_DB
 # before the run (the server must preload it, shared_preload_libraries; a refusal is printed and the run goes on, its record
 # then says the statements are unknown). The summary adds the window's totals from the record's `db` series: commits/s and WAL
@@ -115,7 +114,7 @@ set_commit_delay() { # µs — in force for every later run of the script, reset
   exit 4
 }
 
-clickhouse_run() { # CORE-2, in a subshell: its EXIT trap stops and removes the container (and its data) however the run ends
+clickhouse_run() { # in a subshell: its EXIT trap stops and removes the container (and its data) however the run ends
   local image="clickhouse/clickhouse-server:25.8.33.6" name="rail8-bench-clickhouse" port="${BENCH_CH_PORT:-18123}" password="rail8-bench"
   trap "docker rm -f -v $name > /dev/null" EXIT
   docker run -d --name "$name" -p "127.0.0.1:$port:8123" -e CLICKHOUSE_PASSWORD="$password" "$image" > /dev/null
@@ -208,7 +207,7 @@ pg_statements() { # BENCH_PG_STATEMENTS: the extension in BENCH_DB, where the no
   fi
 }
 
-# an open-loop record's summary line (CORE-15), nothing for a closed-loop record
+# an open-loop record's summary line, nothing for a closed-loop record
 OPEN_SUMMARY='
 import json, sys
 j = json.load(open(sys.argv[1]))

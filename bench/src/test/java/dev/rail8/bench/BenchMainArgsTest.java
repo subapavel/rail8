@@ -25,7 +25,7 @@ class BenchMainArgsTest {
         assertTrue(m.getInteger("cpus") > 0);
         assertTrue(m.getString("java").startsWith("25"));
         assertEquals(System.getenv().getOrDefault("BENCH_MACHINE", "host:" + System.getenv().getOrDefault("HOSTNAME", "unknown-host")), m.getString("label"),
-                "unset BENCH_MACHINE labels the run with this host, never with a baseline's label (D-037)");
+                "unset BENCH_MACHINE labels the run with this host, never with a baseline's label");
         assertFalse(m.getString("label").isBlank());
     }
 }

@@ -14,7 +14,7 @@
   <packaging>jar</packaging>
   <name>Rail8 :: bench</name>
   <description>Benchmark harness (bench/run.sh): drives the persistence batcher against native Postgres and writes
-    bench/out/*.json. A tool next to the product, never shipped; not on the archtest classpath (D-036).</description>
+    bench/out/*.json. A tool next to the product, never shipped; not on the archtest classpath.</description>
 
   <dependencies>
     <dependency>

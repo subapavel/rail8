@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
- * CORE-15b: {@code --io-device <name>} names the block device holding Postgres' data directory, as {@code /proc/diskstats}
+ * {@code --io-device <name>} names the block device holding Postgres' data directory, as {@code /proc/diskstats}
  * lists it; the open loop's {@code io} series reads it ({@link DiskSamplerTest}). Unset, no device is read.
  */
 class NodeBenchMainOpenIoOptionsTest {
