@@ -293,7 +293,7 @@ describe("a step's properties", () => {
   test('say what is wrong with a name in words', async () => {
     stepPanel(v1("  - { type: mapping, id: a00007, name: 'Bad ', mapping: m }\n"), 'Bad ');
     await page.getByRole('tab', { name: 'General', exact: true }).click();
-    await expect.element(page.getByText('The name starts or ends with a space', { exact: true }).first()).toBeVisible();
+    await expect.element(page.getByText('the name starts or ends with a space', { exact: true }).first()).toBeVisible();
   });
 
   test("put a table row's actions beside it as icons with their names", async () => {
@@ -391,6 +391,25 @@ describe('a value that another step of the same flow sets', () => {
     expect(host!.querySelector('.ant-form-item-has-warning')).not.toBeNull();
   });
 
+  test('the ordering key shows a key that the node refuses as one that cannot be chosen, with why', async () => {
+    const change = panel({}, ordered('', `${extract}  - { type: extractKey, id: a00045, key: customer, xpath: /d }\n`));
+    const key = combobox('Ordering key');
+    await key.click();
+    await opened(page.getByRole('listbox').getByRole('option').first());
+    await expect.element(page.getByText('Extracted by 2 steps the flow runs: one step extracts the ordering key', { exact: true })).toBeVisible();
+    const option = (name: string) => [...document.querySelectorAll('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')].find((o) => o.textContent?.startsWith(name));
+    expect(option('customer')?.classList.contains('ant-select-item-option-disabled')).toBe(true);
+    expect(option('orderId')?.classList.contains('ant-select-item-option-disabled')).toBe(false);
+    await userEvent.click(page.getByText('Extracted by 2 steps the flow runs: one step extracts the ordering key', { exact: true }));
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  test('the ordering key that the flow does not extract, while it extracts none, says so in one line', async () => {
+    panel({}, ordered('partitionBy: invoiceId\n', '  - { type: filter, id: a00046, when: /a }\n'));
+    await expect.element(page.getByText('no step of this flow extracts the key invoiceId', { exact: true })).toBeVisible();
+    expect(host!.textContent).not.toContain('No step of this flow extracts a key');
+  });
+
   const props = '  - { type: setProp, id: a00034, prop: PARTNER, set: domestic }\n  - { type: setProp, id: a00035, prop: COUNTRY, value: /c }\n';
 
   test("a send's prop offers the props that the flow sets, and takes one that is typed", async () => {
@@ -409,6 +428,25 @@ describe('a value that another step of the same flow sets', () => {
     stepPanel(v1('  - { type: to, id: a00037, name: dispatch }\n'), 'dispatch');
     await expect.element(combobox('Chosen by prop')).toBeEnabled();
     await expect.element(page.getByText('No step of this flow sets a prop: add a Set prop step before the send, or type a prop that comes with the message.', { exact: true })).toBeVisible();
+  });
+
+  test("a send's prop that the flow does not set, while it sets none, says so in one line", async () => {
+    stepPanel(v1('  - { type: to, id: a00047, name: dispatch, byProp: REGION, endpoints: { north: erp-out } }\n'), 'dispatch');
+    await expect.element(combobox('Chosen by prop')).toHaveValue('REGION');
+    await expect.element(page.getByText('no step of this flow sets REGION: a Set prop step before the send sets it', { exact: true }).first()).toBeVisible();
+    expect(host!.textContent).not.toContain('No step of this flow sets a prop');
+  });
+
+  test('a new value of a send by prop starts from a constant that no entry covers yet', async () => {
+    const sets = '  - { type: setProp, id: a00048, prop: P, set: x }\n  - { type: setProp, id: a00049, prop: P, set: y }\n';
+    const change = stepPanel(v1(`${sets}  - { type: to, id: a00050, name: dispatch, byProp: P, endpoints: { x: erp-out } }\n`), 'dispatch');
+    await page.getByRole('button', { name: 'Add a row' }).click();
+    expect(change.mock.lastCall![0]).toEqual([{ op: 'add', path: ['steps', 2, 'endpoints', 'y'], value: '' }]);
+  });
+
+  test('the values of a send by prop say why none is offered while every step that sets the prop reads it from the message', async () => {
+    stepPanel(v1('  - { type: setProp, id: a00051, prop: P, value: /p }\n  - { type: to, id: a00052, name: dispatch, byProp: P, endpoints: { x: erp-out } }\n'), 'dispatch');
+    await expect.element(page.getByText('Each step that sets P reads it from the message: type the values it may take.', { exact: true })).toBeVisible();
   });
 
   test("a send's prop that the flow does not set stays shown, with a warning", async () => {

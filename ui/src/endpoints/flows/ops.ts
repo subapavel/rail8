@@ -238,13 +238,13 @@ export const removeRow = (at: Path, index: number | string): Op[] => [{ op: 'rem
 
 /**
  * The operations that add an entry to the map field `name` of the step at `step`, whose keys are `values`: its key the
- * first of `value`, `value-2`, … not taken, and `value` as its value. The field is added with the entry when it is not
- * set.
+ * first of `offers` not taken, else the first of `value`, `value-2`, … not taken, and `value` as its value. The field is
+ * added with the entry when it is not set.
  */
-export function addEntry(step: Path, values: Record<string, unknown>, name: string, value: unknown): Op[] {
+export function addEntry(step: Path, values: Record<string, unknown>, name: string, value: unknown, offers: readonly string[] = []): Op[] {
   const entries = values[name];
   const taken = isRecord(entries) ? entries : {};
-  let key = 'value';
+  let key = offers.find((offer) => !Object.hasOwn(taken, offer)) ?? 'value';
   for (let n = 2; Object.hasOwn(taken, key); n++) key = `value-${n}`;
   return isRecord(entries) ? [{ op: 'add', path: [...step, name, key], value }] : [{ op: 'add', path: [...step, name], value: { [key]: value } }];
 }

@@ -112,6 +112,12 @@ describe('the operations on the rows of a list or a map field', () => {
     expect(addEntry(['steps', 4], route[4]!, 'endpoints', '')).toEqual([{ op: 'add', path: ['steps', 4, 'endpoints'], value: { value: '' } }]);
   });
 
+  it('add an entry under the first offered key that no entry has, else under a free key', () => {
+    const at = ['steps', 2, 'endpoints'];
+    expect(addEntry(['steps', 2], route[2]!, 'endpoints', '', ['domestic', 'neighbour', 'spare-2'])).toEqual([{ op: 'add', path: [...at, 'neighbour'], value: '' }]);
+    expect(addEntry(['steps', 2], route[2]!, 'endpoints', '', ['domestic'])).toEqual([{ op: 'add', path: [...at, 'value'], value: '' }]);
+  });
+
   it('add an entry under a free key, rename its key in place and remove it', () => {
     const at = ['steps', 2, 'endpoints'];
     expect(addEntry(['steps', 2], route[2]!, 'endpoints', 'partner-domestic')).toEqual([{ op: 'add', path: [...at, 'value'], value: 'partner-domestic' }]);
@@ -304,7 +310,7 @@ describe('the ways of a router, edited', () => {
     const added = edit(text, ...ops);
     expect(added.endsWith('  - type: route\n    id: naaaaa\n    routes:\n      - id: naaaab\n        when: ""\n        steps: []\n    otherwise:\n      id: naaaac\n      steps: []\n')).toBe(true);
     const drawn = view(added, context, en);
-    expect(drawn.problems.filter((p) => p.path[1] === 2).map((p) => [p.path, p.message])).toEqual([[['steps', 2, 'routes', 0, 'when'], 'A branch needs its when: the condition under which a message takes it']]);
+    expect(drawn.problems.filter((p) => p.path[1] === 2).map((p) => [p.path, p.message])).toEqual([[['steps', 2, 'routes', 0, 'when'], 'a branch needs its when: the condition under which a message takes it']]);
     expect(drawn.nodes.find((n) => n.id === '/steps/2')?.locked).toBeUndefined();
   });
 

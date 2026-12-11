@@ -71,12 +71,12 @@ export interface FlowIngress extends NodeIngress {
  * A field of a step's form: an endpoint's kinds of field, and lists and maps, shown as tables. `emptyAllowed` takes empty
  * text as a value; `reference` marks a field that names an endpoint of the package, a process of the flow, an
  * expression language of the node or a key that a step of the flow extracts. The `offers` of a map's key are values
- * offered as a key is typed.
+ * offered as a key is typed, and its `none` says why none is offered.
  */
 export type StepField =
   | ValueField
   | (Omit<SettingsField, 'type'> & { type: 'list'; item: StepField[] })
-  | (Omit<SettingsField, 'type'> & { type: 'map'; key: { pattern?: string; offers?: string[] }; value: StepField });
+  | (Omit<SettingsField, 'type'> & { type: 'map'; key: { pattern?: string; offers?: string[]; none?: string }; value: StepField });
 
 /**
  * A field that holds one value: an endpoint's kinds of field, or `raw` for a value of any shape. `hidden` marks a field
@@ -84,7 +84,8 @@ export type StepField =
  * `none` says why there is none to choose, and `loading` that the objects are still being read. `choiceNotes` holds, by
  * value, a line shown under a choice's label in the list. `patternText` says in words what a text must look like, said
  * in place of its pattern when it does not match. `offer` marks a text whose values come from the flow but are not all
- * known to it: `values` are offered as it is typed, and `none` says why none is offered.
+ * known to it: `values` are offered as it is typed, and `none` says why none is offered. `refusedChoices` holds, by value,
+ * why a choice is listed but cannot be chosen.
  */
 export type ValueField = Omit<SettingsField, 'type'> & {
   type: 'text' | 'secret' | 'integer' | 'boolean' | 'choice' | 'raw';
@@ -95,6 +96,7 @@ export type ValueField = Omit<SettingsField, 'type'> & {
   pick?: { none?: string; loading?: true };
   offer?: { values: string[]; none?: string };
   choiceNotes?: Record<string, string>;
+  refusedChoices?: Record<string, string>;
   /** The operations that go with choosing a value, beyond setting the field, by that value, such as a send's list of faults retried. */
   alsoChanges?: Readonly<Record<string, Op[]>>;
 };

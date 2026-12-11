@@ -1277,7 +1277,7 @@ describe('A router that sets a prop, as flows had it', () => {
     await button('Edit').click();
     await nodeOf('Router').click();
     await expect.element(page.getByRole('heading', { name: 'Router', level: 2 })).toBeVisible();
-    await expect.element(text('A router no longer sets a prop: delete this one')).toBeVisible();
+    await expect.element(text('a router no longer sets a prop: delete this one')).toBeVisible();
     expect(page.getByRole('textbox', { name: 'Prop', exact: true }).elements()).toHaveLength(0);
     expect(page.getByRole('table', { name: 'Branches' }).elements()).toHaveLength(0);
     await button('Delete').click();

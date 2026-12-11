@@ -344,6 +344,9 @@ preview and markers are local to the open editor. Preparing an input does not ex
   - While every `setProp` of the prop has `set`, an entry of `endpoints` whose value none of them sets gets
     a notice at its key, "no step of this flow sets PARTNER to north". When one has `value`, the body
     decides the value, and no entry gets the notice.
+  - "Add a row" starts the new entry from a value a `setProp` gives the prop that no entry covers yet, else
+    from `value`. When every `setProp` of the prop has `value`, no value is offered, and a line under the
+    table says the values are typed.
   - Every destination joins the step after the `to`, as the flow goes on with the reply.
 - **A call of another flow.** A `to` whose endpoint has the scheme `direct` and an address that a flow
   of the working folder serves has a `calls` edge to a `flow` node beside it. That node shows the flow

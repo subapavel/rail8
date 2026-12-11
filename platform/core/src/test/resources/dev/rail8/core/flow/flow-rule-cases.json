@@ -99,7 +99,7 @@
       0,
       "name"
      ],
-     "message": "The name is longer than 100 characters"
+     "message": "the name is longer than 100 characters"
     }
    ]
   },
@@ -120,7 +120,7 @@
       0,
       "name"
      ],
-     "message": "The name starts or ends with a space"
+     "message": "the name starts or ends with a space"
     }
    ]
   },
@@ -143,7 +143,7 @@
       "steps",
       1
      ],
-     "message": "The step has no id; Edit gives it one"
+     "message": "the step has no id; Edit gives it one"
     }
    ]
   },
@@ -172,7 +172,7 @@
       "steps",
       0
      ],
-     "message": "The step has no id; Edit gives it one"
+     "message": "the step has no id; Edit gives it one"
     }
    ]
   },
@@ -192,7 +192,7 @@
       0,
       "id"
      ],
-     "message": "The step has an id the editor does not give; Edit gives it a new one"
+     "message": "the step has an id the editor does not give; Edit gives it a new one"
     }
    ]
   },
@@ -225,7 +225,7 @@
       0,
       "id"
      ],
-     "message": "Another step of the flow has the same id; Edit gives this one a new id"
+     "message": "another step of the flow has the same id; Edit gives this one a new id"
     }
    ]
   },
@@ -809,7 +809,7 @@
       0,
       "id"
      ],
-     "message": "Another step of the flow has the same id; Edit gives this one a new id"
+     "message": "another step of the flow has the same id; Edit gives this one a new id"
     }
    ]
   },
@@ -843,7 +843,7 @@
       "steps",
       0
      ],
-     "message": "The step has no id; Edit gives it one"
+     "message": "the step has no id; Edit gives it one"
     }
    ]
   },
@@ -869,7 +869,7 @@
       "routes",
       0
      ],
-     "message": "The branch has no id; Edit gives it one"
+     "message": "the branch has no id; Edit gives it one"
     }
    ]
   },
@@ -898,7 +898,7 @@
       0,
       "set"
      ],
-     "message": "A branch takes no set: it holds steps, and a Set prop step among them sets a prop"
+     "message": "a branch takes no set: it holds steps, and a Set prop step among them sets a prop"
     }
    ]
   },
@@ -925,7 +925,7 @@
       0,
       "prop"
      ],
-     "message": "A router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
+     "message": "a router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
     }
    ]
   },
@@ -955,7 +955,7 @@
       0,
       "prop"
      ],
-     "message": "A router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
+     "message": "a router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
     }
    ]
   },
@@ -982,7 +982,7 @@
       0,
       "otherwise"
      ],
-     "message": "The otherwise of a router with branches is a branch, with its id and its steps"
+     "message": "the otherwise of a router with branches is a branch, with its id and its steps"
     }
    ]
   },
@@ -1009,7 +1009,7 @@
       0,
       "retryable"
      ],
-     "message": "A router with branches is never retried: its decision does not change"
+     "message": "a router with branches is never retried: its decision does not change"
     }
    ]
   },
@@ -1116,7 +1116,7 @@
       0,
       "routes"
      ],
-     "message": "A router holds 1 to 64 branches"
+     "message": "a router holds 1 to 64 branches"
     }
    ]
   },
@@ -1148,7 +1148,7 @@
       "otherwise",
       "when"
      ],
-     "message": "The otherwise has no condition: it is taken when no branch's holds"
+     "message": "the otherwise has no condition: it is taken when no branch's holds"
     }
    ]
   },
@@ -1171,7 +1171,7 @@
       "routes",
       0
      ],
-     "message": "A branch is a mapping with its id and its steps"
+     "message": "a branch is a mapping with its id and its steps"
     }
    ]
   },
@@ -1198,7 +1198,7 @@
       0,
       "when"
      ],
-     "message": "A branch needs its when: the condition under which a message takes it"
+     "message": "a branch needs its when: the condition under which a message takes it"
     }
    ]
   },
@@ -1225,7 +1225,7 @@
       0,
       "steps"
      ],
-     "message": "A branch needs its steps: a list, which may be empty"
+     "message": "a branch needs its steps: a list, which may be empty"
     }
    ]
   },
@@ -1254,7 +1254,7 @@
       0,
       "retryable"
      ],
-     "message": "A branch takes only id, name, when and steps, not retryable"
+     "message": "a branch takes only id, name, when and steps, not retryable"
     }
    ]
   },
@@ -1286,7 +1286,7 @@
       "otherwise",
       "value"
      ],
-     "message": "The otherwise takes only id, name and steps, not value"
+     "message": "the otherwise takes only id, name and steps, not value"
     }
    ]
   },
@@ -1315,7 +1315,7 @@
       0,
       "name"
      ],
-     "message": "The name starts or ends with a space"
+     "message": "the name starts or ends with a space"
     }
    ]
   },
@@ -1993,7 +1993,7 @@
       0,
       "routes"
      ],
-     "message": "A router holds 1 to 64 branches"
+     "message": "a router holds 1 to 64 branches"
     }
    ]
   },
@@ -2261,7 +2261,7 @@
       "routes",
       0
      ],
-     "message": "Calls and branches lie inside each other at most 8 deep, and this branch goes deeper"
+     "message": "calls and branches lie inside each other at most 8 deep, and this branch goes deeper"
     }
    ]
   },
@@ -2486,7 +2486,7 @@
       0,
       "prop"
      ],
-     "message": "A router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
+     "message": "a router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
     }
    ]
   },
@@ -2527,7 +2527,7 @@
       0,
       "prop"
      ],
-     "message": "A router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
+     "message": "a router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
     }
    ]
   },
@@ -2573,7 +2573,7 @@
       0,
       "prop"
      ],
-     "message": "A router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
+     "message": "a router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
     }
    ]
   },
@@ -2632,7 +2632,7 @@
       0,
       "prop"
      ],
-     "message": "A router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
+     "message": "a router no longer sets a prop: delete this one, then give a router branches, each with its own steps, or set the prop with a Set prop step before the send by prop"
     }
    ]
   },
@@ -2907,7 +2907,7 @@
       0,
       "prop"
      ],
-     "message": "Start with a letter, then use only letters, digits, _, . and -; never start with rail8."
+     "message": "start with a letter, then use only letters, digits, _, . and -; never start with rail8."
     }
    ]
   }
