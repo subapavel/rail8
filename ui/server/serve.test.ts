@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ask, fakeNode, NODE_SESSION, type FakeNode } from './fakeNode';
-import { configOf, LIMITS, listenerOf, PEM_MAX_BYTES, READ, SCREENS_DIR, SCREENS_MAX_FILES, screensOf, serve, SERVER_DIR, StartRefused, type Permission } from './serve';
+import { configOf, LIMITS, listenerOf, PEM_MAX_BYTES, READ, redirectListenerOf, SCREENS_DIR, SCREENS_MAX_FILES, screensOf, serve, SERVER_DIR, StartRefused, type Permission } from './serve';
 
 const ui = fileURLToPath(new URL('..', import.meta.url));
 const repository = join(ui, '..');
@@ -68,6 +68,13 @@ describe('configOf', () => {
     expect(configOf({ ...origin, RAIL8_UI_HOST: '::1', NODE_ENV: 'production', NODE_VERSION: '22', RAIL8_TOKEN: ' ' }, reads, flags, '23.0.0').https.kind).toBe('loopback');
   });
 
+  it('takes a port for the redirect from plain HTTP beside its own certificate, and none by default', () => {
+    expect(configOf(origin, reads, flags, '22.19.0').redirectPort).toBeUndefined();
+    const own = { ...origin, RAIL8_UI_TLS_CERT: cert, RAIL8_UI_TLS_KEY: key };
+    expect(configOf({ ...own, RAIL8_UI_REDIRECT_PORT: '80' }, reads, flags, '22.19.0').redirectPort).toBe(80);
+    expect(configOf({ ...own, RAIL8_UI_REDIRECT_PORT: ' ' }, reads, flags, '22.19.0').redirectPort).toBeUndefined();
+  });
+
   it.each<[string, Record<string, string>, string]>([
     ['a token', { RAIL8_TOKEN: 's3cret-token' }, 'RAIL8_TOKEN is set'],
     ['the shared token', { RAIL8_ADMIN_TOKEN: 's3cret-token' }, 'RAIL8_ADMIN_TOKEN is set'],
@@ -93,6 +100,8 @@ describe('configOf', () => {
     ['a node with a query', { RAIL8_ADMIN_URL: 'http://127.0.0.1:8081/?s3cret' }, 'RAIL8_ADMIN_URL carries a path, a query or a user'],
     ['a node with a user', { RAIL8_ADMIN_URL: 'http://s3cret:pw@127.0.0.1:8081' }, 'RAIL8_ADMIN_URL carries a path, a query or a user'],
     ['a CA that cannot be read', { RAIL8_ADMIN_URL: 'https://127.0.0.1:8443', RAIL8_ADMIN_CA: '/s3cret/ca.pem' }, 'RAIL8_ADMIN_CA cannot be trusted'],
+    ['a redirect port behind a proxy on the same machine', { RAIL8_UI_REDIRECT_PORT: '80' }, 'RAIL8_UI_REDIRECT_PORT is set without RAIL8_UI_TLS_CERT'],
+    ['a redirect port behind a proxy elsewhere', { RAIL8_UI_HOST: '0.0.0.0', RAIL8_UI_TLS: 'off', RAIL8_UI_REDIRECT_PORT: '80' }, 'RAIL8_UI_REDIRECT_PORT is set without RAIL8_UI_TLS_CERT'],
     ['a NODE_ variable', { NODE_OPTIONS: '--s3cret' }, 'NODE_OPTIONS is set'],
     ['another NODE_ variable', { NODE_EXTRA_CA_CERTS: '/s3cret.pem' }, 'NODE_EXTRA_CA_CERTS is set'],
   ])('refuses %s, naming the variable and never a value', (_, env, refused) => {
@@ -110,6 +119,13 @@ describe('configOf', () => {
     expect(refusal({ ...origin, RAIL8_UI_TLS_CERT: none, RAIL8_UI_TLS_KEY: key })).toBe('RAIL8_UI_TLS_CERT holds no PEM certificate');
     expect(refusal({ ...origin, RAIL8_UI_TLS_CERT: cert, RAIL8_UI_TLS_KEY: none })).toBe('RAIL8_UI_TLS_KEY holds no PEM private key');
     expect(refusal({ ...origin, RAIL8_UI_TLS_CERT: cert, RAIL8_UI_TLS_KEY: otherKey })).toBe("RAIL8_UI_TLS_KEY is not the key of RAIL8_UI_TLS_CERT's first certificate");
+  });
+
+  it('refuses a redirect port that is no port, or is the port of the listener', () => {
+    const own = { ...origin, RAIL8_UI_TLS_CERT: cert, RAIL8_UI_TLS_KEY: key };
+    for (const port of ['s3cret', '0', '65536', '8.5']) expect(refusal({ ...own, RAIL8_UI_REDIRECT_PORT: port })).toBe('RAIL8_UI_REDIRECT_PORT must be an integer from 1 to 65535');
+    expect(refusal({ ...own, RAIL8_UI_REDIRECT_PORT: '8443' })).toBe('RAIL8_UI_REDIRECT_PORT is the port of RAIL8_UI_PORT: the redirect listens on a port of its own');
+    expect(refusal({ ...own, RAIL8_UI_PORT: '9443', RAIL8_UI_REDIRECT_PORT: '9443' })).toContain('RAIL8_UI_REDIRECT_PORT is the port of RAIL8_UI_PORT');
   });
 
   it('refuses an old Node, the permission model off, a process, a worker, a write, reads of every file, and a flag off its list', () => {
@@ -239,6 +255,36 @@ describe('the listener', () => {
     expect([(server as unknown as { maxHeaderSize: number }).maxHeaderSize, server.headersTimeout, server.requestTimeout, server.keepAliveTimeout, server.maxConnections]).toEqual([16 * 1024, 10_000, 30_000, 65_000, 1_024]);
     expect((server as unknown as { requireHostHeader: boolean }).requireHostHeader).toBe(false);
     expect(LIMITS.stopMs).toBe(10_000);
+  });
+
+  it("gives the redirect's listener the same limits, over plain HTTP", () => {
+    const server = redirectListenerOf('https://ui.example');
+    expect([(server as unknown as { maxHeaderSize: number }).maxHeaderSize, server.headersTimeout, server.requestTimeout, server.keepAliveTimeout, server.maxConnections]).toEqual([16 * 1024, 10_000, 30_000, 65_000, 1_024]);
+    expect(server).not.toBeInstanceOf(tls.Server);
+  });
+
+  it('does not start when the redirect\'s port cannot be bound, and leaves the port of its listener free', async () => {
+    const node = await fakeNode();
+    const taken = createServer();
+    await new Promise<void>((done) => taken.listen(0, '127.0.0.1', done));
+    const takenPort = (taken.address() as AddressInfo).port;
+    const free = createServer();
+    await new Promise<void>((done) => free.listen(0, '127.0.0.1', done));
+    const port = (free.address() as AddressInfo).port;
+    await new Promise((done) => free.close(done));
+    const log: string[] = [];
+    await expect(
+      serve(
+        { origin: 'https://ui.example', host: '127.0.0.1', port, https: { kind: 'loopback' }, hsts: false, node: node.origin, nodeTlsOff: false, redirectPort: takenPort, screens: new Map() },
+        { send: fetch, deadline: () => new AbortController().signal, timer: { after: () => () => undefined }, now: () => new Date(), log: (line) => log.push(line) },
+      ),
+    ).rejects.toThrow(new StartRefused('RAIL8_UI_REDIRECT_PORT is in use'));
+    expect(log).toEqual([]);
+    const again = createServer();
+    await new Promise<void>((done, fail) => again.once('error', fail).listen(port, '127.0.0.1', done));
+    await new Promise((done) => again.close(done));
+    await new Promise((done) => taken.close(done));
+    await node.close();
   });
 
   it('serves HTTPS only with its certificate, TLS 1.2 at least, with a handshake of at most 10 s, and logs when the certificate ends', async () => {
@@ -446,6 +492,18 @@ describe('bin/rail8-ui', () => {
     const stopped = new Promise<number | null>((done) => child.on('exit', done));
     child.kill('SIGTERM');
     expect(await stopped).toBe(0);
+  }, 30_000);
+
+  it('starts the redirect from plain HTTP beside its own certificate, sending the browser to the origin', async () => {
+    node = await fakeNode();
+    const [port, redirectPort] = [await freePort(), await freePort()];
+    const started = await run(join(tree, 'bin', 'rail8-ui'), [], {
+      RAIL8_UI_ORIGIN: `https://localhost:${port}`, RAIL8_UI_PORT: String(port), RAIL8_UI_TLS_CERT: cert, RAIL8_UI_TLS_KEY: key, RAIL8_UI_REDIRECT_PORT: String(redirectPort), RAIL8_ADMIN_URL: node.origin,
+    });
+    expect(started).toEqual({ started: expect.stringContaining(`"redirect":"127.0.0.1:${redirectPort}"`) });
+    const answer = await ask(`http://127.0.0.1:${redirectPort}`, 'GET', '/admin/me?x=1', { cookie: `__Host-rail8-session=${NODE_SESSION}` });
+    expect([answer.status, answer.headers.location]).toEqual([308, `https://localhost:${port}/admin/me?x=1`]);
+    expect(node.seen).toEqual([]);
   }, 30_000);
 
   it('starts through a symbolic link to the installation, granting the real paths', async () => {
