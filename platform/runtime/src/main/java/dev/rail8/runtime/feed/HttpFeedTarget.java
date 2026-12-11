@@ -140,7 +140,7 @@ public final class HttpFeedTarget implements FeedTarget, AutoCloseable {
                     for (String part : parts) numbers.add(parse.apply(part));
                     return Future.succeededFuture(numbers);
                 } catch (NumberFormatException notANumber) {
-                    // told below, with the whole answer
+                    // told below, with the answer's length and its start
                 }
             }
             return Future.failedFuture(new TargetFailure("ClickHouse's answer to " + select + " is not " + fields
