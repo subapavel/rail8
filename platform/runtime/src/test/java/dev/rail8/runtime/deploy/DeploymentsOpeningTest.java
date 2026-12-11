@@ -15,7 +15,11 @@ import dev.rail8.api.Refused;
 import dev.rail8.api.Runtime;
 import dev.rail8.api.Timer;
 import dev.rail8.core.dlq.InMemoryDlq;
+import dev.rail8.core.flow.SequentialIntake;
+import dev.rail8.core.flow.Workers;
+import dev.rail8.core.node.Inputs;
 import dev.rail8.core.record.InMemoryMessageStore;
+import dev.rail8.core.record.Snapshot;
 import dev.rail8.runtime.deploy.DeployRefusedException.Kind;
 import dev.rail8.runtime.node.NodeConfig;
 import dev.rail8.runtime.node.OnVirtualThread;
@@ -24,12 +28,18 @@ import dev.rail8.runtime.secret.MemorySecretStores;
 import dev.rail8.runtime.secret.SecretStore;
 import dev.rail8.testkit.FakeRuntime;
 import io.vertx.core.Future;
+import io.vertx.core.Promise;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.json.JsonObject;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.RecordComponent;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -40,9 +50,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -59,6 +73,7 @@ import static dev.rail8.runtime.deploy.DeploymentsTest.within;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -82,12 +97,16 @@ class DeploymentsOpeningTest {
     final Doors doors = new Doors();
     final CountingQueue queue = new CountingQueue(rt.clock());
     final Ledger records = new Ledger(line -> {});
+    /** The pool's message store, which every node of a case shares. */
+    final InMemoryMessageStore messages = new InMemoryMessageStore();
     /** While above zero, the schedule of a worker's first tick throws and counts it down: that worker's start throws. */
     final AtomicInteger firstTickThrows = new AtomicInteger();
     GitRepos repos;
     /** The secret store of the node under test, holding {@value #TOKEN_NAME} as {@code t-1}. */
     SecretStore secrets;
     Deployments deployments;
+    /** The node's inputs, or null for its own ({@link OneNodeInputs}). */
+    Inputs inputs;
 
     @AfterEach
     void releaseWhatACaseHeld() {
@@ -123,8 +142,11 @@ class DeploymentsOpeningTest {
         NodeConfig config = NodeConfig.from(repos.env(env));
         config = config.withSecrets(config.secrets().withStore(secrets));
         Runtime runtime = new Runtime(rt.clock(), timer, rt.ids(), rt.blobs(), rt.hasher(), Map.of(Doors.SCHEME, component));
-        deployments = new Deployments(config, runtime, Map.of(Doors.SCHEME, component), rt.clock(), timer, List.of(), List.of(),
-                new InMemoryMessageStore(), new InMemoryDlq(), queue, () -> 0L, records);
+        deployments = inputs == null
+                ? new Deployments(config, runtime, Map.of(Doors.SCHEME, component), rt.clock(), timer, List.of(), List.of(), messages, new InMemoryDlq(),
+                        queue, () -> 0L, records)
+                : new Deployments(config, runtime, Map.of(Doors.SCHEME, component), rt.clock(), timer, List.of(), List.of(), messages, new InMemoryDlq(),
+                        queue, () -> 0L, records, new SequentialIntake(messages, queue, new Workers(), NODE), inputs);
         return deployments;
     }
 
@@ -355,6 +377,60 @@ class DeploymentsOpeningTest {
         assertInstanceOf(Ack.Reply.class, within(live("shop/a").getFirst().deliver(order("shop/a")), "a's answer"));
     }
 
+    /**
+     * At the opening, the start barrier of a listener that starts there is read within the node's stop deadline: a work pool that
+     * does not answer that reading holds the deploy no longer than the deadline, flow by flow. Each listener starts once its barrier
+     * answers.
+     */
+    @Test
+    void theOpeningWaitsForAListenersStartBarrierNoLongerThanTheStopDeadline() throws Exception {
+        SilentInputs silent = new SilentInputs(new OneNodeInputs(rt.clock()));
+        inputs = silent;
+        node(bridged(doors));
+        silent.silent = true;
+        OnVirtualThread.Call<DeployResult> d = deploying(sync("1.0.0"));
+        until(() -> silent.unanswered.size() == 1, "the opening reads the start barrier of a");
+        parked(d, "the deploy waits for the reading");
+        rt.clock().advance(STOP_DEADLINE);
+        until(() -> silent.unanswered.size() == 2, "the reading of a timed out; the opening reads the start barrier of b");
+        parked(d, "the deploy waits for the reading");
+        rt.clock().advance(STOP_DEADLINE);
+        assertEquals("1.0.0", OnVirtualThread.join(d).pkg().version(), "the deploy answers once both readings timed out");
+        assertTrue(live("shop/a").isEmpty() && live("shop/b").isEmpty(), "neither listener started while its barrier was unread");
+
+        silent.silent = false;
+        walkUntil(() -> live("shop/a").size() == 1 && live("shop/b").size() == 1, "each listener starts once its barrier answers");
+        assertInstanceOf(Ack.Reply.class, within(live("shop/a").getFirst().deliver(order("shop/a")), "a's answer"));
+    }
+
+    /** {@code store}, whose start barrier answers no reading while {@link #silent}; every reading it left unanswered is kept. */
+    static final class SilentInputs implements Inputs {
+        final Inputs store;
+        final List<Promise<Optional<Duration>>> unanswered = new CopyOnWriteArrayList<>();
+        volatile boolean silent;
+
+        SilentInputs(Inputs store) { this.store = store; }
+
+        @Override public Future<Tick> tick(String node, long epoch, long attempt, Duration fence, List<Claim> claims, Set<Long> adopted) {
+            return store.tick(node, epoch, attempt, fence, claims, adopted);
+        }
+
+        @Override public Future<Boolean> release(String node, long epoch, Holding holding) {
+            return store.release(node, epoch, holding);
+        }
+
+        @Override public Future<Optional<Due>> release(String node, long epoch, Holding holding, Round round, Result result) {
+            return store.release(node, epoch, holding, round, result);
+        }
+
+        @Override public Future<Optional<Duration>> barrier(String flow, String revision, @Nullable String place) {
+            if (!silent) return store.barrier(flow, revision, place);
+            Promise<Optional<Duration>> never = Promise.promise();
+            unanswered.add(never);
+            return never.future();
+        }
+    }
+
     /** {@code doors} built only on {@link Component#consumer(Inbound, Function)}: the node's entry reaches it through the default bridge. */
     static Component bridged(Doors doors) {
         return new Component() {
@@ -364,6 +440,47 @@ class DeploymentsOpeningTest {
             @Override public Producer producer(Outbound out) { return doors.producer(out); }
             @Override public Future<Health> health() { return doors.health(); }
         };
+    }
+
+    /**
+     * A refused redeploy opens the closed way in again. A component that throws an Error, not a RuntimeException, while that way in
+     * is built again is one problem line of the refusal, as a RuntimeException is: the flow is listed FAILED and nothing of it runs
+     * on, its old producer closed. The other flow serves on.
+     */
+    @Test
+    void anErrorBuildingAWayInAgainIsAProblemLineAndTheListingSaysWhatRuns() throws Exception {
+        AtomicBoolean reopening = new AtomicBoolean();
+        String unbuildable = "a's way in cannot be built again";
+        node(new Component() {
+            @Override public String scheme() { return doors.scheme(); }
+            @Override public Forms forms() { return doors.forms(); }
+            @Override public Consumer consumer(Inbound in, Function<Envelope, Future<Ack>> handler) { return doors.consumer(in, handler); }
+            @Override public Consumer consumer(Inbound in, dev.rail8.api.Entry entry) { return doors.consumer(in, entry); }
+            @Override public Producer producer(Outbound out) { return doors.producer(out); }
+            @Override public Future<Health> health() { return doors.health(); }
+            @Override public Optional<String> polledPlace(Inbound in) {
+                if (reopening.get() && in.flow().equals("shop/a")) throw new AssertionError(unbuildable);
+                return Optional.empty();
+            }
+        });
+        deploy(sync("1.0.0"));
+        Doors.Door b = last("shop/b");
+        List<Doors.Out> v1 = doors.openProducers();
+        Ledger.Hold save = records.holdNextSave();
+        OnVirtualThread.Call<DeployResult> d = deploying(changed(sync("2.0.0"), "a", "v2"));
+        reachedWhile(d, save.reached(), "the redeploy saves its record");
+        reopening.set(true);
+        save.fail("connection reset by peer");
+
+        DeployRefusedException refused = joinRefused(d, "the redeploy is refused");
+        assertEquals(RefusalCode.ROLLED_BACK_UNRECORDED, refused.code(), refused.getMessage());
+        assertTrue(refused.problems().stream().anyMatch(l -> l.contains("'a'") && l.contains(unbuildable)), "a problem line names a: " + refused.problems());
+        assertEquals(DeployedFlow.State.FAILED, state("shop/a"), "a is listed FAILED");
+        assertEquals(List.of(), live("shop/a"), "no way in of a runs");
+        until(() -> doors.openProducers().size() == v1.size() - 1, "a's old producer is closed: nothing of a runs on: " + doors.producers());
+        assertTrue(v1.containsAll(doors.openProducers()), "no producer of v2 is open: " + doors.producers());
+        assertEquals(DeployedFlow.State.RUNNING, state("shop/b"), "b runs on");
+        assertInstanceOf(Ack.Reply.class, within(b.deliver(order("shop/b")), "b's answer"), "b serves on");
     }
 
     @Test
@@ -609,6 +726,50 @@ class DeploymentsOpeningTest {
         assertEquals(List.of("shop/q"), queue.enqueued(), "no row of it");
     }
 
+    /**
+     * An install builds its listing and its result before it writes its record: a failure while building them refuses the deploy
+     * with the pool's generation unmoved, no record saved, and the old version serving on. The fixture makes the node forget the
+     * directories it kept for the running version, so building the new listing throws.
+     */
+    @Test
+    void aFailureWhileBuildingTheListingRefusesBeforeTheSaveWithTheGenerationUnmoved() throws Exception {
+        node();
+        deploy(sync("1.0.0"));
+        long generation = records.read().await().generation();
+        int saves = records.saves().size();
+        forgetKeptDirectories("shop");
+        OnVirtualThread.Call<DeployResult> d = deploying(changed(sync("2.0.0"), "a", "v2"));
+        ExecutionException failed = assertThrows(ExecutionException.class,
+                () -> d.outcome().get(OnVirtualThread.BOUND.toMillis(), TimeUnit.MILLISECONDS), "the deploy fails");
+        assertInstanceOf(NullPointerException.class, failed.getCause(), "fixture: building the listing threw");
+        assertEquals(generation, records.read().await().generation(), "the pool's generation did not move");
+        assertEquals(saves, records.saves().size(), "no record was saved");
+        assertEquals("1.0.0", deployments.packages().getFirst().version(), "the old version is listed");
+        assertEquals(1, live("shop/a").size(), "the old way in of a opened again");
+        assertInstanceOf(Ack.Reply.class, within(live("shop/a").getFirst().deliver(order("shop/a")), "v1's a answer"), "the old version serves");
+    }
+
+    /** Replaces the node's listing of {@code pkg} with the same listing that names none of the directories it kept. */
+    @SuppressWarnings("unchecked")
+    void forgetKeptDirectories(String pkg) throws ReflectiveOperationException {
+        Field field = Deployments.class.getDeclaredField("deployed");
+        field.setAccessible(true);
+        Map<String, Object> listed = (Map<String, Object>) field.get(deployments);
+        Object running = listed.get(pkg);
+        RecordComponent[] parts = running.getClass().getRecordComponents();
+        Class<?>[] types = new Class<?>[parts.length];
+        Object[] values = new Object[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            types[i] = parts[i].getType();
+            Method accessor = parts[i].getAccessor();
+            accessor.setAccessible(true);
+            values[i] = parts[i].getName().equals("kept") ? Map.of() : accessor.invoke(running);
+        }
+        Constructor<?> copy = running.getClass().getDeclaredConstructor(types);
+        copy.setAccessible(true);
+        listed.put(pkg, copy.newInstance(values));
+    }
+
     /** Whether the pool's listing says the node runs {@code shop} at {@code version}. */
     boolean listed(String version) {
         return records.listings().await().nodes().getOrDefault(NODE, List.of()).stream().anyMatch(p -> p.name().equals("shop") && p.version().equals(version));
@@ -620,6 +781,86 @@ class DeploymentsOpeningTest {
             deployments.follow();
             return null;
         });
+    }
+
+    /** The commits of version A and version B, and the id of the row of q that waits for its retry. */
+    record ThreeDeploys(String a, String b, String row) {}
+
+    /** Commits {@code p} and deploys that commit on the node under test; returns the commit. */
+    String deployed(PackageDraft p) throws Exception {
+        String commit = repos.commit(p);
+        OnVirtualThread.join(OnVirtualThread.start(() -> deployments.deploy("shop", commit, Deployments.ANY, TestActors.named("ops"))));
+        return commit;
+    }
+
+    /**
+     * On the node under test: version A runs the at-least-once flow {@code q} and the sync flow {@code s}; version B changes
+     * {@code s} alone, so {@code q} runs on as A built it; a message of {@code q} fails its first try on that build and its row
+     * waits for its retry, the clock held; version C removes {@code q}.
+     */
+    ThreeDeploys aThenBChangingASiblingThenCRemovingAFlowWithARowWaiting() throws Exception {
+        Map<String, String> modes = new LinkedHashMap<>();
+        modes.put("q", "at-least-once");
+        modes.put("s", "sync");
+        String a = deployed(shop("1.0.0", modes));
+        String b = deployed(changed(shop("2.0.0", modes), "s", "v2"));
+        doors.partner().failNext(1, () -> new NackException("the partner is busy", true));
+        Envelope e = order("shop/q");
+        assertEquals(new Ack.Accepted(e.id()), within(live("shop/q").getFirst().deliver(e), "q's answer"));
+        until(() -> doors.partner().failuresLeft() == 0 && !queue.deferredAt().isEmpty(), "q's first try fails and its row waits for its retry");
+        until(() -> !timeline(e.id()).isEmpty(), "the first try is recorded");
+        assertEquals(Set.of(a), commits(timeline(e.id())), "fixture: the first try ran on A's build of q, which B kept");
+        deployed(DeploymentsRedeployTest.removed(shop("3.0.0", modes), "q"));
+        assertEquals(1, queue.size(), "fixture: the row of q waits");
+        return new ThreeDeploys(a, b, e.id());
+    }
+
+    List<Snapshot> timeline(String id) {
+        return messages.timeline(id).await();
+    }
+
+    static Set<String> commits(List<Snapshot> snapshots) {
+        return snapshots.stream().map(s -> s.versions().get("commit")).collect(Collectors.toSet());
+    }
+
+    /**
+     * A, then B changing a sibling of q, then C removing q while a row of q waits: the row runs on a drain built from B's record,
+     * which C's removal copies into the mark, stamped with B's commit — not on A's build of q, which ran until C.
+     */
+    @Test
+    void aRowOfAFlowRemovedAfterASiblingChangedRunsOnADrainStampedWithTheRecordItReplaced() throws Exception {
+        node();
+        ThreeDeploys d = aThenBChangingASiblingThenCRemovingAFlowWithARowWaiting();
+        int before = timeline(d.row()).size();
+        walkUntil(() -> queue.size() == 0, "the drain runs the row");
+        List<Snapshot> drained = timeline(d.row()).subList(before, timeline(d.row()).size());
+        assertFalse(drained.isEmpty(), "the drain's run is recorded");
+        assertEquals(Set.of(d.b()), commits(drained), "the drain is stamped with B's commit");
+    }
+
+    /**
+     * The same three deploys, and the deploying node closes before the row's retry: a node that restores the mark runs the row on
+     * a drain stamped with B's commit too.
+     */
+    @Test
+    void aNodeThatRestoresTheMarkRunsTheRowOnADrainStampedWithTheRecordItReplaced() throws Exception {
+        Deployments first = node(doors, "data-1");
+        ThreeDeploys d = aThenBChangingASiblingThenCRemovingAFlowWithARowWaiting();
+        OnVirtualThread.call(() -> {
+            first.close();
+            return null;
+        });
+        assertEquals(1, queue.size(), "fixture: the row of q waits once the deploying node closed");
+        int before = timeline(d.row()).size();
+        node(doors, "data-2");
+        OnVirtualThread.call(() -> {
+            deployments.restore();
+            return null;
+        });
+        walkUntil(() -> queue.size() == 0, "the restored drain runs the row");
+        List<Snapshot> drained = timeline(d.row()).subList(before, timeline(d.row()).size());
+        assertFalse(drained.isEmpty(), "the drain's run is recorded");
+        assertEquals(Set.of(d.b()), commits(drained), "the restored drain is stamped with B's commit");
     }
 
     /**

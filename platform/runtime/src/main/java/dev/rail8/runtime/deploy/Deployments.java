@@ -2438,7 +2438,7 @@ public final class Deployments {
             built.addAll(starting);   // from here on a refusal stops their consumers too
             for (Flow f : retiring) {   // the drains this version needs, built from what their marks copy and started shut
                 if (!checked.leaving().contains(f.id())) continue;
-                Flow drain = drainFor(f, running, restoring != null, opening);
+                Flow drain = drainFor(f, restoring != null, opening);
                 if (drain != null) {
                     built.add(drain);
                     drains.add(drain);
@@ -2467,12 +2467,24 @@ public final class Deployments {
                 failed.forEach(s -> ids.add(s.flow().id()));
                 built.removeIf(f -> ids.contains(f.id()));
             }
-            DeploymentRecord record = restoring;   // a restore or a follow installs the record it read
-            List<String> paused = List.of();
-            if (restoring == null && origin.isPresent()) {   // a deploy with no origin has none to write
+            // a restore or a follow installs the record it read; a deploy with no origin has none to write
+            DeploymentRecord record = restoring == null && origin.isPresent() ? new DeploymentRecord(name, version, origin.get().repository(),
+                    origin.get().commit(), deployedPackage.content(), deployedAt, pins,
+                    now.stream().filter(f -> AT_LEAST_ONCE.equals(f.flow().delivery())).map(Flow::id).toList()) : restoring;
+            // the listing and the result, built before the record is written: a throw here refuses the install, the pool unmoved
+            String previous = null;   // the directory of the last other content the package ran: none on a first deploy
+            if (running != null) {
+                String current = hex(running.pkg().content());
+                previous = hex.equals(current) ? running.previous() : current;
+            }
+            Map<String, List<DeployedPackage.PackageFile>> kept = new HashMap<>();
+            kept.put(hex, deployedPackage.files());
+            if (previous != null) kept.put(previous, running.kept().get(previous));
+            now.forEach(f -> kept.computeIfAbsent(f.dir(), d -> running.kept().get(d)));   // in use: an old flow's was kept with it
+            next = new Deployed(deployedPackage, List.copyOf(now), Map.copyOf(kept), previous, pins, record);
+            result = new DeployResult(deployedPackage, added, swapped, List.copyOf(gone.keySet()), origin.map(Origin::replaces), List.of());
+            if (restoring == null && origin.isPresent()) {
                 // the commit point: the package's record, written while every flow it brings is shut; nothing opens before it
-                DeploymentRecord saving = new DeploymentRecord(name, version, origin.get().repository(), origin.get().commit(), deployedPackage.content(),
-                        deployedAt, pins, now.stream().filter(f -> AT_LEAST_ONCE.equals(f.flow().delivery())).map(Flow::id).toList());
                 PoolLock pool = poolLock;
                 Origin from = origin.get();
                 JsonObject audited = detail(from.repository(), from.commit(), from.author(),
@@ -2482,7 +2494,7 @@ public final class Deployments {
                 DeploymentStore.Configuration configuration = checked.configuration();
                 List<Inputs.Placed> held = exclusive(now);
                 List<StepLabels> labels = labels(now);
-                Future<Long> saved = armedFirst(() -> pool.save(saving, uses, configuration, held, labels, from.by(), audited), recordWait(),
+                Future<Long> saved = armedFirst(() -> pool.save(record, uses, configuration, held, labels, from.by(), audited), recordWait(),
                         "the write of the deploy record did not complete within");
                 saved.otherwiseEmpty().await();
                 List<String> changed = saved.failed() && saved.cause() instanceof SecretUsesRefused refused ? refused.problems()
@@ -2506,9 +2518,9 @@ public final class Deployments {
                     throw refusal(Kind.FAILED, RefusalCode.ROLLED_BACK_UNRECORDED, version, "was not recorded", List.of(unrecorded), running, closed, started, built,
                             again, reopened);
                 }
-                record = saving;
                 applied = saved.result();
-                paused = pool.paused();   // the inputs whose pause the deploy kept, read in its save's own transaction
+                List<String> paused = pool.paused();   // the inputs whose pause the deploy kept, read in its save's own transaction
+                result = new DeployResult(result.pkg(), result.added(), result.swapped(), result.removed(), result.replaces(), paused);
             } else {   // a deploy with no origin replaces its flows' labels under the empty commit; a restore adds those its record lacks
                 Future<Void> labelled = restoring == null ? records.replaceStepLabels(name, labels(now)) : records.addStepLabels(labels(now));
                 labelled.otherwiseEmpty().await();
@@ -2517,17 +2529,6 @@ public final class Deployments {
                             + reason(labelled.cause()), labelled.cause());
                 }
             }
-            String previous = null;   // the directory of the last other content the package ran: none on a first deploy
-            if (running != null) {
-                String current = hex(running.pkg().content());
-                previous = hex.equals(current) ? running.previous() : current;
-            }
-            Map<String, List<DeployedPackage.PackageFile>> kept = new HashMap<>();
-            kept.put(hex, deployedPackage.files());
-            if (previous != null) kept.put(previous, running.kept().get(previous));
-            now.forEach(f -> kept.computeIfAbsent(f.dir(), d -> running.kept().get(d)));   // in use: an old flow's was kept with it
-            next = new Deployed(deployedPackage, List.copyOf(now), Map.copyOf(kept), previous, pins, record);
-            result = new DeployResult(deployedPackage, added, swapped, List.copyOf(gone.keySet()), origin.map(Origin::replaces), paused);
             opens = List.copyOf(built);   // what started, the drains included: the record is written, or the install writes none
         } catch (Throwable failure) {
             unsaved = Set.of();
@@ -3833,7 +3834,7 @@ public final class Deployments {
 
     /**
      * Builds the consumer of each of {@code flows} (the added and changed ones) and returns their copies with it, in order; one the
-     * component refuses, or whose {@code polledPlace} throws, is one line added to {@code problems}. Each consumer runs in its
+     * component refuses, or whose {@code polledPlace} throws, an {@link Error} included, is one line added to {@code problems}. Each consumer runs in its
      * {@link RestartingConsumer}, which builds every later one from the same endpoint and handler, its start and its wait for the
      * stop of the one before bounded by the node's stop deadline. An endpoint that receives on one node at a time — its component
      * names a place it polls ({@code Component.polledPlace}, an adapter's for a side that connects or polls) — runs each generation
@@ -3898,7 +3899,7 @@ public final class Deployments {
                     first = checked;
                 }
                 with.add(f.with(new RestartingConsumer(f.id(), first, fresh, config.stopDeadline(), timer, clock, t -> scrubber().failure(t)), place.orElse(null)));
-            } catch (RuntimeException refused) {
+            } catch (RuntimeException | Error refused) {   // an Error too: a way in opened again that does not build is listed, never left running unlisted
                 problems.add("flow '" + local(f.flow()) + "' does not build: " + reason(refused));
             }
         }
@@ -4143,7 +4144,7 @@ public final class Deployments {
      *
      * @throws DeployRefusedException the drain does not build or start: the install is refused
      */
-    private @Nullable Flow drainFor(Flow f, Deployed running, boolean restoring, Opening opening) throws DeployRefusedException, IOException {
+    private @Nullable Flow drainFor(Flow f, boolean restoring, Opening opening) throws DeployRefusedException, IOException {
         PoolLock held = poolLock;
         DeploymentRecord copy = restoring ? restoringMarks.get(f.id())
                 : held == null ? null : held.snapshot().records().stream().filter(r -> r.name().equals(f.flow().pkg())).findFirst().orElse(null);
@@ -4262,15 +4263,17 @@ public final class Deployments {
      * ({@link Inputs#barrier}). Otherwise its start comes on a virtual thread of its own once the barrier cleared and its wait
      * passed, asked every {@link #HOLDING_TICK}: an older generation of the flow still holds its exclusive input on some node, or
      * the deploy that makes this generation has not committed yet. A start that fails then is tried again
-     * ({@link RestartingConsumer#retry}); one after the flow's stop does nothing. A barrier that cannot be read bars it. With
+     * ({@link RestartingConsumer#retry}); one after the flow's stop does nothing. A barrier that cannot be read bars it, and so
+     * does one whose reading has not answered within the node's stop deadline: an install never waits longer for it. With
      * {@code onLock}, before an install's record is sent, the first reading is made on the pool lock's connection while the
      * deploy holds it; otherwise on the node's inputs.
      */
     private boolean unbarred(Flow f, boolean onLock) {
         PoolLock held = onLock ? poolLock : null;   // a deploy reads it on the lock's own connection, never waiting for the work pool
         BarrierWait barred = new BarrierWait(f.id(), null, f.flow().hash(), clock, config.stopDeadline());
-        Future<Optional<Duration>> answer = Future.future(p -> barred.answered(held != null ? held.barrier(f.id(), f.flow().hash(), null)
-                : inputs.barrier(f.id(), f.flow().hash(), null)).onComplete(p));
+        String reading = "the reading of the start barrier of flow '" + f.id() + "'";
+        Future<Optional<Duration>> answer = Future.future(p -> barred.answered(bounded(held != null ? held.barrier(f.id(), f.flow().hash(), null)
+                : inputs.barrier(f.id(), f.flow().hash(), null), reading)).onComplete(p));
         answer.otherwiseEmpty().await();
         if (answer.succeeded() && answer.result().filter(Duration::isZero).isPresent()) return true;
         Thread.ofVirtual().name("rail8-barrier-" + f.id()).start(() -> {
@@ -4280,7 +4283,8 @@ public final class Deployments {
                 Promise<Void> later = Promise.promise();
                 timer.schedule(HOLDING_TICK, () -> later.tryComplete());
                 later.future().await();
-                Future<Optional<Duration>> again = Future.future(p -> barred.answered(inputs.barrier(f.id(), f.flow().hash(), null)).onComplete(p));
+                Future<Optional<Duration>> again = Future.future(p -> barred.answered(bounded(inputs.barrier(f.id(), f.flow().hash(), null), reading))
+                        .onComplete(p));
                 again.otherwiseEmpty().await();
                 wait = again.succeeded() ? again.result() : Optional.empty();
             }
