@@ -357,6 +357,87 @@ describe('a field that names an endpoint or a process', () => {
   });
 });
 
+describe('a value that another step of the same flow sets', () => {
+  const ordered = (partitionBy: string, steps: string) => v1(steps).replace('{ mode: sync }', '{ mode: at-least-once }').replace('steps:\n', `${partitionBy}steps:\n`);
+  const extract = '  - { type: extractKey, id: a00031, key: orderId, xpath: /o }\n  - { type: extractKey, id: a00032, key: customer, xpath: /c }\n';
+  const listed = () => [...document.querySelectorAll('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')].map((o) => o.textContent);
+  const endpoints = [{ id: 'erp-out', path: 'orders/endpoints/erp-out.yaml', scheme: 'http', direction: 'out' as const, address: 'https://erp.example' }];
+
+  test('the ordering key is chosen from the keys that the flow extracts, and takes none that is typed', async () => {
+    const change = panel({}, ordered('', extract));
+    const key = combobox('Ordering key');
+    await expectOptions(key, ['customer', 'orderId']);
+    await key.click();
+    await opened(page.getByRole('listbox').getByRole('option').first());
+    await userEvent.keyboard('invoiceId');
+    expect(page.getByRole('listbox').getByRole('option').elements()).toHaveLength(0);
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{Escape}');
+    expect(change).not.toHaveBeenCalled();
+    await chooseOption(key, 'orderId');
+    expect(change.mock.lastCall![0]).toEqual([{ op: 'add', path: ['partitionBy'], value: 'orderId' }]);
+  });
+
+  test('the ordering key, while the flow extracts none, is disabled and says what to add', async () => {
+    panel({}, ordered('', '  - { type: filter, id: a00033, when: /a }\n'));
+    await expect.element(combobox('Ordering key')).toBeDisabled();
+    await expect.element(page.getByText('No step of this flow extracts a key: add an Extract a key step first.', { exact: true })).toBeVisible();
+  });
+
+  test('an ordering key that the flow does not extract stays shown, with a warning', async () => {
+    panel({}, ordered('partitionBy: invoiceId\n', extract));
+    await expect.element(page.getByText('invoiceId', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('no step of this flow extracts the key invoiceId', { exact: true })).toBeVisible();
+    expect(host!.querySelector('.ant-form-item-has-warning')).not.toBeNull();
+  });
+
+  const props = '  - { type: setProp, id: a00034, prop: PARTNER, set: domestic }\n  - { type: setProp, id: a00035, prop: COUNTRY, value: /c }\n';
+
+  test("a send's prop offers the props that the flow sets, and takes one that is typed", async () => {
+    const change = stepPanel(v1(`${props}  - { type: to, id: a00036, name: dispatch }\n`), 'dispatch');
+    const prop = combobox('Chosen by prop');
+    await prop.click();
+    await opened(page.getByRole('listbox').getByRole('option').first());
+    expect(listed()).toEqual(['COUNTRY', 'PARTNER']);
+    await page.getByRole('listbox').getByRole('option', { name: 'PARTNER', exact: true }).click();
+    expect(change.mock.lastCall![0]).toEqual([{ op: 'add', path: ['steps', 2, 'byProp'], value: 'PARTNER' }]);
+    await prop.fill('http.method');
+    expect(change.mock.lastCall![0]).toEqual([{ op: 'add', path: ['steps', 2, 'byProp'], value: 'http.method' }]);
+  });
+
+  test("a send's prop, while the flow sets none, says that one may be typed", async () => {
+    stepPanel(v1('  - { type: to, id: a00037, name: dispatch }\n'), 'dispatch');
+    await expect.element(combobox('Chosen by prop')).toBeEnabled();
+    await expect.element(page.getByText('No step of this flow sets a prop: add a Set prop step before the send, or type a prop that comes with the message.', { exact: true })).toBeVisible();
+  });
+
+  test("a send's prop that the flow does not set stays shown, with a warning", async () => {
+    stepPanel(v1(`${props}  - { type: to, id: a00038, name: dispatch, byProp: REGION, endpoints: { north: erp-out } }\n`), 'dispatch');
+    await expect.element(combobox('Chosen by prop')).toHaveValue('REGION');
+    await expect.element(page.getByText('no step of this flow sets REGION: a Set prop step before the send sets it', { exact: true }).first()).toBeVisible();
+  });
+
+  test('a value of a send by prop offers the constants that its prop is set to, but those of other entries, and renames to the one chosen', async () => {
+    const sets = '  - { type: setProp, id: a00039, prop: P, set: x }\n  - { type: setProp, id: a00040, prop: P, set: y }\n  - { type: setProp, id: a00041, prop: Q, set: z }\n';
+    const change = stepPanel(v1(`${sets}  - { type: to, id: a00042, name: dispatch, byProp: P, endpoints: { x: erp-out, w: erp-out } }\n`), 'dispatch');
+    const key = combobox('Value w');
+    await key.click();
+    await opened(page.getByRole('listbox').getByRole('option').first());
+    expect(listed()).toEqual(['y']);
+    await page.getByRole('listbox').getByRole('option', { name: 'y', exact: true }).click();
+    expect(change.mock.lastCall![0]).toEqual([{ op: 'move', from: ['steps', 3, 'endpoints', 'w'], path: ['steps', 3, 'endpoints', 'y'] }]);
+  });
+
+  test('a value of a send by prop that no step sets its prop to is warned at its key, and its endpoint is not marked', async () => {
+    stepPanel(v1('  - { type: setProp, id: a00043, prop: P, set: x }\n  - { type: to, id: a00044, name: dispatch, byProp: P, endpoints: { x: erp-out, w: erp-out } }\n'), 'dispatch', { endpoints });
+    await expect.element(page.getByText('Step dispatch, Endpoints by value: no step of this flow sets P to w', { exact: true })).toBeVisible();
+    await expect.element(combobox('Value w')).toHaveAttribute('aria-invalid', 'false');
+    expect(combobox('Value w').element().closest('.ant-select-status-warning')).not.toBeNull();
+    expect(combobox('Value x').element().closest('.ant-select-status-warning')).toBeNull();
+    expect(host!.querySelector('.ant-select-status-error')).toBeNull();
+  });
+});
+
 describe("a step's expression language", () => {
   const filter = (language = '') => v1(`  - { type: filter, id: a00020, name: big, when: /a${language} }\n`);
   const field = () => combobox('Expression language');

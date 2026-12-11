@@ -341,6 +341,9 @@ preview and markers are local to the open editor. Preparing an input does not ex
   - A `to` with `byProp` whose prop no `setProp` of the file sets gets a notice, "no step of this flow sets
     PARTNER: a setProp before the send sets it". It never blocks a save or a deploy, since a custom step or
     an adapter may set the prop.
+  - While every `setProp` of the prop has `set`, an entry of `endpoints` whose value none of them sets gets
+    a notice at its key, "no step of this flow sets PARTNER to north". When one has `value`, the body
+    decides the value, and no entry gets the notice.
   - Every destination joins the step after the `to`, as the flow goes on with the reply.
 - **A call of another flow.** A `to` whose endpoint has the scheme `direct` and an address that a flow
   of the working folder serves has a `calls` edge to a `flow` node beside it. That node shows the flow

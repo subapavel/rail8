@@ -24,6 +24,8 @@ const SIZES = [
   { width: 1920, height: 1080 },
 ];
 const THEMES = ['light', 'dark'];
+/** The smaller of the sizes alone, for a scene of one field. */
+const SMALL = [SIZES[0]];
 
 /** Chooses the language `name`, as the language lists itself, with the header's language switch. */
 const speak = (name) => async (page) => {
@@ -173,7 +175,11 @@ const secrets = [visit('secrets'), menu('Secrets')];
 const studio = found('order-id-copy');
 /** Opens the flow orders of the package orders. */
 const orders = [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('orders')];
-/** Opens the pictures with the orders flow as `variant` names it: constant, expression, unset or old. */
+/** Scrolls the shown tab until the combobox `name` is in view. */
+const into = (name) => (page) => shown(page).getByRole('combobox', { name, exact: true }).scrollIntoViewIfNeeded();
+/** Clicks into the combobox `name` in the shown tab, which opens its list when it has one. */
+const opens = (name) => (page) => shown(page).getByRole('combobox', { name, exact: true }).click();
+/** Opens the pictures with the orders flow as `variant` names it: constant, expression, unset, old, sets or stray. */
 const ordersAs = (variant) => (page) => page.goto(`${page.url().split('?')[0]}?orders=${variant}`);
 /** Opens the flow whose router sends each invoice by its currency. */
 const byCurrency = [menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('invoices-by-currency')];
@@ -428,6 +434,19 @@ const SCENES = {
   'flow-fork-expression': [ordersAs('expression'), ...orders],
   'flow-fork-unset': [ordersAs('unset'), ...orders, press('Show the problems')],
   'flow-route-prop-gone': [ordersAs('old'), ...orders, press('Edit'), press('Inspect Router'), press('Show the problems')],
+  // the fields whose values another step of the same flow sets: the ordering key, a send's prop and the values of its entries
+  'flow-order-key': sized(SMALL, [ordersAs('sets'), ...orders, press('Edit'), press('Maximize properties'), into('Ordering key')]),
+  'flow-order-key-open': sized(SMALL, [ordersAs('sets'), ...orders, press('Edit'), press('Maximize properties'), into('Ordering key'), opens('Ordering key')]),
+  'flow-order-key-empty': sized(SMALL, [ordersAs('unset'), ...orders, press('Edit'), press('Maximize properties'), into('Ordering key')]),
+  'flow-order-key-stray': sized(SMALL, [ordersAs('stray'), ...orders, press('Edit'), press('Maximize properties'), into('Ordering key')]),
+  'flow-by-prop': sized(SMALL, [ordersAs('sets'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties')]),
+  'flow-by-prop-open': sized(SMALL, [ordersAs('sets'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties'), opens('Chosen by prop')]),
+  'flow-by-prop-empty': sized(SMALL, [ordersAs('unset'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties'), opens('Chosen by prop')]),
+  'flow-by-prop-stray': sized(SMALL, [ordersAs('stray'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties')]),
+  'flow-prop-value': sized(SMALL, [ordersAs('sets'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties'), into('Value domestic')]),
+  'flow-prop-value-open': sized(SMALL, [ordersAs('sets'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties'), press('Add a row'), into('Value value'), opens('Value value')]),
+  'flow-prop-value-empty': sized(SMALL, [ordersAs('expression'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties'), into('Value domestic'), opens('Value domestic')]),
+  'flow-prop-value-stray': sized(SMALL, [ordersAs('constant'), ...orders, press('Edit'), press('Inspect partner'), press('Maximize properties'), into('Value foreign')]),
   'flow-de': [...orders, speak('Deutsch')],
   'flow-cs': [...orders, speak('Čeština')],
   'flow-ru': [...orders, speak('Русский')],

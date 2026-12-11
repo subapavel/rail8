@@ -418,6 +418,19 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   const served = Array.isArray(context.steps) ? new Map(context.steps.map((s) => [s.type, s.configSchema])) : null;
   const outEndpoints = context.endpoints.filter((e) => e.direction === 'out').map((e) => e.id);
   const languages = context.languages;
+
+  // what the steps of the file set, wherever they stand: the keys of its extractKey steps, and by prop the constants its
+  // setProp steps set, and whether one sets that prop to what an expression reads
+  const keysSet = new Set<string>();
+  const propsSet = new Map<string, { constants: Set<string>; read: boolean }>();
+  for (const e of entries.values()) {
+    if (e.type === 'extractKey' && typeof e.value?.key === 'string' && e.value.key !== '') keysSet.add(e.value.key);
+    if (e.type !== 'setProp' || typeof e.value?.prop !== 'string') continue;
+    const setter = propsSet.get(e.value.prop) ?? { constants: new Set<string>(), read: false };
+    if (typeof e.value.set !== 'string') setter.read = true;
+    else if (e.value.set !== '') setter.constants.add(e.value.set);
+    propsSet.set(e.value.prop, setter);
+  }
   // a step's expression language, chosen from those the node has, the default marked; while they are asked for it is read,
   // and with none to choose it says why
   const pickLanguage = (field: ValueField): StepField => {
@@ -505,7 +518,12 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   };
 
   // the flow's own settings, checked as a form checks them, but a value whose YAML is a problem already
-  const flowFields = (named ? NAMED_FLOW_FIELDS : FLOW_FIELDS).map((f) => (f.name === 'from.endpoint' ? { ...f, choices: context.endpoints.filter((e) => e.direction === 'in').map((e) => e.id) } : f));
+  const flowFields = (named ? NAMED_FLOW_FIELDS : FLOW_FIELDS).map((f) => {
+    if (f.name === 'from.endpoint') return { ...f, choices: context.endpoints.filter((e) => e.direction === 'in').map((e) => e.id) };
+    // the ordering key is one that a step of the flow extracts: none other is read
+    if (f.name === 'partitionBy') return { ...f, choices: [...keysSet].sort(), pick: keysSet.size === 0 ? { none: t('flows.pick.key.none') } : {} };
+    return f;
+  });
   const sender = isRecord(flow.from) ? flow.from : {};
   const adapter = typeof sender.adapter === 'string' ? sender.adapter : undefined;
   // how the node says the sender's adapter receives: a schedule is given exactly when it receives in rounds. Its period's
@@ -519,6 +537,9 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
   problems.push(...checkFields(texts, flowFields, flow, []).filter((p) => !found.has(pointer(p.path))));
   const titleProblem = typeof flow.title === 'string' && flow.title !== '' ? titleRule(flow.title) : null;
   if (titleProblem !== null && !found.has(pointer(['title']))) problems.push({ path: ['title'], message: t(`flows.view.title.${titleProblem}`, { max: MAX_TITLE }) });
+  if (typeof flow.partitionBy === 'string' && flow.partitionBy !== '' && !keysSet.has(flow.partitionBy)) {
+    problems.push({ path: ['partitionBy'], message: t('flows.view.unknownKey', { key: flow.partitionBy }), warning: true });
+  }
   if (mode === 'rounds' && !scheduled) problems.push({ path: ['from', 'schedule', 'every'], message: t('flows.view.schedule.required', { adapter: title(adapter!) }) });
   if (mode !== undefined && mode !== 'rounds' && scheduled) problems.push({ path: ['from', 'schedule'], message: t('flows.view.schedule.refused', { adapter: title(adapter!) }) });
   const senderSettings = named ? adapterSettings(sender, ['from'], 'in', flowFields.find((f) => f.name === 'from.settings')!) : undefined;
@@ -646,7 +667,16 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
         return { path: entry.path, settings: { ...settings, fields, tabs: own.tabs ?? settings.tabs }, values, ...(own.strays === undefined ? {} : { strays: own.strays }), ...retrying };
       }
       if (entry.type === 'to') {
-        const fields = settings.fields.map((f) => (f.name === 'endpoint' ? ({ ...f, alsoChanges: newReceivers(values, entry.path, 'endpoint', outEndpoints) } as StepField) : f));
+        // a prop may also arrive with the message or be set by a module's step, so the props and values the flow's setProp
+        // steps set are offered, never the only ones taken
+        const props = [...propsSet.keys()].sort();
+        const constants = typeof values.byProp === 'string' ? [...(propsSet.get(values.byProp)?.constants ?? [])].sort() : [];
+        const fields = settings.fields.map((f): StepField => {
+          if (f.name === 'endpoint') return { ...f, alsoChanges: newReceivers(values, entry.path, 'endpoint', outEndpoints) } as StepField;
+          if (f.name === 'byProp' && f.type === 'text') return { ...f, offer: props.length === 0 ? { values: [], none: t('flows.pick.prop.none') } : { values: props } };
+          if (f.type === 'map') return { ...f, key: { ...f.key, offers: constants } };
+          return f;
+        });
         return { path: entry.path, settings: { ...settings, fields }, values, ...retrying };
       }
       return { path: entry.path, settings, values };
@@ -692,9 +722,6 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
       });
     }
   };
-
-  // the props some setProp of the file sets, wherever it stands
-  const propsSet = new Set([...entries.values()].flatMap((e) => (e.type === 'setProp' && typeof e.value?.prop === 'string' ? [e.value.prop] : [])));
 
   /**
    * What the file makes certain of the choice of the send by prop `to` at `index` of `list`, walking back in its list. A
@@ -831,6 +858,11 @@ export function view(text: string, context: FlowContext, texts: Texts, given: Re
           problems.push({ path: [...path, 'endpoints'], message: t(router ? 'flows.view.uncovered' : 'flows.view.uncoveredBy', { route: by, step: by, prop, value: set }) });
         }
         if (typeof value.byProp === 'string' && !propsSet.has(value.byProp)) problems.push({ path: [...path, 'byProp'], message: t('flows.view.unset', { prop }), warning: true });
+        // while every step that sets the prop sets a constant, a value none of them sets is one no step of the flow chooses
+        const setter = typeof value.byProp === 'string' ? propsSet.get(value.byProp) : undefined;
+        for (const key of setter === undefined || setter.read ? [] : Object.keys(value.endpoints)) {
+          if (!setter!.constants.has(key)) problems.push({ path: [...path, 'endpoints', key], message: t('flows.view.unsetValue', { prop, value: key }), warning: true, entryKey: true });
+        }
         const labels = new Map([...fork.choices].map(([key, choice]) => [key, choiceLabel(texts, key, choice)]));
         const columns: Block[] = [];
         const exitsHere: Exit[] = [];
