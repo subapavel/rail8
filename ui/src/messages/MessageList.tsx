@@ -1,7 +1,8 @@
+import { HolderOutlined } from '@ant-design/icons';
 import { ProTable, type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
-import { Alert, Badge, Button, DatePicker, Empty, Flex, Form, Grid, Input, Space, Splitter, theme, Typography, type GetProps } from 'antd';
+import { Alert, Badge, Button, ConfigProvider, DatePicker, Empty, Flex, Form, Grid, Input, Space, Splitter, theme, Typography, type GetProps } from 'antd';
 import type { Dayjs } from 'dayjs';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { instant, msg, say, useText, type Message, type Texts } from '../language';
 import { ActionIcon, StateTag } from '../rows';
 import { Page } from '../Page';
@@ -191,7 +192,6 @@ function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean
       render: (_, row) => <MessageLink id={row.id} />,
     },
     {
-      title: t('messages.message'),
       key: 'message',
       search: false,
       hideInTable: !stacked,
@@ -261,6 +261,55 @@ function MessageLink({ id }: { id: string }) {
     <Button type="link" className="rail8-link" aria-pressed={chosen === undefined ? undefined : chosen === id} onClick={() => open(id)}>
       {id}
     </Button>
+  );
+}
+
+/** The share of the width the list takes beside a message, in per cent: at first, at least, and at most. */
+const LIST_SHARE = { start: 35, min: 25, max: 60 } as const;
+
+/** How far, in per cent of the width, an arrow key moves the line between the list and the message. */
+const SHARE_STEP = 5;
+
+const clampShare = (percent: number) => Math.max(LIST_SHARE.min, Math.min(LIST_SHARE.max, percent));
+
+/**
+ * The list beside the message chosen in it, each in a pane of its own, with the line between them dragged by its grip
+ * to share the width, or, once the grip has the focus, moved by the arrow keys a step at a time, and by Home and End to
+ * its bounds. The list takes `LIST_SHARE`'s share of the width at first, and keeps within its bounds. The line, its grip
+ * under the pointer and the grip while it drags show in the primary colour; the grip with the focus shows its ring.
+ */
+function BesideSplit({ list, message }: { list: ReactNode; message: ReactNode }) {
+  const [share, setShare] = useState<number>(LIST_SHARE.start);
+  const { token } = theme.useToken();
+  const { t } = useText();
+  const resizeByKey = (event: KeyboardEvent) => {
+    const next = { ArrowLeft: share - SHARE_STEP, ArrowRight: share + SHARE_STEP, Home: LIST_SHARE.min, End: LIST_SHARE.max }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    setShare(clampShare(next));
+  };
+  return (
+    // the line between the panes in the colour of the lines, in the primary colour under the pointer and while it drags
+    <ConfigProvider
+      theme={{ components: { Splitter: { controlItemBgHover: token.colorBorder, controlItemBgActive: token.colorPrimaryHover, controlItemBgActiveHover: token.colorPrimary } } }}
+    >
+      <Splitter
+        className="rail8-beside"
+        onResize={([first, second]) => {
+          if (first !== undefined && second !== undefined && first + second > 0) setShare(clampShare((100 * first) / (first + second)));
+        }}
+        draggerIcon={
+          <button type="button" className="rail8-beside-grip" aria-label={t('messages.resize')} onKeyDown={resizeByKey}>
+            <HolderOutlined aria-hidden />
+          </button>
+        }
+      >
+        <Splitter.Panel size={`${share}%`} min={`${LIST_SHARE.min}%`} max={`${LIST_SHARE.max}%`}>
+          {list}
+        </Splitter.Panel>
+        <Splitter.Panel>{message}</Splitter.Panel>
+      </Splitter>
+    </ConfigProvider>
   );
 }
 
@@ -445,19 +494,19 @@ export function MessageList({ api, onOpen, beside, now = BROWSER_CLOCK, initial 
   );
   // beside a message the list's card and Load more take a column under the search form, the message the rest
   const besideList = (card: ReactNode) => (
-    <Splitter className="rail8-beside">
-      <Splitter.Panel defaultSize="35%" min="25%" max="60%">
+    <BesideSplit
+      list={
         <Flex vertical gap="large" style={{ paddingInlineEnd: token.padding }}>
           {card}
           {more}
         </Flex>
-      </Splitter.Panel>
-      <Splitter.Panel>
+      }
+      message={
         <section aria-label={t('messages.chosen')} style={{ paddingInlineStart: token.padding }}>
           {chosen !== null && beside?.(chosen, () => setChosen(null))}
         </section>
-      </Splitter.Panel>
-    </Splitter>
+      }
+    />
   );
   return (
     <Page title={t('messages.screen.title')}>
@@ -470,6 +519,8 @@ export function MessageList({ api, onOpen, beside, now = BROWSER_CLOCK, initial 
             rowClassName={(row) => (shownBeside && row.id === chosen ? 'rail8-chosen' : '')}
             onRow={(row) => (split ? { onClick: () => setChosen(row.id) } : {})}
             size="small"
+            // the one column beside a message holds whole rows, under the card's title that says how they are sorted
+            showHeader={!shownBeside}
             columns={columns}
             dataSource={shown?.items ?? []}
             formRef={form}
