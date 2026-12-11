@@ -1,10 +1,16 @@
-# Once a day, and on demand, deletes each branch `pictures-<branch>` whose pull request from this repository with the
-# head <branch> is closed, merged or not (ci/pictures sweep, which deletes through ci/pictures delete, which refuses
-# every other name). A branch with an open pull request, or with none, is left. A schedule and a run started by hand
-# both run main's copy of this file and of ci/pictures; no pull request's code ever runs here.
+# Deletes the branches `pictures-<branch>` that showed a pull request's pictures, in two ways:
+# - delete: when a pull request from this repository closes, merged or not, deletes its `pictures-<its branch>`, if there
+#   is one (ci/pictures delete, which refuses every other name); pull requests from forks are skipped.
+# - sweep: once a day, and on demand, deletes each `pictures-<branch>` whose pull requests from this repository with the
+#   head <branch> are all closed, which catches a delete that failed or never ran (ci/pictures sweep, which deletes
+#   through ci/pictures delete). A branch with an open pull request, or with none, is left.
+# Every event runs main's copy of this file and of ci/pictures; no pull request's code ever runs here. Runs wait for one
+# another rather than overlap, and none is cancelled.
 name: pictures-cleanup
 
 on:
+  pull_request_target:
+    types: [closed]
   schedule:
     - cron: '37 3 * * *'
   workflow_dispatch:
@@ -12,10 +18,35 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: pictures-cleanup
+  cancel-in-progress: false
+  queue: max
+
 jobs:
+  delete:
+    name: delete the pull request's pictures branch
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: ci/pictures
+          sparse-checkout-cone-mode: false
+      - name: ci/pictures delete
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: ci/pictures delete "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "pictures-$HEAD_BRANCH"
+
   sweep:
     name: delete the pictures branches of closed pull requests
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request_target' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

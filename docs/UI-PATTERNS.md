@@ -339,7 +339,7 @@ version of each picture is kept. The current set is the branch `pictures`, which
 links to it. The workflow `pictures` writes it over after a push to `main` that changes `ui/`, and carries the last
 `pro/` over unless it is started by hand with `pro`. A change to a screen adds its scene to the script and shows its
 pictures in the pull request: the session pushes them as one commit to a branch of its own, `pictures-<the pull
-request's branch>`, links them from the pull request, and the workflow `pictures-cleanup` deletes that branch within a day of the pull request closing.
+request's branch>`, links them from the pull request, and the workflow `pictures-cleanup` deletes that branch when the pull request closes, and its daily sweep deletes any left behind.
 
 | Scene | Rail8 | Ant Design Pro |
 | --- | --- | --- |

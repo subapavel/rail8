@@ -35,7 +35,8 @@ ci/check <area> [arguments] | ci/check <area> <area>...
   quickstart           docs/QUICKSTART.md's commands (Docker): node and UI, the demo deployed, messages found through the UI
   adapter-kit          docs/ADAPTERS.md's commands (Docker): a new adapter built, tested, run with bin/run-adapter, a message found; in Kotlin and Groovy built and tested
 The UI's pictures: a session pushes its pull request's to pictures-<its branch>; the workflows write the branch pictures
-over after a push to main that changes ui/, and delete pictures-<branch> within a day of its pull request closing (ci/pictures).
+over after a push to main that changes ui/, and delete pictures-<branch> when its pull request closes, with a daily sweep for
+any left behind (ci/pictures).
 EOF
 }
 
