@@ -489,9 +489,9 @@ body {
   border: var(--ant-line-width) solid var(--ant-color-border);
   border-radius: var(--ant-border-radius-sm);
   cursor: col-resize;
+  touch-action: none;
 }
-.rail8-beside-grip:hover,
-.ant-splitter-bar-dragger-active .rail8-beside-grip {
+.ant-splitter-bar-dragger:is(:hover, .ant-splitter-bar-dragger-active) .rail8-beside-grip {
   color: var(--ant-color-primary);
   border-color: var(--ant-color-primary);
 }
