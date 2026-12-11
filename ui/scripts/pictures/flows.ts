@@ -300,13 +300,22 @@ const FLOWS: Record<string, string> = {
 };
 /**
  * The orders flow with what sets the prop its send chooses the receiver by, other than its router of constants: a Set prop
- * step of a constant, one of an expression, nothing at all, or a router that sets the prop, as flows had it.
+ * step of a constant, one of an expression, nothing at all, or a router that sets the prop, as flows had it. As `sets` it
+ * runs in order by the key it extracts, extracts a second key, sets a second prop and has a third way of its router, whose
+ * value no entry of its send covers yet; as `stray` it names an ordering key it does not extract and chooses its receiver by
+ * a prop it does not set.
  */
 const ORDERS_ROUTER = ORDERS.slice(ORDERS.indexOf('  - type: route\n'), ORDERS.indexOf('  - type: to\n'));
 const ORDERS_AS: Record<string, string> = {
   constant: ORDERS.replace(ORDERS_ROUTER, '  - type: setProp\n    id: a00002\n    name: choose partner\n    prop: PARTNER\n    set: domestic\n'),
   expression: ORDERS.replace(ORDERS_ROUTER, `  - type: setProp\n    id: a00002\n    name: choose partner\n    prop: PARTNER\n    value: "if (/Order/Currency = 'CZK') then 'domestic' else 'foreign'"\n    default: foreign\n`),
   unset: ORDERS.replace(ORDERS_ROUTER, ''),
+  sets: ORDERS.replace('{ mode: sync }', '{ mode: at-least-once }\npartitionBy: orderId')
+    .replace('  - type: xsd\n', '  - { type: extractKey, id: a00010, key: orderId, xpath: /Order/Id }\n  - { type: extractKey, id: a00011, key: customer, xpath: /Order/Customer }\n  - { type: setProp, id: a00012, name: region, prop: REGION, value: /Order/Region }\n  - type: xsd\n')
+    .replace('    otherwise:\n', `      - id: a00013\n        name: neighbour\n        when: "/Order/Currency = 'EUR'"\n        steps:\n          - { type: setProp, id: a00014, name: set neighbour, prop: PARTNER, set: neighbour }\n    otherwise:\n`),
+  stray: ORDERS.replace('{ mode: sync }', '{ mode: at-least-once }\npartitionBy: invoiceId')
+    .replace('  - type: xsd\n', '  - { type: extractKey, id: a00010, key: orderId, xpath: /Order/Id }\n  - type: xsd\n')
+    .replace('byProp: PARTNER', 'byProp: CHANNEL'),
   old: ORDERS.replace(ORDERS_ROUTER, `  - type: route\n    id: a00002\n    prop: PARTNER\n    routes:\n      - when: "/Order/Currency = 'CZK'"\n        set: domestic\n    otherwise: foreign\n`),
 };
 /** The invoice-out flow with a sender's setting that is not finished: what becomes of a file is no choice the adapter has. */

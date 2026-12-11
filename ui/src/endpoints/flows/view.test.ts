@@ -693,7 +693,8 @@ describe('a route with ways', () => {
     expect(plain.edges.filter((e) => e.source === '/steps/1').map((e) => e.label)).toEqual(['x · set by Pick', 'z · never taken']);
     const between = view(`${set}  - type: route\n    id: r00002\n    routes:\n      - { id: w00001, when: /b, steps: [] }\n${send}`, demo, en);
     expect(between.edges.filter((e) => e.source === '/steps/2').map((e) => e.label)).toEqual(['x', 'z']);
-    expect(between.problems).toEqual([]);
+    // every step of the flow that sets P sets x
+    expect(between.problems).toEqual([{ path: ['steps', 2, 'endpoints', 'z'], message: 'no step of this flow sets P to z', warning: true, entryKey: true }]);
   });
 
   it('marks a route with a prop at its prop, with no form, no list of steps inside it, and no other problem from inside it', () => {
@@ -1152,5 +1153,69 @@ describe('which faults of a send are retried', () => {
     const own = view(flow('{ type: to, id: a00065, endpoint: partner-domestic, retryOn: [{ on: status, codes: "503" }] }', 1), context, en);
     expect(field(own, 'endpoint').alsoChanges!['partner-foreign']).toBeUndefined();
     expect(field(own, 'endpoint').alsoChanges!['order-partner-call']).toEqual([{ op: 'remove', path: ['steps', 0, 'retryOn'] }]);
+  });
+});
+
+describe('a value that a step of the same flow sets', () => {
+  const head = 'schemaVersion: 1\nkind: flow\ntitle: X\nid: x\nversion: 0.1.0\nfrom: { endpoint: http-in }\ndelivery: { mode: at-least-once }\nlimits: { maxBodyBytes: 1 }\n';
+  const flowField = (v: FlowView, name: string) => v.settings!.settings.fields.find((f) => f.name === name) as ValueField;
+  const stepField = (v: FlowView, at: string, name: string) => v.nodes.find((n) => n.id === at)!.form!.settings.fields.find((f) => f.name === name)!;
+  const keys = 'processes:\n  enrich:\n    steps:\n      - { type: extractKey, id: a00009, key: customer, xpath: /c }\n';
+  const send = (byProp: string, endpoints: string) => `  - { type: to, id: a00008, name: dispatch, byProp: ${byProp}, endpoints: ${endpoints} }\n`;
+
+  it('offers as the ordering key the keys that the extractKey steps of the flow set, those of its processes too, as a choice', () => {
+    const drawn = view(`${head}partitionBy: orderId\nsteps:\n  - { type: extractKey, id: a00001, key: orderId, xpath: /o }\n  - { type: process, id: a00002, process: enrich }\n${keys}`, demo, en);
+    const field = flowField(drawn, 'partitionBy');
+    expect(field.type).toBe('choice');
+    expect(field.choices).toEqual(['customer', 'orderId']);
+    expect(field.pick).toEqual({});
+    expect(drawn.problems).toEqual([]);
+  });
+
+  it('gives no ordering key to choose while no extractKey step sets one, and says what to add', () => {
+    const drawn = view(`${head}steps:\n  - { type: filter, id: a00001, when: /a }\n`, demo, en);
+    expect(flowField(drawn, 'partitionBy').choices).toEqual([]);
+    expect(flowField(drawn, 'partitionBy').pick).toEqual({ none: 'No step of this flow extracts a key: add an Extract a key step first.' });
+  });
+
+  it('keeps an ordering key that no extractKey step sets, and warns of it', () => {
+    const drawn = view(`${head}partitionBy: invoiceId\nsteps:\n  - { type: extractKey, id: a00001, key: orderId, xpath: /o }\n`, demo, en);
+    expect(drawn.problems).toEqual([{ path: ['partitionBy'], message: 'no step of this flow extracts the key invoiceId', warning: true }]);
+    expect(drawn.settings!.values.partitionBy).toBe('invoiceId');
+  });
+
+  it("offers as a send's prop the props that the setProp steps of the flow set, and takes any other, which may arrive with the message", () => {
+    const steps = `steps:\n  - { type: setProp, id: a00001, prop: PARTNER, set: domestic }\n  - { type: setProp, id: a00002, prop: COUNTRY, value: /c }\n`;
+    const offered = view(`${head}${steps}${send('PARTNER', '{ domestic: partner-domestic }')}`, demo, en);
+    const field = stepField(offered, '/steps/2', 'byProp') as ValueField;
+    expect(field.type).toBe('text');
+    expect(field.offer).toEqual({ values: ['COUNTRY', 'PARTNER'] });
+    // a prop that the http adapter sets when the message arrives: no error, only the notice that no step of the flow sets it
+    const arrived = view(`${head}${steps}${send('http.method', '{ POST: partner-domestic }')}`, demo, en);
+    expect(arrived.problems).toEqual([{ path: ['steps', 2, 'byProp'], message: 'no step of this flow sets http.method: a Set prop step before the send sets it', warning: true }]);
+  });
+
+  it("says, while no setProp step sets a prop, that the send's prop is typed or a step added", () => {
+    const drawn = view(`${head}steps:\n${send('PARTNER', '{ domestic: partner-domestic }')}`, demo, en);
+    expect((stepField(drawn, '/steps/0', 'byProp') as ValueField).offer).toEqual({
+      values: [],
+      none: 'No step of this flow sets a prop: add a Set prop step before the send, or type a prop that comes with the message.',
+    });
+  });
+
+  it('offers as the values of a send by prop the constants that the setProp steps of its prop set, in the ways of a router too', () => {
+    const router = '  - type: route\n    id: r00001\n    routes:\n      - { id: w00001, when: /a, steps: [{ type: setProp, id: a00001, prop: P, set: x }] }\n    otherwise: { id: w00002, steps: [{ type: setProp, id: a00002, prop: P, set: y }] }\n';
+    const drawn = view(`${head}steps:\n${router}  - { type: setProp, id: a00003, prop: Q, set: z }\n${send('P', '{ x: partner-domestic }')}`, demo, en);
+    const field = stepField(drawn, '/steps/2', 'endpoints');
+    expect(field.type === 'map' && field.key.offers).toEqual(['x', 'y']);
+  });
+
+  it('warns at its key of a value that no step sets the prop to, only while every step that sets the prop sets a constant', () => {
+    const constant = `${head}steps:\n  - { type: setProp, id: a00001, prop: P, set: x }\n`;
+    const drawn = view(`${constant}${send('P', '{ x: partner-domestic, w: partner-foreign }')}`, demo, en);
+    expect(drawn.problems).toEqual([{ path: ['steps', 1, 'endpoints', 'w'], message: 'no step of this flow sets P to w', warning: true, entryKey: true }]);
+    // an expression may set the prop to any value the body holds
+    const read = view(`${constant}  - { type: setProp, id: a00002, prop: P, value: /p }\n${send('P', '{ x: partner-domestic, w: partner-foreign }')}`, demo, en);
+    expect(read.problems).toEqual([]);
   });
 });

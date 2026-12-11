@@ -1,5 +1,5 @@
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusCircleOutlined } from '@ant-design/icons';
-import { Alert, Button, Flex, Form, Input, Segmented, Select, Table, Tabs, Typography } from 'antd';
+import { Alert, AutoComplete, Button, Flex, Form, Input, Segmented, Select, Table, Tabs, Typography, type AutoCompleteProps } from 'antd';
 import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { say, useText, type Texts } from '../../language';
 import { ActionIcon, RowActions, type RowAction } from '../../rows';
@@ -217,10 +217,33 @@ function WaysTable({
 }
 
 /**
- * The key of an entry of a map field, while the flow is edited: renamed in place when the field loses the focus or Enter
- * is pressed, and held as typed, unsaveable, while it is empty, taken or does not match the field's pattern.
+ * A text input that offers `offers` below it and takes any other text too. Opened, it lists them all; once something is
+ * typed, those that hold it, in any case.
  */
-function EntryKey({ field, name, taken, at, edit }: { field: Extract<StepField, { type: 'map' }>; name: string; taken: string[]; at: Path; edit: PanelEdit }) {
+function OfferInput({ offers, ...props }: Omit<AutoCompleteProps<string>, 'options' | 'showSearch' | 'onOpenChange' | 'virtual'> & { offers: string[] }) {
+  const [typed, setTyped] = useState(false);
+  return (
+    <AutoComplete
+      {...props}
+      virtual={false}
+      options={offers.map((value) => ({ value, label: value }))}
+      showSearch={{
+        filterOption: (input, option) => !typed || String(option?.value).toLowerCase().includes(input.toLowerCase()),
+        onSearch: () => setTyped(true),
+      }}
+      onOpenChange={(open) => {
+        if (open) setTyped(false);
+      }}
+    />
+  );
+}
+
+/**
+ * The key of an entry of a map field, while the flow is edited: offered the field's `offers` that no other entry has,
+ * renamed in place to one chosen, or when the field loses the focus or Enter is pressed, and held as typed, unsaveable,
+ * while it is empty, taken or does not match the field's pattern. A `warning` the check gives its key marks it.
+ */
+function EntryKey({ field, name, taken, at, edit, warning }: { field: Extract<StepField, { type: 'map' }>; name: string; taken: string[]; at: Path; edit: PanelEdit; warning: boolean }) {
   const { t } = useText();
   const [text, setText] = useState(name);
   const key = `${pointer([...at, name])}#key`;
@@ -239,17 +262,23 @@ function EntryKey({ field, name, taken, at, edit }: { field: Extract<StepField, 
   };
   return (
     <>
-      <Input
+      <OfferInput
         aria-label={t('flows.panel.key.label', { name })}
+        offers={(field.key.offers ?? []).filter((offer) => offer === name || !taken.includes(offer))}
         value={text}
-        status={wrong === null ? undefined : 'error'}
+        status={wrong !== null ? 'error' : warning ? 'warning' : undefined}
         aria-invalid={wrong !== null}
-        onChange={({ target: { value: next } }) => {
+        onChange={(next: string) => {
           setText(next);
           edit.invalid(key, next !== name);
         }}
+        onSelect={(chosen: string) => {
+          setText(chosen);
+          edit.invalid(key, false);
+          edit.change(renameEntry(at, name, chosen));
+        }}
         onBlur={commit}
-        onKeyDown={(event) => {
+        onInputKeyDown={(event) => {
           if (event.key === 'Enter') commit();
         }}
       />
@@ -292,7 +321,12 @@ function MapTable({
           {
             title: t('flows.panel.key.column'),
             key: 'name',
-            render: (_, row) => (edit === undefined ? row.name : <EntryKey key={edit.generation} field={field} name={row.name} taken={keys} at={at} edit={edit} />),
+            render: (_, row) =>
+              edit === undefined ? (
+                row.name
+              ) : (
+                <EntryKey key={edit.generation} field={field} name={row.name} taken={keys} at={at} edit={edit} warning={problems.some((p) => p.entryKey === true && samePath(p.path, [...at, row.name]))} />
+              ),
           },
           {
             title: labelOf(texts, field.value),
@@ -302,7 +336,7 @@ function MapTable({
                 field={field.value}
                 value={row.value}
                 label={t('flows.panel.entry', { name: labelOf(texts, field.value), row: row.name })}
-                problem={inside(problems, [...at, row.name]).length > 0}
+                problem={inside(problems, [...at, row.name]).some((p) => p.entryKey !== true)}
                 {...(edit === undefined
                   ? {}
                   : { onChange: (next: unknown) => edit.change(setField(at, value as Record<string, unknown>, row.name, next, true), pointer([...at, row.name])) })}
@@ -345,14 +379,14 @@ function MapTable({
  * and the default when there is one, when the field may be empty, and each choice's note, when it has one, below its name
  * in the list. With none to choose it is disabled, and its help says why.
  */
-function PickField({ field, pick, value, problem, onChange }: { field: ValueField; pick: NonNullable<ValueField['pick']>; value: unknown; problem?: string; onChange: (value: unknown) => void }) {
+function PickField({ field, pick, value, problem, onChange }: { field: ValueField; pick: NonNullable<ValueField['pick']>; value: unknown; problem?: FlowProblem; onChange: (value: unknown) => void }) {
   const texts = useText();
   const { t } = texts;
   const id = `${useId()}-${field.name}`;
   const choices = field.choices ?? [];
   const current = typeof value === 'string' && value !== '' ? value : undefined;
   const label = labelOf(texts, field);
-  const status = problem === undefined ? undefined : 'error';
+  const status = problem === undefined ? undefined : problem.warning === true ? 'warning' : 'error';
   return (
     <Form.Item
       label={label}
@@ -363,7 +397,7 @@ function PickField({ field, pick, value, problem, onChange }: { field: ValueFiel
       help={
         <div id={`${id}-help`}>
           {pick.none !== undefined && <div>{pick.none}</div>}
-          {problem !== undefined && <div>{problem}</div>}
+          {problem !== undefined && <div>{problem.message}</div>}
         </div>
       }
     >
@@ -396,6 +430,47 @@ function PickField({ field, pick, value, problem, onChange }: { field: ValueFiel
           </Flex>
         )}
         onChange={(chosen: string | undefined) => onChange(chosen)}
+      />
+    </Form.Item>
+  );
+}
+
+/**
+ * A text field, while the flow is edited, that offers the values the flow sets and takes any other: `none` under it
+ * says why none is offered, and a warning the check gives marks it as a warning, not an error.
+ */
+function OfferField({ field, offer, value, problem, onChange }: { field: ValueField; offer: NonNullable<ValueField['offer']>; value: unknown; problem?: FlowProblem; onChange: (value: unknown) => void }) {
+  const texts = useText();
+  const { t } = texts;
+  const id = `${useId()}-${field.name}`;
+  const label = labelOf(texts, field);
+  const status = problem === undefined ? undefined : problem.warning === true ? 'warning' : 'error';
+  return (
+    <Form.Item
+      label={label}
+      htmlFor={id}
+      required={field.required}
+      validateStatus={status}
+      tooltip={helpTip(texts, label, say(texts, field.help))}
+      help={
+        <div id={`${id}-help`}>
+          {offer.none !== undefined && <div>{offer.none}</div>}
+          {problem !== undefined && <div>{problem.message}</div>}
+        </div>
+      }
+    >
+      <OfferInput
+        id={id}
+        aria-label={label}
+        aria-describedby={`${id}-help`}
+        aria-invalid={status === 'error'}
+        aria-required={field.required}
+        status={status}
+        allowClear={field.required !== true}
+        placeholder={t('endpoints.field.notSet')}
+        offers={offer.values}
+        value={shown(value)}
+        onChange={(text: string | undefined) => onChange(text === undefined || text === '' ? undefined : text)}
       />
     </Form.Item>
   );
@@ -439,16 +514,10 @@ function Fields({ fields, values, at, problems, edit }: { fields: StepField[]; v
         // setting the field, and what goes with the value chosen
         const set = (next: unknown) => edit?.change([...setField(at, values, f.name, next, f.required), ...(typeof next === 'string' ? (f.alsoChanges?.[next] ?? []) : [])], key);
         if (f.pick !== undefined && edit !== undefined) {
-          return (
-            <PickField
-              key={`${edit.generation}-${f.name}`}
-              field={f}
-              pick={f.pick}
-              value={value}
-              onChange={set}
-              {...(problem === undefined ? {} : { problem: problem.message })}
-            />
-          );
+          return <PickField key={`${edit.generation}-${f.name}`} field={f} pick={f.pick} value={value} onChange={set} {...(problem === undefined ? {} : { problem })} />;
+        }
+        if (f.offer !== undefined && edit !== undefined) {
+          return <OfferField key={`${edit.generation}-${f.name}`} field={f} offer={f.offer} value={value} onChange={set} {...(problem === undefined ? {} : { problem })} />;
         }
         return (
           <FieldControl

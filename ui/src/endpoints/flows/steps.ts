@@ -46,7 +46,10 @@ export const MAX_PROP_VALUE = 256;
 /** The most characters of the expression of a `setProp`. */
 export const MAX_EXPRESSION = 1024;
 
-/** The built-in steps, described in the UI. The choices of `endpoint`, `process` and `language` are filled from the flow and its context. */
+/**
+ * The built-in steps, described in the UI. The choices of `endpoint`, `process` and `language` are filled from the flow
+ * and its context, and so are the props offered for `byProp` and the values offered for the keys of `endpoints`.
+ */
 export const BUILT_IN: Readonly<Record<string, StepType>> = {
   to: {
     fields: [
@@ -154,8 +157,8 @@ const duration = { pattern: '\\d+(ms|s|m|h)', patternText: msg('flows.check.dura
 
 /**
  * The flow's own settings, every top-level key of a flow file but `schemaVersion`, `kind`, `steps` and `processes`, a
- * key inside a key dotted (`delivery.mode`). The choices of `from.endpoint` are the in endpoints of the package. The id
- * is checked but never shown in the form.
+ * key inside a key dotted (`delivery.mode`). The choices of `from.endpoint` are the in endpoints of the package, and
+ * those of `partitionBy` the keys that the flow's extractKey steps set. The id is checked but never shown in the form.
  */
 export const FLOW_FIELDS: StepField[] = [
   field('title', msg('flows.field.flow.title'), 'text', msg('flows.help.flow.title'), { required: true }),
@@ -173,7 +176,7 @@ export const FLOW_FIELDS: StepField[] = [
   field('limits.maxBodyBytes', msg('flows.field.flow.maxBodyBytes'), 'integer', msg('flows.help.flow.maxBodyBytes'), { required: true, min: 1 }),
   field('limits.maxInFlight', msg('flows.field.flow.maxInFlight'), 'integer', msg('flows.help.flow.maxInFlight'), { min: 1 }),
   field('limits.maxInFlightBytes', msg('flows.field.flow.maxInFlightBytes'), 'integer', msg('flows.help.flow.maxInFlightBytes'), { min: 1 }),
-  field('partitionBy', msg('flows.field.flow.partitionBy'), 'text', msg('flows.help.flow.partitionBy'), keyName),
+  field('partitionBy', msg('flows.field.flow.partitionBy'), 'choice', msg('flows.help.flow.partitionBy'), { choices: [], reference: 'key', ...keyName }),
   field('forwardHeaders', msg('flows.field.flow.forwardHeaders'), 'raw', msg('flows.help.flow.forwardHeaders')),
   field('retry', msg('flows.field.flow.retry'), 'raw', msg('flows.help.flow.retry')),
 ];

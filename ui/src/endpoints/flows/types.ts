@@ -69,28 +69,31 @@ export interface FlowIngress extends NodeIngress {
 
 /**
  * A field of a step's form: an endpoint's kinds of field, and lists and maps, shown as tables. `emptyAllowed` takes empty
- * text as a value; `reference` marks a field that names an endpoint of the package, a process of the flow or an
- * expression language of the node.
+ * text as a value; `reference` marks a field that names an endpoint of the package, a process of the flow, an
+ * expression language of the node or a key that a step of the flow extracts. The `offers` of a map's key are values
+ * offered as a key is typed.
  */
 export type StepField =
   | ValueField
   | (Omit<SettingsField, 'type'> & { type: 'list'; item: StepField[] })
-  | (Omit<SettingsField, 'type'> & { type: 'map'; key: { pattern?: string }; value: StepField });
+  | (Omit<SettingsField, 'type'> & { type: 'map'; key: { pattern?: string; offers?: string[] }; value: StepField });
 
 /**
  * A field that holds one value: an endpoint's kinds of field, or `raw` for a value of any shape. `hidden` marks a field
  * that is checked but never shown or changed in the form. `pick` marks a choice of an object by its name, searchable:
  * `none` says why there is none to choose, and `loading` that the objects are still being read. `choiceNotes` holds, by
  * value, a line shown under a choice's label in the list. `patternText` says in words what a text must look like, said
- * in place of its pattern when it does not match.
+ * in place of its pattern when it does not match. `offer` marks a text whose values come from the flow but are not all
+ * known to it: `values` are offered as it is typed, and `none` says why none is offered.
  */
 export type ValueField = Omit<SettingsField, 'type'> & {
   type: 'text' | 'secret' | 'integer' | 'boolean' | 'choice' | 'raw';
   emptyAllowed?: boolean;
   patternText?: Label;
-  reference?: 'endpoint' | 'process' | 'language';
+  reference?: 'endpoint' | 'process' | 'language' | 'key';
   hidden?: true;
   pick?: { none?: string; loading?: true };
+  offer?: { values: string[]; none?: string };
   choiceNotes?: Record<string, string>;
   /** The operations that go with choosing a value, beyond setting the field, by that value, such as a send's list of faults retried. */
   alsoChanges?: Readonly<Record<string, Op[]>>;
@@ -122,6 +125,8 @@ export interface FlowProblem {
   path: Path;
   message: string;
   warning?: true;
+  /** The problem is with the key of the map entry at `path`, not with its value. */
+  entryKey?: true;
 }
 
 /** A node of the picture. Its id is its path as a JSON Pointer, with a suffix for a node drawn beside that path. */

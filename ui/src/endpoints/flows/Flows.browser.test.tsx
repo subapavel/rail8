@@ -1334,7 +1334,7 @@ describe('Editing the rest of a flow', () => {
     await open(flows);
     await button('Edit').click();
     await nodeOf('partner').click();
-    const key = page.getByRole('textbox', { name: 'Value foreign' });
+    const key = page.getByRole('combobox', { name: 'Value foreign' });
     await key.fill('domestic');
     await expect.element(text('is taken')).toBeVisible();
     await expect.element(button('Save')).toBeDisabled();

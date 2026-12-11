@@ -41,7 +41,8 @@ const world =
     : pictureWorld(folder === 'empty');
 // with ?settings=unfinished, the invoice files' settings and the invoice-out flow's sender are not finished
 const unfinished = query.get('settings') === 'unfinished';
-// with ?orders=constant, expression, unset or old, the orders flow sets the prop its send goes by another way
+// with ?orders=constant, expression, unset or old, the orders flow sets the prop its send goes by another way; with sets or
+// stray, its keys and props are those that ORDERS_AS describes
 const kinds = new Map(
   [...flowKinds(pictureFlows(world, unfinished, query.get('orders')), pictureEndpoints(unfinished)), mappingKind(fakeApiClient(), storageBrowserState(window.sessionStorage))].map((kind) => [kind.kind, kind]),
 );
