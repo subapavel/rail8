@@ -16,9 +16,11 @@ import io.vertx.core.net.PemTrustOptions;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -34,6 +36,8 @@ public final class HttpFeedTarget implements FeedTarget, AutoCloseable {
 
     /** How much of ClickHouse's answer a failure's message keeps. */
     static final int MESSAGE_MAX = 2_000;
+    /** How much of an answer that is not the numbers asked for its failure's message keeps. */
+    static final int ANSWER_START = 100;
     /** How often a running mutation is asked whether it is done. */
     static final Duration POLL = Duration.ofMillis(200);
     /** {@code alter table <t> delete where <c>} or {@code alter table <t> update <assignments> where <c>}: the table and the condition. */
@@ -94,10 +98,9 @@ public final class HttpFeedTarget implements FeedTarget, AutoCloseable {
     private Future<Void> mutate(String statement, String table, String where, long polls, boolean submitted) {
         String check = "select (select count() from system.mutations where database = currentDatabase() and table = '" + table + "' and not is_done),"
                 + " (select count() from (select 1 from " + table + " where " + where + " limit 1)) format TabSeparated";
-        return post(Map.of(), Buffer.buffer(check)).compose(answer -> {
-            String[] counts = answer.toString(StandardCharsets.UTF_8).trim().split("\t");
-            boolean running = Long.parseLong(counts[0]) > 0;
-            boolean matching = Long.parseLong(counts[1]) > 0;
+        return numbers(check, 2, Long::parseLong).compose(counts -> {
+            boolean running = counts.get(0) > 0;
+            boolean matching = counts.get(1) > 0;
             if (!running && !matching) return Future.succeededFuture();
             if (!running && !submitted) {
                 return post(Map.of("mutations_sync", "0"), Buffer.buffer(statement)).compose(sent -> mutate(statement, table, where, polls, true));
@@ -113,18 +116,55 @@ public final class HttpFeedTarget implements FeedTarget, AutoCloseable {
     }
 
     @Override public Future<Long> maxTx(String table) {
-        return post(Map.of(), Buffer.buffer("select max(tx) from " + table + " format TabSeparated"))
-                .map(answer -> Long.parseUnsignedLong(answer.toString(StandardCharsets.UTF_8).trim()));
+        return numbers("select max(tx) from " + table + " format TabSeparated", 1, Long::parseUnsignedLong).map(List::getFirst);
     }
 
     @Override public Future<Integer> schemaVersion() {
         return apply(List.of("create table if not exists schema_version (version UInt32, applied_at DateTime) engine = MergeTree order by version"))
-                .compose(created -> post(Map.of(), Buffer.buffer("select max(version) from schema_version FORMAT TabSeparated")))
-                .map(answer -> Integer.parseInt(answer.toString(StandardCharsets.UTF_8).trim()));
+                .compose(created -> numbers("select max(version) from schema_version FORMAT TabSeparated", 1, Integer::parseInt))
+                .map(List::getFirst);
     }
 
-    /** POSTs {@code body} to the database with {@code query} as the URL's parameters; the answer's body on success. */
-    private Future<Buffer> post(Map<String, String> query, Buffer body) {
+    /**
+     * POSTs {@code select}, whose answer is one line of {@code fields} numbers separated by tabs, and reads each with
+     * {@code parse}. Any other answer fails with a {@link TargetFailure} that names {@code select} and what came back: the
+     * status, the body's length and start, ClickHouse's query id and the format it says it answered in, which a statement
+     * without output does not name.
+     */
+    private <T> Future<List<T>> numbers(String select, int fields, Function<String, T> parse) {
+        return post(Map.of(), Buffer.buffer(select)).compose(answer -> {
+            String[] parts = answer.body().toString(StandardCharsets.UTF_8).trim().split("\t", -1);
+            if (parts.length == fields) {
+                try {
+                    List<T> numbers = new ArrayList<>(fields);
+                    for (String part : parts) numbers.add(parse.apply(part));
+                    return Future.succeededFuture(numbers);
+                } catch (NumberFormatException notANumber) {
+                    // told below, with the whole answer
+                }
+            }
+            return Future.failedFuture(new TargetFailure("ClickHouse's answer to " + select + " is not " + fields
+                    + (fields == 1 ? " number: " : " numbers: ") + answer, 0));
+        });
+    }
+
+    /**
+     * A successful answer: its status, its body, and ClickHouse's {@code X-ClickHouse-Query-Id} and {@code X-ClickHouse-Format},
+     * each null when it sent none.
+     */
+    private record Answer(int status, Buffer body, String queryId, String format) {
+
+        /** The status, the body's length in bytes, its first {@link #ANSWER_START} characters, the query id and the format. */
+        @Override public String toString() {
+            String text = body.toString(StandardCharsets.UTF_8);
+            String start = text.length() > ANSWER_START ? text.substring(0, ANSWER_START) + "…" : text;
+            return "status " + status + ", " + body.length() + " bytes \"" + start.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t")
+                    .replace("\r", "\\r").replace("\"", "\\\"") + "\", query id " + queryId + ", format " + format;
+        }
+    }
+
+    /** POSTs {@code body} to the database with {@code query} as the URL's parameters; the answer on success. */
+    private Future<Answer> post(Map<String, String> query, Buffer body) {
         Map<String, String> all = new LinkedHashMap<>();
         all.put("database", config.database());
         all.putAll(query);
@@ -139,9 +179,11 @@ public final class HttpFeedTarget implements FeedTarget, AutoCloseable {
                         : new TargetFailure("ClickHouse did not answer: " + failed, 0)));
     }
 
-    private static Future<Buffer> answered(HttpClientResponse res, Buffer answer) {
+    private static Future<Answer> answered(HttpClientResponse res, Buffer answer) {
         String code = res.getHeader("X-ClickHouse-Exception-Code");
-        if (res.statusCode() == 200 && code == null) return Future.succeededFuture(answer);
+        if (res.statusCode() == 200 && code == null) {
+            return Future.succeededFuture(new Answer(res.statusCode(), answer, res.getHeader("X-ClickHouse-Query-Id"), res.getHeader("X-ClickHouse-Format")));
+        }
         String text = answer.toString(StandardCharsets.UTF_8);
         if (text.length() > MESSAGE_MAX) text = text.substring(0, MESSAGE_MAX);
         int exception;
