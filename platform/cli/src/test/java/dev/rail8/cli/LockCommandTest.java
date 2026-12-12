@@ -9,11 +9,19 @@ import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import static dev.rail8.cli.CliRuns.run;
 import static dev.rail8.cli.DepsFixture.assertNoAbsolutePath;
@@ -219,7 +227,7 @@ class LockCommandTest {
 
     /**
      * A sibling whose files cannot be read is no candidate, like one that does not load: {@code common-copy} declares common 1.2.0
-     * too but holds a folder chain past PATH_MAX (its content cannot be walked: the fixture witness below), and {@code odd} has a
+     * too but holds a folder that cannot be walked, and {@code odd} has a
      * directory named package.yaml; invoice still pins {@code common}: exit 0, nothing on stderr, no path.
      */
     @Test
@@ -230,21 +238,28 @@ class LockCommandTest {
         Path copy = copy("common", deps.resolve("common-copy"));
         Files.createDirectories(deps.resolve("odd/package.yaml"));
         Path top = copy.resolve("deep");
-        List<String> below = LongPaths.pastPathMax(top);
-        Path stage = tmp.resolve("stage");
-        LongPaths.chain(top, below, stage);
-        try {
+        Supplier<Ran> lock = () -> {
             assertThrows(UncheckedIOException.class, () -> DepsFixture.content(copy), "fixture witness: common-copy's files cannot be walked");
-
-            Ran ran = run("lock", invoice.toString());
-
-            assertEquals(List.of(common.line()), ran.outLines(), ran.toString());
-            assertEquals(0, ran.exit(), ran.toString());
-            assertEquals("", ran.err(), ran.toString());
-            assertNoAbsolutePath(ran, tmp);
-        } finally {
-            LongPaths.unchain(top, below, stage);
+            return run("lock", invoice.toString());
+        };
+        Ran ran;
+        if (File.separatorChar == '\\') {
+            ran = withListingDenied(Files.createDirectory(top), lock);
+        } else {
+            List<String> below = LongPaths.pastPathMax(top);
+            Path stage = tmp.resolve("stage");
+            LongPaths.chain(top, below, stage);
+            try {
+                ran = lock.get();
+            } finally {
+                LongPaths.unchain(top, below, stage);
+            }
         }
+
+        assertEquals(List.of(common.line()), ran.outLines(), ran.toString());
+        assertEquals(0, ran.exit(), ran.toString());
+        assertEquals("", ran.err(), ran.toString());
+        assertNoAbsolutePath(ran, tmp);
     }
 
     /** Two candidates that match with the same content are one: the lock pins it (only different content is ambiguous). */
@@ -476,8 +491,7 @@ class LockCommandTest {
     }
 
     /**
-     * FIX-110: a {@code --deps} folder that cannot be listed ({@link LongPaths#exactlyPathMax}: reachable relatively, never by its
-     * absolute path) is the one line {@code problem: cannot list vendor-deps} however many dependencies are looked up — invoice
+     * A {@code --deps} folder that cannot be listed is the one line {@code problem: cannot list vendor-deps} however many dependencies are looked up — invoice
      * declares two; exit 1, nothing written. Witness that both are looked up: the same invoice against an empty, listable folder is
      * one {@code no candidate} line for each.
      */
@@ -494,23 +508,48 @@ class LockCommandTest {
         reported(listable, l -> l.startsWith("dependency zeta@1.0.0: no candidate under "));
         assertNoLock(invoice, listable);
 
-        Path top = Path.of("target", "fix110-lock-deps-" + System.nanoTime());
-        List<String> below = LongPaths.exactlyPathMax(top, "vendor-deps");
-        Path stage = Path.of("target", "fix110-lock-stage-" + System.nanoTime());
-        LongPaths.chain(top, below, stage);
+        Ran ran;
+        if (File.separatorChar == '\\') {
+            Path vendor = Files.createDirectory(tmp.resolve("vendor-deps"));
+            ran = withListingDenied(vendor, () -> run("lock", invoice.toString(), "--deps", vendor.toString()));
+        } else {
+            Path top = Path.of("target", "fix110-lock-deps-" + System.nanoTime());
+            List<String> below = LongPaths.exactlyPathMax(top, "vendor-deps");
+            Path stage = Path.of("target", "fix110-lock-stage-" + System.nanoTime());
+            LongPaths.chain(top, below, stage);
+            try {
+                Path vendor = top;
+                for (String name : below) vendor = vendor.resolve(name);
+                assertTrue(Files.isDirectory(vendor), "fixture witness: the folder is reachable relative to the working directory");
+                assertFalse(Files.isDirectory(vendor.toAbsolutePath()), "fixture witness: its absolute path is refused");
+                ran = run("lock", invoice.toString(), "--deps", vendor.toString());
+            } finally {
+                LongPaths.unchain(top, below, stage);
+            }
+        }
+        assertEquals(List.of("problem: cannot list vendor-deps"), ran.outLines(), ran.toString());
+        assertEquals(1, ran.exit(), ran.toString());
+        assertNoLock(invoice, ran);
+    }
+
+    /** Runs a lock while Windows denies the owner directory listings on a folder created by this test. */
+    private static Ran withListingDenied(Path dir, Supplier<Ran> lock) throws IOException {
+        var view = Files.getFileAttributeView(dir, AclFileAttributeView.class);
+        List<AclEntry> original = view.getAcl();
+        List<AclEntry> restricted = new ArrayList<>(original);
+        restricted.addFirst(AclEntry.newBuilder().setType(AclEntryType.DENY).setPrincipal(view.getOwner())
+                .setPermissions(AclEntryPermission.LIST_DIRECTORY).build());
         try {
-            Path vendor = top;
-            for (String name : below) vendor = vendor.resolve(name);
-            assertTrue(Files.isDirectory(vendor), "fixture witness: the folder is reachable relative to the working directory");
-            assertFalse(Files.isDirectory(vendor.toAbsolutePath()), "fixture witness: its absolute path is refused");
-
-            Ran ran = run("lock", invoice.toString(), "--deps", vendor.toString());
-
-            assertEquals(List.of("problem: cannot list vendor-deps"), ran.outLines(), ran.toString());
-            assertEquals(1, ran.exit(), ran.toString());
-            assertNoLock(invoice, ran);
+            view.setAcl(restricted);
+            assertThrows(AccessDeniedException.class, () -> {
+                try (var entries = Files.list(dir)) {
+                    throw new AssertionError("the directory could still be listed: " + entries.toList());
+                }
+            });
+            return lock.get();
         } finally {
-            LongPaths.unchain(top, below, stage);
+            view.setAcl(original);
+            assertEquals(original, view.getAcl(), "the original directory ACL is restored");
         }
     }
 

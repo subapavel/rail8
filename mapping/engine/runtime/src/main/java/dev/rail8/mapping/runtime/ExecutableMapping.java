@@ -50,6 +50,13 @@ public final class ExecutableMapping {
    */
   public void run(InputStream in, OutputStream out, Tracer tracer, OffsetDateTime now)
       throws MalformedInputException, IOException {
+    run(in, out, tracer, now, null);
+  }
+
+  /** Runs compiled nodes with the supplied per-invocation logger and a private evaluation frame. */
+  public void run(
+      InputStream in, OutputStream out, Tracer tracer, OffsetDateTime now, System.Logger logger)
+      throws MalformedInputException, IOException {
     Frame frame =
         new Frame(
             projection.read(in),
@@ -58,7 +65,12 @@ public final class ExecutableMapping {
             integerSlotCount,
             stringSlotCount,
             targetQueueCount,
-            now);
+            now,
+            logger);
+    frame.log(System.Logger.Level.DEBUG, () -> "Mapping started at " + now);
+    frame.log(
+        System.Logger.Level.TRACE,
+        () -> "Projected " + frame.queues.length + " source queues at " + now);
     frame.integers[rootSlot] = 1;
     frame.out.startDocument();
     root.write(frame);

@@ -18,6 +18,7 @@ import dev.rail8.core.record.MessageStore;
 import dev.rail8.core.record.Recorder;
 import dev.rail8.core.record.Snapshot;
 import dev.rail8.core.record.Trail;
+import dev.rail8.core.record.Visits;
 import io.vertx.core.AsyncResult;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
@@ -819,7 +820,7 @@ public final class FlowWorker {
         Trail trail = new Trail(List.of(ingress.body().key()));   // its seed: the delivery made the ingress body durable
         try {
             Envelope from = ingress;
-            Runs.stoppedFromStart(lease::stopping, () -> trail.apply(pipeline, from));   // a mark learnt by now: stopped from its start
+            Visits.workerAttempt(item.attempts(), () -> Runs.stoppedFromStart(lease::stopping, () -> trail.apply(pipeline, from)));
         } catch (Throwable thrown) {   // a checked one too: await() rethrows a failed future's checked cause as is
             failure = thrown;
         } finally {   // an Error too: a crashed run's bodies and rows are kept, and a rerun re-records what is missing

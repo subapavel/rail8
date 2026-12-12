@@ -266,6 +266,8 @@ class ReplicaBackpressureTest {
     static final int SMALL = 16;
     /** DATA sent once node-a read the one before it but has not written it (its writer stopped): HOLD_AT is reached in 256. */
     static final int BIG = 32 * 1024;
+    /** The receipt reader's requested receive buffer: a small TCP window fills the queues with fewer paced writes. */
+    static final int RECEIPT_BUFFER = 1024;
 
     /**
      * CORE-5b1 r1 R3 (RECEIPT and REFUSE no longer fire-and-forget): an owner sends DATA and reads nothing. node-a's receipts
@@ -279,9 +281,7 @@ class ReplicaBackpressureTest {
     @Test
     void anOwnerThatNeverReadsStopsTheHolderWithItsReceiptsBoundedByTheSocketQueues() throws Exception {
         world = new ReplicaWorld(tmp);
-        // a 63-byte owner: 127-byte receipts; its receive buffer fixed at 64 KiB (the kernel doubles it): an owner's receive
-        // queue autotuned grows to tens of MiB, and the sockets' queues then hold 10^5 receipts and more
-        Owner o = world.dial(LONG, 64 * 1024);
+        Owner o = world.dial(LONG, RECEIPT_BUFFER);
         int hdr = o.headerLength();
         byte[] h = o.header(1);
         o.open(1, hdr + 64 * MIB, h);
@@ -334,7 +334,7 @@ class ReplicaBackpressureTest {
     @Test
     void aSupersedingLinkIsServedThoughTheOldLinksOwnerNeverReadsItsReceipts() throws Exception {
         world = new ReplicaWorld(tmp);
-        Owner old = world.dial(LONG, 64 * 1024);
+        Owner old = world.dial(LONG, RECEIPT_BUFFER);
         int hdr = old.headerLength();
         byte[] h = old.header(1);
         old.open(1, hdr + 64 * MIB, h);
@@ -404,8 +404,10 @@ class ReplicaBackpressureTest {
                     continue;
                 }
                 at = System.nanoTime();
-                assertTrue(at - deadline < 0, "node-a neither wrote DATA " + i + " nor stopped reading in 120 s: .part " + size + " of "
-                        + end + ", queues " + java.util.Arrays.toString(o.queues()) + ", " + receipts(o, frames, size, batched, receipt));
+                if (at - deadline >= 0) {
+                    fail("node-a neither wrote DATA " + i + " nor stopped reading in 120 s: .part " + size + " of "
+                            + end + ", queues " + java.util.Arrays.toString(o.queues()) + ", " + receipts(o, frames, size, batched, receipt));
+                }
                 assertReceiptsBounded(o, frames, size, batched, receipt);
                 long[] q = o.queues();
                 for (int k = 0; k < 3; k++) world.onLoop();

@@ -3,6 +3,7 @@ package dev.rail8.runtime.deploy;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.lib.PersonIdent;
+import org.eclipse.jgit.util.FileUtils;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -11,7 +12,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
@@ -135,6 +135,7 @@ public final class GitRepos {
             }
             boolean fresh = Files.notExists(folder.resolve(".git"));
             try (Git git = fresh ? Git.init().setDirectory(folder.toFile()).setInitialBranch("main").call() : Git.open(folder.toFile())) {
+                git.getRepository().getConfig().setBoolean("core", null, "autocrlf", false);
                 git.add().addFilepattern(".").call();
                 git.add().addFilepattern(".").setUpdate(true).call();   // the files deleted
                 commits++;
@@ -159,10 +160,8 @@ public final class GitRepos {
         }
     }
 
-    private static void deleteTree(Path root) throws IOException {
-        if (Files.notExists(root)) return;
-        try (Stream<Path> walk = Files.walk(root)) {
-            for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
-        }
+    /** Deletes a test tree, including read-only git objects. */
+    public static void deleteTree(Path root) throws IOException {
+        FileUtils.delete(root.toFile(), FileUtils.RECURSIVE | FileUtils.SKIP_MISSING);
     }
 }

@@ -1,18 +1,33 @@
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { uiPort } from '../server/uiPort';
+
+// Workers inherit the directory allocated by the Playwright configuration process.
+function runDirectory(): string {
+  if (process.env.RAIL8_E2E_RUN_DIRECTORY) return process.env.RAIL8_E2E_RUN_DIRECTORY;
+  const parent = realpathSync(tmpdir());
+  const directory = mkdtempSync(join(parent, 'rail8-ui-stack-'));
+  process.env.RAIL8_E2E_RUN_DIRECTORY = directory;
+  process.once('exit', () => {
+    if (dirname(directory) === parent) rmSync(directory, { recursive: true, force: true, maxRetries: 3 });
+  });
+  return directory;
+}
+
+const directory = runDirectory();
 
 /**
  * The temporary copy of the mapping corpus the @stack development server uses as its working folder. The server command
  * creates it, the scenarios read it.
  */
-export const stackWorkspace = join(tmpdir(), 'rail8-stack-workspace');
+export const stackWorkspace = join(directory, 'corpus');
 
 /**
  * The quickstart's working folder, whose git repositories the quickstart's node deploys from: the deploy scenario's
  * development server shows it, and the scenario makes its package's repository in it.
  */
-export const deployWorkspace = join(homedir(), 'rail8-workspace');
+export const deployWorkspace = process.env.RAIL8_E2E_DEPLOY_WORKSPACE ?? join(homedir(), 'rail8-workspace');
 
 /** The port of the deploy scenario's development server: the one after the port of the other scenarios' server. */
 export const deployPort = uiPort(process.env.RAIL8_UI_PORT) + 1;
@@ -31,4 +46,4 @@ export const sessionPort = uiPort(process.env.RAIL8_UI_PORT) + 2;
 export const servedPort = uiPort(process.env.RAIL8_UI_PORT) + 3;
 
 /** The folder of the certificate and key that the UI's server outside development is started with, made as it starts. */
-export const servedCertificates = join(tmpdir(), 'rail8-stack-served');
+export const servedCertificates = join(directory, 'tls');

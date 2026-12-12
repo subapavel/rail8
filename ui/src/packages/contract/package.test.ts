@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { PackagesError, type Change } from '../api';
 import { REASONS } from '../rules';
 import { httpWorld } from './httpWorld';
@@ -200,16 +200,22 @@ describe.each<[string, Build]>([
     });
   });
 
-  test('at most 1000 files read for their kind and 1000 other files are listed, on disk and at a commit, and the list says it was cut', async () => {
-    const files = Object.fromEntries(Array.from({ length: 1001 }, (_, n) => [`fixtures/${String(n).padStart(4, '0')}.txt`, `${n}\n`]));
-    const { api, id } = await open({ clones: [{ folder: 'orders', files: { ...files, 'flows/orders.yaml': FLOW } }] });
+  describe('a package with 1001 fixture files', () => {
+    beforeEach(async () => {
+      const files = Object.fromEntries(Array.from({ length: 1001 }, (_, n) => [`fixtures/${String(n).padStart(4, '0')}.txt`, `${n}\n`]));
+      await open({ clones: [{ folder: 'orders', files: { ...files, 'flows/orders.yaml': FLOW } }] });
+    });
 
-    for (const listed of [await api.artifacts('orders', 'work'), await api.artifacts('orders', id('orders', 'first'))]) {
-      expect(listed.truncated).toBe(true);
-      expect(listed.artifacts.filter((a) => a.kind === 'file')).toHaveLength(1000);
-      expect(listed.artifacts.filter((a) => a.kind !== 'file').map((a) => a.path)).toEqual(['orders/flows/orders.yaml', 'orders/package.yaml']);
-    }
-    expect((await api.get('orders')).truncated).toBe(true);
+    test('at most 1000 files read for their kind and 1000 other files are listed, on disk and at a commit, and the list says it was cut', async () => {
+      const { api, id } = world!;
+
+      for (const listed of [await api.artifacts('orders', 'work'), await api.artifacts('orders', id('orders', 'first'))]) {
+        expect(listed.truncated).toBe(true);
+        expect(listed.artifacts.filter((a) => a.kind === 'file')).toHaveLength(1000);
+        expect(listed.artifacts.filter((a) => a.kind !== 'file').map((a) => a.path)).toEqual(['orders/flows/orders.yaml', 'orders/package.yaml']);
+      }
+      expect((await api.get('orders')).truncated).toBe(true);
+    });
   });
 
   test('a change over the read limit is listed as large, and its file is not read', async () => {
@@ -258,11 +264,13 @@ describe.each<[string, Build]>([
   });
 
   test('a file whose name holds a line break is listed among the changes like any other', async () => {
-    const { api, id } = await open({ clones: [{ folder: 'orders', files: { 'a\nb.yaml': 'kind: flow\n', 'c.yaml': 'kind: endpoint\n' }, edits: { 'a\nb.yaml': null, 'c.yaml': null } }] });
+    // Win32 filenames can contain the Unicode line separator, but not a literal LF.
+    const name = process.platform === 'win32' && build === httpWorld ? 'a\u2028b.yaml' : 'a\nb.yaml';
+    const { api, id } = await open({ clones: [{ folder: 'orders', files: { [name]: 'kind: flow\n', 'c.yaml': 'kind: endpoint\n' }, edits: { [name]: null, 'c.yaml': null } }] });
 
     const state = await api.get('orders');
     expect(state.changes.map((c) => [c.path, c.status])).toEqual([
-      ['orders/a\nb.yaml', 'deleted'],
+      [`orders/${name}`, 'deleted'],
       ['orders/c.yaml', 'deleted'],
     ]);
     expect(state.changes[1]!.kind).toBe('endpoint');

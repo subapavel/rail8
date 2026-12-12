@@ -447,7 +447,18 @@ public final class EngineFacade {
    */
   public void run(CompiledMapping mapping, byte[] input, OutputStream out, OffsetDateTime now)
       throws MalformedInputException, IOException {
-    mapping.executable().run(new ByteArrayInputStream(input), out, new Tracer(), now);
+    run(mapping, input, out, now, null);
+  }
+
+  /** The embedding host's invocation logger is confined to this run's frame. */
+  public void run(
+      CompiledMapping mapping,
+      byte[] input,
+      OutputStream out,
+      OffsetDateTime now,
+      System.Logger logger)
+      throws MalformedInputException, IOException {
+    mapping.executable().run(new ByteArrayInputStream(input), out, new Tracer(), now, logger);
   }
 
   /**

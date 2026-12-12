@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.File;
 import java.io.IOException;
-import java.lang.ProcessBuilder.Redirect;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
@@ -39,15 +38,15 @@ class LauncherTest {
     Files.write(dir.resolve("in.json"), "{\"a\":1}\n".getBytes(UTF_8));
     File out = dir.resolve("out").toFile();
     File err = dir.resolve("err").toFile();
-    ProcessBuilder launch =
-        new ProcessBuilder(System.getProperty("rail8.jq.launcher"), "-c", ".a", "in.json")
-            .directory(dir.toFile())
-            .redirectInput(Redirect.from(new File("/dev/null")))
-            .redirectOutput(out)
-            .redirectError(err);
+    String script = System.getProperty("rail8.jq.launcher");
+    ProcessBuilder launch = File.separatorChar == '\\'
+        ? new ProcessBuilder("sh", script.replace('\\', '/'), "-c", ".a", "in.json")
+        : new ProcessBuilder(script, "-c", ".a", "in.json");
+    launch.directory(dir.toFile()).redirectOutput(out).redirectError(err);
     // A JVM started with JAVA_TOOL_OPTIONS set prints "Picked up JAVA_TOOL_OPTIONS: ..." on stderr; a build host may set it.
     launch.environment().remove("JAVA_TOOL_OPTIONS");
     Process engine = launch.start();
+    engine.getOutputStream().close();
 
     assertThat(engine.waitFor(60, TimeUnit.SECONDS)).as("the launcher ends within 60 s").isTrue();
     assertThat(Files.readString(err.toPath())).as("stderr").isEmpty();

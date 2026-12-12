@@ -93,7 +93,7 @@ class NodeConnectOptionsTest {
                 () -> assertEquals("0", startup.get("statement_timeout"), "FIX-136's pin: " + startup),
                 () -> assertEquals("off", startup.get("jit"), "FIX-130's pin: " + startup),
                 () -> assertEquals(io.vertx.pgclient.SslMode.VERIFY_FULL, options.getSslMode(), "RAIL8_PG_SSL_MODE verify-full (D-124)"),
-                () -> assertTrue(ssl != null && ssl.getTrustOptions() instanceof PemTrustOptions pem && pem.getCertPaths().equals(List.of("/etc/rail8/pg-ca.pem")),
+                () -> assertTrue(ssl != null && ssl.getTrustOptions() instanceof PemTrustOptions pem && pem.getCertPaths().equals(List.of(TLS.sslRootCert().orElseThrow().toString())),
                         "the link trusts RAIL8_PG_SSL_ROOT_CERT only: " + (ssl == null ? null : ssl.getTrustOptions())),
                 () -> assertEquals("HTTPS", ssl == null ? null : ssl.getHostnameVerificationAlgorithm(), "verify-full checks the server's name"));
 

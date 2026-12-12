@@ -88,7 +88,7 @@ class NothingLookedUpTest {
                 "import.xsl", NamesTest.module("<xsl:import href='" + inside.replace("file:", "FILE:") + "'/>" + CALL),
                 "shadow.xsl", NamesTest.module("<xsl:include _href=\"{'" + inside + "'}\"/>" + CALL),
                 "spaced.xsl", NamesTest.module("<xsl:include href=' " + inside + " '/>" + CALL),
-                "path.xsl", NamesTest.module("<xsl:include href='" + flow.dir.resolve("lib/inc.xsl") + "'/>" + CALL),
+                "path.xsl", NamesTest.module("<xsl:include href='" + flow.dir.resolve("lib/inc.xsl").toUri().getRawPath() + "'/>" + CALL),
                 "relative.xsl", NamesTest.module("<xsl:include href='lib/inc.xsl'/>" + CALL),
                 "parts.xsl", NamesTest.module("<xsl:include _href=\"lib/{'inc'}.xsl\"/>" + CALL),
                 "computed.xsl", NamesTest.module("<xsl:include _href=\"{concat('lib/', 'inc.xsl')}\"/>" + CALL),

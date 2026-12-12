@@ -127,6 +127,12 @@ public final class TieredBlobStore implements BlobStore {
         /** The record's ref; null for a body that was durable already, whose rows name it by its key. */
         public JournalRef ref() { return save == null ? null : save.ref; }
 
+        /** A read-only body over the forced physical record, when this save consumed that exact write. */
+        public Optional<Body> generation(Body body) {
+            if (save == null || local == null || local.body != body) return Optional.empty();
+            return Optional.of(new Generation(journal, new Physical(save.ref, tenant), body, treeLimit()).body);
+        }
+
         /**
          * Keeps the key's ref ({@code body_refs}) on {@code tx}, the caller's transaction, as {@link #persist} does: a row
          * the key has already, naming a live record, is compared with the local bytes by reading that record back — the same
@@ -158,6 +164,50 @@ public final class TieredBlobStore implements BlobStore {
         public void rolledBack() {
             if (save != null) saves.remove(save);
         }
+    }
+
+    /** A forced record's location and the tenant key that protects it. */
+    public record Physical(JournalRef ref, int tenantKey) {}
+
+    /** Every open addresses the same record, including after reuse of its logical key. */
+    private static final class Generation implements BlobStore {
+        final Journal journal;
+        final Physical physical;
+        final Body body;
+        final long limit;
+
+        Generation(Journal journal, Physical physical, Body original, long limit) {
+            this.journal = journal;
+            this.physical = physical;
+            this.limit = limit;
+            body = Body.of(this, original.key(), original.hash(), original.size());
+        }
+
+        @Override public long treeLimit() { return limit; }
+        @Override public Future<Body> write(BlobKey key, Buffer bytes, long maxSize) {
+            return Future.failedFuture(new UnsupportedOperationException("read-only journal generation"));
+        }
+        @Override public Future<Body> write(BlobKey key, ReadStream<Buffer> bytes, long maxSize) {
+            return Future.failedFuture(new UnsupportedOperationException("read-only journal generation"));
+        }
+        @Override public ReadStream<Buffer> open(BlobKey key) {
+            if (!key.equals(body.key())) throw new BlobNotFoundException(key);
+            return new InputStreamReadStream(() -> journal.stream(physical.ref(), key));
+        }
+        @Override public Future<Buffer> read(BlobKey key) {
+            if (!key.equals(body.key())) return Future.failedFuture(new BlobNotFoundException(key));
+            if (body.size() > limit) return Future.failedFuture(new BodyTooLargeException(key, body.size(), limit));
+            return collect(open(key));
+        }
+        @Override public Future<Void> persist(BlobKey key) {
+            return Future.failedFuture(new IllegalStateException("a generation alone cannot bind a durable logical key"));
+        }
+    }
+
+    /** The verified record of a body whose own reads are fixed to this journal. */
+    public static Optional<Physical> generationOf(Body body, Journal journal) {
+        return body.store() instanceof Generation generation && generation.journal == journal && generation.body == body
+                ? Optional.of(generation.physical) : Optional.empty();
     }
 
     static final long DEFAULT_QUEUE_HIGH_WATER = 1L << 20;   // bytes queued for the spill before the source is paused
@@ -256,12 +306,14 @@ public final class TieredBlobStore implements BlobStore {
      * location and size, and {@link #release} must not take it for the entry its persist read.
      */
     private static final class Stored {
+        private final Body body;
         private final Location location;
         private final Buffer bytes;          // MEMORY
         private final Journal.Spill spill;   // SPILL
         private final long size;
 
-        Stored(Location location, Buffer bytes, Journal.Spill spill, long size) {
+        Stored(Body body, Location location, Buffer bytes, Journal.Spill spill, long size) {
+            this.body = body;
             this.location = location;
             this.bytes = bytes;
             this.spill = spill;
@@ -359,13 +411,16 @@ public final class TieredBlobStore implements BlobStore {
         long size = whole.length();
         if (size > maxSize) return Future.failedFuture(new BodyTooLargeException(key, size, maxSize));
         if (size <= memoryTier && budget.tryReserve(size)) {
-            local(key, new Stored(Location.MEMORY, whole.copy(), null, size));
-            return Future.succeededFuture(Body.of(this, key, hasher.hashOf(whole), size));
+            Buffer copy = whole.copy();
+            Body body = Body.of(this, key, hasher.hashOf(copy), size);
+            local(key, new Stored(body, Location.MEMORY, copy, null, size));
+            return Future.succeededFuture(body);
         }
         return blocking(() -> {
             Journal.Spill spill = spilled(key, new ByteArrayInputStream(whole.getBytes()), maxSize);
-            local(key, new Stored(Location.SPILL, null, spill, size));
-            return Body.of(this, key, spill.hash(), size);
+            Body body = Body.of(this, key, spill.hash(), size);
+            local(key, new Stored(body, Location.SPILL, null, spill, size));
+            return body;
         });
     }
 
@@ -849,8 +904,9 @@ public final class TieredBlobStore implements BlobStore {
         private void end() {
             if (over()) return;
             if (!spilled) {
-                local(key, new Stored(Location.MEMORY, collected, null, seen));
-                result.complete(Body.of(TieredBlobStore.this, key, hasher.hashOf(collected), seen));
+                Body body = Body.of(TieredBlobStore.this, key, hasher.hashOf(collected), seen);
+                local(key, new Stored(body, Location.MEMORY, collected, null, seen));
+                result.complete(body);
                 return;
             }
             synchronized (this) {
@@ -881,8 +937,9 @@ public final class TieredBlobStore implements BlobStore {
             Throwable problem;
             try {
                 Journal.Spill spill = spilled(key, new Drained(), maxSize);
-                local(key, new Stored(Location.SPILL, null, spill, seen));
-                result.complete(Body.of(TieredBlobStore.this, key, spill.hash(), seen));
+                Body body = Body.of(TieredBlobStore.this, key, spill.hash(), seen);
+                local(key, new Stored(body, Location.SPILL, null, spill, seen));
+                result.complete(body);
                 return;
             } catch (Aborted recorded) {
                 synchronized (this) {

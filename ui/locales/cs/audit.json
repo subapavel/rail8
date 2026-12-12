@@ -13,7 +13,7 @@
   "audit.action.login.refused": "Odmítnuté přihlášení",
   "audit.action.logout": "Odhlášení",
   "audit.action.message.body.view": "Zobrazení obsahu",
-  "audit.action.message.body.view.step": "Zobrazení obsahu po kroku {step}",
+  "audit.action.message.body.view.step": "Zobrazení obsahu kroku {step}",
   "audit.action.message.cancel": "Zrušení",
   "audit.action.message.retry": "Opakování",
   "audit.action.password.change": "Změna vlastního hesla",

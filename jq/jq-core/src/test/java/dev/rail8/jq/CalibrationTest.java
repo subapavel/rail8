@@ -217,8 +217,8 @@ class CalibrationTest {
   /**
    * D2 (F-93): a cell proves its thread's size, in each tier. The plain recursion count of a {@code -Xss512k} main
    * thread is 1.5 to 3.5 times smaller than a {@code -Xss1m} one's, and a 1 MiB stack under a 512 KiB cell's label (the
-   * cached-stack case, 10 729 frames against 10 730) is INVALID. Two fresh {@code -Xss512k} children of the tier count
-   * the same frames, the probe's recursion never compiled, so the count is the thread's, not the run's. A {@code
+   * cached-stack case, 10 729 frames against 10 730) is INVALID. The frame counts of two fresh {@code -Xss512k}
+   * children agree within one page of stack space, allowing for variation in the initial stack position. A {@code
    * -Xss256k} main thread's count is 1.5 to 3.5 times smaller than the {@code -Xss512k} one's, so a 256 KiB cell can
    * prove against the next thread up (a side probe counted 1641 against 4371 on {@code -Xint}).
    */
@@ -229,14 +229,12 @@ class CalibrationTest {
     long again = proofOf(ChildJvm.run(dir, flags(tier, new CellThread("platform", SMALL)), CalibrationCell.class, "proof", "platform", Long.toString(SMALL), "CONSERVATIVE"));
     long large = proofOf(ChildJvm.run(dir, flags(tier, new CellThread("platform", LARGE)), CalibrationCell.class, "proof", "platform", Long.toString(LARGE), "CONSERVATIVE"));
     long smallest = proofOf(ChildJvm.run(dir, flags(tier, new CellThread("platform", SMALLEST)), CalibrationCell.class, "proof", "platform", Long.toString(SMALLEST), "CONSERVATIVE"));
-    assertThat(List.of(proofVerdict(small, large), proofVerdict(large, large), Long.toString(again), proofVerdict(smallest, small)))
-        .as(
-            "%s: a 512 KiB main thread's proof (%d frames) against 1 MiB (%d frames); 1 MiB under a 512 KiB label; a second fresh 512 KiB child's count; a 256 KiB main thread's proof (%d frames) against 512 KiB",
-            tier,
-            small,
-            large,
-            smallest)
-        .isEqualTo(List.of("proven", "INVALID " + large + " frames against " + large + " on 1 MiB", Long.toString(small), "proven"));
+    assertThat(List.of(proofVerdict(small, large), proofVerdict(again, large), proofVerdict(smallest, small)))
+        .as("%s: 512 KiB (%d and %d frames) against 1 MiB (%d), and 256 KiB (%d) against 512 KiB", tier, small, again, large, smallest)
+        .containsExactly("proven", "proven", "proven");
+    assertThat(proofVerdict(large, large)).isEqualTo("INVALID " + large + " frames against " + large + " on 1 MiB");
+    long framesPerPage = Math.ceilDiv((large - small) * ChildJvm.pageSize(dir), LARGE - SMALL);
+    assertThat(Math.abs(again - small)).as("%s: repeat measurements of the 512 KiB stack", tier).isLessThanOrEqualTo(framesPerPage);
   }
 
   /**
@@ -1302,7 +1300,7 @@ class CalibrationTest {
   /** The rows of {@code prefix} a child printed, by their shape id (field 2). */
   static Map<String, String[]> rows(String printed, String prefix) {
     Map<String, String[]> rows = new LinkedHashMap<>();
-    for (String line : printed.split("\n")) {
+    for (String line : printed.lines().toList()) {
       String[] r = line.split("\t");
       if (r[0].equals(prefix) && r.length > 2) rows.put(r[2], r);
     }
@@ -1375,7 +1373,7 @@ class CalibrationTest {
       String[] f = line.trim().split("\\s+");
       if (f.length >= 4 && f[1].matches("Stack(Red|Yellow|Reserved|Shadow)Pages")) pages += Long.parseLong(f[3]);
     }
-    return pages * Long.parseLong(ChildJvm.command(dir, List.of("getconf", "PAGESIZE")).trim());
+    return pages * ChildJvm.pageSize(dir);
   }
 
   /**

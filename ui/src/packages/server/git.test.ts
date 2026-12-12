@@ -1,8 +1,16 @@
 import { describe, expect, test } from 'vitest';
-import { parseLog } from './git.ts';
+import { parseLog, parseStatus } from './git.ts';
 
 const ID = 'a'.repeat(40);
 const PARENT = 'b'.repeat(40);
+
+test('a line feed inside a path stays in its NUL-delimited status record', () => {
+  const record = (name: string) => `1 .D N... 100644 100644 000000 ${ID} ${ID} ${name}\0`;
+  expect(parseStatus(record('a\nb.yaml') + record('c.yaml')).entries).toEqual([
+    { kind: 'ordinary', xy: '.D', path: 'a\nb.yaml' },
+    { kind: 'ordinary', xy: '.D', path: 'c.yaml' },
+  ]);
+});
 
 describe('the output of git log, read', () => {
   // git 2.45 and later write a time in UTC as Z, older ones as +00:00

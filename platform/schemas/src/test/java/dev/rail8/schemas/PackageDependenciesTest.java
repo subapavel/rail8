@@ -382,15 +382,19 @@ class PackageDependenciesTest {
         plain.put("nested", "sub/common:a.xsl");
         plain.put("dot", "./common:a.xsl");
         List<String> steps = new ArrayList<>();
+        List<String> expected = new ArrayList<>();
+        boolean literalColons = java.io.File.separatorChar != '\\';
         for (Map.Entry<String, String> e : plain.entrySet()) {
             steps.add("{ type: xslt, id: a00007, name: " + e.getKey() + ", stylesheet: '" + e.getValue() + "' }");
-            write(dir, e.getValue(), "<xsl:stylesheet/>");
+            if (literalColons) write(dir, e.getValue(), "<xsl:stylesheet/>");
+            else expected.add("flows/invoice.yaml: flow 'invoice' step '" + e.getKey() + "' stylesheet '" + e.getValue() + "' is not a valid file path");
         }
         steps.add("{ type: xslt, id: a00008, name: absent, stylesheet: 'Nope:b.xsl' }");
         write(dir, "flows/invoice.yaml", flowWith(steps.toArray(String[]::new)));
 
-        assertEquals(List.of("flows/invoice.yaml: flow 'invoice' step 'absent' stylesheet 'Nope:b.xsl' does not exist"), problems(dir),
-                "each of " + plain.values() + " is a file in the package root's tree; Nope:b.xsl is a plain path whose file is missing");
+        expected.add("flows/invoice.yaml: flow 'invoice' step 'absent' stylesheet 'Nope:b.xsl' "
+                + (literalColons ? "does not exist" : "is not a valid file path"));
+        assertEquals(expected, problems(dir));
     }
 
     /**

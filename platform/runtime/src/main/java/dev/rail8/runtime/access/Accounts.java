@@ -610,10 +610,20 @@ abstract class Accounts implements Access {
 
     @Override
     public void bodyViewed(Actor by, String message, int step) {
+        bodyViewed(by, message, new JsonObject().put("step", step));
+    }
+
+    @Override
+    public void bodyViewed(Actor by, String message, int step, int attempt, String execution, String visit, String side) {
+        bodyViewed(by, message, new JsonObject().put("step", step).put("attempt", attempt).put("execution", execution)
+                .put("visit", visit).put("side", side));
+    }
+
+    private void bodyViewed(Actor by, String message, JsonObject observation) {
         Instant now = clock.instant();
         try {
             query(tx -> {
-                tx.audit(row(by, now, "message.body.view", "message/" + message, new JsonObject().put("step", step)));
+                tx.audit(row(by, now, "message.body.view", "message/" + message, observation));
                 return null;
             });
         } catch (RuntimeException failed) {

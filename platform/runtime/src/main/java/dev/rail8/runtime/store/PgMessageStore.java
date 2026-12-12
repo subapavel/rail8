@@ -60,16 +60,16 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class PgMessageStore implements MessageStore, AutoCloseable {
 
     private static final String INSERT_MESSAGES = """
-            insert into messages(id, step, flow, step_path, outcome, error, started_at, wall_ns, cpu_ns, headers, props, keys, body_hash, hash_algorithm, body_key, body_size, versions, attempt, log)
+            insert into messages(id, step, flow, step_path, outcome, error, started_at, wall_ns, cpu_ns, headers, props, keys, body_hash, hash_algorithm, body_key, body_size, versions, attempt, log, visit_token)
             select * from unnest($1::text[], $2::int[], $3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[], $8::bigint[], $9::bigint[],
-                                 $10::jsonb[], $11::jsonb[], $12::jsonb[], $13::bytea[], $14::text[], $15::text[], $16::bigint[], $17::jsonb[], $18::int[], $19::jsonb[])
+                                 $10::jsonb[], $11::jsonb[], $12::jsonb[], $13::bytea[], $14::text[], $15::text[], $16::bigint[], $17::jsonb[], $18::int[], $19::jsonb[], $20::text[])
             on conflict (id, step, attempt) do nothing""";
     private static final String INSERT_KEYS = "insert into message_keys(name, value, message_id, step) select * from unnest($1::text[], $2::text[], $3::text[], $4::int[]) "
             + "on conflict (name, value, message_id) do nothing";
     /** Only a batch that holds a failure with a phrase sends it. */
     private static final String INSERT_PHRASES = "insert into message_phrases(id, step, attempt, phrase) select * from unnest($1::text[], $2::int[], $3::int[], $4::jsonb[]) "
             + "on conflict (id, step, attempt) do nothing";
-    private static final String TIMELINE = "select id, step, attempt, flow, step_path, outcome, error, started_at, wall_ns, cpu_ns, headers, props, keys, body_hash, hash_algorithm, body_key, body_size, versions, log "
+    private static final String TIMELINE = "select id, step, attempt, flow, step_path, outcome, error, started_at, wall_ns, cpu_ns, headers, props, keys, body_hash, hash_algorithm, body_key, body_size, versions, log, visit_token "
             + "from messages where id = $1 order by attempt, step";
     /** The phrases of a message's failures: read only for a timeline that holds a failed row. */
     private static final String PHRASES = "select step, attempt, phrase from message_phrases where id = $1";
@@ -167,7 +167,7 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
         for (Snapshot s : timeline) {
             JsonObject phrase = s.outcome() == Snapshot.Outcome.FAILED ? byRow.get(s.step() + "#" + s.attempt()) : null;
             out.add(phrase == null ? s : new Snapshot(s.messageId(), s.flow(), s.step(), s.attempt(), s.stepPath(), s.outcome(), s.error(), s.startedAt(),
-                    s.wallNanos(), s.cpuNanos(), s.headers(), s.props(), s.keys(), s.bodyHash(), s.bodySize(), s.bodyKey(), s.versions(), s.log(), plain(phrase)));
+                    s.wallNanos(), s.cpuNanos(), s.headers(), s.props(), s.keys(), s.bodyHash(), s.bodySize(), s.bodyKey(), s.versions(), s.log(), plain(phrase), s.visitId()));
         }
         return List.copyOf(out);
     }
@@ -260,6 +260,7 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
         JsonObject[] headers = new JsonObject[n], props = new JsonObject[n], keys = new JsonObject[n], versions = new JsonObject[n], logs = new JsonObject[n];
         Buffer[] hashes = new Buffer[n];
         String[] algorithms = new String[n];
+        String[] visits = new String[n];
         for (int i = 0; i < n; i++) {
             Snapshot s = batch.get(i);
             ids[i] = s.messageId();
@@ -280,10 +281,11 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
             sizes[i] = s.bodySize();
             versions[i] = new JsonObject(new HashMap<>(s.versions()));
             attempts[i] = s.attempt();
+            visits[i] = s.visitId().orElse(null);
             logs[i] = s.log().equals(StepLog.EMPTY) ? null : StepLogJson.json(s.log());
         }
         return Tuple.wrap(new Object[] {ids, steps, flows, names, outcomes, errors, started, walls, cpus, headers, props, keys, hashes, algorithms, bodyKeys, sizes, versions, attempts,
-                logs});
+                logs, visits});
     }
 
     /**
@@ -348,7 +350,8 @@ public final class PgMessageStore implements MessageStore, AutoCloseable {
                 r.getOffsetDateTime("started_at").toInstant(), r.getLong("wall_ns"), cpu == null ? Snapshot.CPU_UNKNOWN : cpu,
                 new Headers(strings(r.getJsonObject("headers"))), new Props(r.getJsonObject("props").getMap()), new Keys(strings(r.getJsonObject("keys"))),
                 new Hash(r.getString("hash_algorithm"), r.getBuffer("body_hash").getLong(0)), r.getLong("body_size"),
-                Optional.ofNullable(r.getString("body_key")).map(PgMessageStore::blobKey), strings(r.getJsonObject("versions")), StepLogJson.log(r.getJsonObject("log")));
+                Optional.ofNullable(r.getString("body_key")).map(PgMessageStore::blobKey), strings(r.getJsonObject("versions")), StepLogJson.log(r.getJsonObject("log")),
+                Map.of(), Optional.ofNullable(r.getString("visit_token")));
     }
 
     /** {@code json} as plain maps and lists, in its order; empty for null. */

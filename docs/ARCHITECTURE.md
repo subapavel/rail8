@@ -375,6 +375,58 @@ Small bodies are first held in memory under a node-wide byte budget (256 MiB) an
 when they must be durable. Reads look in memory, then the local journal, then in the journal of the
 node that holds the body (see part 6).
 
+#### Storage for diagnostic body captures
+
+The trace catalog publishes immutable generations from `trace/` inside the journal directory.
+For persistent captures, mount a separate ext4 filesystem of at most 1 GiB there. The delivery
+filesystem must also be ext4. On Linux the writer checks that both filesystems lead to directly
+attached ATA disks with different hardware world-wide IDs and full provisioning. Device-mapper,
+thin volumes, loop devices, unknown device stacks and copy-on-write pools fail this check. A
+distinct tmpfs mount of at most 1 GiB can provide independent temporary capacity.
+
+For process-restart tests, a journal that owns an entire base-page Linux tmpfs mount can share it with
+preallocated slots. Stop the node and run the provisioning command using the original value of
+`RAIL8_JOURNAL_MAX_BYTES`. This example creates four 8192-byte slots for a journal with a
+16 MiB maximum.
+
+```sh
+java -cp /opt/rail8/rail8-node.jar dev.rail8.runtime.journal.TraceProvision /journal 16777216 4 8192
+```
+
+The provisioner holds the journal's exclusive lock. It measures the mount's usable space plus the
+actual lengths of the delivery segments and replicas. It reserves twice the original maximum before
+allocating optional space, leaving room for the original startup check and concurrent delivery
+spills. Slot sizes must be multiples of the filesystem block size. The provisioner writes a nonzero
+byte on every page, forces the slots and checks the remaining space again. A writer stages and
+publishes a generation within one slot. Expiry returns that slot for reuse after its readers close.
+The 64 MiB staging limit charges each shared slot for its full allocated size while a write is in
+progress. On independent storage it charges the complete encrypted record rounded to filesystem
+blocks. Staging files left by an interrupted write use the same budget until reclaimed.
+Once provisioned, these operations allocate zero additional tmpfs data pages. An interruption during
+provisioning can leave partially written slots within the admitted allocation. The next trace
+reconciliation clears unpublished provisioning files.
+
+Tmpfs survives a process restart while the same mount remains live. Unmounting it or restarting
+the host loses its contents. Use persistent storage for delivery and captures that must survive a
+host restart.
+
+Before rolling back the last upgraded node, schedule a one-shot expiry worker from the upgraded
+image for each journal holder. Run it at the existing retention interval, with the holder's node
+configuration, PostgreSQL connection settings, and the same journal and trace mounts. Run one
+sweep successfully before stopping the upgraded node and keep the schedule active while the old
+binary handles delivery.
+
+```sh
+java -cp /opt/rail8/rail8-node.jar dev.rail8.runtime.store.VisitRetention
+```
+
+The worker checks the holder's local journal identity against its PostgreSQL registration. Each
+successful exit completes one sweep. Retry a failed invocation. Live visits and parked work keep
+their entitled generations. The worker unlinks expired files, including abandoned staging, and
+leaves delivery's lock, keys and segments to the running node. On a shared tmpfs, unlinking releases
+expired slots back to the mount. Provision new slots offline before capturing again if capacity
+is needed. Resume the upgraded node's regular expiry worker before removing the rollback schedule.
+
 ### Valkey, S3, ClickHouse
 
 - **Valkey** holds only the cache of custom code that the nodes share (part 5). Valkey's own
@@ -1334,6 +1386,23 @@ script in SAP Integration Suite works with security material.
   lines it did not keep. A line logged after the step handed its first message on, or on a thread
   the code started itself, reaches only the node's log. In a kept line every value the flow's steps
   took as a secret is replaced by its reference; the node's log gets the line as it was logged.
+- **Proposed flow diagnostics.** An operator selects `error`, `debug` or `trace` for one deployed flow.
+  At the start of each attempt the runtime resolves its effective level, including the expiry of a
+  temporary setting. Every step in that attempt inherits it, including branches, local processes,
+  adapters and mapping calls. The platform mapping step supplies the context on each call to
+  `Mapping.run`; concurrent calls can share a compiled mapping. The context available to a UDF must support
+  both testing a level before constructing a message and emitting a line at that level. When work
+  crosses threads it carries the same context and the identity of the executing step and attempt.
+  A retry resolves the flow setting again. Simultaneous flows keep independent levels.
+  In a trace session, a UDF guarded by a trace-level check must emit into its mapping step's log
+  even when the node logger has a higher threshold. The same UDF in a debug flow must skip that
+  line. Implement this at the point of emission and retain the existing capture limits and secret
+  scrubbing. Serve the result through the existing step log. The attempt must also record its
+  effective level. The proposed monitoring baseline keeps the times and outcome of each executed
+  step, including when extended tracing is off. While diagnostics is active, attach the captured
+  lines to those rows even for steps omitted by today's recording policy. Body retention and permission to read a body
+  remain explicit. This is a runtime and mapping API proposal; the current recorder uses the node
+  logger threshold.
 - **Testing.** The testkit's `FakeServices` gives a step under test its secrets and a cache on a fake
   clock. Every cache passes the testkit's cache contract, the Valkey one against a real Valkey.
 
@@ -1697,7 +1766,12 @@ room of its own, whole when pointed at, as the flow's picture shows it. The way 
 recorded step lies in, told by the numbers of each way's steps that the flow as the node runs it gives, so two ways of one
 name are told apart; when neither is recorded, a row says it is not recorded which branch the message took. The node
 keeps the ways of no other version, so an attempt that ran another version (a deploy with no origin, or one before a
-redeploy) still counts the steps of the ways it did not take as not recorded. The Payloads card lists the payload after every step; a kept one opens
+redeploy) still counts the steps of the ways it did not take as not recorded. Selecting a recorded
+step number shows the envelope's headers, properties and payload and the lines that step logged.
+The arrival records the flow input. A successful step records its first handoff, a failed step its
+input, and a filtered step the envelope it returned without handing it on. The inspector labels
+the recorded side. Its payload is requested on opening the payload tab, for that step and attempt,
+when retained and allowed. The Payloads card also lists the recorded bodies; a kept one opens
 in its row (its first MiB), read only then, and its size in the step's row opens it there too. A step of a process
 the flow calls, recorded as `<call>/<step>`, shows by its own name: in the tables with "in process <call>" beneath it,
 and on one line, in the route, the error above the cards and the timeline, as "<step> (in process <call>)"; the calls of

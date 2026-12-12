@@ -44,11 +44,11 @@ export interface Seed {
   /** The Rail8 command line a lock runs is missing. */
   cli?: 'missing';
   /**
-   * The author's own setup that the git half's git reads: lines added to their global git config, where `{port}`
-   * stands for the port of the world's git host, and variables of the development server's environment. The real git
+   * The author's own setup that the git half's git reads: settings of their global git config
+   * and variables of the development server's environment. The real git
    * half only.
    */
-  author?: { config?: string; env?: Record<string, string> };
+  author?: { config?: Record<string, string>; env?: Record<string, string> };
 }
 
 /**
@@ -111,8 +111,8 @@ export interface CloneSeed {
   indexLock?: true;
   /**
    * A pre-commit hook: it prints `says`, writes and stages each file of `writes`, by path, writes each file of
-   * `unstaged` without staging it, and refuses the commit when `refuses`; with `stopsGit`, a post-commit hook stops git
-   * with TERM once it has committed.
+   * `unstaged` without staging it, and refuses the commit when `refuses`; with `stopsGit`, git reports an
+   * interrupted process after the commit is already on disk.
    */
   hook?: { says?: string; writes?: Record<string, string>; unstaged?: Record<string, string>; refuses?: true; stopsGit?: true };
   /** A commit made in a terminal just before the git half's commit starts: it adds `<label>.txt`. */

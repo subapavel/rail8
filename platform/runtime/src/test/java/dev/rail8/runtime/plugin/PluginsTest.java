@@ -290,10 +290,10 @@ class PluginsTest {
     }
 
     @Test
-    void aModuleOfADirectoryOfClassesHasNoDigest() throws IOException {
+    void aModuleOfADirectoryOfClassesHasNoDigest() throws Exception {
         Path services = Files.createDirectories(elsewhere.resolve("META-INF/services"));
         Files.writeString(services.resolve(Plugin.class.getName()), PluginFixtures.Acme.class.getName() + "\n");
-        Path classes = Path.of(PluginFixtures.Acme.class.getProtectionDomain().getCodeSource().getLocation().getPath());
+        Path classes = Path.of(PluginFixtures.Acme.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         try (URLClassLoader classPath = new URLClassLoader(new URL[] {elsewhere.toUri().toURL()}, PluginsTest.class.getClassLoader());
              Plugins plugins = Plugins.load(classPath, Optional.empty(), Map.of())) {
             assertTrue(plugins.describe().contains("module acme - (api " + Plugin.API + ", sha256 -) from " + classes), plugins.describe().toString());
@@ -323,10 +323,10 @@ class PluginsTest {
     }
 
     @Test
-    void aModuleWithoutAVersionOrADigestIsListedWithoutThem() throws IOException {
+    void aModuleWithoutAVersionOrADigestIsListedWithoutThem() throws Exception {
         Path services = Files.createDirectories(elsewhere.resolve("META-INF/services"));
         Files.writeString(services.resolve(Plugin.class.getName()), PluginFixtures.Acme.class.getName() + "\n");
-        Path classes = Path.of(PluginFixtures.Acme.class.getProtectionDomain().getCodeSource().getLocation().getPath());
+        Path classes = Path.of(PluginFixtures.Acme.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         try (URLClassLoader classPath = new URLClassLoader(new URL[] {elsewhere.toUri().toURL()}, PluginsTest.class.getClassLoader());
              Plugins plugins = Plugins.load(classPath, Optional.empty(), Map.of())) {
             Plugins.Listed acme = plugins.list().stream().filter(l -> l.name().equals("acme")).findFirst().orElseThrow();
@@ -380,7 +380,7 @@ class PluginsTest {
     }
 
     @Test
-    void theClassPathNamesAtMostSoManyModules(@TempDir Path build) throws IOException {
+    void theClassPathNamesAtMostSoManyModules(@TempDir Path build) throws Exception {
         Path sources = Files.createDirectories(build.resolve("src/m"));
         Path classes = Files.createDirectories(build.resolve("classes"));
         List<String> names = new java.util.ArrayList<>();
@@ -390,7 +390,7 @@ class PluginsTest {
             names.add("m.M" + i);
         }
         javax.tools.JavaCompiler javac = javax.tools.ToolProvider.getSystemJavaCompiler();
-        String api = Path.of(Plugin.class.getProtectionDomain().getCodeSource().getLocation().getPath()).toString();
+        String api = Path.of(Plugin.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
         List<String> args = new java.util.ArrayList<>(List.of("-d", classes.toString(), "-classpath", api));
         try (Stream<Path> files = Files.list(sources)) {
             files.forEach(f -> args.add(f.toString()));

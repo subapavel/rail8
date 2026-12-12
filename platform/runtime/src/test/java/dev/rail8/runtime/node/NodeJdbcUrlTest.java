@@ -26,7 +26,8 @@ class NodeJdbcUrlTest {
 
     @Test
     void aCaPathWithUrlCharactersReachesTheDriverIntact() throws SQLException {
-        Path ca = Path.of("/etc/rail8/ca dir/a&b=c?d%20e+f#g.pem");
+        String filename = java.io.File.separatorChar == '\\' ? "a&b=c%20e+f#g.pem" : "a&b=c?d%20e+f#g.pem";
+        Path ca = Path.of("ca dir", filename).toAbsolutePath();
         NodeConfig.Pg pg = new NodeConfig.Pg("db.internal", 6432, "flows", "node", "pw", 4, NodeConfig.Pg.SslMode.VERIFY_FULL, Optional.of(ca));
         Properties p = parsed(pg);
         assertAll(

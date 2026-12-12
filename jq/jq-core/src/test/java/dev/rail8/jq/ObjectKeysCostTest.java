@@ -1,11 +1,8 @@
 package dev.rail8.jq;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.StringJoiner;
@@ -50,33 +47,13 @@ class ObjectKeysCostTest {
 
   @Test
   void anObjectOf50000ConstantKeysCompilesWithoutAScanOfTheKeysBeforeEach() throws IOException, InterruptedException {
-    String printed = runChild();
+    String printed = ChildJvm.run(dir, 600, List.of(), Child.class);
     String[] lines = printed.split("\n");
     assertThat(lines).as("lines the child JVM printed: %s", printed).hasSize(2);
     long witness = Long.parseLong(lines[0]);
     assertThat(witness).as("milliseconds to compile %d pairs after one computed key, the witness; printed %s", KEYS, printed).isLessThan(WITNESS_BOUND_MS);
     long bound = FACTOR * witness + SLACK_MS;
     assertThat(Long.parseLong(lines[1])).as("milliseconds to compile %d constant keys, against %d times the witness's %d ms plus %d ms", KEYS, FACTOR, witness, SLACK_MS).isLessThan(bound);
-  }
-
-  /** What {@link Child} printed, run in a fresh JVM, once it ended within 600 s with exit code 0. */
-  private String runChild() throws IOException, InterruptedException {
-    File out = dir.resolve("out").toFile();
-    List<String> command = List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp", System.getProperty("java.class.path"), Child.class.getName());
-    ProcessBuilder launch = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(out);
-    // Each would reach the child's command line, and an agent there would slow the compile it times.
-    launch.environment().remove("JAVA_TOOL_OPTIONS");
-    launch.environment().remove("JDK_JAVA_OPTIONS");
-    launch.environment().remove("_JAVA_OPTIONS");
-    Process child = launch.start();
-    try {
-      assertThat(child.waitFor(600, TimeUnit.SECONDS)).as("the child JVM ends within 600 s").isTrue();
-      String printed = Files.readString(out.toPath(), UTF_8);
-      assertThat(child.exitValue()).as("the child JVM's exit code; it printed %s", printed).isZero();
-      return printed;
-    } finally {
-      child.destroyForcibly();
-    }
   }
 
   /**

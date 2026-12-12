@@ -3,14 +3,19 @@ package dev.rail8.components.mock;
 import dev.rail8.api.NackException;
 import dev.rail8.api.adapter.RetryCondition;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.PathMatcher;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * What a mocked endpoint does with a message — the {@code mocks} entry of a flow's {@code *.test.yaml} (schema v1
@@ -24,11 +29,27 @@ import java.util.regex.Pattern;
  * @param fail the failure, if any
  * @param after the first send (1-based) the failure applies to; 1 = from the start
  * @param every of the sends from {@code after} on, every n-th fails; 1 = every send
- * @param files the fixtures a consumer is fed at its start: a glob over file names (its last segment) in a directory,
+ * @param feed the fixtures a consumer is fed at its start: a glob over file names (its last segment) in a directory,
  *              resolved against {@code baseDir} (the package root: a path from it); empty = none
  * @since 0.1
  */
-public record Behaviour(Optional<Path> reply, Duration delay, Optional<Failure> fail, int after, int every, Optional<Path> files) {
+public record Behaviour(Optional<Path> reply, Duration delay, Optional<Failure> fail, Optional<Feed> feed, int after, int every) {
+
+    /** A literal directory and the glob applied to its file names. */
+    public record Feed(Path directory, String pattern) {
+        static Feed from(Path base, String glob) {
+            int name = glob.lastIndexOf('/') + 1;
+            return new Feed(base.resolve(glob.substring(0, name)).normalize(), glob.substring(name));
+        }
+
+        /** The matching regular files, in name order. */
+        public List<Path> fixtures() throws IOException {
+            PathMatcher matcher = directory.getFileSystem().getPathMatcher("glob:" + pattern);
+            try (Stream<Path> listed = Files.list(directory)) {
+                return listed.filter(p -> Files.isRegularFile(p) && matcher.matches(p.getFileName())).sorted().toList();
+            }
+        }
+    }
 
     /** A transport fault or an HTTP status to fail with. @since 0.1 */
     public sealed interface Failure permits Status, Fault, Condition {}
@@ -101,10 +122,20 @@ public record Behaviour(Optional<Path> reply, Duration delay, Optional<Failure> 
         Objects.requireNonNull(reply, "reply");
         Objects.requireNonNull(delay, "delay");
         Objects.requireNonNull(fail, "fail");
-        Objects.requireNonNull(files, "files");
+        Objects.requireNonNull(feed, "feed");
         if (delay.isNegative()) throw new IllegalArgumentException("delay must not be negative, was " + delay);
         if (after < 1) throw new IllegalArgumentException("after starts at 1, was " + after);
         if (every < 1) throw new IllegalArgumentException("every starts at 1, was " + every);
+    }
+
+    /** Accepts a feed already represented as a native path. */
+    public Behaviour(Optional<Path> reply, Duration delay, Optional<Failure> fail, int after, int every, Optional<Path> files) {
+        this(reply, delay, fail, files.map(path -> new Feed(path.resolveSibling(""), path.getFileName().toString())), after, every);
+    }
+
+    /** The feed as a path on file systems that allow glob characters in names. Use {@link #feed()} for portable access. */
+    public Optional<Path> files() {
+        return feed.map(f -> f.directory().resolve(f.pattern()));
     }
 
     /** A producer-side behaviour: no {@code files}. */
@@ -131,8 +162,8 @@ public record Behaviour(Optional<Path> reply, Duration delay, Optional<Failure> 
             throw new IllegalArgumentException("a behaviour feeds files or messages, not both: files '" + glob + "', messages '" + node.get("messages") + "'");
         }
         if (glob == null) glob = node.get("messages");   // fixture messages are fed as files are
-        Optional<Path> files = glob instanceof String f && !f.isEmpty() ? Optional.of(baseDir.resolve(f).normalize()) : Optional.empty();
-        return new Behaviour(reply, delay, fail, after, every, files);
+        Optional<Feed> feed = glob instanceof String f && !f.isEmpty() ? Optional.of(Feed.from(baseDir, f)) : Optional.empty();
+        return new Behaviour(reply, delay, fail, feed, after, every);
     }
 
     /** Whether the {@code n}-th send (1-based) fails: of the sends from {@code after} on, every {@code every}-th does. */

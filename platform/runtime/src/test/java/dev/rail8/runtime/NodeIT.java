@@ -2564,9 +2564,6 @@ class NodeIT {
 
     /** Deletes {@code root} and everything under it; nothing when it is missing. */
     static void deleteTree(Path root) throws IOException {
-        if (Files.notExists(root)) return;
-        try (Stream<Path> walk = Files.walk(root)) {
-            for (Path p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(p);
-        }
+        GitRepos.deleteTree(root);
     }
 }

@@ -857,7 +857,8 @@ git is given the address as it stands after step 1, so `origin` is what a termin
 6. Under the working folder's lock, `moveIntoPlace` of `ui/server/workingFolder.ts` puts the clone in place: an
    exclusive `mkdir` claims the name and keeps its `dev` and `ino`, `lstat` must still give them just before the
    rename, and the rename replaces only that empty claim. An entry that appeared meanwhile is 409, and is never
-   written into, replaced or removed. On Windows, where a rename never replaces a folder, it renames without the claim.
+   written into, replaced or removed. On Windows the development server uses Windows PowerShell to call
+   `Directory.Move`, which claims the name and moves the directory in one operation.
 7. The emptied hidden folder is removed, and the new folder is read as the list reads it. The rename is the commit
    point: a failure after it is still a 201, with `problem`.
 

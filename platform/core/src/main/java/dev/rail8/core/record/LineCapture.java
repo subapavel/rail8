@@ -48,10 +48,14 @@ final class LineCapture extends Handler {
     @Override
     public void publish(LogRecord record) {
         LineBuffer buffer = LineBuffer.current();
-        if (buffer == null || record == null) return;
+        if ((buffer == null && !Visits.active()) || record == null) return;
         try {
             Throwable thrown = record.getThrown();
-            buffer.offer(level(record.getLevel()), record.getLoggerName(), TEXT.formatMessage(record), thrown == null ? null : shown(thrown));
+            System.Logger.Level level = level(record.getLevel());
+            String text = TEXT.formatMessage(record);
+            String cause = thrown == null ? null : shown(thrown);
+            if (buffer != null) buffer.offer(level, record.getLoggerName(), text, cause);
+            Visits.logged(level, record.getLoggerName(), text, cause);
         } catch (RuntimeException notKept) {   // the line still reaches the node's log; the step goes on
         }
     }

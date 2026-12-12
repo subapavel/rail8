@@ -13,6 +13,10 @@ test.use({ viewport: { width: 1440, height: 900 }, baseURL: `http://localhost:${
 // before the greeting moved into its folder: the flow greet sent a person, its mapping found in the folder greeting and
 // changed in the studio, committed and deployed from Packages, and the person sent again.
 const checkout = fileURLToPath(new URL('../..', import.meta.url));
+// Git for Windows ships the shell for the quickstart commands alongside its Git installation.
+const bash = process.platform === 'win32'
+  ? join(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '../../../bin/bash.exe')
+  : 'bash';
 const repository = join(deployWorkspace, 'demo');
 const admin = process.env.RAIL8_ADMIN_URL ?? 'http://127.0.0.1:8081';
 const key = process.env.RAIL8_ADMIN_TOKEN ?? '';
@@ -24,6 +28,8 @@ const PERSON = { name: 'Ann', city: 'Brno' };
 const USER = `e2e-${(Number.MAX_SAFE_INTEGER - Date.now()).toString(36)}-dev`;
 const PASSWORD = 'the developer chose this one';
 const TEXT = '/Greeting/Text';
+// The first page load precedes the UI login.
+const LOGIN_CHALLENGE = 'Failed to load resource: the server responded with a status of 401 (Unauthorized)';
 
 const git = (...args: string[]) => execFileSync('git', args, { cwd: repository, stdio: 'pipe' });
 
@@ -31,6 +37,15 @@ const git = (...args: string[]) => execFileSync('git', args, { cwd: repository, 
 function commitAll(message: string) {
   git('add', '-A');
   git('commit', '-q', '-m', message);
+}
+
+/** Deploys the test fixture from the same Git commit the UI will open. */
+async function deployFixture(request: APIRequestContext, expected: 'any' | 'none') {
+  const deployed = await request.post(`${admin}/admin/deploy`, {
+    headers: { authorization: `Bearer ${token}` },
+    data: { repository: 'demo', commit: git('rev-parse', 'HEAD').toString().trim(), expect: expected },
+  });
+  expect(deployed.status(), await deployed.text()).toBe(200);
 }
 
 /** The demo as its first run makes it: the package copied into the working folder and committed. */
@@ -48,7 +63,7 @@ function firstRun() {
  * flows/, mappings/ and structures/, deployed; then the quickstart's commands for an older copy, as it gives them, run
  * from the repository root, and the result committed.
  */
-function olderCopy() {
+async function olderCopy(request: APIRequestContext) {
   firstRun();
   const move = (from: string, to: string) => {
     mkdirSync(dirname(join(repository, to)), { recursive: true });
@@ -62,12 +77,14 @@ function olderCopy() {
   const flow = join(repository, 'flows', 'greet.yaml');
   writeFileSync(flow, readFileSync(flow, 'utf8').replace('mapping: greeting/mappings/', 'mapping: mappings/'));
   commitAll('The demo before the greeting folder');
-  execFileSync(join(checkout, 'bin', 'rail8'), ['deploy', 'demo', 'HEAD', '--expect', 'none'], { cwd: checkout, stdio: 'pipe' });
+  await deployFixture(request, 'none');
 
   const quickstart = readFileSync(join(checkout, 'docs', 'QUICKSTART.md'), 'utf8');
-  const commands = /A working copy of the demo in[\s\S]*?```sh\n([\s\S]*?)```/.exec(quickstart)?.[1];
+  const commands = /A working copy of the demo in[\s\S]*?```sh\n([\s\S]*?)```/.exec(quickstart.replaceAll('\r\n', '\n'))?.[1];
   expect(commands, 'the commands for an older copy in docs/QUICKSTART.md').toBeDefined();
-  execFileSync('bash', ['-ec', commands!.replaceAll('~/rail8-workspace/demo', repository)], { cwd: checkout, stdio: 'pipe' });
+  execFileSync(bash, ['-ec', commands!.replaceAll('~/rail8-workspace/demo', '"$RAIL8_E2E_REPO"')], {
+    cwd: checkout, stdio: 'pipe', env: { ...process.env, RAIL8_E2E_REPO: repository.replaceAll('\\', '/') },
+  });
   commitAll('The greeting in its folder');
   expect(git('ls-files', 'greeting').toString().split('\n')).toEqual(expect.arrayContaining(['greeting/folder.yaml', 'greeting/greet.yaml', 'greeting/mappings/greeting.mapping.json']));
   expect(git('ls-files', 'flows/greet.yaml', 'flows/greet.test.yaml', 'mappings', 'structures').toString()).toBe('');
@@ -115,16 +132,42 @@ async function openDemo(page: Page) {
 }
 
 for (const [start, make, how] of [
-  ['the demo as its first run makes it', firstRun, ['--expect', 'none']],
-  ['a working copy from before the greeting folder', olderCopy, ['--expect', 'any']],
+  ['the demo as its first run makes it', firstRun, 'none'],
+  ['a working copy from before the greeting folder', olderCopy, 'any'],
 ] as const) {
-  test(`@stack the real node, from ${start}: a person greeted, the mapping changed in the studio, committed and deployed, and the change in the reply and in Messages`, async ({ page, request }) => {
-    const undeployed = await request.delete(`${admin}/admin/packages/demo?expect=any`, { headers: { authorization: `Bearer ${token}` } });
-    expect([200, 204, 404], await undeployed.text()).toContain(undeployed.status());
-    rmSync(repository, { recursive: true, force: true });
-    make();
-    execFileSync(join(checkout, 'bin', 'rail8'), ['deploy', 'demo', 'HEAD', ...how], { cwd: checkout, stdio: 'pipe' });
-    await walk(page, request);
+  test.describe(`@stack the real node, from ${start}`, () => {
+    test.beforeAll(async ({ request }) => {
+      const undeployed = await request.delete(`${admin}/admin/packages/demo?expect=any`, { headers: { authorization: `Bearer ${token}` } });
+      expect([200, 204, 404], await undeployed.text()).toContain(undeployed.status());
+      rmSync(repository, { recursive: true, force: true });
+      await make(request);
+      await deployFixture(request, how);
+    });
+
+    test('the greeting mapping opens from its package and from Quick open', async ({ page }) => {
+      const problems = collectProblems(page);
+      await page.goto('/');
+      await logIn(page);
+      await openDemo(page);
+      await shown(page).getByRole('tab', { name: /^Artifacts/ }).click();
+      const tree = shown(page).getByRole('table', { name: 'Artifacts' });
+      await expect(tree.getByRole('row').filter({ hasText: /^greetingFolder/ }).first()).toBeVisible();
+      await tree.getByRole('row').filter({ hasText: /Mapping/ }).getByRole('button', { name: 'greeting', exact: true }).click();
+      const title = page.getByRole('heading', { level: 1, name: 'greeting' });
+      await expect(title).toBeVisible();
+      await page.getByRole('button', { name: 'Close greeting', exact: true }).click();
+      await expect(title).toBeHidden();
+      await quickOpen(page, 'greeting', 'demo');
+      await expect(title).toBeVisible();
+      const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' }).filter({ visible: true }).getByRole('listitem');
+      await expect(crumbs).toHaveText(['Design', 'Packages', 'demo', 'greeting']);
+      await expect(page.getByRole('navigation', { name: 'Screens' }).getByRole('menuitem', { name: 'Packages', exact: true })).toHaveAttribute('aria-current', 'page');
+      expect(problems.filter((problem) => problem !== LOGIN_CHALLENGE)).toEqual([]);
+    });
+
+    test('a person greeted, the mapping changed in the studio, committed and deployed, and the change in the reply and in Messages', async ({ page, request }) => {
+      await walk(page, request);
+    });
   });
 }
 
@@ -137,23 +180,11 @@ async function walk(page: Page, request: APIRequestContext) {
   expect(before.status(), await before.text()).toBe(200);
   expect(await before.text()).toContain('<Text>Hello, Ann</Text>');
 
-  // 2. the mapping opened in the studio from the package's tab, and again from Quick open, its constant changed, and saved
+  // 2. the mapping opened in the studio, its constant changed and saved
   await page.goto('/');
   await logIn(page);
-  await openDemo(page);
-  await shown(page).getByRole('tab', { name: /^Artifacts/ }).click();
-  const tree = shown(page).getByRole('table', { name: 'Artifacts' });
-  // the folder greeting at the top, and in it the mapping greeting, the one row of the kind Mapping
-  await expect(tree.getByRole('row').filter({ hasText: /^greetingFolder/ }).first()).toBeVisible();
-  await tree.getByRole('row').filter({ hasText: /Mapping/ }).getByRole('button', { name: 'greeting', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'greeting' })).toBeVisible();
-  await page.getByRole('button', { name: 'Close greeting', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'greeting' })).toBeHidden();
   await quickOpen(page, 'greeting', 'demo');
   await expect(page.getByRole('heading', { level: 1, name: 'greeting' })).toBeVisible();
-  const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' }).filter({ visible: true }).getByRole('listitem');
-  await expect(crumbs).toHaveText(['Design', 'Packages', 'demo', 'greeting']);
-  await expect(page.getByRole('navigation', { name: 'Screens' }).getByRole('menuitem', { name: 'Packages', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('tab', { name: 'Definition', exact: true }).click();
   await edit(page);
   await selectTarget(page, TEXT);
@@ -186,8 +217,12 @@ async function walk(page: Page, request: APIRequestContext) {
   // newest first: the top row is the message just sent
   await list.getByRole('row').filter({ hasText: 'Completed' }).first().getByRole('button').first().click();
   await expect(shown(page).getByRole('table', { name: 'Steps of attempt 1' })).toContainText('greeting');
-  await shown(page).getByRole('button', { name: 'Show the payload after step 1 of attempt 1' }).click();
-  await expect(shown(page).getByRole('region', { name: 'Payload after step 1 (greeting), attempt 1' })).toContainText('<Text>Hi, Ann</Text>');
-  // the browser logs the 401 of the page before the login
-  expect(problems.filter((problem) => problem !== 'Failed to load resource: the server responded with a status of 401 (Unauthorized)')).toEqual([]);
+  await shown(page).getByRole('button', { name: 'Show the payload for step 1 of attempt 1' }).click();
+  await expect(shown(page).getByRole('region', { name: 'Payload for step 1 (greeting), attempt 1' })).toContainText('<Text>Hi, Ann</Text>');
+  await shown(page).getByRole('button', { name: 'Inspect step 1, attempt 1' }).click();
+  const detail = shown(page).getByRole('region', { name: 'Step 1, attempt 1', exact: true });
+  await expect(detail.getByText('Step output', { exact: true })).toBeVisible();
+  await detail.getByRole('tab', { name: 'Payload' }).click();
+  await expect(detail.getByRole('tabpanel')).toContainText('<Text>Hi, Ann</Text>');
+  expect(problems.filter((problem) => problem !== LOGIN_CHALLENGE)).toEqual([]);
 }

@@ -558,26 +558,22 @@ class PackageTest {
     }
 
     /**
-     * (P2-03b2 [A]) The feed's folder is the glob's literal parent, read as a plain path as the mock lists it — not the part
-     * before the first metacharacter: {@code inbo*}/x.xml, with {@code inbox} there but no folder named {@code inbo*}, is one
-     * problem naming the glob; once a folder literally named {@code inbo*} exists, none.
+     * The directory in a feed is literal, even when its name contains glob metacharacters.
      */
     @Test
     void aFeedFolderIsTheGlobsLiteralParent(@TempDir Path dir) throws IOException {
         feedPackage(dir);
-        assertTrue(Files.isDirectory(dir.resolve("inbox")) && Files.notExists(dir.resolve("inbo*")), "fixture: inbox, no folder named inbo*");
-        write(dir, "flows/orders.test.yaml", feedTest("{ in: { files: inbo*/x.xml } }", "{ name: c, expect: { steps: 1 } }"));
+        assertTrue(Files.isDirectory(dir.resolve("inbox")) && Files.notExists(dir.resolve("inbo[x]")));
+        write(dir, "flows/orders.test.yaml", feedTest("{ in: { files: 'inbo[x]/x.xml' } }", "{ name: c, expect: { steps: 1 } }"));
 
         List<String> problems = Package.load(dir).problems();
 
         assertEquals(1, problems.size(), problems.toString());
-        assertTrue(problems.getFirst().startsWith("flows/orders.test.yaml: ") && problems.getFirst().contains("inbo*/x.xml"), problems.toString());
+        assertTrue(problems.getFirst().startsWith("flows/orders.test.yaml: ") && problems.getFirst().contains("inbo[x]/x.xml"), problems.toString());
 
-        write(dir, "inbo*/x.xml", "<Order/>");
+        write(dir, "inbo[x]/x.xml", "<Order/>");
         List<String> control = Package.load(dir).problems();
-        assertEquals(List.of("inbo*: folder name 'inbo*' is not a slug"), control,
-                "control: a folder literally named inbo* is the feed's folder — only the layout rule (D-078) speaks of it, no line names the glob");
-        assertTrue(control.stream().noneMatch(l -> l.contains("inbo*/x.xml")), "no glob problem: " + control);
+        assertEquals(List.of("inbo[x]: folder name 'inbo[x]' is not a slug"), control);
     }
 
     /**

@@ -34,7 +34,6 @@ import io.vertx.core.buffer.Buffer;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.PathMatcher;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -49,7 +48,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
-import java.util.stream.Stream;
 
 /**
  * The in-process mock of any scheme: it records what it was sent and replies from fixtures. It is bound to the scheme it
@@ -399,7 +397,7 @@ public final class MockComponent implements Component {
             /** Registers the handler, feeds the behaviour's {@code files} and schedules round 0; fails when a fixture cannot be read. */
             @Override public Future<Void> start() {
                 try {
-                    poller.feed(behaviours.getOrDefault(endpoint, Behaviour.ECHO).files());
+                    poller.feed(behaviours.getOrDefault(endpoint, Behaviour.ECHO).feed());
                 } catch (IOException unreadable) {
                     return Future.failedFuture(new IllegalStateException("mock files fixtures cannot be read for endpoint " + endpoint, unreadable));
                 }
@@ -476,15 +474,9 @@ public final class MockComponent implements Component {
         }
 
         /** Drops the fixtures {@code glob} matches, in name order: regular files of its directory whose name matches its last segment. */
-        void feed(Optional<Path> glob) throws IOException {
+        void feed(Optional<Behaviour.Feed> glob) throws IOException {
             if (glob.isEmpty()) return;
-            Path dir = glob.get().getParent();
-            PathMatcher matcher = dir.getFileSystem().getPathMatcher("glob:" + glob.get().getFileName());
-            List<Path> fixtures;
-            try (Stream<Path> listed = Files.list(dir)) {
-                fixtures = listed.filter(p -> Files.isRegularFile(p) && matcher.matches(p.getFileName())).sorted().toList();
-            }
-            for (Path fixture : fixtures) drop(endpoint, fixture.getFileName().toString(), Buffer.buffer(Files.readAllBytes(fixture)));
+            for (Path fixture : glob.get().fixtures()) drop(endpoint, fixture.getFileName().toString(), Buffer.buffer(Files.readAllBytes(fixture)));
         }
 
         synchronized void start() { next = timer.schedule(Duration.ZERO, this::fire); }

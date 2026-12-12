@@ -183,6 +183,6 @@ public final class Recorder {
     private Snapshot snapshot(Envelope e, int step, String path, Snapshot.Outcome outcome, String error, Map<String, Object> phrase, Instant started, long wall,
                               long cpu, RecordingPolicy policy, StepLog log, Map<String, String> versions) {
         return new Snapshot(e.id(), e.flow(), step, Snapshot.attemptOf(e.props()), path, outcome, Optional.ofNullable(error), started, wall, cpu, e.headers(), e.props(), e.keys(),
-                e.body().hash(), e.body().size(), policy.keepsBody() ? Optional.of(e.body().key()) : Optional.empty(), versions, log, phrase);
+                e.body().hash(), e.body().size(), policy.keepsBody() ? Optional.of(e.body().key()) : Optional.empty(), versions, log, phrase, Visits.token(e, step, outcome));
     }
 }

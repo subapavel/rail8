@@ -64,6 +64,21 @@ class TieredBlobStoreTest {
     }
 
     @Test
+    void onlyAnExplicitForcedGenerationKeepsItsReadsAfterSlotReuse(@TempDir Path dir) {
+        var blobs = store(dir, 1024, 4096);
+        var key = BlobKey.body("same", 1);
+        var first = blobs.write(key, Buffer.buffer("AA"), 20).await();
+        var forced = blobs.forced(key).await();
+        var generation = forced.generation(first).orElseThrow();
+        var second = blobs.write(key, Buffer.buffer("BB"), 20).await();
+        assertTrue(forced.generation(second).isEmpty());
+        assertEquals("BB", first.whole().toString());
+        assertEquals("AA", generation.whole().toString());
+        assertEquals("AA", BlobStoreContract.collect(generation.open()).await().toString());
+        forced.rolledBack();
+    }
+
+    @Test
     void limitsAreFiniteAndPositive() {
         assertThrows(IllegalArgumentException.class, () -> new TieredBlobStore.Config(0, 1024, 4096, 4096));
         assertThrows(IllegalArgumentException.class, () -> new TieredBlobStore.Config(4096, -1, 4096, 4096));

@@ -27,7 +27,7 @@ final class FreshJvm {
     File out = dir.resolve(scenario + ".out").toFile();
     ProcessBuilder launch =
         new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp", System.getProperty("java.class.path"), main.getName(), scenario)
-            .redirectErrorStream(true)
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
             .redirectOutput(out);
     // Each would reach the child's command line, and an agent there would make it the instrumented case.
     launch.environment().remove("JAVA_TOOL_OPTIONS");
@@ -38,7 +38,7 @@ final class FreshJvm {
       assertThat(child.waitFor(120, TimeUnit.SECONDS)).as("the child JVM ends within 120 s").isTrue();
       String printed = Files.readString(out.toPath(), UTF_8);
       assertThat(child.exitValue()).as("exit code of the child JVM, which printed: %s", printed).isZero();
-      return printed;
+      return printed.replace("\r\n", "\n");
     } finally {
       child.destroyForcibly();
     }

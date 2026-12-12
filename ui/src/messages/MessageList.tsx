@@ -1,13 +1,13 @@
 import { HolderOutlined } from '@ant-design/icons';
 import { ProTable, type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
-import { Alert, Badge, Button, ConfigProvider, DatePicker, Empty, Flex, Form, Grid, Input, Space, Splitter, theme, Typography, type GetProps } from 'antd';
+import { Alert, Badge, Button, ConfigProvider, DatePicker, Empty, Flex, Form, Grid, Input, Space, Splitter, Table, theme, Typography, type GetProps } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { instant, msg, say, useText, type Message, type Texts } from '../language';
 import { ActionIcon, StateTag } from '../rows';
 import { Page } from '../Page';
 import { ReadSpinner } from '../ReadSpinner';
-import { AdminError, type AdminApi, type Counts, type FlowTitle, type Listed, type ListQuery, type Status } from './admin';
+import { AdminError, type AdminApi, type Counts, type Execution, type FlowTitle, type Listed, type ListQuery, type Status } from './admin';
 import { duration, flowTitled } from './progress';
 
 export interface MessageListProps {
@@ -88,6 +88,39 @@ const BROWSER_CLOCK = () => new Date();
 
 const reason = (failed: unknown) => (failed instanceof Error ? failed.message : String(failed));
 
+function FlowExecutions({ search, flow, from, to }: {
+  search: NonNullable<AdminApi['executions']>; flow: string; from: string; to: string;
+}) {
+  const texts = useText();
+  const [rows, setRows] = useState<(Execution & { message: string })[]>([]);
+  const [after, setAfter] = useState<string>();
+  const [next, setNext] = useState<string | null>(null);
+  const [error, setError] = useState<string>();
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let active = true;
+    search({ flow, from, to }, after).then(page => {
+      if (!active) return;
+      setRows(previous => after ? [...previous, ...page.items] : page.items);
+      setNext(page.next);
+      setLoading(false);
+    }, (failure: unknown) => { if (active) { setError(reason(failure)); setLoading(false); } });
+    return () => { active = false; };
+  }, [search, flow, from, to, after]);
+  return <Flex vertical gap="small">
+    {rows.map(run => <Space key={run.id} wrap>
+      <MessageLink id={run.message} />
+      {instant(texts, run.startedAt)}
+      {texts.t('messages.attempt', { attempt: run.attempt })}
+      {texts.t('messages.visit.terminal', { outcome: run.terminal?.outcome ?? 'unknown' })}
+    </Space>)}
+    {error && <Alert type="error" title={texts.t('messages.unread')} description={error} />}
+    {loading && <ReadSpinner label={texts.t('messages.reading')} />}
+    {!loading && !error && !rows.length && <Empty description={texts.t('messages.visit.none')} />}
+    {next && <Button disabled={loading} onClick={() => { setLoading(true); setAfter(next); }}>{texts.t('messages.more')}</Button>}
+  </Flex>;
+}
+
 /** The instant a picked date and time names, read as a time of day in UTC to the minute. */
 const utc = (time: Dayjs) => new Date(Date.UTC(time.year(), time.month(), time.date(), time.hour(), time.minute()));
 
@@ -154,12 +187,6 @@ function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean
     const flow = flows.flows.find(({ id }) => id === row.flow);
     return flowTitled(texts, flow?.title, flow?.packageTitle);
   };
-  const keysOf = (row: Listed) =>
-    Object.keys(row.keys).length === 0
-      ? '-'
-      : Object.entries(row.keys)
-          .map(([name, value]) => `${name}=${value}`)
-          .join(', ');
   // each field carries its name itself: the colon the form draws after a label would be part of it
   const select = { allowClear: false, virtual: false };
   return [
@@ -203,10 +230,7 @@ function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean
             <StatusBadge status={row.status} />
             {instant(texts, row.startedAt)}
           </Space>
-          <Space size="small" wrap>
-            <Typography.Text type="secondary">{duration(texts, row.durationNanos)}</Typography.Text>
-            <Typography.Text type="secondary">{keysOf(row)}</Typography.Text>
-          </Space>
+          <Typography.Text type="secondary">{duration(texts, row.durationNanos)}</Typography.Text>
         </Flex>
       ),
     },
@@ -236,13 +260,6 @@ function columnsIn(texts: Texts, flows: Flows, start: Filters, interval: boolean
       render: (_, row) => <StatusBadge status={row.status} />,
     },
     { title: t('messages.duration'), key: 'duration', search: false, hideInTable: stacked, align: 'right', width: 120, render: (_, row) => duration(texts, row.durationNanos) },
-    {
-      title: t('messages.keys'),
-      key: 'keys',
-      search: false,
-      hideInTable: stacked,
-      render: (_, row) => keysOf(row),
-    },
     { title: t('messages.key.name'), dataIndex: 'keyName', hideInTable: true, fieldProps: { 'aria-label': t('messages.key.name') } },
     { title: t('messages.key.value'), dataIndex: 'keyValue', hideInTable: true, fieldProps: { 'aria-label': t('messages.key.value') } },
   ];
@@ -581,6 +598,17 @@ export function MessageList({ api, onOpen, beside, now = BROWSER_CLOCK, initial 
             ]}
           />
           {!shownBeside && more}
+          {!shownBeside && api.executions && shown && flows.kind === 'loaded' &&
+            <Table<FlowTitle> size="small" rowKey="id" title={() => <h2>{t('messages.visit.flows')}</h2>}
+              dataSource={flows.flows.filter(flow => !shown.query.flow || flow.id === shown.query.flow)}
+              columns={[
+                { title: t('messages.visit.package'), key: 'package', render: (_, flow) => flow.packageTitle ?? flow.id.split('/')[0],
+                  defaultSortOrder: 'ascend', sorter: (a, b) => a.id.split('/')[0]!.localeCompare(b.id.split('/')[0]!) },
+                { title: t('messages.flow'), key: 'flow', render: (_, flow) => flow.title || flow.id },
+              ]}
+              expandable={{ expandedRowRender: flow => <FlowExecutions key={JSON.stringify([shown.query.from, shown.query.to, flow.id])}
+                search={api.executions!} flow={flow.id} from={shown.query.from} to={shown.query.to} /> }}
+            />}
         </Flex>
       </OpenMessage.Provider>
     </Page>

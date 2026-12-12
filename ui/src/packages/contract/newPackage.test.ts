@@ -173,7 +173,7 @@ describe('New package on the real git half', () => {
     dir = await mkdtemp(join(tmpdir(), 'rail8-hooks-'));
     await writeFile(join(dir, 'pre-commit'), '#!/bin/sh\necho "no commits today" >&2\nexit 1\n');
     await chmod(join(dir, 'pre-commit'), 0o755);
-    const { api, workingFolder } = await open({ author: { config: `[core]\n\thooksPath = ${dir}` } });
+    const { api, workingFolder } = await open({ author: { config: { 'core.hooksPath': dir } } });
 
     expect(await refusalOf(api.create('orders', 'orders', 'Orders'))).toMatchObject({ status: 422, message: NEW_PACKAGE_REFUSALS.gitFailed.error, output: expect.stringContaining('no commits today') });
     expect(await readdir(workingFolder!)).toEqual([]);

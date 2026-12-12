@@ -138,7 +138,7 @@ background() {
 
 check_guard() {
   python3 -m unittest ci.test_check ci.test_change_guard ci.test_coverage_check ci.test_comment_only_check ci.test_fork_kill_check \
-    ci.test_name_guard ci.test_pictures ci.test_site
+    ci.test_maven_docker ci.test_name_guard ci.test_pictures ci.test_site
   python3 ci/change_guard.py --base "${1:-origin/main}"
   python3 ci/name_guard.py
 }

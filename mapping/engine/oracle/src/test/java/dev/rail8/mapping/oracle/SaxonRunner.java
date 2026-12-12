@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
+import java.util.Base64;
 import java.util.Map;
 import javax.xml.transform.stream.StreamSource;
 import net.sf.saxon.s9api.Processor;
@@ -82,9 +83,8 @@ final class SaxonRunner {
    * Runs {@code executable} on {@code input} with {@code now} as its current dateTime, whose offset
    * Saxon takes as the implicit time zone, as {@link #run(String, String, byte[], Path,
    * OffsetDateTime)} does. An export that declares {@link #JSON_INPUT} reads a JSON source: the
-   * input is written to a file of its own, whose URI the parameter gets, and the run calls the
-   * initial template ({@code callTemplate(null, …)}); any other export transforms the input as an
-   * XML document.
+   * parameter gets a data URI containing the original bytes, and the run calls the initial template
+   * ({@code callTemplate(null, …)}); any other export transforms the input as an XML document.
    */
   static byte[] run(XsltExecutable executable, byte[] input, OffsetDateTime now) throws Exception {
     Xslt30Transformer transformer = executable.load30();
@@ -95,15 +95,10 @@ final class SaxonRunner {
           new StreamSource(new ByteArrayInputStream(input)), transformer.newSerializer(out));
       return out.toByteArray();
     }
-    Path file = Files.createTempFile("rail8-input", ".json");
-    try {
-      Files.write(file, input);
-      transformer.setStylesheetParameters(
-          Map.of(JSON_INPUT, new XdmAtomicValue(file.toUri().toString())));
-      transformer.callTemplate(null, transformer.newSerializer(out));
-    } finally {
-      Files.delete(file);
-    }
+    String uri =
+        "data:application/octet-stream;base64," + Base64.getEncoder().encodeToString(input);
+    transformer.setStylesheetParameters(Map.of(JSON_INPUT, new XdmAtomicValue(uri)));
+    transformer.callTemplate(null, transformer.newSerializer(out));
     return out.toByteArray();
   }
 

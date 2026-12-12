@@ -3,27 +3,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-// what happens between the claim and the rename, as another program does it
+// What another program does after the target is inspected, before the move.
 const between = vi.hoisted(() => ({ run: undefined as undefined | (() => Promise<void>) }));
 
 vi.mock('node:fs/promises', async (original) => {
   const real = await original<typeof import('node:fs/promises')>();
-  let claimed = false;
   return {
     ...real,
-    mkdir: async (...args: Parameters<typeof real.mkdir>) => {
-      const made = await real.mkdir(...args);
-      claimed = true;
-      return made;
-    },
     lstat: async (...args: Parameters<typeof real.lstat>) => {
-      // the lstat after the one that read the claim: the check just before the rename
-      if (claimed && between.run !== undefined && args[0] !== undefined) {
+      try {
+        return await real.lstat(...(args as [string]));
+      } finally {
         const run = between.run;
         between.run = undefined;
-        await run();
+        await run?.();
       }
-      return real.lstat(...(args as [string]));
     },
   };
 });
@@ -46,7 +40,8 @@ describe('moveIntoPlace', () => {
   };
 
   test('puts the folder in place by one rename', async () => {
-    const { from, to } = await folders();
+    const { from } = await folders();
+    const to = join(dir!, 'customer orders');
 
     expect(await moveIntoPlace(from, to)).toBe(true);
     expect(await readFile(join(to, 'package.yaml'), 'utf8')).toBe('name: orders\n');
@@ -67,28 +62,23 @@ describe('moveIntoPlace', () => {
     expect(await readdir(join(dir!, '.hidden'))).toEqual(['orders']);
   });
 
-  test('moves nothing when its claim was replaced by another empty folder before the rename, and keeps that folder', async () => {
+  test.each(['folder', 'file'])('keeps a %s another program put at the target just before the rename', async (kind) => {
     const { from, to } = await folders();
     let other: { dev: number; ino: number } | undefined;
-    // one lstat reads the claim; the next checks it, and the claim is replaced just before
-    let reads = 0;
     between.run = async () => {
-      reads += 1;
-      if (reads === 1) {
-        between.run = async () => {
-          // the claim moves away, so that the new folder cannot reuse its inode
-          await rename(to, `${to}.claim`);
-          await mkdir(to);
-          const made = await lstat(to);
-          other = { dev: made.dev, ino: made.ino };
-        };
-      }
+      // POSIX has claimed the name. Keep the claim's inode alive while another program takes the name.
+      if (process.platform !== 'win32') await rename(to, `${to}.claim`);
+      if (kind === 'folder') await mkdir(to);
+      else await writeFile(to, 'mine\n');
+      const made = await lstat(to);
+      other = { dev: made.dev, ino: made.ino };
     };
 
     expect(await moveIntoPlace(from, to)).toBe(false);
     const after = await lstat(to);
     expect({ dev: after.dev, ino: after.ino }).toEqual(other);
-    expect(await readdir(to)).toEqual([]);
+    if (kind === 'folder') expect(await readdir(to)).toEqual([]);
+    else expect(await readFile(to, 'utf8')).toBe('mine\n');
     expect(await readdir(join(dir!, '.hidden'))).toEqual(['orders']);
   });
 });

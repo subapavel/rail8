@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
 import { deployPort, deployWorkspace, servedCertificates, servedPort, sessionPort, stackWorkspace } from './e2e/stack-workspace';
 import { uiPort } from './server/uiPort';
 
@@ -13,8 +14,7 @@ import { uiPort } from './server/uiPort';
 // made as it starts, and with no variable but its own and PATH.
 const port = uiPort(process.env.RAIL8_UI_PORT);
 const admin = process.env.RAIL8_ADMIN_URL ?? 'http://127.0.0.1:8081';
-const certificate = `${servedCertificates}/certificate.pem`;
-const key = `${servedCertificates}/key.pem`;
+mkdirSync(deployWorkspace, { recursive: true });
 
 export default defineConfig({
   testDir: 'e2e',
@@ -24,34 +24,31 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL: `http://localhost:${port}`,
+    locale: 'en-US',
   },
   webServer: [
     {
-      command: `rm -rf ${stackWorkspace} && cp -r ../mapping/corpus ${stackWorkspace} && node e2e/stack-setup.mjs ${stackWorkspace} && exec npm run dev`,
+      command: 'node e2e/stack-setup.mjs && npm run dev -- --config e2e/stack-vite.config.ts',
       url: `http://localhost:${port}/`,
       env: { RAIL8_WORKSPACE: stackWorkspace },
       reuseExistingServer: false,
     },
     {
-      command: `mkdir -p ${deployWorkspace} && exec npm run dev`,
+      command: 'npm run dev -- --config e2e/stack-vite.config.ts',
       url: `http://localhost:${deployPort}/`,
       env: { RAIL8_WORKSPACE: deployWorkspace, RAIL8_UI_PORT: String(deployPort) },
       reuseExistingServer: false,
     },
     {
-      command: `mkdir -p ${deployWorkspace} && exec npm run dev`,
+      command: 'npm run dev -- --config e2e/stack-vite.config.ts',
       url: `http://localhost:${sessionPort}/`,
       // blank is unset: without a token the server runs in session mode
       env: { RAIL8_WORKSPACE: deployWorkspace, RAIL8_ADMIN_TOKEN: '', RAIL8_TOKEN: '', RAIL8_UI_PORT: String(sessionPort) },
       reuseExistingServer: false,
     },
     {
-      command: [
-        `rm -rf ${servedCertificates} && mkdir -p ${servedCertificates}`,
-        `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout ${key} -out ${certificate} 2> /dev/null`,
-        'npm run build',
-        `exec env -i PATH="$PATH" RAIL8_UI_ORIGIN=https://localhost:${servedPort} RAIL8_UI_PORT=${servedPort} RAIL8_UI_TLS_CERT=${certificate} RAIL8_UI_TLS_KEY=${key} RAIL8_ADMIN_URL=${admin} ../bin/rail8-ui`,
-      ].join(' && '),
+      command: 'npm run build && node e2e/stack-serve.mjs',
+      env: { RAIL8_E2E_TLS_DIR: servedCertificates, RAIL8_UI_PORT: String(servedPort), RAIL8_ADMIN_URL: admin },
       url: `https://localhost:${servedPort}/live`,
       ignoreHTTPSErrors: true,
       // the build of the screens comes first

@@ -42,6 +42,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
@@ -330,6 +331,12 @@ public final class PgIntake implements Intake {
     private final Duration window;
     private final TieredBlobStore blobs;
     private final PgMessageStore messages;
+    private Optional<PgVisits> visits = Optional.empty();
+
+    /** Publishes capture receipts only for the original generation forced by an acknowledged intake. */
+    public void visits(PgVisits history) {
+        visits = Optional.of(history);
+    }
     private final PgWorkQueue queue;
     private final Workers workers;   // null: no hand-off
     private final WorkSignals signals;
@@ -1207,7 +1214,13 @@ public final class PgIntake implements Intake {
      */
     private Future<Void> answered(Group g) {
         for (Member m : g.members) if (m.durable() != null) committed(m);   // the ref indexed, the local copy gone: then the runs read it
-        for (Member m : g.members) m.answer().tryComplete(m.arrived().id());
+        for (Member m : g.members) {
+            if (m.keepInput() && m.durable() != null && !shared(m)) {
+                m.ingress().visitId().ifPresent(token -> visits.ifPresent(history ->
+                        m.durable().generation(m.arrived().body()).ifPresent(body -> history.receipt(token, body))));
+            }
+            m.answer().tryComplete(m.arrived().id());
+        }
         handOff(g);   // after the answers: a slot call never decides one
         return Future.succeededFuture();
     }

@@ -111,6 +111,15 @@ public final class Mapping {
    */
   public byte[] run(byte[] input, long maxOutputBytes, OffsetDateTime now)
       throws RunFailure, InterruptedException {
+    return run(input, maxOutputBytes, now, null);
+  }
+
+  /**
+   * Runs with the calling visit's logger. Concurrent runs of the same compiled mapping may supply
+   * different loggers.
+   */
+  public byte[] run(byte[] input, long maxOutputBytes, OffsetDateTime now, System.Logger logger)
+      throws RunFailure, InterruptedException {
     Objects.requireNonNull(input, "input");
     Objects.requireNonNull(now, "now");
     if (maxOutputBytes < 1) {
@@ -119,7 +128,7 @@ public final class Mapping {
     }
     BoundedOutput out = new BoundedOutput(maxOutputBytes);
     try {
-      ENGINE.run(compiled, input, out, now);
+      ENGINE.run(compiled, input, out, now, logger);
     } catch (MalformedInputException e) {
       throw new RunFailure(RunFailure.Reason.MALFORMED_INPUT, e.getMessage(), null, null, e);
     } catch (MappingRunException e) {

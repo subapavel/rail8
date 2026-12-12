@@ -300,7 +300,8 @@ class TestCommandFeedTest {
                           %s
                         expect: { sent: { partner/rest: { count: 1 } } }
                     """.formatted(v.documentMocks(), v.caseMocks())));
-            assertTrue(Files.notExists(pkg.resolve(v.glob()).getParent()), "fixture: the glob's folder does not exist: " + v);
+            String folder = v.glob().substring(0, v.glob().lastIndexOf('/'));
+            assertTrue(Files.notExists(pkg.resolve(folder)), "fixture: the glob's folder does not exist: " + v);
 
             Ran ran = run("test", pkg.toString());
 

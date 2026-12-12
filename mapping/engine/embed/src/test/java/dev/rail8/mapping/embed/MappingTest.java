@@ -314,7 +314,7 @@ class MappingTest {
   }
 
   /** The corpus mapping {@code name}, compiled over its corpus structures. */
-  private static Mapping compile(String name) throws MappingRefusedException {
+  static Mapping compile(String name) throws MappingRefusedException {
     return Mapping.compile(read(name), files());
   }
 

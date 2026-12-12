@@ -113,16 +113,21 @@ class FrameRelayTest {
                 () -> "fixture: both pumps ended: " + link.wire.describe());
     }
 
-    /** {@code sender} writes small frames until the relay has closed connection 0 (or the bound passes). */
+    /** Sends one frame at a time so a full socket cannot block the test thread inside the bounded wait. */
     private static void sendUntilClosed(Link link, Side sender) throws IOException {
         OutputStream out = link.of(sender).getOutputStream();
+        FrameRelay.Pipe pipe = link.toward(link.other(sender));
         byte[] frame = frameOf(SMALL);
+        int[] sent = {0};
         FrameRelay.until(() -> {
-            try {
-                out.write(frame);
-                out.flush();
-            } catch (IOException e) {
-                if (!link.wire.closed(0)) throw new UncheckedIOException("fixture: " + sender + " could not send before the relay closed", e);
+            if (!link.wire.closed(0) && pipe.forwardedFrames() == sent[0]) {
+                try {
+                    out.write(frame);
+                    out.flush();
+                    sent[0]++;
+                } catch (IOException e) {
+                    if (!link.wire.closed(0)) throw new UncheckedIOException("fixture: " + sender + " could not send before the relay closed", e);
+                }
             }
             return link.wire.closed(0);
         }, () -> "fixture: " + sender + " sent until the relay closed: " + link.wire.describe());
@@ -134,6 +139,7 @@ class FrameRelayTest {
     void aWriteToAClosedSocketNamesTheSideThatClosedNotTheSideItReadsFrom(Side closer) throws Exception {
         Link link = new Link();
         sendLargeUnread(link, closer);               // the pump toward the closer's peer is parked in a write: it cannot read the close
+        link.of(closer).setSoLinger(true, 0);         // abort both directions so the next relay write observes a reset
         link.of(closer).close();
         sendUntilClosed(link, link.other(closer));   // the peer's frames are written to the closed socket until the write fails
         awaitPumpsEnded(link);                       // the pump parked in its write has failed too: the first answer stood

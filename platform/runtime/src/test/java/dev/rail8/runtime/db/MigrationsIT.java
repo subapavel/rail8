@@ -142,16 +142,35 @@ class MigrationsIT {
     }
 
     @Test
+    void aLegacyWriterLeavesNoVisitTokenAndTheInspectorCatalogIsSeparate() {
+        Migrations.migrate(url, pg.getUsername(), pg.getPassword());
+        var columns = pool.query("""
+                select column_default, is_nullable from information_schema.columns
+                where table_schema='public' and table_name='messages' and column_name='visit_token'
+                """).execute().await();
+        assertEquals(1, columns.size());
+        assertEquals("YES", columns.iterator().next().getString("is_nullable"));
+        org.junit.jupiter.api.Assertions.assertNull(columns.iterator().next().getValue("column_default"));
+        var old = pool.query("""
+                insert into messages(id,step,flow,step_path,outcome,body_hash,body_size,attempt)
+                values ('legacy-visit',0,'orders','ingress','ok',decode('0000000000000001','hex'),2,1)
+                returning visit_token
+                """).execute().await();
+        org.junit.jupiter.api.Assertions.assertNull(old.iterator().next().getString("visit_token"));
+        assertTrue(tables().containsAll(List.of("trace_executions", "trace_visits", "trace_terminals", "trace_versions")));
+    }
+
+    @Test
     @Order(1)
     void freshDatabaseIsMigratedToV1AndASecondRunIsANoOp() {
         Set<String> app = Set.of("bodies", "deployments", "dlq", "message_keys", "messages", "payloads", "processed_ids", "work", "body_refs", "journal_keys",
                 "journal_nodes", "journal_segments", "journal_losses", "nodes", "audit");
         assertTrue(java.util.Collections.disjoint(tables(), app), "fresh database has none of the application tables: " + tables());
         Migrations.Result first = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
-        assertEquals(51, first.migrationsExecuted(), "V1 to V51, each once");
-        assertEquals("51", first.schemaVersion());
+        assertEquals(52, first.migrationsExecuted(), "V1 to V52, each once");
+        assertEquals("52", first.schemaVersion());
         assertEquals(Set.of("admin_bridge", "audit", "body_refs", "bodies", "config_history", "config_objects", "config_store", "deploy_pool", "deployed_flows", "deployment_connection_uses", "deployment_systems", "deployments", "devices", "dlq", "draining_flows", "feed_streams", "flow_connection_uses", "flyway_schema_history", "inputs", "installation", "journal_keys", "journal_losses", "journal_nodes", "journal_segments", "node_flows", "node_reports", "ran",
-                "login_limits", "message_keys", "message_phrases", "messages", "node_packages", "nodes", "retiring", "role_assignments", "secret_store", "secret_uses", "secrets", "sessions", "step_labels", "token_ceiling", "tokens", "users", "work"), tables(), "V11 dropped payloads (D-097); V12 added the journal's four tables (CORE-3 item 5); V13 journal_losses (CORE-4c3); V14 nodes (P2-15a); V16 audit (FIX-141)");
+                "login_limits", "message_keys", "message_phrases", "messages", "node_packages", "nodes", "retiring", "role_assignments", "secret_store", "secret_uses", "secrets", "sessions", "step_labels", "token_ceiling", "tokens", "users", "work", "trace_levels", "trace_executions", "trace_terminals", "trace_visits", "trace_details", "trace_versions"), tables(), "V11 dropped payloads (D-097); V12 added the journal's four tables (CORE-3 item 5); V13 journal_losses (CORE-4c3); V14 nodes (P2-15a); V16 audit (FIX-141)");
         Set<String> indexes = new TreeSet<>();
         for (Row r : pool.query("select indexname from pg_indexes where schemaname = 'public'").execute().await()) indexes.add(r.getString(0));
         assertTrue(indexes.containsAll(List.of("message_keys_name_value", "work_flow_seq", "dlq_parked_at", "messages_pkey", "dlq_pkey", "work_pkey")), indexes.toString());
@@ -173,10 +192,10 @@ class MigrationsIT {
                 "V25: the operators' cancels by subject, for the status in the list: " + defs.get("audit_message_cancel"));
         assertBodiesTable();
         Migrations.Result second = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
-        assertEquals(0, second.migrationsExecuted(), "already at V51");
-        assertEquals("51", second.schemaVersion());
+        assertEquals(0, second.migrationsExecuted(), "already at V52");
+        assertEquals("52", second.schemaVersion());
         long applied = pool.query("select count(*) from flyway_schema_history where success").execute().await().iterator().next().getLong(0);
-        assertEquals(51, applied);
+        assertEquals(52, applied);
     }
 
     /**
@@ -238,8 +257,8 @@ class MigrationsIT {
                     .execute(io.vertx.sqlclient.Tuple.of(r[0], r[1], r[2], Integer.parseInt(r[3]))).await();
         }
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
-        assertEquals(47, r.migrationsExecuted(), "V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V4");
-        assertEquals("51", r.schemaVersion());
+        assertEquals(48, r.migrationsExecuted(), "V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V4");
+        assertEquals("52", r.schemaVersion());
         List<String> kept = new java.util.ArrayList<>();
         for (Row row : pool.query("select name, value, message_id, step from message_keys order by seq").execute().await()) {
             kept.add(row.getString(0) + "=" + row.getString(1) + " " + row.getString(2) + "@" + row.getInteger(3));
@@ -306,8 +325,8 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(30, r.migrationsExecuted(), "V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V21");
-        assertEquals("51", r.schemaVersion());
+        assertEquals(31, r.migrationsExecuted(), "V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V21");
+        assertEquals("52", r.schemaVersion());
         assertFalse(tables().contains("processed_ids"), "V22: the table is gone: " + tables());
         long indexes = pool.query("select count(*) from pg_indexes where schemaname = 'public' and indexname = 'processed_ids_created_at'")
                 .execute().await().iterator().next().getLong(0);
@@ -355,7 +374,7 @@ class MigrationsIT {
     @Order(8)
     void v10IndexesTheRetentionScansByAge() {
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
-        assertEquals("51", r.schemaVersion());
+        assertEquals("52", r.schemaVersion());
         java.util.Map<String, String> expected = java.util.Map.of(
                 "messages", " USING btree (created_at, id, step)",
                 "bodies", " USING btree (created_at, message_id, step, part)");
@@ -392,8 +411,8 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(41, r.migrationsExecuted(), "V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V10");
-        assertEquals("51", r.schemaVersion());
+        assertEquals(42, r.migrationsExecuted(), "V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V10");
+        assertEquals("52", r.schemaVersion());
         List<String> rows = new java.util.ArrayList<>();
         for (Row row : pool.query("select id, step, hash_algorithm, encode(body_hash, 'hex'), body_size from messages order by id, step").execute().await()) {
             rows.add(row.getString(0) + "@" + row.getInteger(1) + " " + row.getString(2) + ":" + row.getString(3) + " " + row.getLong(4));
@@ -431,7 +450,7 @@ class MigrationsIT {
     @Order(10)
     void v12AddsTheJournalTablesAndTheWorkRowsBodyRefWithoutBodyBytes() {
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
-        assertEquals("51", r.schemaVersion());
+        assertEquals("52", r.schemaVersion());
 
         assertEquals(java.util.Map.of("node", "text not null", "journal_id", "uuid not null"), columnsOf("journal_nodes"),
                 "V12: journal_nodes, one journal id per node");
@@ -495,8 +514,8 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(40, r.migrationsExecuted(), "V12, V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V11");
-        assertEquals("51", r.schemaVersion());
+        assertEquals(41, r.migrationsExecuted(), "V12, V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V11");
+        assertEquals("52", r.schemaVersion());
         Row row = pool.preparedQuery("select id, flow, step, partition_key, attempts, body_node, body_segment, body_position, body_length from work where seq = $1")
                 .execute(io.vertx.sqlclient.Tuple.of(seq)).await().iterator().next();
         assertEquals(List.of("m-1", "shop/orders", "0", "K", "2"), List.of(row.getString(0), row.getString(1), String.valueOf(row.getInteger(2)),
@@ -522,8 +541,8 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(39, r.migrationsExecuted(), "V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V12");
-        assertEquals("51", r.schemaVersion());
+        assertEquals(40, r.migrationsExecuted(), "V13, V14, V15, V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V12");
+        assertEquals("52", r.schemaVersion());
         assertEquals("timestamp with time zone", columnsOf("work").get("lost_at"), "V13: work.lost_at, nullable: " + columnsOf("work"));
         Row row = pool.preparedQuery("select id, body_node, body_segment, body_position, body_length, lost_at from work where seq = $1")
                 .execute(io.vertx.sqlclient.Tuple.of(seq)).await().iterator().next();
@@ -555,8 +574,8 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(36, r.migrationsExecuted(), "V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V15");
-        assertEquals("51", r.schemaVersion());
+        assertEquals(37, r.migrationsExecuted(), "V16, V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V15");
+        assertEquals("52", r.schemaVersion());
         java.util.Map<String, String> columns = columnsOf("audit");
         assertEquals(List.of("id", "at", "actor", "action", "subject", "detail", "user_id", "credential", "via"), List.copyOf(columns.keySet()),
                 "V16: the audit columns in order, then V29's: " + columns);
@@ -603,13 +622,13 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(35, r.migrationsExecuted(), "V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V16");
+        assertEquals(36, r.migrationsExecuted(), "V17, V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V16");
         assertEquals("text", columnsOf("dlq").get("partition_key"), "O7: dlq.partition_key text, nullable: " + columnsOf("dlq"));
         Row parked = pool.query("select id, step, error, partition_key from dlq").execute().await().iterator().next();
         assertEquals(java.util.Arrays.asList("m-0", 1, "partner down", null),
                 java.util.Arrays.asList(parked.getString(0), parked.getInteger(1), parked.getString(2), parked.getValue(3)),
                 "a DLQ row of V16 keeps what it had; its key is null (parked before its key was kept)");
-        assertEquals("51", r.schemaVersion());
+        assertEquals("52", r.schemaVersion());
         assertEquals("integer", columnsOf("work").get("max_attempts"), "V17: work.max_attempts int, nullable: " + columnsOf("work"));
         Row row = pool.preparedQuery("select id, attempts, max_attempts from work where seq = $1").execute(io.vertx.sqlclient.Tuple.of(seq)).await().iterator().next();
         assertEquals(java.util.Arrays.asList("m-1", 2, null), java.util.Arrays.asList(row.getString(0), row.getInteger(1), row.getValue(2)),
@@ -632,8 +651,8 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(34, r.migrationsExecuted(), "V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V17");
-        assertEquals("51", r.schemaVersion());
+        assertEquals(35, r.migrationsExecuted(), "V18, V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V17");
+        assertEquals("52", r.schemaVersion());
         assertEquals("text", columnsOf("nodes").get("peer_address"), "V18: nodes.peer_address text, nullable: " + columnsOf("nodes"));
         assertEquals(List.of("node", "epoch", "lease_until", "peer_address", "secret_key", "secret_key_previous", "secret_epoch",
                 "config_generation", "config_stamp", "config_epoch", "config_read_at", "config_refused", "config_refused_count"),
@@ -662,8 +681,8 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(33, r.migrationsExecuted(), "V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V18");
-        assertEquals("51", r.schemaVersion());
+        assertEquals(34, r.migrationsExecuted(), "V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V18");
+        assertEquals("52", r.schemaVersion());
         assertEquals("integer not null", columnsOf("messages").get("attempt"), "V19: messages.attempt int not null: " + columnsOf("messages"));
         assertEquals("PRIMARY KEY (id, step, attempt)", primaryKey("messages"));
         Row old = pool.query("select id, step, step_path, attempt from messages").execute().await().iterator().next();
@@ -677,7 +696,7 @@ class MigrationsIT {
         assertEquals("23505", sqlState(() -> pool.query("insert into messages(id, step, flow, body_hash, attempt) values ('m-old', 1, 'shop/orders', '\\x04', 2)").execute().await()),
                 "a second row of attempt 2");
         assertEquals(Set.of("admin_bridge", "audit", "body_refs", "bodies", "config_history", "config_objects", "config_store", "deploy_pool", "deployed_flows", "deployment_connection_uses", "deployment_systems", "deployments", "devices", "dlq", "draining_flows", "feed_streams", "flow_connection_uses", "flyway_schema_history", "inputs", "installation", "journal_keys", "journal_losses", "journal_nodes", "journal_segments", "node_flows", "node_reports", "ran",
-                "login_limits", "message_keys", "message_phrases", "messages", "node_packages", "nodes", "retiring", "role_assignments", "secret_store", "secret_uses", "secrets", "sessions", "step_labels", "token_ceiling", "tokens", "users", "work"), tables(), "the table set of the latest version: V19 changed none");
+                "login_limits", "message_keys", "message_phrases", "messages", "node_packages", "nodes", "retiring", "role_assignments", "secret_store", "secret_uses", "secrets", "sessions", "step_labels", "token_ceiling", "tokens", "users", "work", "trace_levels", "trace_executions", "trace_terminals", "trace_visits", "trace_details", "trace_versions"), tables(), "the table set of the latest version: V19 changed none");
     }
 
     /**
@@ -700,7 +719,7 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(33, r.migrationsExecuted(), "V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V18, whatever the props held");
+        assertEquals(34, r.migrationsExecuted(), "V19, V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V18, whatever the props held");
         java.util.Map<String, Integer> column = new java.util.TreeMap<>();
         for (Row row : pool.query("select id, attempt from messages").execute().await()) column.put(row.getString(0), row.getInteger(1));
         assertEquals(java.util.Map.of("m-num", 2, "m-str", 1, "m-two", 1, "m-zero", 1, "m-none", 1), column,
@@ -748,8 +767,8 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(32, r.migrationsExecuted(), "V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V19");
-        assertEquals("51", r.schemaVersion());
+        assertEquals(33, r.migrationsExecuted(), "V20, V21, V22, V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V19");
+        assertEquals("52", r.schemaVersion());
         assertEquals("timestamp with time zone", columnsOf("work").get("stopped_at"), "V20: work.stopped_at timestamptz, nullable: " + columnsOf("work"));
         assertEquals(2L, pool.query("select count(*) from work where stopped_at is null").execute().await().iterator().next().getLong(0),
                 "a row of V19 is not stopped");
@@ -777,8 +796,8 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(29, r.migrationsExecuted(), "V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V22");
-        assertEquals("51", r.schemaVersion());
+        assertEquals(30, r.migrationsExecuted(), "V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V22");
+        assertEquals("52", r.schemaVersion());
         assertEquals("jsonb", columnsOf("messages").get("log"), "V23: messages.log jsonb, nullable: " + columnsOf("messages"));
         assertEquals(1L, pool.query("select count(*) from messages where id = 'm-old' and log is null").execute().await().iterator().next().getLong(0),
                 "a row of V22 has no lines");
@@ -880,8 +899,8 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(18, r.migrationsExecuted(), "V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V33");
-        assertEquals("51", r.schemaVersion());
+        assertEquals(19, r.migrationsExecuted(), "V34, V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V33");
+        assertEquals("52", r.schemaVersion());
         assertFalse(columnsOf("nodes").containsKey("secret_variables"), "V34 drops the node's variables: " + columnsOf("nodes"));
         assertEquals(1L, pool.query("select count(*) from nodes").execute().await().iterator().next().getLong(0), "the node's row stays");
         assertEquals(false, pool.query("select secret_uses_known from deployments").execute().await().iterator().next().getBoolean(0),
@@ -901,7 +920,7 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(17, r.migrationsExecuted(), "V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V34");
+        assertEquals(18, r.migrationsExecuted(), "V35, V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V34");
         Row head = pool.query("select count(*), min(generation), bool_or(mocks_allowed) from config_store").execute().await().iterator().next();
         assertEquals(1L, head.getLong(0), "one row");
         assertEquals(0L, head.getLong(1));
@@ -927,7 +946,7 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(16, r.migrationsExecuted(), "V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V35");
+        assertEquals(17, r.migrationsExecuted(), "V36, V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V35");
         java.util.Map<String, String> nodes = columnsOf("nodes");
         assertEquals(java.util.Map.of("config_generation", "bigint", "config_stamp", "bigint", "config_epoch", "bigint",
                 "config_read_at", "timestamp with time zone", "config_refused", "text[]", "config_refused_count", "integer"),
@@ -968,7 +987,7 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(15, r.migrationsExecuted(), "V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V36");
+        assertEquals(16, r.migrationsExecuted(), "V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V36");
         java.util.Map<String, String> expected = new java.util.TreeMap<>();
         before.forEach((name, def) -> expected.put(name, def.replace("step_name", "step_path")));   // V50 renames the column
         expected.put("messages_arrivals", V37_ARRIVALS);
@@ -986,7 +1005,7 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(15, r.migrationsExecuted(), "V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50 and V51 on top of V36");
+        assertEquals(16, r.migrationsExecuted(), "V37, V38, V39, V40, V41, V42, V43, V44, V45, V46, V47, V48, V49, V50, V51 and V52 on top of V36");
         assertEquals(V37_ARRIVALS, indexesOf("messages").get("messages_arrivals"));
         assertEquals(V37_ATTEMPTS, indexesOf("messages").get("messages_attempts"));
         assertEquals(List.of("autovacuum_vacuum_insert_scale_factor=0", "autovacuum_vacuum_insert_threshold=500000"), options("messages"));
@@ -1044,7 +1063,7 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(5, r.migrationsExecuted(), "V47, V48, V49, V50 and V51 on top of V46");
+        assertEquals(6, r.migrationsExecuted(), "V47, V48, V49, V50, V51 and V52 on top of V46");
         List<String> roles = new java.util.ArrayList<>();
         for (Row row : pool.query("select role from role_assignments order by role").execute().await()) roles.add(row.getString(0));
         assertEquals(List.of("operator", "party-administrator"), roles);
@@ -1088,7 +1107,7 @@ class MigrationsIT {
 
         Migrations.Result r = Migrations.migrate(url, pg.getUsername(), pg.getPassword());
 
-        assertEquals(2, r.migrationsExecuted(), "V50 and V51 on top of V49");
+        assertEquals(3, r.migrationsExecuted(), "V50, V51 and V52 on top of V49");
         List<String> kept = new java.util.ArrayList<>();
         for (Row row : pool.query("select step_path from messages order by step").execute().await()) kept.add(row.getString(0));
         assertEquals(List.of("ingress", "enrich/map"), kept, "a row written before keeps the name of its time");

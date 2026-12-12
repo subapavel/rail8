@@ -67,6 +67,7 @@ import dev.rail8.runtime.plugin.Plugins;
 import dev.rail8.runtime.queue.NotAdmittedException;
 import dev.rail8.runtime.refusal.RefusalCode;
 import dev.rail8.runtime.store.PgMessageList;
+import dev.rail8.runtime.store.PgVisits;
 import dev.rail8.runtime.store.StepLogJson;
 import dev.rail8.runtime.text.PhraseWire;
 import dev.rail8.runtime.text.StepChains;
@@ -599,6 +600,7 @@ public final class AdminServer {
     private volatile Router router;
     private volatile Optional<Configuration> configuration = Optional.empty();
     private volatile Optional<Feed> feed = Optional.empty();
+    private Optional<PgVisits> visits = Optional.empty();
 
     /** The read API only: no deploy routes. */
     public AdminServer(Config config, MessageStore messages, Dlq dlq, BlobStore blobs, HealthProbe health) {
@@ -754,6 +756,12 @@ public final class AdminServer {
         return this;
     }
 
+    /** Installs the execution catalog before the server starts. */
+    public AdminServer visits(PgVisits history) {
+        visits = Optional.of(history);
+        return this;
+    }
+
     /**
      * Deploys the listening verticle; completes with the bound port (the actual one when configured 0). Once it listens, it logs
      * a WARNING for {@code RAIL8_ADMIN_TLS=off}, and one for a listener that refuses logins, sessions and named tokens.
@@ -862,6 +870,15 @@ public final class AdminServer {
             admin.get("/admin/messages/:id", Action.MESSAGE_READ, (c, who) -> timeline(c));
             admin.get("/admin/messages/:id/audit", Action.MESSAGE_READ, (c, who) -> audit(c));
             admin.get("/admin/messages/:id/steps/:n/body", Action.MESSAGE_BODY, AdminServer.this::body);
+            visits.ifPresent(history -> {
+                String path = "/admin/messages/:id/executions/:execution/visits";
+                admin.get("/admin/executions", Action.MESSAGE_READ, (c, who) -> Json.of(200,
+                        page(refusable(() -> history.search(query(c), after(c), limit(c))), e -> e)));
+                admin.get(path, Action.MESSAGE_READ, (c, who) -> Json.of(200,
+                        page(refusable(() -> history.visits(c.pathParam("id"), c.pathParam("execution"), after(c), limit(c))), v -> v)));
+                admin.get(path + "/:visit", Action.MESSAGE_READ, (c, who) -> observation(history, c));
+                admin.get(path + "/:visit/:side/body", Action.MESSAGE_BODY, (c, who) -> observedBody(history, c, who));
+            });
             admin.get("/admin/dlq", Action.MESSAGE_READ, (c, who) -> dlq(c));
             deployments.ifPresent(d -> {
                 admin.post("/admin/deploy", Action.PACKAGE_DEPLOY, DEPLOY_BODY_MAX, (c, who) -> deployPackage(c, who, d));
@@ -1295,6 +1312,7 @@ public final class AdminServer {
         boolean up = !checks.getMap().containsValue(Health.Status.DOWN.name());
         JsonObject answer = new JsonObject().put("status", (up ? Health.Status.UP : Health.Status.DOWN).name()).put("checks", checks)
                 .put("snapshotWriteFailures", health.snapshotWriteFailures().getAsLong());
+        visits.ifPresent(history -> answer.put("visitRecording", history.omissions()));
         List<String> notices = new ArrayList<>(health.notices());
         config.tls().flatMap(c -> c.expiryNotice(modules.clock().instant(), CERTIFICATE_NOTICE)).ifPresent(notices::add);
         if (!notices.isEmpty()) answer.put("notices", new JsonArray(notices));
@@ -1392,19 +1410,30 @@ public final class AdminServer {
     private Reply timeline(RoutingContext ctx) {
         String id = ctx.pathParam("id");
         List<Snapshot> timeline = messages.timeline(id).await();
-        if (timeline.isEmpty()) return Json.of(404, error(RefusalCode.NO_MESSAGE, "no message " + id + " recorded", Map.of("id", id)));
+        JsonArray executions = visits.map(v -> v.executions(id)).orElseGet(JsonArray::new);
+        if (timeline.isEmpty() && executions.isEmpty()) return Json.of(404, error(RefusalCode.NO_MESSAGE, "no message " + id + " recorded", Map.of("id", id)));
         Function<String, @Nullable Forms> forms = forms();
         JsonObject names = new JsonObject();
         JsonArray steps = new JsonArray();
         Map<StepLabels.Key, JsonObject> labels = stepLabels(timeline.stream().map(s -> labelsKey(s.flow(), s.versions())).collect(Collectors.toSet()));
-        for (Snapshot s : timeline) steps.add(step(s, forms, names, labels));
-        String flow = timeline.getFirst().flow();
+        Map<String,String> links = visits.map(v -> v.linked(id, timeline.stream().flatMap(s -> s.visitId().stream()).toList())).orElse(Map.of());
+        for (Snapshot s : timeline) {
+            JsonObject row = step(s, forms, names, labels);
+            if (visits.isPresent()) {
+                var link = s.visitId().filter(links::containsKey)
+                        .map(token -> new JsonObject().put("execution", links.get(token)).put("visit", token))
+                        .orElseGet(() -> new JsonObject().put("execution", "historical").put("visit", s.attempt() + "." + s.step()));
+                row.put("observation", link);
+            }
+            steps.add(row);
+        }
+        String flow = timeline.isEmpty() ? executions.getJsonObject(0).getString("flow") : timeline.getFirst().flow();
         boolean child = timeline.stream().anyMatch(s -> s.props().get(Split.PARENT_ID).isPresent());
         Optional<Deployments.Running> running = deployments.flatMap(d -> d.running(flow));
         String packageTitle = running.flatMap(r -> deployments.get().packages().stream().filter(p -> p.name().equals(r.flow().pkg())).findFirst())
                 .flatMap(DeployedPackage::title).orElse(null);
         return Json.of(200, new JsonObject().put("id", id).put("flow", flow).put("flowTitle", running.map(r -> r.flow().title()).orElse(null))
-                .put("packageTitle", packageTitle).put("steps", steps).put("runs", running.map(r -> runs(r, timeline)).orElse(null))
+                .put("packageTitle", packageTitle).put("steps", steps).put("executions", executions).put("runs", running.map(r -> runs(r, timeline)).orElse(null))
                 .put("attemptsStartAt", child ? "split" : "arrival").put("names", names).put("connections", connections(timeline, names)));
     }
 
@@ -1553,6 +1582,52 @@ public final class AdminServer {
             return Json.of(404, gone);
         }
         return new Bytes(head, bytes, gone);
+    }
+
+    private Reply observation(PgVisits history, RoutingContext ctx) {
+        String message = ctx.pathParam("id");
+        String execution = ctx.pathParam("execution");
+        String visit = ctx.pathParam("visit");
+        Optional<JsonObject> result = "historical".equals(execution)
+                ? messages.timeline(message).await().stream().filter(s -> visit.equals(s.attempt() + "." + s.step())).findFirst()
+                    .map(s -> historical(s, visit))
+                : history.observation(message, execution, visit);
+        return result.map(row -> Json.of(200, row)).orElseGet(() -> Json.of(404, new JsonObject().put("error", "Observation unavailable")));
+    }
+
+    static JsonObject historical(Snapshot s, String visit) {
+        boolean input = s.step() == 0 || s.outcome() == Snapshot.Outcome.FAILED;
+        String role = input ? "input" : s.outcome() == Snapshot.Outcome.FILTERED ? "returned-result" : "first-forwarded";
+        String outcome = s.step() == 0 ? "ingress" : switch (s.outcome()) {
+            case OK -> "forwarded";
+            case FILTERED -> "returned";
+            case FAILED -> "failed";
+        };
+        var side = new JsonObject().put("role", role).put("message", s.messageId())
+                .put("headers", new JsonObject(new HashMap<>(s.headers().asMap()))).put("properties", props(s.props().asMap()))
+                .put("mediaType", s.headers().getOrDefault("content-type", OCTETS)).put("size", s.bodySize())
+                .put("incomplete", false).put("availability", s.bodyKey().isPresent() ? "unverified" : "unknown");
+        return new JsonObject().put("id", visit).put("step", s.step()).put("path", s.stepPath()).put("startedAt", s.startedAt().toString())
+                .put("outcome", outcome).put("durationNanos", s.wallNanos()).put("log", StepLogJson.json(s.log()))
+                .put("cause", s.error().orElse(null)).put(input ? "input" : "output", side);
+    }
+
+    private Reply observedBody(PgVisits history, RoutingContext ctx, Caller caller) {
+        String message = ctx.pathParam("id");
+        String execution = ctx.pathParam("execution");
+        String visit = ctx.pathParam("visit");
+        String side = ctx.pathParam("side");
+        var selected = refusable(() -> history.payload(message, execution, visit, side));
+        if (selected.isEmpty()) return Json.of(404, new JsonObject().put("error", "No verified payload for this side"));
+        var payload = selected.get();
+        var actor = caller.acting(Action.MESSAGE_BODY, PackageRef.ofFlow(payload.flow()), remote(ctx));
+        if (payload.lost()) return Json.of(410, new JsonObject().put("error", "The captured payload's encryption key was removed"));
+        try {
+            byte[] bytes = history.read(payload, () -> access.bodyViewed(actor, message, payload.step(), payload.attempt(), execution, visit, side));
+            return new Json(200, payload.mediaType(), Buffer.buffer(bytes), Map.of("cache-control", "no-store"));
+        } catch (IOException | dev.rail8.runtime.blob.RemoteBodyException unavailable) {
+            return Json.of(503, new JsonObject().put("error", "The captured payload is temporarily unavailable").put("code", "capture_unavailable"));
+        }
     }
 
     /**

@@ -442,6 +442,19 @@ public final class Node implements AutoCloseable {
                     new Targets(config.targets().defaults(), config.targets().overrides(), timer), lease, workers, signals, caches,
                     epoch.get(), environment, NANOS);   // the node's one Targets and fence; its rows of what it runs are written as the joined epoch
             deployments = restored;
+            var history = new dev.rail8.runtime.store.PgVisits(pool(vertx, pg,
+                    connectOptions(pg, "visits", config.nodeId()).addProperty("statement_timeout", "5000"), 3), opened, reads, Map.of());
+            Runnable beforeHistory = closeSignals;
+            closeSignals = () -> {
+                try {
+                    history.close();
+                } finally {
+                    beforeHistory.run();
+                }
+            };
+            history.followLevels(timer).recover(unavailable -> Future.succeededFuture()).await();
+            intake.visits(history);
+            restored.visits(history);
             admitting.set(restored);
             StepCpu cpu = new StepCpu(StepCpu.Limits.DEFAULT);
             // before the restore: the restored flows' steps are sampled from their first message on
@@ -470,9 +483,10 @@ public final class Node implements AutoCloseable {
                             () -> restored.credentials().flatMap(CredentialsCheck::last)),
                     Optional.of(restored), work, new PgFailedMessages(pool, work), sampler.map(s -> new AdminServer.Sampling(s.period(), s.since(), cpu, s::failed)),
                     new PgMessageList(pool, countsPool), workers, signals, new AdminServer.Modules(listed.get(), services, clock), access);
-            admin.configuration(new AdminServer.Configuration(configStore, environment::notice, Optional.of(store)));
+            admin.visits(history).configuration(new AdminServer.Configuration(configStore, environment::notice, Optional.of(store)));
             int port = admin.start(vertx).await();
             retention.start();   // its first run on a virtual thread of its own: the start does not wait for it
+            history.expire(config.retention(), clock, timer);
             // the segments no row pins go; its first pass an interval later, on a virtual thread of its own
             SegmentSweeper sweeper = new SegmentSweeper(opened, new PgSegmentRows(pool), intake::openSaves, config.journalSweep(), clock, timer);
             sweeper.start();

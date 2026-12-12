@@ -40,6 +40,13 @@ three areas:
   run it, `npm run test` and `npm run test:browser` for its tests (Chromium), `npm run e2e` and
   `npm run e2e:stack` for its end-to-end scenarios, `npm run build` for the production build.
 
+On Windows with Python 3 and Docker Desktop using Linux containers, run
+`python ci/maven_docker.py -B -ntp verify` from the repository root to verify the current working tree on Linux.
+Maven receives the arguments you pass, including module selections such as `-pl :rail8-runtime -am`.
+The runner includes tracked and nonignored new files, uses its own Maven cache, and prints the directory under
+`target/docker-maven/` containing the test and coverage reports. The `it` profile needs a build environment with
+access to a Docker Engine for Testcontainers. This runner keeps the host engine outside the build container.
+
 The milestone-1 prototype survives as tag `proto-m1` and in the history of the files that moved;
 the demo flow it ran lives in `examples/demo/` until P0-12 converts it.
 

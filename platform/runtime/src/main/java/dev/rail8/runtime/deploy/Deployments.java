@@ -374,6 +374,12 @@ public final class Deployments {
     private final List<StepFactory> steps;
     private final List<Expressions> languages;
     private final MessageStore messages;
+    private Optional<dev.rail8.core.record.VisitSink> visits = Optional.empty();
+
+    /** Installs the execution observer before restoring or compiling any flow. */
+    public void visits(dev.rail8.core.record.VisitSink observer) {
+        visits = Optional.of(observer);
+    }
     private final Dlq dlq;
     private final WorkQueue queue;
     private final Intake intake;
@@ -3682,10 +3688,12 @@ public final class Deployments {
         Map<String, String> versions = new HashMap<>();
         versions.put("package", name + "@" + version);
         commit.ifPresent(c -> versions.put("commit", c));
-        return new FlowBuilder(runtime, steps, languages, endpoints).recording(messages, meter).dlq(dlq).queue(queue).intake(intake).versions(versions)
+        FlowBuilder builder = new FlowBuilder(runtime, steps, languages, endpoints).recording(messages, meter).dlq(dlq).queue(queue).intake(intake).versions(versions)
                 .stepEvents(config.cpuSampling().isPresent()).targets(targets).fence(fence).workers(workers).signals(signals).retries(config.retries())
                 .runs(runs).caches(stepType -> caches.scope(MessageContext.DEFAULT_TENANT, name, stepType)).connections(sends)
                 .retryConditions(this::retryConditions);
+        visits.ifPresent(sink -> builder.visits(sink, () -> java.util.UUID.randomUUID().toString()));
+        return builder;
     }
 
     /**

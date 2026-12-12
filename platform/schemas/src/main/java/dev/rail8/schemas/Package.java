@@ -8,8 +8,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.nio.file.PathMatcher;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
@@ -378,13 +380,13 @@ public final class Package {
          * the root whose last segment is a glob over the file names of its folder (as the mock feeds them).
          */
         private Named named() {
-            Named named = new Named(root, new HashSet<>(), new ArrayList<>());
+            Named named = new Named(root, new HashSet<>(), new HashMap<>());
             for (Read r : documents) {
                 if (!r.report().valid()) continue;
                 if (r.schema() == Schemas.FLOW) {
                     for (WrittenStep step : writtenSteps(r.document())) {
-                        named.file(step.entry().getValue("stylesheet"));
-                        named.file(step.entry().getValue("schema"));
+                        named.stepFile(step.entry().getValue("stylesheet"));
+                        named.stepFile(step.entry().getValue("schema"));
                     }
                 } else if (r.schema() == Schemas.TEST) {
                     named.mocks(r.document().getJsonObject("mocks", new JsonObject()));
@@ -400,10 +402,14 @@ public final class Package {
     }
 
     /** The files a package's flows and tests name: by path and by glob, each absolute and normalised. */
-    private record Named(Path root, Set<Path> files, List<Path> globs) {
+    private record Named(Path root, Set<Path> files, Map<Path, List<PathMatcher>> globs) {
+
+        void stepFile(Object reference) {
+            if (reference instanceof String path && dependencyOf(path).isEmpty()) file(path);
+        }
 
         void file(Object reference) {
-            if (reference instanceof String path) files.add(root.resolve(path).normalize());
+            if (reference instanceof String path) localPath(root, path).ifPresent(files::add);
         }
 
         void mocks(JsonObject mocks) {
@@ -416,21 +422,31 @@ public final class Package {
         }
 
         void glob(Object reference) {
-            if (reference instanceof String glob) globs.add(root.resolve(glob).normalize());
+            if (!(reference instanceof String glob)) return;
+            int name = glob.lastIndexOf('/') + 1;
+            localPath(root, glob.substring(0, name)).ifPresent(folder -> {
+                try {
+                    PathMatcher matcher = folder.getFileSystem().getPathMatcher("glob:" + glob.substring(name));
+                    globs.computeIfAbsent(folder, ignored -> new ArrayList<>()).add(matcher);
+                } catch (PatternSyntaxException notAGlob) {
+                    // A malformed pattern names no file. The mock reports it when starting its feed.
+                }
+            });
         }
 
         boolean names(Path file) {
             Path absolute = file.toAbsolutePath().normalize();
-            return files.contains(absolute) || globs.stream().anyMatch(glob -> matches(glob, absolute));
+            return files.contains(absolute) || globs.getOrDefault(absolute.getParent(), List.of()).stream()
+                    .anyMatch(matcher -> matcher.matches(absolute.getFileName()));
         }
 
-        /** Whether {@code file} lies in {@code glob}'s folder and its name matches {@code glob}'s last segment. */
-        private static boolean matches(Path glob, Path file) {
-            try {
-                return file.getParent().equals(glob.getParent()) && file.getFileSystem().getPathMatcher("glob:" + glob.getFileName()).matches(file.getFileName());
-            } catch (PatternSyntaxException notAGlob) {
-                return false;   // names no file; the mock refuses it where it feeds
-            }
+    }
+
+    private static Optional<Path> localPath(Path root, String reference) {
+        try {
+            return Optional.of(root.resolve(reference).normalize());
+        } catch (InvalidPathException invalid) {
+            return Optional.empty();
         }
     }
 
@@ -988,8 +1004,8 @@ public final class Package {
      */
     private void requireFolder(List<String> problems, Path namingFile, String what, String glob) {
         if (glob == null) return;
-        Path folder = root.resolve(glob.substring(0, glob.lastIndexOf('/') + 1)).normalize();
-        if (!folder.startsWith(root) || !Files.isDirectory(folder)) {
+        Optional<Path> folder = localPath(root, glob.substring(0, glob.lastIndexOf('/') + 1));
+        if (folder.filter(path -> path.startsWith(root) && Files.isDirectory(path)).isEmpty()) {
             problems.add(relative(namingFile) + ": " + what + " '" + glob + "' feeds from a folder that is not in the package");
         }
     }
@@ -1007,8 +1023,10 @@ public final class Package {
         String dep = dependency.get();
         if (!declared.containsKey(dep)) {
             problems.add(relative(namingFile) + ": " + what + " '" + reference + "' names package '" + dep + "', which package.yaml does not declare");
-        } else if (!root.resolve(reference.substring(dep.length() + 1)).normalize().startsWith(root)) {
-            problems.add(relative(namingFile) + ": " + what + " '" + reference + "' leaves package " + dep);
+        } else {
+            Optional<Path> target = localPath(root, reference.substring(dep.length() + 1));
+            if (target.isEmpty()) problems.add(relative(namingFile) + ": " + what + " '" + reference + "' is not a valid file path");
+            else if (!target.get().startsWith(root)) problems.add(relative(namingFile) + ": " + what + " '" + reference + "' leaves package " + dep);
         }
     }
 
@@ -1018,9 +1036,10 @@ public final class Package {
      */
     private void requireFile(List<String> problems, Path namingFile, String what, String reference) {
         if (reference == null) return;
-        Path target = root.resolve(reference).normalize();
-        if (!target.startsWith(root)) problems.add(relative(namingFile) + ": " + what + " '" + reference + "' leaves the package");
-        else if (!Files.isRegularFile(target)) problems.add(relative(namingFile) + ": " + what + " '" + reference + "' does not exist");
+        Optional<Path> target = localPath(root, reference);
+        if (target.isEmpty()) problems.add(relative(namingFile) + ": " + what + " '" + reference + "' is not a valid file path");
+        else if (!target.get().startsWith(root)) problems.add(relative(namingFile) + ": " + what + " '" + reference + "' leaves the package");
+        else if (!Files.isRegularFile(target.get())) problems.add(relative(namingFile) + ": " + what + " '" + reference + "' does not exist");
     }
 
     /** A file of this package by its path relative to the package directory: no problem line carries an absolute path. */

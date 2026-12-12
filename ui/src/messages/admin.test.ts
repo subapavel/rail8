@@ -28,6 +28,16 @@ function fakeFetch(...answers: Response[]) {
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 describe('httpAdminApi', () => {
+  it('finds executions by flow and time even when the arrival search is empty', async () => {
+    const item = { id: 'run', message: 'sync', startedAt: '2026-11-19T07:30:00Z' };
+    const { send, calls } = fakeFetch(json(200, { items: [item], next: null }));
+    const api = httpAdminApi(send);
+    const query = { flow: 'demo/orders', from: '2026-11-19T07:00:00Z', to: '2026-11-19T08:00:00Z' };
+    expect(await api.executions!(query, 'page')).toEqual({ items: [item], next: null });
+    const url = new URL(calls[0]!.url, 'http://node');
+    expect(url.pathname).toBe('/admin/executions');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ ...query, after: 'page' });
+  });
   it('lists messages over a time range, narrowed by each filter given, with the cursor of the next page', async () => {
     const listed = { id: 'm-1', flow: 'demo/orders', status: 'failed', startedAt: '2026-11-19T07:00:00Z', durationNanos: 5, keys: { order: 'A:1' } };
     const { send, calls } = fakeFetch(json(200, { items: [listed], next: 'c1' }), json(200, { items: [], next: null }));
@@ -42,6 +52,35 @@ describe('httpAdminApi', () => {
       '/admin/messages?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z',
       '/admin/messages?from=2026-11-19T07%3A00%3A00.000Z&to=2026-11-19T08%3A00%3A00.000Z&flow=demo%2Forder-jq&status=running&key=order%3AA%3A1+%26+2&after=c1',
     ]);
+  });
+
+  it('keeps the digits of recorded properties that browser numbers would round', async () => {
+    const raw = '{"steps":[{"wallNanos":1e4,"props":{"reference":9007199254740993,"rate":0.123456789012345678,"count":5}}]}';
+    const { send } = fakeFetch(new Response(raw));
+    const result = await httpAdminApi(send).timeline('m-1');
+    expect(result?.steps[0]?.props).toEqual({ reference: '9007199254740993', rate: '0.123456789012345678', count: 5 });
+    expect(result?.steps[0]?.wallNanos).toBe(10000);
+  });
+
+  it('preserves numeric property literals when JSON.parse only supplies a key and value', async () => {
+    const raw = String.raw`{"steps":[
+      {"wallNanos":1e4,"props":{"ref":9007199254740993,"rate":0.123456789012345678,"offset":-0,"count":5,"text":"\"ref\":9007199254740993"}},
+      {"wallNanos":2e4,"props":{"ref":1.20e+6,"flag":false}}
+    ]}`;
+    const parse = JSON.parse;
+    const legacy = vi.spyOn(JSON, 'parse').mockImplementation((text, revive) => parse(text, revive && function (key, value) {
+      return revive.call(this, key, value);
+    }));
+    try {
+      const { send } = fakeFetch(new Response(raw));
+      const result = await httpAdminApi(send).timeline('m-1');
+      expect(result?.steps).toEqual([
+        { wallNanos: 10000, props: { ref: '9007199254740993', rate: '0.123456789012345678', offset: '-0', count: 5, text: '"ref":9007199254740993' } },
+        { wallNanos: 20000, props: { ref: '1.20e+6', flag: false } },
+      ]);
+    } finally {
+      legacy.mockRestore();
+    }
   });
 
   it("counts the list's rows by status at the counts' address, with the list's whole filter written as the list writes it", async () => {
@@ -86,11 +125,13 @@ describe('httpAdminApi', () => {
     );
     const api = httpAdminApi(send);
     const range = { from: '2026-11-19T07:00:00.000Z', to: '2026-11-19T08:00:00.000Z' };
-    await expect(api.counts(range)).rejects.toMatchObject({
-      status: 503,
-      code: 'counts-ended',
-      values: { seconds: 5 },
-      message: "No counts: the database ended the count. The count's statement timeout is 5 s.",
+    await inLanguage('en', async () => {
+      await expect(api.counts(range)).rejects.toMatchObject({
+        status: 503,
+        code: 'counts-ended',
+        values: { seconds: 5 },
+        message: "No counts: the database ended the count. The count's statement timeout is 5 s.",
+      });
     });
     await expect(api.counts(range)).rejects.toMatchObject({ status: 404, code: 'no-route', values: {} });
     await expect(api.counts(range)).rejects.toMatchObject({ status: 400, code: undefined, values: {}, message: 'bad request: from must be before to' });

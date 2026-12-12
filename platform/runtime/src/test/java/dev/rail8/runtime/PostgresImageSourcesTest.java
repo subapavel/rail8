@@ -76,10 +76,10 @@ class PostgresImageSourcesTest {
     }
 
     /** The module directory of a source file: its path up to the first {@code src} segment ({@code platform/runtime}, {@code bench}). */
-    private static String moduleOf(Path relative) {
+    private static Path moduleOf(Path relative) {
         int src = 0;
         while (!relative.getName(src).toString().equals("src")) src++;
-        return relative.subpath(0, src).toString();
+        return relative.subpath(0, src);
     }
 
     /** Every source file of every module (any depth, any extension), relative to the repository root. */
@@ -94,7 +94,7 @@ class PostgresImageSourcesTest {
     @Test
     void noModuleSourceNamesAPostgresImageButTheConstant() throws IOException {
         Map<Path, Set<String>> hits = new TreeMap<>();
-        Set<String> modules = new TreeSet<>();
+        Set<Path> modules = new TreeSet<>();
         for (Path file : moduleSources()) {
             Path relative = ROOT.relativize(file);
             modules.add(moduleOf(relative));
@@ -103,7 +103,7 @@ class PostgresImageSourcesTest {
             while (m.find()) hits.computeIfAbsent(relative, k -> new TreeSet<>()).add(m.group());
         }
         // the scan is not vacuous: it walked the modules that start containers, and it sees the constant's own literal
-        assertTrue(modules.containsAll(Set.of("platform/runtime", "bench", "platform/cli", "platform/testkit")),
+        assertTrue(modules.containsAll(Set.of(Path.of("platform/runtime"), Path.of("bench"), Path.of("platform/cli"), Path.of("platform/testkit"))),
                 "the scan walked every module's src/, saw " + modules);
         assertEquals(Set.of(PostgresImage.NAME), hits.get(CONSTANT),
                 "the scan finds the pinned tag in the constant itself, all hits: " + hits);

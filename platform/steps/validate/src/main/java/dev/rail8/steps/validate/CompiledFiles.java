@@ -13,7 +13,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * The files one schema compilation read besides its main file — every schema it includes or imports, nested ones
@@ -92,7 +91,10 @@ final class CompiledFiles {
          * one the recorder did not see, stays at {@code path}.
          */
         void read(String baseUri, String reference, Path path) {
-            Path at = Optional.ofNullable(dirs.get(baseUri)).map(dir -> dir.resolve(URI.create(reference).getPath())).orElse(path);
+            URI uri = URI.create(reference);
+            Path dir = dirs.get(baseUri);
+            Path at = dir != null && !uri.isAbsolute() && uri.getRawAuthority() == null && !uri.getPath().startsWith("/")
+                    ? dir.resolve(uri.getPath()) : path;
             dirs.put(path.toUri().toString(), at.resolveSibling(""));
             reads.putIfAbsent(at, path);
         }

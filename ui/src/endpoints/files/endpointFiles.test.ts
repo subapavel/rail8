@@ -206,12 +206,15 @@ describe('endpointFiles', () => {
     expect(await readFile(join(root, 'demo', 'flows', 'f.yaml'), 'utf8')).toBe(flow);
   });
 
-  it('keeps the permissions of the file it saves', async () => {
+  it('keeps the mode of the file it saves', async () => {
     const file = join(root, 'demo', 'endpoints', 'http-in.yaml');
     await chmod(file, 0o640);
+    const originalMode = (await stat(file)).mode & 0o777;
+    // On Windows chmod only sets the read-only attribute; Unix exposes all nine mode bits.
+    if (process.platform !== 'win32') expect(originalMode).toBe(0o640);
     const base = await serve();
     expect((await save(`${base}/files/endpoints/demo/endpoints/http-in.yaml`, { host: '0.0.0.0', port: 1 }, etagOf(httpIn))).status).toBe(200);
-    expect((await stat(file)).mode & 0o777).toBe(0o640);
+    expect((await stat(file)).mode & 0o777).toBe(originalMode);
   });
 
   it('refuses a body that is not {"config": {...}}', async () => {

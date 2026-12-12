@@ -9,6 +9,7 @@ import dev.rail8.core.flow.RetryOn;
 import dev.rail8.core.flow.RetryPolicy;
 import dev.rail8.core.flow.Runs;
 import dev.rail8.core.node.FencedException;
+import dev.rail8.core.record.Visits;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -78,17 +79,44 @@ public final class Retry {
      * (a filter's, a splitter's).
      */
     public static Stage stage(Stage stage, RetryPolicy policy, Timer timer) {
+        return stage(stage, policy, timer, null);
+    }
+
+    /** Observes each raw try independently. A collected envelope is provisional until the real continuation accepts it. */
+    public static Stage stage(Stage stage, RetryPolicy policy, Timer timer, Visits.Site site) {
         Objects.requireNonNull(stage, "stage");
         if (policy.attempts() == 0) return stage;
         return (e, rest) -> {
             List<Envelope> handed = new ArrayList<>();
+            Visits.Attempt[] visit = new Visits.Attempt[1];
             Step own = x -> {
                 handed.clear();
-                return stage.apply(x, h -> { handed.add(h); return h; });
+                dev.rail8.api.Pipeline collect = h -> { handed.add(h); return h; };
+                if (site == null) return stage.apply(x, collect);
+                Visits.Attempt current = site.enter(x);
+                visit[0] = current;
+                try {
+                    Envelope out = current.during(() -> stage.apply(x, collect));
+                    if (handed.isEmpty()) current.returned(out);
+                    return out;
+                } catch (Throwable failure) {
+                    current.failed(failure, !handed.isEmpty());
+                    throw failure;
+                }
             };
             Envelope result = step(own, policy, timer).apply(e);
             Envelope last = null;
-            for (Envelope h : handed) last = rest.apply(h);
+            for (Envelope h : handed) {
+                if (visit[0] == null) last = rest.apply(h);
+                else {
+                    try {
+                        last = visit[0].during(() -> rest.apply(h));
+                    } catch (Throwable failure) {
+                        visit[0].failed(failure, false);
+                        throw failure;
+                    }
+                }
+            }
             return handed.size() == 1 ? last : result;
         };
     }

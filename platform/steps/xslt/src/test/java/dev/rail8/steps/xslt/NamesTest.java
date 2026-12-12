@@ -110,7 +110,7 @@ class NamesTest {
     @Test
     void theSamePackageInASecondFolderIsAHitAndAnswersAsAColdBuild(@TempDir Path first, @TempDir Path second) {
         List<String> results = new ArrayList<>();
-        List<Set<String>> reads = new ArrayList<>();
+        List<Set<Path>> reads = new ArrayList<>();
         for (Path root : List.of(first, second)) {
             Path pkg = pkg(root);
             write(pkg.resolve("flows/fails.xsl"), module("<xsl:include href='lib/inc.xsl'/><xsl:output method='text'/>"
@@ -126,15 +126,16 @@ class NamesTest {
                 String place = failed.getCause() instanceof net.sf.saxon.s9api.SaxonApiException x ? x.getSystemId() + ":" + x.getLineNumber() : "none";
                 results.add(failed.getMessage().replaceAll("\\(message [^)]*\\)", "") + " at " + place);
             }
-            Set<String> relative = new TreeSet<>();
-            for (Path p : read) relative.add(root.relativize(p).toString());
+            Set<Path> relative = new TreeSet<>();
+            for (Path p : read) relative.add(root.relativize(p));
             reads.add(relative);
         }
         assertEquals(3, xslt.compiledStylesheets(), "the second folder is a hit for each stylesheet");
         assertEquals(results.subList(0, 3), results.subList(3, 6), "results and the places errors name");
         assertTrue(results.get(2).endsWith(" at rail8:///flows/fails.xsl:1"), "the place an error names is the spelling: " + results.get(2));
         assertEquals(reads.get(0), reads.get(1), "the reads reported");
-        assertEquals(Set.of("pkg/flows/main.xsl", "pkg/flows/lib/inc.xsl", "pkg/flows/fails.xsl", "common/xslt/lib.xsl", "common/xslt/neighbour.xsl"),
+        assertEquals(Set.of(Path.of("pkg/flows/main.xsl"), Path.of("pkg/flows/lib/inc.xsl"), Path.of("pkg/flows/fails.xsl"),
+                        Path.of("common/xslt/lib.xsl"), Path.of("common/xslt/neighbour.xsl")),
                 reads.get(0));
     }
 

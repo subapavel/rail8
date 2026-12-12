@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { appendFile, chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
@@ -20,7 +20,7 @@ import { runner, type Spawn } from '../server/runner.ts';
 import { realTimer } from '../server/timer.ts';
 import { HIDDEN_PREFIX } from '../server/clone.ts';
 import { NEW_PREFIX } from '../server/newPackage.ts';
-import { AUTHOR, DEPLOYED_AT, isId, manifestFor, OLD_GIT, POOL_FAILS, type Build, type CloneSeed, type SourceSeed, type Zone } from './seed';
+import { AUTHOR, DEPLOYED_AT, isId, manifestFor, OLD_GIT, POOL_FAILS, ZONES, type Build, type CloneSeed, type SourceSeed, type Zone } from './seed';
 
 const ORIGIN = 'http://localhost:5173';
 const TOKEN = 'the-admin-token';
@@ -32,8 +32,7 @@ const TOKEN = 'the-admin-token';
  * writes `package.lock` through a temporary file and a rename and prints a pin line each, exit 0; else a `problem:`
  * line each, exit 1. `YAML_MODULE` stands for the path of the yaml package.
  */
-const FAKE_LOCK = `#!/usr/bin/env node
-const { execFileSync } = require('node:child_process');
+const FAKE_LOCK = `const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -101,13 +100,17 @@ export const httpWorld: Build = async (seed) => {
   const work = join(outer, 'work');
   await mkdir(home);
   await mkdir(work, { recursive: true });
-  // the author's own git config, which the git half's git reads: their identity, or none, with no guess from the machine
-  await writeFile(join(home, '.gitconfig'), seed.identity === null ? '[user]\n\tuseConfigOnly = true\n' : `[user]\n\tname = ${AUTHOR.name}\n\temail = ${AUTHOR.email}\n`);
-  // the seed's own git, in UTC whatever the machine's time zone, unless a clone names another
+  // Isolate the fixture from the machine's identity, line-ending policy and installed credential helpers.
+  const user = seed.identity === null ? '\tuseConfigOnly = true\n' : `\tname = ${AUTHOR.name}\n\temail = ${AUTHOR.email}\n`;
+  await writeFile(join(home, '.gitconfig'), `[user]\n${user}[core]\n\tautocrlf = false\n[credential]\n\thelper =\n[http]\n\tschannelUseSSLCAInfo = true\n`);
+  // Give seeded commits a stable order and the clone's own UTC offset on every host.
   const setup = { PATH: process.env.PATH ?? '', HOME: home, GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C', TZ: 'UTC' };
   const identity = ['-c', 'user.name=Seed Author', '-c', 'user.email=seed@example.com', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main'];
-  const zoned = (zone: Zone, cwd: string, ...args: string[]) =>
-    execFileSync('git', [...identity, ...args], { cwd, env: { ...setup, TZ: zone }, stdio: ['ignore', 'pipe', 'pipe'] }).toString('utf8').trim();
+  let timestamp = 1700000000;
+  const zoned = (zone: Zone, cwd: string, ...args: string[]) => {
+    const date = `${timestamp++} ${ZONES[zone].replace(':', '')}`;
+    return execFileSync('git', [...identity, ...args], { cwd, env: { ...setup, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }, stdio: ['ignore', 'pipe', 'pipe'] }).toString('utf8').trim();
+  };
   const git = (cwd: string, ...args: string[]) => zoned('UTC', cwd, ...args);
   const zones = new Map((seed.clones ?? []).map((c) => [c.folder, c.zone ?? 'UTC']));
   const write = async (file: string, text: string) => {
@@ -233,10 +236,6 @@ export const httpWorld: Build = async (seed) => {
       lines.push(seeded.hook.refuses ? 'exit 1' : 'exit 0');
       await write(join(clone, '.git', 'hooks', 'pre-commit'), `${lines.join('\n')}\n`);
       await chmod(join(clone, '.git', 'hooks', 'pre-commit'), 0o755);
-      if (seeded.hook.stopsGit) {
-        await write(join(clone, '.git', 'hooks', 'post-commit'), '#!/bin/sh\nkill -TERM "$PPID"\n');
-        await chmod(join(clone, '.git', 'hooks', 'post-commit'), 0o755);
-      }
     }
     if (seeded.switchedTo !== undefined) git(clone, 'checkout', '-q', '-b', seeded.switchedTo);
     if (seeded.indexLock) await writeFile(join(clone, '.git', 'index.lock'), '');
@@ -375,9 +374,9 @@ export const httpWorld: Build = async (seed) => {
   });
   const hostPort = await listen(host);
   // the author's git trusts the host's certificate through their own config, as for a host of their company
-  await appendFile(join(home, '.gitconfig'), `[http "https://localhost:${hostPort}"]\n\tsslCAInfo = ${join(tls, 'host.crt')}\n`);
+  git(temp, 'config', '--global', `http.https://localhost:${hostPort}.sslCAInfo`, join(tls, 'host.crt'));
   for (const folder of signIns) git(join(work, folder), 'remote', 'set-url', 'origin', `https://localhost:${hostPort}/sign-in/${folder}.git`);
-  if (seed.author?.config !== undefined) await appendFile(join(home, '.gitconfig'), `${seed.author.config.replaceAll('{port}', String(hostPort))}\n`);
+  for (const [name, value] of Object.entries(seed.author?.config ?? {})) git(temp, 'config', '--global', name, value);
 
   // the node: what it runs, by repository, as a deploy changes it
   const commitOf = (repository: string, commit: string) => (isId(commit) ? commit : ids.get(`${repository}/${commit}`)!);
@@ -510,15 +509,11 @@ export const httpWorld: Build = async (seed) => {
   const nodePort = await listen(node);
   if (seed.node === 'silent') await shut(node);
 
-  // the development server's PATH: the real one, an empty folder, or a folder whose git is too old
+  // Only the normal git comes from the development server's real PATH.
   let path = process.env.PATH ?? '';
   if (seed.git !== undefined) {
     path = join(temp, 'bin');
     await mkdir(path);
-    if (seed.git === 'old') {
-      await writeFile(join(path, 'git'), `#!/bin/sh\necho "git version ${OLD_GIT}"\n`);
-      await chmod(join(path, 'git'), 0o755);
-    }
   }
   // a commit made in a terminal just before the git half's own add or commit starts
   const meanwhile = new Map((seed.clones ?? []).flatMap((c) => (c.meanwhile === undefined ? [] : [[join(work, c.folder), c] as const])));
@@ -537,7 +532,11 @@ export const httpWorld: Build = async (seed) => {
       git(args[2]!, 'commit', '-q', '-m', seeded.meanwhile!);
       ids.set(`${seeded.folder}/${seeded.meanwhile!}`, git(args[2]!, 'rev-parse', 'HEAD'));
     }
-    const child = spawn(command, args, options);
+    // Both fixture programs run under the same Node as the test, including on hosts without executable shebangs.
+    let child;
+    if (command === 'git' && seed.git === 'old') child = spawn(process.execPath, ['-e', `console.log('git version ${OLD_GIT}')`], options);
+    else if (command === cli && seed.cli !== 'missing') child = spawn(process.execPath, [cli, ...args], options);
+    else child = spawn(command, args, options);
     const after = args[1] === '-C' && args[3] === 'commit' ? afterwards.get(args[2]!) : undefined;
     if (after !== undefined) {
       afterwards.delete(args[2]!);
@@ -573,6 +572,7 @@ export const httpWorld: Build = async (seed) => {
     return child;
   };
   const runs = runner({ env: { PATH: path, HOME: home, ...seed.author?.env }, timer: realTimer, spawn: spawned });
+  const interruptedCommits = new Set(seed.clones?.filter((clone) => clone.hook?.stopsGit).map((clone) => join(work, clone.folder)));
 
   // the working folder's writes, which tell `held` when a write takes the lock
   const all = workingFolderWrites();
@@ -597,7 +597,6 @@ export const httpWorld: Build = async (seed) => {
   const cli = join(temp, 'rail8');
   if (seed.cli !== 'missing') {
     await writeFile(cli, FAKE_LOCK.replace('YAML_MODULE', JSON.stringify(createRequire(import.meta.url).resolve('yaml'))));
-    await chmod(cli, 0o755);
   }
 
   // the clock the git half waits on the node by
@@ -608,7 +607,16 @@ export const httpWorld: Build = async (seed) => {
     writes,
     origins: [ORIGIN],
     node: { target: `http://127.0.0.1:${nodePort}` },
-    git: runs,
+    git: {
+      ...runs,
+      async run(call) {
+        const ran = await runs.run(call);
+        // The commit reached disk, then the process ended before reporting success.
+        return call.args[0] === 'commit' && call.clone !== undefined && interruptedCommits.delete(call.clone) && ran.code === 0
+          ? { ...ran, code: null }
+          : ran;
+      },
+    },
     ready: checkGit(runs),
     timer: clock,
     cli,

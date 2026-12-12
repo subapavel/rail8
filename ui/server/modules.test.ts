@@ -4,7 +4,7 @@ import { createServer as createHttpServer, request, type Server } from 'node:htt
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createServer, type Plugin, type ViteDevServer } from 'vite';
+import { createServer, normalizePath, type Plugin, type ViteDevServer } from 'vite';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { moduleServers } from './modules';
 
@@ -103,7 +103,7 @@ describe('moduleServers', () => {
     const restart = vi.fn(async () => undefined);
     (restarter.configureServer as (server: unknown) => void)({ watcher, restart });
 
-    expect(watcher.add).toHaveBeenCalledWith(expect.arrayContaining([join(src, 'alpha/server.ts'), join(src, 'alpha/files/name.ts')]));
+    expect(watcher.add).toHaveBeenCalledWith(expect.arrayContaining([normalizePath(join(src, 'alpha/server.ts')), normalizePath(join(src, 'alpha/files/name.ts'))]));
     watcher.emit('change', join(src, 'alpha/screen.tsx'));
     expect(restart).not.toHaveBeenCalled();
     watcher.emit('change', join(src, 'alpha/files/name.ts'));
@@ -179,7 +179,7 @@ describe('the development server of vite.config.ts', () => {
     const endpoints = await get(port, '/files/endpoints');
     expect(endpoints.status).toBe(200);
     expect(JSON.parse(endpoints.body)).toMatchObject({ configured: true, items: [] });
-    expect(vite.config.server.fs.allow).toEqual(expect.arrayContaining([join(ui, '../mapping/corpus'), join(ui, '../mapping/contract')]));
+    expect(vite.config.server.fs.allow).toEqual(expect.arrayContaining([normalizePath(join(ui, '../mapping/corpus')), normalizePath(join(ui, '../mapping/contract'))]));
   });
 
   test('without a token asks for a session before it calls the node', async () => {

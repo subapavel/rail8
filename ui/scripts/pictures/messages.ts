@@ -1,4 +1,4 @@
-import { httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type Recording, type Runs, type StepLabel, type StepRecord, type Timeline } from '../../src/messages/admin';
+import { httpAdminApi, type AdminApi, type Audited, type Counts, type Listed, type ListQuery, type Observation, type Recording, type Runs, type StepLabel, type StepRecord, type Timeline } from '../../src/messages/admin';
 
 /**
  * The labels of each step here, by the short name the fixtures below write it with: a name as its author wrote it, or
@@ -146,7 +146,15 @@ const orders: Timeline = {
     step(0, 'ingress', '2026-11-23T09:50:00Z', 'OK', null, undefined, { wallNanos: 0 }),
     step(1, 'validate', '2026-11-23T09:50:00.004Z', 'OK', null, undefined, { wallNanos: 3_100_000 }),
     step(2, 'map', '2026-11-23T09:50:00.0075Z', 'OK', null, undefined, { wallNanos: 6_400_000 }),
-    step(3, 'send', '2026-11-23T09:50:00.0142Z', 'FAILED', STOPPED, 'acme/erp/rest', { wallNanos: 1_200_000, phrase: stopped }),
+    step(3, 'send', '2026-11-23T09:50:00.0142Z', 'FAILED', STOPPED, 'acme/erp/rest', {
+      wallNanos: 1_200_000, phrase: stopped,
+      headers: { 'Content-Type': 'application/xml', 'X-Order-Id': 'A-7' },
+      props: { currency: 'CZK', priority: false },
+      log: { lines: [
+        { at: '2026-11-23T09:50:00.0142Z', level: 'DEBUG', logger: 'orders.delivery', text: 'Preparing order A-7' },
+        { at: '2026-11-23T09:50:00.0151Z', level: 'ERROR', logger: 'orders.delivery', text: 'Delivery failed', thrown: 'Connection stopped' },
+      ], dropped: 0 },
+    }),
     step(1, 'validate', '2026-11-23T09:52:40.003Z', 'OK', null, undefined, { attempt: 2, wallNanos: 2_900_000 }),
     step(2, 'map', '2026-11-23T09:52:40.0062Z', 'OK', null, undefined, { attempt: 2, wallNanos: 5_800_000 }),
     step(3, 'send', '2026-11-23T09:52:40.0123Z', 'FAILED', REFUSED, 'acme/erp/rest', { attempt: 2, wallNanos: 1_100_000 }),
@@ -323,11 +331,22 @@ function countsOf(answer: CountsAnswer): AdminApi['counts'] {
  * those rows' unless `answer` says otherwise.
  */
 export function pictureMessages(answer: CountsAnswer = 'exact'): AdminApi {
+  const start = '2026-11-23T09:42:10Z';
+  const completed: Timeline = { ...delivered, id: 'm-order-42', executions: [{
+    id: 'run-orders', attempt: 1, level: 'TRACE', startedAt: start, terminal: { outcome: 'returned', at: '2026-11-23T09:42:11Z' },
+  }] };
+  const input = { role: 'input' as const, message: completed.id, headers: { 'content-type': 'application/xml', 'x-source': 'Orders' },
+    properties: { order: { number: 'PO-42', lines: 3 } }, mediaType: 'application/xml', size: 428, incomplete: false, availability: 'policy' };
+  const observed: Observation = { id: 'visit-map', ordinal: 3, step: 2, type: 'mapping', path: 'orders/map', startedAt: start,
+    durationNanos: 4750000, discarded: false, outcome: 'forwarded', log: { lines: [], dropped: 0 }, input,
+    output: { ...input, role: 'first-forwarded', mediaType: 'application/json', headers: { 'content-type': 'application/json' } } };
   return {
     list: async (query) => ({ items: rowsOf(query).filter((row) => query.status === undefined || row.status === query.status), next: null }),
     counts: countsOf(answer),
     flows: async () => [{ id: 'demo/orders', title: 'Orders to the partner', packageTitle: 'Demo' }],
-    timeline: async (id) => [orders, delivered, sparse, inProcesses, domestic, otherwise, ended, nested, twins, unknownWay, beforeWays].find((t) => t.id === id) ?? null,
+    timeline: async (id) => [orders, delivered, completed, sparse, inProcesses, domestic, otherwise, ended, nested, twins, unknownWay, beforeWays].find((t) => t.id === id) ?? null,
+    visits: async () => ({ items: [observed], next: null }),
+    observation: async () => observed,
     payload: async () => ({ contentType: 'application/json', text: '{"order":"A-7"}', complete: true }),
     restart: async (id) => ({ id, attempt: 2 }),
     texts: async () => null,

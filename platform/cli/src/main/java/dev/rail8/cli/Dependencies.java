@@ -12,9 +12,11 @@ import io.vertx.core.json.JsonObject;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.DosFileAttributeView;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -263,7 +265,34 @@ final class Dependencies implements AutoCloseable {
     /** Deletes the temporary directory, the cache and every commit written in it. */
     @Override
     public void close() throws IOException {
-        if (temp != null) FlowTests.deleteTree(temp);
+        if (repositories != null) repositories.close();
+        if (temp == null) return;
+        Path cache = temp.resolve("cache");
+        for (Path path : FlowTests.pathsForDeletion(temp)) {
+            try {
+                Files.delete(path);
+            } catch (AccessDeniedException denied) {
+                try {
+                    if (path.startsWith(cache) && clearReadOnlyFile(path)) {
+                        Files.delete(path);
+                        continue;
+                    }
+                } catch (IOException retry) {
+                    denied.addSuppressed(retry);
+                }
+                throw denied;
+            }
+        }
+    }
+
+    /** Clears the DOS read-only flag of a regular cache file so Windows can delete it. */
+    private static boolean clearReadOnlyFile(Path path) throws IOException {
+        var view = Files.getFileAttributeView(path, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (view == null) return false;
+        var attributes = view.readAttributes();
+        if (!attributes.isRegularFile() || !attributes.isReadOnly()) return false;
+        view.setReadOnly(false);
+        return true;
     }
 
     private List<Candidate> candidates() throws IOException {

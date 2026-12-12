@@ -1,6 +1,6 @@
 import { ProCard } from '@ant-design/pro-components';
 import { Alert, Badge, Button, Descriptions, Empty, Flex, Space, Statistic, Table, theme, Tooltip, Typography, type TableColumnsType } from 'antd';
-import { useEffect, useRef, useState, type HTMLAttributes } from 'react';
+import { useCallback, useEffect, useRef, useState, type HTMLAttributes } from 'react';
 import { auditAction, auditActor, AuditHow } from '../audit';
 import { instant, msg, preciseInstant, say, useText, type Message, type Texts } from '../language';
 import { ActionIcon, StateTag } from '../rows';
@@ -10,9 +10,10 @@ import { FailureView, usePhraseBundles } from '../PhraseView';
 import { ReadSpinner } from '../ReadSpinner';
 import { RoutePicture, type RouteStep } from '../RoutePicture';
 import { Allowed, useMay } from '../SessionGate';
-import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Outcome, type Payload, type StepRecord, type Timeline } from './admin';
+import { PAYLOAD_SHOWN, type AdminApi, type Audited, type Execution, type Outcome, type Payload, type StepRecord, type Timeline, type Visit } from './admin';
 import { account, byAttempt, connectionWords, duration, flowTitled, latestState, mediaWords, ownStepWords, processOf, processWords, stepWords, type Account, type Row, type WaitReason } from './progress';
 import { numbersWords, OwnStepName, spanWords, stepNames, StepTimeline, unrecordedWords, wayWords } from './StepTimeline';
+import { snapshotSide, StepInspector, VisitInspector } from './StepInspector';
 
 export interface MessageViewProps {
   api: AdminApi;
@@ -62,13 +63,17 @@ const payloadKey = (step: StepRecord) => `${step.attempt}:${step.step}`;
  * the time between steps that no row shows); and at its right the state of the latest attempt and the message's duration,
  * which is the one in the list. Below, the failed step's error, then one titled card per attempt with each recorded step:
  * its outcome, start, wall and CPU time, payload size and error, and the waits between steps that are not negligible. The
- * Payloads card lists the payload after every step; a kept one opens in its row, read when it opens, and the size in a
+ * Payloads card lists the recorded payload of every step; a kept one opens in its row, read when it opens, and the size in a
  * step's row opens it there too. The Audit card lists who retried the message, cancelled it or viewed its payloads, and
  * how they proved who they are. Refresh reads the steps and the audit again.
  */
 export function MessageView({ api, id, pane }: MessageViewProps) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [reads, setReads] = useState(0);
+  const [visibleVisits, setVisibleVisits] = useState<Set<string>>(new Set());
+  const showVisits = useCallback((entries: Visit[]) => {
+    setVisibleVisits(old => new Set([...old, ...entries.map(entry => entry.id)]));
+  }, []);
   const [restart, setRestart] = useState<Restart>({ kind: 'idle' });
   // the rows open in the Payloads card
   const [opened, setOpened] = useState<readonly string[]>([]);
@@ -82,7 +87,10 @@ export function MessageView({ api, id, pane }: MessageViewProps) {
     let current = true;
     api.timeline(id).then(
       (timeline) => {
-        if (current) setLoad(timeline === null ? { kind: 'missing' } : { kind: 'loaded', timeline });
+        if (current) {
+          setVisibleVisits(new Set());
+          setLoad(timeline === null ? { kind: 'missing' } : { kind: 'loaded', timeline });
+        }
       },
       (failed: unknown) => {
         if (current) setLoad({ kind: 'failed', message: reason(failed) });
@@ -107,7 +115,7 @@ export function MessageView({ api, id, pane }: MessageViewProps) {
     );
   };
 
-  // opens the payload after `step` in the Payloads card and scrolls its row to the top, the payload under it
+  // opens the recorded payload of `step` in the Payloads card and scrolls its row to the top, the payload under it
   const showPayload = (step: StepRecord) => {
     const key = payloadKey(step);
     setOpened((keys) => (keys.includes(key) ? keys : [...keys, key]));
@@ -115,6 +123,8 @@ export function MessageView({ api, id, pane }: MessageViewProps) {
   };
 
   const timeline = load.kind === 'loaded' ? load.timeline : null;
+  const lastRun = timeline?.executions?.at(-1);
+  const businessKeys = Object.fromEntries(timeline?.steps.flatMap(s => Object.entries(s.keys ?? {})) ?? []);
   const phrases = usePhraseContext(api, timeline);
   const state = timeline === null ? null : latestState(timeline.steps);
   const accounted = timeline === null ? null : account(timeline.steps, timeline.attemptsStartAt, timeline.runs);
@@ -140,6 +150,9 @@ export function MessageView({ api, id, pane }: MessageViewProps) {
   else if (timeline !== null && state !== null && accounted !== null)
     body = (
       <Flex ref={cards} vertical gap="large">
+        {timeline.executions?.map((execution, index) => (
+            <ExecutionView key={execution.id} api={api} id={id} run={execution} number={index + 1} showVisits={showVisits} />
+        ))}
         {state.failed && (
           <Alert
             showIcon
@@ -159,11 +172,12 @@ export function MessageView({ api, id, pane }: MessageViewProps) {
             </ProCard>
           </section>
         )}
-        {accounted.attempts.map(({ attempt, rows }) => (
-          <ProCard key={attempt} title={<h2>{t('messages.attempt', { attempt })}</h2>} headerBordered>
-            <StepsTable attempt={attempt} rows={rows} runs={timeline.runs} connections={timeline.connections} phrases={phrases} onShow={showPayload} />
-          </ProCard>
-        ))}
+        {accounted.attempts.map(({ attempt, rows }) => {
+          const remaining = rows.filter(row => row.kind !== 'step' || !row.step.observation || !visibleVisits.has(row.step.observation.visit));
+          return remaining.length > 0 && <ProCard key={attempt} title={<h2>{t('messages.attempt', { attempt })}</h2>} headerBordered>
+            <StepsTable api={api} id={id} attempt={attempt} rows={remaining} runs={timeline.runs} connections={timeline.connections} phrases={phrases} onShow={showPayload} />
+          </ProCard>;
+        })}
         {timeline.steps.length > 0 && (
           <ProCard title={<h2>{t('messages.payloads')}</h2>} headerBordered>
             <PayloadsTable api={api} id={id} steps={timeline.steps} opened={opened} onOpened={setOpened} />
@@ -204,8 +218,11 @@ export function MessageView({ api, id, pane }: MessageViewProps) {
       column={2}
       items={[
         { key: 'flow', label: t('messages.flow'), children: flowTitled(texts, timeline.flowTitle, timeline.packageTitle) },
-        { key: 'started', label: t('messages.startedAt'), children: timeline.steps.length === 0 ? '-' : instant(texts, byStart(timeline.steps)[0]!.startedAt) },
-        { key: 'attempts', label: t('messages.attempts'), children: accounted.attempts.length },
+        { key: 'started', label: t('messages.startedAt'), children: timeline.steps.length ? instant(texts, byStart(timeline.steps)[0]!.startedAt)
+            : timeline.executions?.length ? instant(texts, timeline.executions[0]!.startedAt) : '-' },
+        { key: 'attempts', label: t('messages.attempts'), children: Math.max(accounted.attempts.length, lastRun?.attempt ?? 0) },
+        ...(Object.keys(businessKeys).length ? [{ key: 'keys', label: t('messages.keys'), children:
+          <Space wrap>{Object.entries(businessKeys).map(([name, value]) => <span key={name}>{name}={value}</span>)}</Space> }] : []),
         ...(accounted.otherNanos > 0 ? [{ key: 'other', label: t('messages.otherTime'), children: duration(texts, accounted.otherNanos) }] : []),
         ...latestRoute(accounted),
       ]}
@@ -215,8 +232,8 @@ export function MessageView({ api, id, pane }: MessageViewProps) {
     <Flex gap="large">
       <Statistic
         title={t('messages.state')}
-        value={say(texts, outcomeLabels[state.outcome].text)}
-        prefix={<Badge status={outcomeLabels[state.outcome].status} />}
+        value={lastRun ? t('messages.visit.terminal', { outcome: lastRun.terminal?.outcome ?? 'unknown' }) : say(texts, outcomeLabels[state.outcome].text)}
+        prefix={<Badge status={lastRun ? lastRun.terminal?.outcome === 'returned' ? 'success' : lastRun.terminal ? 'error' : 'default' : outcomeLabels[state.outcome].status} />}
         styles={statistic}
       />
       <Statistic title={t('messages.duration')} value={duration(texts, accounted.totalNanos)} styles={statistic} />
@@ -279,6 +296,8 @@ const byStart = (steps: readonly StepRecord[]) => byAttempt(steps).flatMap((a) =
  * and CPU time show `-`.
  */
 function StepsTable({
+  api,
+  id,
   attempt,
   rows,
   runs,
@@ -286,6 +305,8 @@ function StepsTable({
   phrases,
   onShow,
 }: {
+  api: AdminApi;
+  id: string;
   attempt: number;
   rows: Row[];
   runs: Timeline['runs'];
@@ -295,14 +316,23 @@ function StepsTable({
 }) {
   const texts = useText();
   const { t } = texts;
-  const step = (row: Row) => (row.kind === 'step' ? row.step : null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const mayReadBody = useMay('message.body');
   // a step by its number, a wait by its place among the rows
   const keys = new Map(rows.map((row, i) => [row, row.kind === 'step' ? `step-${row.step.step}` : `${row.kind}-${i}`]));
   // the label of a wait or of steps not recorded spans the name, the outcome and the start; its time is under the wall
   // time, and nothing follows it
   const across = (span: number) => (row: Row) => (row.kind === 'step' ? {} : { colSpan: span });
   const columns: TableColumnsType<Row> = [
-    { title: t('messages.step'), key: 'step', width: 64, align: 'right', render: (_, row) => step(row)?.step ?? '' },
+    {
+      title: t('messages.step'), key: 'step', width: 64, align: 'right',
+      render: (_, row) => row.kind === 'step' && (
+        <Button type="link" className="rail8-link" onClick={() => setSelected(selected === row.step.step ? null : row.step.step)}
+          aria-expanded={selected === row.step.step} aria-label={t('messages.inspect.open', { step: row.step.step, attempt })}>
+          {row.step.step}
+        </Button>
+      ),
+    },
     {
       title: t('messages.step.title'),
       key: 'name',
@@ -376,8 +406,61 @@ function StepsTable({
       rowKey={(row) => keys.get(row) ?? ''}
       columns={columns}
       dataSource={rows}
+      expandable={{
+        showExpandColumn: false,
+        expandedRowKeys: selected === null ? [] : [`step-${selected}`],
+        rowExpandable: (row) => row.kind === 'step',
+        expandedRowRender: (row) => row.kind === 'step' && selected === row.step.step && (
+          row.step.observation ? <VisitInspector api={api} id={id} {...row.step.observation} /> : <StepInspector step={row.step} payload={
+            mayReadBody !== true ? <Typography.Text type="secondary">{mayReadBody}</Typography.Text>
+            : <Typography.Text type="secondary">{t('messages.visit.availability', { reason: row.step.body.kept ? 'unverified' : 'unknown' })}</Typography.Text>
+          } />
+        ),
+      }}
     />
   );
+}
+
+function ExecutionView({ api, id, run, number, showVisits }: {
+  api: AdminApi; id: string; run: Execution; number: number; showVisits: (entries: Visit[]) => void
+}) {
+  const texts = useText();
+  const { t } = texts;
+  const [selected, setSelected] = useState<string>();
+  const [rows, setRows] = useState<Visit[]>([]);
+  const [after, setAfter] = useState<string | undefined>();
+  const [more, setMore] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    api.visits?.(id, run.id, after).then(page => {
+      if (active) {
+        setRows(old => after === undefined ? page.items : [...old, ...page.items]);
+        showVisits(page.items);
+        setMore(page.next);
+      }
+    }, (e: unknown) => { if (active) setFailed(String(e)); });
+    return () => { active = false; };
+  }, [api, id, run.id, after, showVisits]);
+  const title = t('messages.visit.execution', { number });
+  return <section aria-label={title}>
+    <ProCard headerBordered title={<h2>{title}</h2>} extra={<Typography.Text strong>
+      {t('messages.visit.terminal', { outcome: run.terminal?.outcome ?? 'unknown' })}</Typography.Text>}>
+      <Flex vertical gap="small">
+        <Typography.Text>{t('messages.attempt', { attempt: run.attempt })} · {run.level} · {instant(texts, run.startedAt)}</Typography.Text>
+        {run.terminal?.cause && <Typography.Text type="danger">{run.terminal.cause}</Typography.Text>}
+        {failed && <Alert type="error" title={t('messages.unread')} description={failed} />}
+        {rows.map(v => <div key={v.id}>
+          <Button type="link" aria-expanded={selected === v.id} onClick={() => setSelected(selected === v.id ? undefined : v.id)}>
+            {t('messages.visit.entry', { number: v.ordinal, step: v.step, outcome: v.outcome })}
+          </Button>
+          <Typography.Text type="secondary">{[v.path || v.type, duration(texts, v.durationNanos)].filter(Boolean).join(' · ')}</Typography.Text>
+          {selected === v.id && <VisitInspector api={api} id={id} execution={run.id} visit={v.id} />}
+        </div>)}
+        {more && <Button onClick={() => { setMore(null); setAfter(more); }}>{t('messages.more')}</Button>}
+      </Flex>
+    </ProCard>
+  </section>;
 }
 
 /** The title of the alert of a step that failed: its number, its name, the process it ran inside if any, and the attempt. */
@@ -420,7 +503,7 @@ interface PayloadsTableProps {
   onOpened: (keys: readonly string[]) => void;
 }
 
-/** The payload after every step of every attempt, with its size; a kept one opens in its row for a caller who may read bodies. */
+/** The recorded payload of every step of every attempt, with its size; a kept one opens in its row for a caller who may read bodies. */
 function PayloadsTable({ api, id, steps, opened, onOpened }: PayloadsTableProps) {
   const texts = useText();
   const { t } = texts;
@@ -437,7 +520,7 @@ function PayloadsTable({ api, id, steps, opened, onOpened }: PayloadsTableProps)
         rowExpandable: (step) => may && step.body.kept,
         expandedRowKeys: opened as string[],
         onExpandedRowsChange: (keys) => onOpened(keys.map(String)),
-        expandedRowRender: (step) => <PayloadView api={api} id={id} step={step} />,
+        expandedRowRender: (step) => <><Typography.Text strong>{snapshotSide(texts, step)}</Typography.Text><PayloadView api={api} id={id} step={step} /></>,
       }}
       columns={[
         { title: t('messages.payloads.attempt'), dataIndex: 'attempt', width: 100, align: 'right' },
@@ -457,7 +540,7 @@ function PayloadsTable({ api, id, steps, opened, onOpened }: PayloadsTableProps)
 
 type PayloadLoad = { kind: 'loading' } | { kind: 'failed'; message: string } | { kind: 'loaded'; payload: Payload };
 
-/** The payload after one step of one attempt, read when it shows: its media type in words and its size and its text, the first part only when it is large. */
+/** The recorded payload of one step of one attempt, read when it shows: its media type in words and its size and its text, the first part only when it is large. */
 function PayloadView({ api, id, step }: { api: AdminApi; id: string; step: StepRecord }) {
   const [load, setLoad] = useState<PayloadLoad>({ kind: 'loading' });
   const texts = useText();

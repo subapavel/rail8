@@ -10,7 +10,7 @@ import { cloneInto, CloneRefused } from './clone.ts';
 import { commitBodyOf, commitPaths, CommitRefused } from './commit.ts';
 import { deployBodyFrom, deployCommit, DeployRefused } from './deploy.ts';
 import { discardBodyOf, discardPaths, DiscardRefused } from './discard.ts';
-import { lockBodyOf, lockPackage, LockRefused } from './lock.ts';
+import { lockBodyOf, lockPackage, LockRefused, type LockCli } from './lock.ts';
 import { folderBodyOf, writeFolder } from './folder.ts';
 import { createPackage } from './newPackage.ts';
 import { artifactsAt, changesOf, cloneOf, fileOf, logOf, stateOf } from './package.ts';
@@ -39,8 +39,8 @@ export interface GitPackagesOptions {
   timer: Timer;
   /** What calls the node, under each request's credential; the runtime's `fetch` by default. */
   fetch?: typeof fetch;
-  /** The Rail8 command line a lock runs: RAIL8_CLI, or the `bin/rail8` of the Rail8 checkout. */
-  cli: string;
+  /** The Rail8 command line a lock runs. */
+  cli: LockCli;
 }
 
 const PREFIX = '/git';

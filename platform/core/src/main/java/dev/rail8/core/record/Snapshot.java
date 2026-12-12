@@ -44,7 +44,7 @@ import java.util.Optional;
  */
 public record Snapshot(String messageId, String flow, int step, int attempt, String stepPath, Outcome outcome, Optional<String> error, Instant startedAt,
                        long wallNanos, long cpuNanos, Headers headers, Props props, Keys keys, Hash bodyHash, long bodySize,
-                       Optional<BlobKey> bodyKey, Map<String, String> versions, StepLog log, Map<String, Object> phrase) {
+                       Optional<BlobKey> bodyKey, Map<String, String> versions, StepLog log, Map<String, Object> phrase, Optional<String> visitId) {
 
     /** How a step ended. @since 0.1 */
     public enum Outcome { OK, FILTERED, FAILED }
@@ -66,6 +66,7 @@ public record Snapshot(String messageId, String flow, int step, int attempt, Str
         Objects.requireNonNull(bodyKey, "bodyKey");
         Objects.requireNonNull(log, "log");
         Objects.requireNonNull(phrase, "phrase");
+        Objects.requireNonNull(visitId, "visitId");
         if (step < 0) throw new IllegalArgumentException("step < 0");
         if (wallNanos < 0) throw new IllegalArgumentException("wallNanos < 0");
         if (cpuNanos < CPU_UNKNOWN) throw new IllegalArgumentException("cpuNanos must be a reading or CPU_UNKNOWN, was " + cpuNanos);
@@ -75,6 +76,20 @@ public record Snapshot(String messageId, String flow, int step, int attempt, Str
         if (attempt < 1) throw new IllegalArgumentException("attempt must be at least 1, was " + attempt);
         versions = Map.copyOf(versions);
         phrase = Phrases.frozen(phrase);
+    }
+
+    /** A row without an originating visit, including rows written by an earlier release. */
+    public Snapshot(String messageId, String flow, int step, int attempt, String stepPath, Outcome outcome, Optional<String> error, Instant startedAt,
+                    long wallNanos, long cpuNanos, Headers headers, Props props, Keys keys, Hash bodyHash, long bodySize,
+                    Optional<BlobKey> bodyKey, Map<String, String> versions, StepLog log, Map<String, Object> phrase) {
+        this(messageId, flow, step, attempt, stepPath, outcome, error, startedAt, wallNanos, cpuNanos, headers, props, keys, bodyHash,
+                bodySize, bodyKey, versions, log, phrase, Optional.empty());
+    }
+
+    public Snapshot withVisitId(Optional<String> token) {
+        if (token.equals(visitId)) return this;
+        return new Snapshot(messageId, flow, step, attempt, stepPath, outcome, error, startedAt, wallNanos, cpuNanos, headers, props,
+                keys, bodyHash, bodySize, bodyKey, versions, log, phrase, token);
     }
 
     /** A snapshot without a phrase. @since 0.1 */

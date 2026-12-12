@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { join, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { PackagesError, type CloneAnswer } from '../api';
 import { ADDRESS_REFUSALS, CLONE_REFUSALS, REASONS } from '../rules';
 import { httpWorld } from './httpWorld';
@@ -105,7 +106,7 @@ describe.each<[string, Build]>([
 
   test('an ssh:// address of a one-letter host passes the rule, and git that cannot reach it is a 422', async () => {
     // an ssh that fails at once, so the test never waits for a host named g
-    const { api } = await open({ author: { config: '[core]\n\tsshCommand = false' } });
+    const { api } = await open({ author: { config: { 'core.sshCommand': 'false' } } });
 
     expect(await refusalOf(api.clone('ssh://g/team/orders.git'))).toMatchObject({ status: 422, message: CLONE_REFUSALS.gitFailed.error });
   });
@@ -131,16 +132,22 @@ describe.each<[string, Build]>([
     expect((await api.list()).packages).toEqual([]);
   });
 
-  test('a second clone while one is under way is refused with 409, and the first one ends', async () => {
-    const { api, address, waiting, release } = await open({ sources: [{ path: 'acme/orders.git', held: true }, { path: 'acme/billing.git' }] });
+  describe('two repositories on the same host', () => {
+    beforeEach(async () => {
+      await open({ sources: [{ path: 'acme/orders.git', held: true }, { path: 'acme/billing.git' }] });
+    });
 
-    const first = api.clone(address('acme/orders.git'));
-    await waiting();
-    expect(await refusalOf(api.clone(address('acme/billing.git')))).toMatchObject({ status: 409, message: CLONE_REFUSALS.another.error });
-    release();
+    test('a second clone while one is under way is refused with 409, and the first one ends', async () => {
+      const { api, address, waiting, release } = world!;
 
-    expect(await first).toMatchObject({ repository: 'orders', package: { branch: 'main' } });
-    expect((await api.list()).packages.map((p) => p.repository)).toEqual(['orders']);
+      const first = api.clone(address('acme/orders.git'));
+      await waiting();
+      expect(await refusalOf(api.clone(address('acme/billing.git')))).toMatchObject({ status: 409, message: CLONE_REFUSALS.another.error });
+      release();
+
+      expect(await first).toMatchObject({ repository: 'orders', package: { branch: 'main' } });
+      expect((await api.list()).packages.map((p) => p.repository)).toEqual(['orders']);
+    });
   });
 
   test.each([
@@ -283,7 +290,7 @@ describe('Get a package on the real git half only', () => {
     await scratch();
     const marker = join(dir!, 'hook-ran');
     const { api, address } = await open({
-      author: { config: '[core]\n\thooksPath = hooks' },
+      author: { config: { 'core.hooksPath': 'hooks' } },
       sources: [{ path: 'acme/orders.git', files: { 'hooks/post-checkout': `#!/bin/sh\ntouch ${JSON.stringify(marker)}\n` }, executable: ['hooks/post-checkout'] }],
     });
 
@@ -295,7 +302,7 @@ describe('Get a package on the real git half only', () => {
     await scratch();
     await mkdir(join(dir!, 'template', 'hooks'), { recursive: true });
     await rename(await script('post-checkout', 'template-ran'), join(dir!, 'template', 'hooks', 'post-checkout'));
-    const { api, address } = await open({ author: { config: `[init]\n\ttemplateDir = ${dir!}/template` }, sources: [{ path: 'acme/orders.git' }] });
+    const { api, address } = await open({ author: { config: { 'init.templateDir': join(dir!, 'template') } }, sources: [{ path: 'acme/orders.git' }] });
 
     expect(await api.clone(address('acme/orders.git'))).toMatchObject({ package: { branch: 'main' } });
     expect(await exists(join(dir!, 'template-ran'))).toBe(false);
@@ -306,7 +313,7 @@ describe('Get a package on the real git half only', () => {
     const smudge = await script('smudge', 'lfs-ran', 0, 'cat\n');
     const pointer = 'version https://git-lfs.github.com/spec/v1\noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\nsize 12345\n';
     const { api, address } = await open({
-      author: { config: `[filter "lfs"]\n\tsmudge = ${smudge}\n\tclean = cat\n\trequired = true` },
+      author: { config: { 'filter.lfs.smudge': smudge, 'filter.lfs.clean': 'cat', 'filter.lfs.required': 'true' } },
       sources: [{ path: 'acme/orders.git', files: { '.gitattributes': '*.bin filter=lfs diff=lfs merge=lfs -text\n', 'data/x.bin': pointer } }],
     });
 
@@ -325,7 +332,7 @@ describe('Get a package on the real git half only', () => {
     execFileSync('git', ['-C', join(dir!, 'side'), 'add', '-A'], { env });
     execFileSync('git', ['-C', join(dir!, 'side'), '-c', 'user.name=a', '-c', 'user.email=a@example.com', 'commit', '-q', '-m', 'first'], { env });
     execFileSync('git', ['-C', join(dir!, 'side'), 'push', '-q', bare, 'HEAD:refs/heads/main'], { env });
-    const { api, workingFolder } = await open({ author: { config: `[protocol "file"]\n\tallow = always\n[url "file://${dir!}/"]\n\tinsteadOf = https://files.example.com/` } });
+    const { api, workingFolder } = await open({ author: { config: { 'protocol.file.allow': 'always', [`url.${pathToFileURL(dir!).href}/.insteadOf`]: 'https://files.example.com/' } } });
 
     const refused = await refusalOf(api.clone('https://files.example.com/orders.git'));
 
@@ -367,7 +374,8 @@ describe('Get a package on the real git half only', () => {
     await scratch();
     const argv = join(dir!, 'argv');
     const ssh = await script('ssh', 'ssh-ran', 1, `printf '%s\\n' "$@" > ${JSON.stringify(argv)}\n`);
-    const { api } = await open({ author: { config: `[core]\n\tsshCommand = ${ssh}\n[ssh]\n\tvariant = ssh` } });
+    const sshCommand = `'${ssh.split(sep).join('/').replaceAll("'", "'\\''")}'`;
+    const { api } = await open({ author: { config: { 'core.sshCommand': sshCommand, 'ssh.variant': 'ssh' } } });
 
     expect((await refusalOf(api.clone(address))).status).toBe(422);
     const args = (await readFile(argv, 'utf8')).trimEnd().split('\n');

@@ -13,7 +13,7 @@
   "audit.action.login.refused": "Отказ во входе",
   "audit.action.logout": "Выход",
   "audit.action.message.body.view": "Просмотр содержимого",
-  "audit.action.message.body.view.step": "Просмотр содержимого после шага {step}",
+  "audit.action.message.body.view.step": "Просмотр содержимого шага {step}",
   "audit.action.message.cancel": "Отмена",
   "audit.action.message.retry": "Повтор",
   "audit.action.password.change": "Смена своего пароля",

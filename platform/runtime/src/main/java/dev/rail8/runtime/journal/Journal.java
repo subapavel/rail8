@@ -108,7 +108,7 @@ import java.util.stream.Stream;
  *
  * @since 0.1
  */
-public final class Journal implements AutoCloseable {
+public final class Journal implements AutoCloseable, TraceArchive {
 
     private static final System.Logger LOG = System.getLogger(Journal.class.getName());
     /** The largest body a {@link #spill} takes: {@code (2^31 - 1) MiB}, the chunk counter's range. */
@@ -262,6 +262,8 @@ public final class Journal implements AutoCloseable {
     private final SegmentFormat format;
     private final Path segments;
     private final Path spills;
+    private final TraceFiles trace;
+    private final UUID traceId;
     /** The longest record a segment takes: a longer ref is a large body's, read by {@link #stream}. */
     private final long longestRecord;
     private final FileChannel lockChannel;
@@ -319,6 +321,8 @@ public final class Journal implements AutoCloseable {
         this.format = format;
         this.segments = dir.resolve("segments");
         this.spills = dir.resolve("spill");
+        this.trace = new TraceFiles(config, files);
+        this.traceId = TraceArchive.namespace(format.journal());
         this.longestRecord = RecordFormat.MAX_HEADER + config.recordMax() + (long) RecordFormat.chunks(config.recordMax()) * ChunkedAead.TAG_BYTES;
         this.lockChannel = lockChannel;
         this.channels = new ReadChannels(files, config.readChannels());
@@ -746,6 +750,25 @@ public final class Journal implements AutoCloseable {
     public UUID id() {
         return format.journal();
     }
+
+    /** The identity peers use to address this journal's encrypted trace records. */
+    public UUID traceId() { return traceId; }
+
+    /** Copies the exact forced ciphertext to an independent generation before the observation commits. */
+    public JournalRef copyTrace(long generation, JournalRef source) throws IOException {
+        try (InputStream raw = raw(source)) {
+            return trace.copy(generation, source.length(), raw);
+        }
+    }
+
+    /** The complete encrypted capture for the selected generation. */
+    public InputStream traceRaw(JournalRef ref) throws IOException { return trace.raw(ref); }
+
+    /** Published and staged local generations after the exclusive cursor, in ascending order. */
+    public List<Long> traceGenerations(long after, int limit) throws IOException { return trace.generations(after, limit); }
+
+    /** Reclaims a generation after its catalog references expire. Active readers or writers require a later retry. */
+    public void deleteTrace(long generation) throws IOException { trace.delete(generation); }
 
     /** {@code RAIL8_JOURNAL_RECORD_MAX}: the largest body {@link #append} takes; a longer one is {@link #spill spilled}. */
     public long recordMax() {

@@ -331,11 +331,12 @@ public final class PeerServer {
 
     /** Answers one READ: the record's bytes in BYTES frames, or MISS. */
     private void serve(PeerIdentity self, PeerLink link, long id, String owner, UUID of, JournalRef ref) {
-        if (!self.node().equals(owner) || !self.journal().equals(of)) {
+        boolean trace = journal.traceId().equals(of);
+        if (!self.node().equals(owner) || !(self.journal().equals(of) || trace)) {
             miss(link, id, "it names " + owner + "'s journal " + of + ", this is " + self.node() + "'s journal " + self.journal());
             return;
         }
-        try (InputStream raw = journal.raw(ref)) {
+        try (InputStream raw = trace ? journal.traceRaw(ref) : journal.raw(ref)) {
             Future<Void> ahead = Future.succeededFuture();
             for (long left = ref.length(); left > 0; ) {
                 int k = (int) Math.min(Frames.BYTES_MAX, left);

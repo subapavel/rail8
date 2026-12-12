@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { PackagesError, type LockBody, type PackageState } from '../api';
 import { lockText } from '../fake';
 import { packageFileChanges } from '../packageFiles';
@@ -47,50 +47,63 @@ describe.each<[string, Build]>([
     return file !== null && 'text' in file ? file.text : null;
   };
 
-  test('pins an unpinned dependency to its candidate at its HEAD, and package.lock shows among the changes by its pins', async () => {
-    const { api } = await orders([{ folder: 'inventory' }, { folder: 'stock' }]);
-    const before = await api.get('orders');
-    const head = world!.id('inventory', 'first');
-    expect(before.dependencies).toEqual([{ name: 'inventory', version: '1.0.0', pin: null, candidate: { folder: 'inventory', head }, state: 'unpinned' }]);
-    expect(before.lockTag).toBeNull();
+  describe('a package with two candidate repositories', () => {
+    beforeEach(async () => {
+      await orders([{ folder: 'inventory' }, { folder: 'stock' }]);
+    });
 
-    const answer = await api.lock('orders', bodyOf(before));
+    test('pins an unpinned dependency to its candidate at its HEAD, and package.lock shows among the changes by its pins', async () => {
+      const { api } = world!;
+      const before = await api.get('orders');
+      const head = world!.id('inventory', 'first');
+      expect(before.dependencies).toEqual([{ name: 'inventory', version: '1.0.0', pin: null, candidate: { folder: 'inventory', head }, state: 'unpinned' }]);
+      expect(before.lockTag).toBeNull();
 
-    expect(answer.pins).toEqual([{ name: 'inventory', version: '1.0.0', repository: 'inventory', commit: head, content: expect.stringMatching(DIGEST) as string }]);
-    const after = await api.get('orders');
-    expect(answer.package).toEqual(after);
-    expect(after.dependencies).toEqual([
-      { name: 'inventory', version: '1.0.0', pin: { repository: 'inventory', commit: head, content: answer.pins[0]!.content }, candidate: { folder: 'inventory', head }, state: 'pinned' },
-    ]);
-    expect(after.lockTag).not.toBeNull();
-    expect(after.changes.find((c) => c.path === 'orders/package.lock')).toMatchObject({ kind: 'lock', status: 'added' });
-    const text = await lockOnDisk(api);
-    expect(text).toBe(lockText(answer.pins));
-    expect(packageFileChanges(null, text).dependencies).toEqual([
-      { name: 'inventory', status: 'added', version: { before: 'none', after: '1.0.0' }, pin: { before: 'none', after: 'inventory' } },
-    ]);
+      const answer = await api.lock('orders', bodyOf(before));
+
+      expect(answer.pins).toEqual([{ name: 'inventory', version: '1.0.0', repository: 'inventory', commit: head, content: expect.stringMatching(DIGEST) as string }]);
+      const after = await api.get('orders');
+      expect(answer.package).toEqual(after);
+      expect(after.dependencies).toEqual([
+        { name: 'inventory', version: '1.0.0', pin: { repository: 'inventory', commit: head, content: answer.pins[0]!.content }, candidate: { folder: 'inventory', head }, state: 'pinned' },
+      ]);
+      expect(after.lockTag).not.toBeNull();
+      expect(after.changes.find((c) => c.path === 'orders/package.lock')).toMatchObject({ kind: 'lock', status: 'added' });
+      const text = await lockOnDisk(api);
+      expect(text).toBe(lockText(answer.pins));
+      expect(packageFileChanges(null, text).dependencies).toEqual([
+        { name: 'inventory', status: 'added', version: { before: 'none', after: '1.0.0' }, pin: { before: 'none', after: 'inventory' } },
+      ]);
+    });
   });
 
-  test('a dependency whose candidate is at another commit than its pin is moved, and a lock pins its HEAD', async () => {
-    // the commit ids are known once the world is built, so the pin of first is saved over a seeded one
-    const { api } = await orders([{ folder: 'inventory', commits: ['first', 'second'] }], {}, {
-      files: { 'package.lock': lockText([{ name: 'inventory', version: '1.0.0', repository: 'inventory', commit: '0'.repeat(40), content: OLD_CONTENT }]) },
+  describe('a dependency already pinned to an earlier commit', () => {
+    let pinned: string;
+    beforeEach(async () => {
+      // The generated commit ID is available once the repository exists.
+      const { api, id, save } = await orders([{ folder: 'inventory', commits: ['first', 'second'] }], {}, {
+        files: { 'package.lock': lockText([{ name: 'inventory', version: '1.0.0', repository: 'inventory', commit: '0'.repeat(40), content: OLD_CONTENT }]) },
+      });
+      const seeded = await api.file('orders', 'work', 'orders/package.lock');
+      pinned = lockText([{ name: 'inventory', version: '1.0.0', repository: 'inventory', commit: id('inventory', 'first'), content: OLD_CONTENT }]);
+      expect(await save('orders/package.lock', pinned, seeded.etag)).toBe(200);
     });
-    const first = world!.id('inventory', 'first');
-    const second = world!.id('inventory', 'second');
-    const seeded = await api.file('orders', 'work', 'orders/package.lock');
-    const pinned = lockText([{ name: 'inventory', version: '1.0.0', repository: 'inventory', commit: first, content: OLD_CONTENT }]);
-    expect(await world!.save('orders/package.lock', pinned, seeded.etag)).toBe(200);
-    const before = await api.get('orders');
-    expect(before.dependencies[0]).toMatchObject({ pin: { repository: 'inventory', commit: first, content: OLD_CONTENT }, candidate: { folder: 'inventory', head: second }, state: 'moved' });
 
-    const answer = await api.lock('orders', bodyOf(before));
+    test('a dependency whose candidate is at another commit than its pin is moved, and a lock pins its HEAD', async () => {
+      const { api, id } = world!;
+      const first = id('inventory', 'first');
+      const second = id('inventory', 'second');
+      const before = await api.get('orders');
+      expect(before.dependencies[0]).toMatchObject({ pin: { repository: 'inventory', commit: first, content: OLD_CONTENT }, candidate: { folder: 'inventory', head: second }, state: 'moved' });
 
-    expect(answer.pins).toMatchObject([{ repository: 'inventory', commit: second }]);
-    expect(answer.package!.dependencies[0]!.state).toBe('pinned');
-    expect(packageFileChanges(pinned, await lockOnDisk(api)).dependencies).toMatchObject([
-      { name: 'inventory', status: 'changed', pin: { before: 'inventory', after: 'inventory' } },
-    ]);
+      const answer = await api.lock('orders', bodyOf(before));
+
+      expect(answer.pins).toMatchObject([{ repository: 'inventory', commit: second }]);
+      expect(answer.package!.dependencies[0]!.state).toBe('pinned');
+      expect(packageFileChanges(pinned, await lockOnDisk(api)).dependencies).toMatchObject([
+        { name: 'inventory', status: 'changed', pin: { before: 'inventory', after: 'inventory' } },
+      ]);
+    });
   });
 
   test('is refused with 412, writing nothing, once a dependency’s HEAD moved since the author looked', async () => {

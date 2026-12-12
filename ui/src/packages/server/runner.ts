@@ -188,6 +188,8 @@ interface Live {
 export function runner(options: RunnerOptions): Runner {
   const spawn = options.spawn ?? (nodeSpawn as unknown as Spawn);
   const kill = options.kill ?? killGroup;
+  // An injected sender addresses the process group. Native Windows signals reach only the child.
+  const signalsGroup = options.kill !== undefined || process.platform !== 'win32';
   const signals = options.signals ?? process;
   const say = options.say ?? ((line: string) => void process.stderr.write(`${line}\n`));
   const timer = options.timer;
@@ -253,7 +255,7 @@ export function runner(options: RunnerOptions): Runner {
       let cancelKill: (() => void) | undefined;
       // a stopped clone ends only once its group was sent KILL
       let killSent: Promise<void> = Promise.resolve();
-      const groupKilled = call.mode === 'clone' && process.platform !== 'win32';
+      const groupKilled = call.mode === 'clone' && signalsGroup;
       let endDrain: (() => void) | undefined;
       let markExited: () => void = () => {};
       const entry: Live = {

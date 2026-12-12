@@ -44,7 +44,6 @@ import java.io.PrintStream;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.PathMatcher;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
@@ -475,13 +474,13 @@ final class FlowTests {
                 continue;
             }
             standIn.bind(endpoint, behaviour);
-            if (!endpoint.equals(from) || behaviour.files().isEmpty()) continue;   // another flow's connection: nothing waits for it
+            if (!endpoint.equals(from) || behaviour.feed().isEmpty()) continue;   // another flow's connection: nothing waits for it
             if (!standIn.rounds()) {
                 return Verdict.failed(Duration.ZERO, "feed refused: flow '" + doc.flow() + "': adapter '" + scheme
                         + "' receives no rounds, and files or messages feed only an adapter that does");
             }
             try {
-                feed(standIn, flow, behaviour.files());
+                feed(standIn, flow, behaviour.feed().orElseThrow());
             } catch (PatternSyntaxException malformed) {
                 return Verdict.failed(Duration.ZERO, "feed refused: flow '" + doc.flow() + "': " + Cli.oneLine(malformed.getMessage()));
             }
@@ -583,15 +582,8 @@ final class FlowTests {
      * Leaves the fixtures {@code glob} matches for the rounds of the flow {@code flow} on {@code standIn}, in name order: the
      * regular files of its directory whose name matches its last segment.
      */
-    private static void feed(AdapterMock standIn, String flow, Optional<Path> glob) throws IOException {
-        if (glob.isEmpty()) return;
-        Path dir = glob.get().getParent();
-        PathMatcher matcher = dir.getFileSystem().getPathMatcher("glob:" + glob.get().getFileName());
-        List<Path> fixtures;
-        try (Stream<Path> listed = Files.list(dir)) {
-            fixtures = listed.filter(p -> Files.isRegularFile(p) && matcher.matches(p.getFileName())).sorted().toList();
-        }
-        for (Path fixture : fixtures) standIn.leave(flow, Buffer.buffer(Files.readAllBytes(fixture)));
+    private static void feed(AdapterMock standIn, String flow, Behaviour.Feed glob) throws IOException {
+        for (Path fixture : glob.fixtures()) standIn.leave(flow, Buffer.buffer(Files.readAllBytes(fixture)));
     }
 
     /**
@@ -771,11 +763,14 @@ final class FlowTests {
     }
 
     static void deleteTree(Path dir) throws IOException {
-        List<Path> paths;
+        for (Path path : pathsForDeletion(dir)) Files.delete(path);
+    }
+
+    /** All entries, including the root, with children before parents and no links followed. */
+    static List<Path> pathsForDeletion(Path dir) throws IOException {
         try (Stream<Path> walk = Files.walk(dir)) {
-            paths = walk.sorted(Comparator.reverseOrder()).toList();
+            return walk.sorted(Comparator.reverseOrder()).toList();
         }
-        for (Path p : paths) Files.delete(p);
     }
 
     /**

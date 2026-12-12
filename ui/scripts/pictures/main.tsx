@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { ArtifactKinds } from '../../src/artifacts';
 import { flowKinds } from '../../src/endpoints/screen';
 import { homeScreen } from '../../src/Home';
+import { chooseLanguage } from '../../src/language';
 import { fakeApiClient } from '../../src/mapping/api/fake/fake-api';
 import { mappingKind } from '../../src/mapping/screen';
 import { messagesScreen } from '../../src/messages/screen';
@@ -19,6 +20,8 @@ import { auditScreen, myTokensScreen, tokensScreen, usersScreen } from '../../sr
 import { pictureAudit } from './audit';
 import { pictureEndpoints, pictureFlows } from './flows';
 import { pictureMessages, type CountsAnswer } from './messages';
+import { MonitorProposal } from './MonitorProposal';
+import { MonitorTrace } from './MonitorTrace';
 import { pictureOverview, type OverviewAnswer } from './overview';
 import { pictureSecrets } from './secrets';
 import { pictureSystems } from './systems';
@@ -71,11 +74,15 @@ const startRefused = (api: PackagesApi): PackagesApi => ({
           }),
         ),
 });
+const monitorPreview = query.get('monitor') === 'proposal';
+if (monitorPreview && query.get('lang') === 'cs') chooseLanguage('cs');
+const messagesApi = pictureMessages((query.get('counts') ?? 'exact') as CountsAnswer);
+const messages = messagesScreen(messagesApi, () => NOW);
 const fakes: Record<string, Screen> = {
   // with ?deploy=refused, the node refuses every deploy for a flow that did not start
   packages: packagesScreen(query.get('deploy') === 'refused' ? startRefused(world) : world, () => NOW),
   // with ?counts=bound, ended or no-route, the node counts past its limit, its database ends the count, or it is older than the page
-  messages: messagesScreen(pictureMessages((query.get('counts') ?? 'exact') as CountsAnswer), () => NOW),
+  messages: monitorPreview ? { ...messages, render: open => <MonitorProposal api={messagesApi} open={open} initialMessage={query.get('traceExample')}/> } : messages,
   users: usersScreen(people.users, people.tokens),
   tokens: tokensScreen(people.tokens),
   audit: auditScreen(pictureAudit()),
@@ -194,7 +201,8 @@ Object.assign(window, {
   },
 });
 
-const shell = <Shell screens={screens} start={query.get('start') ?? home.id} find={(found) => findArtifacts(world, found, () => NOW)} />;
+const frame = <Shell screens={screens} start={query.get('start') ?? home.id} find={(found) => findArtifacts(world, found, () => NOW)} />;
+const shell = monitorPreview ? <MonitorTrace api={messagesApi} historical={query.has('traceExample')}>{frame}</MonitorTrace> : frame;
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ArtifactKinds.Provider value={kinds}>{scene === null ? shell : <SessionGate client={client}>{shell}</SessionGate>}</ArtifactKinds.Provider>

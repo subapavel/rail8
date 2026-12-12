@@ -1,6 +1,7 @@
 package dev.rail8.core.scope;
 
 import dev.rail8.api.Timer;
+import dev.rail8.core.record.Visits;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -77,7 +78,7 @@ public final class RequestScope implements AutoCloseable {
         Objects.requireNonNull(task, "task");
         if (cancelled) throw new IllegalStateException("scope is cancelled");
         if (closed) throw new IllegalStateException("scope is closed");
-        Child<T> child = new Child<>(task, MessageContext.boundOrNull());   // the forking thread's context follows the child
+        Child<T> child = new Child<>(Visits.carry(task), MessageContext.boundOrNull());
         children.add(child);
         running++;
         // started under the same monitor that cancel() takes: a cancel can never slip between start and interrupt

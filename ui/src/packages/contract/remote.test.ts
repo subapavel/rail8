@@ -161,17 +161,13 @@ describe.each<[string, Build]>([
     expect(await refusalOf(api.push('orders', seen))).toMatchObject({ status: 412, message: REMOTE_REFUSALS.stale.error });
   });
 
-  test('a busy clone or a detached HEAD is refused with 409', async () => {
-    for (const clone of [{ detached: true }, { conflict: true }, { indexLock: true }] satisfies Omit<CloneSeed, 'folder'>[]) {
-      const { api } = await one({ ...clone, upstream: { at: 'first' } });
-      const state = await api.get('orders');
-      const body: RemoteBody = { branch: state.branch ?? 'main', head: state.head!.id, upstream: state.upstream?.name ?? 'origin/main' };
+  test.each([{ detached: true }, { conflict: true }, { indexLock: true }] satisfies Omit<CloneSeed, 'folder'>[])('a clone in state %j is refused with 409', async (clone) => {
+    const { api } = await one({ ...clone, upstream: { at: 'first' } });
+    const state = await api.get('orders');
+    const body: RemoteBody = { branch: state.branch ?? 'main', head: state.head!.id, upstream: state.upstream?.name ?? 'origin/main' };
 
-      for (const call of [() => api.fetch('orders'), () => api.pull('orders', body), () => api.push('orders', body)]) {
-        expect((await refusalOf(call())).status, JSON.stringify(clone)).toBe(409);
-      }
-      await world!.close();
-      world = undefined;
+    for (const call of [() => api.fetch('orders'), () => api.pull('orders', body), () => api.push('orders', body)]) {
+      expect((await refusalOf(call())).status).toBe(409);
     }
   });
 

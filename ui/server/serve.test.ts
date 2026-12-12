@@ -219,10 +219,10 @@ describe('screensOf', () => {
     expect(refused(folder({ 'other.html': 'x' }))).toContain('no index.html');
     expect(refused(join(dir, 'missing'))).toContain('cannot be read');
     const linked = folder({ 'index.html': 'x' });
-    symlinkSync('/etc/hostname', join(linked, 'host.txt'));
+    symlinkSync(join(dir, 'ui.crt'), join(linked, 'host.txt'), 'file');
     expect(refused(linked)).toBe('the screens hold a symbolic link');
     const linkedFolder = folder({ 'index.html': 'x' });
-    symlinkSync('/etc', join(linkedFolder, 'etc'));
+    symlinkSync(linked, join(linkedFolder, 'other'), 'dir');
     expect(refused(linkedFolder)).toBe('the screens hold a symbolic link');
     expect(refused(folder({ 'index.html': 'x', 'assets/index.js.map': '{}' }))).toBe('the screens hold a file of a type this server does not serve');
     expect(refused(folder({ 'index.html': 'x', 'run.sh': 'x' }))).toBe('the screens hold a file of a type this server does not serve');
@@ -437,6 +437,7 @@ describe('bin/rail8-ui', () => {
     mkdirSync(join(tree, 'ui', 'server-build'), { recursive: true });
     mkdirSync(join(tree, 'ui', 'dist'));
     copyFileSync(join(repository, 'bin', 'rail8-ui'), join(tree, 'bin', 'rail8-ui'));
+    copyFileSync(join(repository, 'bin', 'rail8-ui.ps1'), join(tree, 'bin', 'rail8-ui.ps1'));
     for (const name of REACHED) copyFileSync(join(emitted(), name), join(tree, 'ui', 'server-build', name));
     copyFileSync(join(ui, 'package.json'), join(tree, 'ui', 'package.json'));
     writeFileSync(join(tree, 'ui', 'dist', 'index.html'), '<!doctype html><title>Rail8</title>');
@@ -447,9 +448,16 @@ describe('bin/rail8-ui', () => {
   });
 
   afterEach(async () => {
-    for (const child of children.splice(0)) child.kill('SIGKILL');
+    for (const child of children.splice(0)) stop(child, 'SIGKILL');
     await node?.close();
   });
+
+  function stop(child: ChildProcess, signal: NodeJS.Signals) {
+    if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+    if (process.platform === 'win32') {
+      execFileSync(join(process.env.SystemRoot!, 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
+    } else child.kill(signal);
+  }
 
   /** A port free now. */
   async function freePort(): Promise<number> {
@@ -462,11 +470,15 @@ describe('bin/rail8-ui', () => {
 
   /** Runs `command` with `args` and the environment `env` only, and gives its first line on stdout, or its exit and stderr. */
   function run(command: string, args: string[], env: Record<string, string>): Promise<{ started: string } | { exit: number | null; stderr: string }> {
-    const child = spawn(command, args, { env: { PATH: process.env.PATH ?? '', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const windowsLauncher = process.platform === 'win32' && command.endsWith('rail8-ui');
+    const executable = windowsLauncher ? join(process.env.SystemRoot!, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : command;
+    const argv = windowsLauncher ? ['-NoProfile', '-NonInteractive', '-File', `${command}.ps1`, ...args] : args;
+    const child = spawn(executable, argv, { env: { PATH: process.env.PATH ?? '', PATHEXT: process.env.PATHEXT, SystemRoot: process.env.SystemRoot, ...env }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     children.push(child);
     let stdout = '';
     let stderr = '';
-    return new Promise((done) => {
+    return new Promise((done, fail) => {
+      child.once('error', fail);
       child.stdout?.on('data', (chunk: Buffer) => {
         stdout += chunk.toString('utf8');
         if (stdout.includes('\n')) done({ started: stdout.split('\n')[0]! });
@@ -476,7 +488,7 @@ describe('bin/rail8-ui', () => {
     });
   }
 
-  it('starts the server under the permission model with its exact flags; the node sees the session and nothing else; SIGTERM stops it', async () => {
+  it('starts the server under the permission model with its exact flags, forwards the session, and releases its listener when stopped', async () => {
     node = await fakeNode();
     const port = await freePort();
     const started = await run(join(tree, 'bin', 'rail8-ui'), [], { RAIL8_UI_ORIGIN: 'https://ui.example', RAIL8_UI_PORT: String(port), RAIL8_ADMIN_URL: node.origin });
@@ -490,8 +502,9 @@ describe('bin/rail8-ui', () => {
     expect(node.seen.map((seen) => [seen.url, seen.headers.authorization])).toEqual([['/admin/me', `Bearer ${NODE_SESSION}`], ['/admin/sessions', undefined]]);
     const child = children[0]!;
     const stopped = new Promise<number | null>((done) => child.on('exit', done));
-    child.kill('SIGTERM');
-    expect(await stopped).toBe(0);
+    stop(child, 'SIGTERM');
+    expect(await stopped).toBe(process.platform === 'win32' ? 1 : 0);
+    await expect(ask(base, 'GET', '/live')).rejects.toThrow();
   }, 30_000);
 
   it('starts the redirect from plain HTTP beside its own certificate, sending the browser to the origin', async () => {
@@ -510,7 +523,7 @@ describe('bin/rail8-ui', () => {
     node = await fakeNode();
     const port = await freePort();
     const linked = join(mkdtempSync(join(tmpdir(), 'rail8-linked-')), 'rail8');
-    symlinkSync(tree, linked);
+    symlinkSync(tree, linked, 'dir');
     try {
       const started = await run(join(linked, 'bin', 'rail8-ui'), [], { RAIL8_UI_ORIGIN: 'https://ui.example', RAIL8_UI_PORT: String(port), RAIL8_ADMIN_URL: node.origin });
       expect(started).toEqual({ started: expect.stringContaining('"event":"started"') });

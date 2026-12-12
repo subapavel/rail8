@@ -48,15 +48,23 @@ final class ChildJvm {
     return command(dir, seconds, command);
   }
 
-  /** What {@code command} printed, stdout and stderr together, once it ended within {@value #SECONDS} s with exit code 0. */
+  /** Standard output of a command that ended within {@value #SECONDS} s with exit code 0. */
   static String command(Path dir, List<String> command) throws IOException, InterruptedException {
     return command(dir, SECONDS, command);
   }
 
-  /** What {@code command} printed, stdout and stderr together, once it ended within {@code seconds} with exit code 0. */
+  /** The operating system's memory page size in bytes, used for the stack guard measurements. */
+  static long pageSize(Path dir) throws IOException, InterruptedException {
+    List<String> query = File.separatorChar == '\\'
+        ? List.of("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "[Environment]::SystemPageSize")
+        : List.of("getconf", "PAGESIZE");
+    return Long.parseLong(command(dir, query).trim());
+  }
+
+  /** Standard output with LF line endings. JVM diagnostics go to the test process's standard error. */
   private static String command(Path dir, long seconds, List<String> command) throws IOException, InterruptedException {
     File out = Files.createTempFile(dir, "child", ".out").toFile();
-    ProcessBuilder launch = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(out);
+    ProcessBuilder launch = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT).redirectOutput(out);
     // Each would reach the child's command line, and an agent there would make it the instrumented case.
     launch.environment().remove("JAVA_TOOL_OPTIONS");
     launch.environment().remove("JDK_JAVA_OPTIONS");
@@ -67,7 +75,7 @@ final class ChildJvm {
       assertThat(child.waitFor(seconds, TimeUnit.SECONDS)).as("%s ends within %d s", shown, seconds).isTrue();
       String printed = Files.readString(out.toPath(), UTF_8);
       assertThat(child.exitValue()).as("the exit code of %s, which printed %s", shown, printed).isZero();
-      return printed;
+      return printed.replace("\r\n", "\n");
     } finally {
       child.destroyForcibly();
     }

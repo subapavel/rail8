@@ -211,7 +211,7 @@ class DeploymentsEdgeTest {
         DeployRefusedException refused = refused(d, p);
 
         assertEquals(Kind.INVALID, refused.kind(), refused.getMessage());
-        assertEquals(List.of("flow 'orders' does not build: step 'r' (step 1, reads): cannot read flows/maps/order.xsl"), refused.problems());
+        assertEquals(List.of("flow 'orders' does not build: step 'r' (step 1, reads): cannot read " + Path.of("flows/maps/order.xsl")), refused.problems());
     }
 
     @Test
@@ -227,7 +227,7 @@ class DeploymentsEdgeTest {
 
         DeployRefusedException refused = refused(d, p);
 
-        assertEquals(List.of("flow 'orders' does not build: step 'enrich › a' (step 1, reads): cannot read flows/maps/order.xsl"), refused.problems(),
+        assertEquals(List.of("flow 'orders' does not build: step 'enrich › a' (step 1, reads): cannot read " + Path.of("flows/maps/order.xsl")), refused.problems(),
                 "the step's number in the run and its name under the call, not a place in the file's steps");
     }
 }

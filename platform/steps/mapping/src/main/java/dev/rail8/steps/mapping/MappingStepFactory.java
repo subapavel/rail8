@@ -7,6 +7,7 @@ import dev.rail8.api.Stage;
 import dev.rail8.api.StepConfig;
 import dev.rail8.api.StepFactory;
 import dev.rail8.api.StepResources;
+import dev.rail8.api.VisitLog;
 import dev.rail8.mapping.embed.BundleReference;
 import dev.rail8.mapping.embed.Mapping;
 import dev.rail8.mapping.embed.MappingRefusedException;
@@ -96,7 +97,7 @@ public final class MappingStepFactory implements StepFactory {
     private static byte[] run(StepConfig step, Mapping mapping, Envelope e, long maxBodyBytes, OffsetDateTime now) {
         byte[] in = e.body().whole().getBytes();
         try {
-            return mapping.run(in, maxBodyBytes, now);
+            return mapping.run(in, maxBodyBytes, now, VisitLog.current());
         } catch (RunFailure x) {
             Fault.Kind kind = switch (x.reason()) {
                 case MALFORMED_INPUT -> Fault.Kind.MALFORMED;

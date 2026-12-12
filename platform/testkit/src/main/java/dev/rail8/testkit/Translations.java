@@ -109,7 +109,7 @@ final class Translations {
         phrases.forEach((code, template) -> placeholders.put(scheme + ".phrase." + code, placeholders(template)));
         Map<String, String> files;
         try {
-            files = at.isEmpty() ? Map.of() : files(at.get(), ROOT + scheme + "/");
+            files = at.isEmpty() || scheme.isBlank() ? Map.of() : files(at.get(), ROOT + scheme + "/");
         } catch (IOException | UncheckedIOException failed) {
             problems.add("scheme " + scheme + ": the translations in " + at.get() + " cannot be read: " + failed);
             return problems;

@@ -92,7 +92,7 @@ class DeepStackFreshJvmTest {
       if (f.length >= 4 && f[1].matches("Stack(Red|Yellow|Reserved|Shadow)Pages")) pages.put(f[1], Long.parseLong(f[3]));
     }
     assertThat(pages).as("the guard-page flags of the child JVM").containsOnlyKeys("StackRedPages", "StackYellowPages", "StackReservedPages", "StackShadowPages");
-    long pageSize = Long.parseLong(command(List.of("getconf", "PAGESIZE")).trim());
+    long pageSize = ChildJvm.pageSize(dir);
     long guard = pages.values().stream().mapToLong(Long::longValue).sum() * pageSize;
     long reserve = StackUnitsTest.constants(CallRuns.F, CompileMode.OPTIMISED).reserve();
     assertThat(reserve).as("the reserve against %s pages of %d bytes (%d bytes) and 32 KiB for natives", pages, pageSize, guard).isGreaterThanOrEqualTo(guard + 32 * KIB);

@@ -35,7 +35,7 @@ class CompiledFilesTest {
     @Test
     void anAbsolutePathIncludeIsRefusedForTheNextFlow(@TempDir Path a, @TempDir Path b) throws IOException {
         Path first = a.resolve("flow");
-        String reference = first.toAbsolutePath().normalize().resolve("sub/types.xsd").toString();   // a path, not a file: URI
+        String reference = first.resolve("sub/types.xsd").toUri().getRawPath();
         write(first.resolve("main.xsd"), including(reference));
         write(first.resolve("sub/types.xsd"), types(3));
         Path second = b.resolve("flow");

@@ -277,6 +277,9 @@ const SCENES = {
   'session-refused-tab': [visit('in'), menu('Packages'), pkg('orders'), tab('Artifacts'), artifact('order-to-idoc')],
   messages: [menu('Messages')],
   'messages-completed': [menu('Messages'), beside('m-7f39')],
+  'messages-visit': [menu('Messages'), message('m-order-42'),
+    (page) => shown(page).getByRole('button', { name: /Visit 3/ }).click(),
+    (page) => shown(page).getByRole('tab', { name: 'First forwarded output' }).waitFor()],
   'messages-failed-chosen': sized([...SIZES, { width: 1280, height: 800 }], [menu('Messages'), beside('m-7f3a')]),
   'messages-failed-chosen-grip': [menu('Messages'), beside('m-7f3a'), hover((page) => shown(page).getByRole('button', { name: 'Resize the list with arrow keys' }))],
   'messages-failed-chosen-cs': [menu('Messages'), beside('m-7f3a'), speak('Čeština')],
@@ -290,7 +293,7 @@ const SCENES = {
   'messages-counts-ended': [counting('ended'), menu('Messages')],
   'messages-no-route': [counting('no-route'), menu('Messages')],
   message: [menu('Messages'), message('m-7f3a')],
-  'message-payload': [menu('Messages'), message('m-7f3a'), press('Show the payload after step 2 of attempt 1')],
+  'message-payload': [menu('Messages'), message('m-7f3a'), press('Show the payload for step 2 of attempt 1')],
   'session-no-body': [visit('in'), menu('Messages'), message('m-7f3a')],
   'message-no-audit': [visit('in'), menu('Messages'), message('m-7f39')],
   'session-no-deployments': [visit('none'), menu('Packages')],
@@ -554,7 +557,7 @@ async function application(browser, base, scenes, out) {
   for (const scene of scenes) {
     for (const size of SCENES[scene].sizes ?? SIZES) {
       for (const theme of THEMES) {
-        const context = await browser.newContext({ viewport: size, deviceScaleFactor: 1, colorScheme: theme });
+        const context = await browser.newContext({ viewport: size, deviceScaleFactor: 1, colorScheme: theme, locale: 'en-US' });
         if (scene.startsWith('git-refused')) await context.route('**/admin/git', (route) => route.fulfill({ json: REFUSED }));
         const page = await context.newPage();
         await page.goto(`${base}scripts/pictures/index.html`);

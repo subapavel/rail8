@@ -87,7 +87,11 @@ test('@stack the real node: edit a flow, commit it, deploy the commit, and a mes
   await page.getByRole('button', { name: 'Commit…', exact: true }).click();
   const commit = page.getByRole('dialog', { name: 'Commit to main' });
   await commit.getByLabel('Message', { exact: true }).fill('Say hi');
-  await commit.getByRole('button', { name: 'Commit and deploy' }).click();
+  const [checked] = await Promise.all([
+    page.waitForResponse(`**/git/packages/${NAME}/deploy`),
+    commit.getByRole('button', { name: 'Commit and deploy' }).click(),
+  ]);
+  expect(checked.status()).toBe(200);
 
   const deploy = page.getByRole('dialog', { name: 'Deploy to this node' });
   await expect(deploy.getByText('The check passed. This node runs nothing of this repository yet.')).toBeVisible();

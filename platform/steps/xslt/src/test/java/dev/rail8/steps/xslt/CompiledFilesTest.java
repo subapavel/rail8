@@ -41,7 +41,7 @@ class CompiledFilesTest {
     @Test
     void anAbsolutePathIncludeIsRefusedForTheNextFlow(@TempDir Path a, @TempDir Path b) throws IOException {
         Path first = a.resolve("flow");
-        String reference = first.toAbsolutePath().normalize().resolve("sub/x.xsl").toString();   // a path, not a file: URI
+        String reference = first.resolve("sub/x.xsl").toUri().getRawPath();
         write(first.resolve("main.xsl"), including(reference));
         write(first.resolve("sub/x.xsl"), module("include A"));
         Path second = b.resolve("flow");
@@ -149,12 +149,11 @@ class CompiledFilesTest {
         assertEquals(compiled, hit, "the hit reports common's files, as the compile did");
     }
 
-    /** {@code <dir>/flow/main.xsl} including {@code data/x.xsl}, a link to {@code /proc/self/mem}, a file whose read fails. */
+    /** A stylesheet including a directory, which cannot be read as a module. */
     static Path unreadable(Path dir) throws IOException {
         Path flow = dir.resolve("flow");
         write(flow.resolve("main.xsl"), including("data/x.xsl"));
-        Files.createDirectories(flow.resolve("data"));
-        Files.createSymbolicLink(flow.resolve("data/x.xsl"), Path.of("/proc/self/mem"));
+        Files.createDirectories(flow.resolve("data/x.xsl"));
         return flow;
     }
 }

@@ -9,7 +9,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.rail8.jq.query.compile.CompileMode;
 import dev.rail8.jq.value.JqNull;
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -126,26 +125,7 @@ class IrDepthTest {
    * exit code 0.
    */
   private String runChild(Class<?> main, List<String> flags, String... args) throws IOException, InterruptedException {
-    File out = dir.resolve(main.getSimpleName() + ".out").toFile();
-    List<String> command = new ArrayList<>();
-    command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
-    command.addAll(flags);
-    command.addAll(List.of("-cp", System.getProperty("java.class.path"), main.getName()));
-    command.addAll(List.of(args));
-    ProcessBuilder launch = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(out);
-    // Each would reach the child's command line, and an agent there would make it the instrumented case.
-    launch.environment().remove("JAVA_TOOL_OPTIONS");
-    launch.environment().remove("JDK_JAVA_OPTIONS");
-    launch.environment().remove("_JAVA_OPTIONS");
-    Process child = launch.start();
-    try {
-      assertThat(child.waitFor(120, TimeUnit.SECONDS)).as("the child JVM ends within 120 s").isTrue();
-      String printed = Files.readString(out.toPath(), UTF_8);
-      assertThat(child.exitValue()).as("the child JVM's exit code; it printed %s", printed).isZero();
-      return printed;
-    } finally {
-      child.destroyForcibly();
-    }
+    return ChildJvm.run(dir, 120, flags, main, args);
   }
 
   /**

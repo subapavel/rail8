@@ -376,7 +376,7 @@
               <skip>${checks.skip}</skip>
               <executable>bash</executable>
               <arguments>
-                <argument>${project.basedir}/scripts/check-core-neutral.sh</argument>
+                <argument>scripts/check-core-neutral.sh</argument>
               </arguments>
             </configuration>
           </execution>
@@ -412,7 +412,7 @@
                 <configuration>
                   <executable>bash</executable>
                   <arguments>
-                    <argument>${project.basedir}/scripts/check-lf-checkout.sh</argument>
+                    <argument>scripts/check-lf-checkout.sh</argument>
                   </arguments>
                 </configuration>
               </execution>

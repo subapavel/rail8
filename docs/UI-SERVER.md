@@ -12,7 +12,10 @@ RAIL8_UI_TLS_CERT=/etc/rail8-ui/certificate.pem RAIL8_UI_TLS_KEY=/etc/rail8-ui/k
 RAIL8_ADMIN_URL=https://node.internal:8081 bin/rail8-ui
 ```
 
-`npm run serve` in `ui/` builds and starts it in one go. It needs Node 22.19 or newer and no npm package at run time:
+On Windows, set the same environment variables in PowerShell, build with `npm run build` in `ui`, then run
+`.\bin\rail8-ui.ps1` from the repository root.
+
+On POSIX, `npm run serve` in `ui/` builds and starts it in one go. It needs Node 22.19 or newer and no npm package at run time:
 the build compiles the server to `ui/server-build`. It runs under Node's permission model, which may read
 `ui/server-build`, `ui/dist` and the files its variables name, and nothing else; it writes no file and starts no
 process.

@@ -3,18 +3,14 @@ package dev.rail8.jq;
 import static dev.rail8.jq.RunBudgets.NONE;
 import static dev.rail8.jq.RunBudgets.read;
 import static java.nio.charset.StandardCharsets.US_ASCII;
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.rail8.jq.RunBudgets.Results;
 import dev.rail8.jq.value.JqValue;
-import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -23,8 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
  * bound at the jump with no defining frame, so a chain of jumps keeps no earlier frame alive; a RECURSIVE closure chain
  * still runs at the default depth on the trampoline. Each child runs one filter on {@code null} under {@link
  * Limits#cli()} on the launcher's main thread, sized by {@code -Xss} (F-93: no {@code new Thread}), with this JVM's
- * class path and no agent or tool options. ChildJvm of #113 is not on this branch, so the launcher is the minimal one
- * below.
+ * class path and no agent or tool options.
  *
  * <p>Expected results are reference jq 1.8.2's: diff/tail.rec (tail/fresh-closure-five-million, {@code 5000001}), and
  * {@code .logs/118-jqref.log} of #118's red for the closure chain, {@code 1000000} in 0.37 s under {@code ulimit -v
@@ -59,24 +54,9 @@ class TailJumpFreshJvmTest {
     assertThat(printed).as("the child at -Xmx2g running %s", TailCallKindsTest.CLOSURE_CHAIN).startsWith("[1000000], ran out\n");
   }
 
-  /** What a fresh child JVM with {@code heap} printed for {@code filter}, then its exit code; it must end within 600 s. */
+  /** What a fresh child JVM with {@code heap} printed for {@code filter}; it must end within 600 s with exit code 0. */
   private String runChild(String heap, String filter) throws IOException, InterruptedException {
-    List<String> command = new ArrayList<>();
-    command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
-    command.addAll(List.of(heap, XSS, "-cp", System.getProperty("java.class.path"), Child.class.getName(), filter));
-    File out = Files.createTempFile(dir, "child", ".out").toFile();
-    ProcessBuilder launch = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(out);
-    // An agent or a heap option from the environment would reach the child's command line.
-    launch.environment().remove("JAVA_TOOL_OPTIONS");
-    launch.environment().remove("JDK_JAVA_OPTIONS");
-    launch.environment().remove("_JAVA_OPTIONS");
-    Process child = launch.start();
-    try {
-      assertThat(child.waitFor(600, TimeUnit.SECONDS)).as("the child running %s ends within 600 s", filter).isTrue();
-      return Files.readString(out.toPath(), UTF_8) + "exit " + child.exitValue() + "\n";
-    } finally {
-      child.destroyForcibly();
-    }
+    return ChildJvm.run(dir, 600, List.of(heap, XSS), Child.class, filter);
   }
 
   /**

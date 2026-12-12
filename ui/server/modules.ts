@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { runnerImport, type Plugin } from 'vite';
+import { normalizePath, runnerImport, type Plugin } from 'vite';
 import { workingFolderWrites, type WorkingFolderWrites } from './workingFolder.ts';
 
 /** Where the process keeps the working folder's writes. */
@@ -53,8 +53,8 @@ export async function moduleServers(dev: Omit<DevServer, 'writes'>, src = resolv
       throw new Error(`src/${name}/server.ts does not default-export a function that makes its Vite plugin`);
     }
     plugins.push((module.default as ModuleServer)({ ...dev, writes }));
-    files.add(file);
-    for (const dependency of dependencies) files.add(dependency);
+    files.add(normalizePath(file));
+    for (const dependency of dependencies) files.add(normalizePath(dependency));
   }
   plugins.push(restartOnChange(files));
   return plugins;
@@ -67,7 +67,7 @@ function restartOnChange(files: ReadonlySet<string>): Plugin {
     configureServer(server) {
       server.watcher.add([...files]);
       server.watcher.on('change', (file) => {
-        if (files.has(file)) void server.restart();
+        if (files.has(normalizePath(file))) void server.restart();
       });
     },
   };

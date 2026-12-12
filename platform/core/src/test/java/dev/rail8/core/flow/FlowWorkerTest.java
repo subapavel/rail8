@@ -975,7 +975,8 @@ class FlowWorkerTest {
     @Test
     void aReclaimWhileARenewalIsScheduledKeepsOneRenewalUnderTheNewAttempts() throws Exception {
         FlowDefinition def = FlowDefinition.from(flow(4, List.of(RunGate.STEP, TO_PARTNER)));
-        FlowBuilder b = w.builder();
+        var history = new StepVisitsTest.History();
+        FlowBuilder b = w.builder().visits(history, history.ids);
         FlowWorker w1 = w.worker(b, def, "w1", policy(LEASE, 5));
         assertEquals(0, w1.poll().await(5, SECONDS), "fixture: nothing to claim, no backlog known");
         Envelope in = w.accept(b.delivery(def, NO_FILES));
@@ -1007,6 +1008,10 @@ class FlowWorkerTest {
         w.gate.joinPassed();
         until(() -> w.queue.claimsInFlight() == 0 && w1.unsettled() == 0, () -> "claims answered, the item settled");
         assertEquals(List.of(new RecordingWorkQueue.CompleteCall(seq, 2, true)), w.queue.completeCalls(), "completed under the adopted attempt 2");
+        assertEquals(1, history.arrivals.size());
+        assertEquals(List.of(1), history.starts.stream().map(start -> start.attempt()).toList());
+        assertEquals(1, history.terminals.size());
+        assertEquals("reconstructed-input", history.visits.getFirst().type());
         assertEquals(0, w1.staleSettles());
         assertEquals(1, w1.reclaims());
     }

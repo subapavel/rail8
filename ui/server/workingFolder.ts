@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -241,22 +242,43 @@ async function linkNew(file: string, content: string | Uint8Array): Promise<bool
 /** The error codes of a rename that found an entry at its target. */
 const TAKEN = new Set(['ENOTEMPTY', 'EEXIST', 'ENOTDIR']);
 
+/** Directory.Move asks Windows to rename without replacing any existing target, including an ordinary file. */
+async function moveDirectoryOnWindows(from: string, to: string): Promise<boolean> {
+  try {
+    await lstat(to);
+    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  const command = join(process.env.SystemRoot!, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const move = `try { [IO.Directory]::Move($env:RAIL8_MOVE_FROM, $env:RAIL8_MOVE_TO) }
+    catch {
+      if (($_.Exception.GetBaseException().HResult -band 65535) -in 80,183) { exit 2 }
+      throw
+    }`;
+  return new Promise((resolve, reject) => {
+    execFile(command, ['-NoProfile', '-NonInteractive', '-Command', move], {
+      env: { ...process.env, RAIL8_MOVE_FROM: from, RAIL8_MOVE_TO: to },
+      windowsHide: true,
+    }, (error) => {
+      if (error === null) resolve(true);
+      else if (error.code === 2) resolve(false);
+      else reject(error);
+    });
+  });
+}
+
 /**
  * Puts the folder `from` in place as the new folder `to`, beside it in the working folder, by one rename, never writing
  * into, replacing or removing an entry that is at `to`; false, with nothing moved, when there is one. The caller holds
  * the working folder's lock. An exclusive `mkdir` claims the name first; just before the rename, the claim must still
  * be the same folder (its `dev` and `ino`); the rename replaces only that empty claim. When the rename fails, the claim
- * is removed while it is still that folder, and only while it is empty. On Windows, where a rename never replaces a
- * folder, it renames without the claim. A failure of its own file operations rejects as it is.
+ * is removed while it is still that folder, and only while it is empty. Windows supports a non-replacing rename
+ * directly. A failure of its own file operations rejects as it is.
  */
 export async function moveIntoPlace(from: string, to: string): Promise<boolean> {
   const taken = (error: unknown) => TAKEN.has((error as NodeJS.ErrnoException).code ?? '');
-  if (process.platform === 'win32') {
-    return rename(from, to).then(
-      () => true,
-      (error: unknown) => (taken(error) ? false : Promise.reject(error)),
-    );
-  }
+  if (process.platform === 'win32') return moveDirectoryOnWindows(from, to);
   try {
     await mkdir(to);
   } catch (error) {

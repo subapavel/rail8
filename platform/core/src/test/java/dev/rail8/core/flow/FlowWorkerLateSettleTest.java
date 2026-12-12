@@ -251,10 +251,16 @@ class FlowWorkerLateSettleTest {
      * {@link #fence}.
      */
     FlowWorker worker(int maxChain, int retries, List<Map<String, Object>> steps, Duration retry, Duration tick) {
+        return worker(maxChain, retries, steps, retry, tick, null);
+    }
+
+    FlowWorker worker(int maxChain, int retries, List<Map<String, Object>> steps, Duration retry, Duration tick, StepVisitsTest.History history) {
         Map<String, Object> doc = FlowWorkerTest.flow(2, steps);
         doc.put("id", "orders");
         Runtime runtime = new Runtime(rt.clock(), timer, rt.ids(), rt.blobs(), rt.hasher(), Map.of());
-        FlowWorker w = new FlowBuilder(runtime, List.of(gate, failFirst, refuse), List.of(BuiltInStepsTest.HEADERS), Map.of())
+        var builder = new FlowBuilder(runtime, List.of(gate, failFirst, refuse), List.of(BuiltInStepsTest.HEADERS), Map.of());
+        if (history != null) builder.visits(history, history.ids);
+        FlowWorker w = builder
                 .recording(store, Meter.system()).queue(queue).dlq(dlq).workers(workers).fence(fence::get)
                 .retries(new RetryPolicy(retries, retry, retry, 1.0))
                 .worker(FlowDefinition.from(doc), Path.of(""), NODE, new WorkerPolicy(LEASE, tick, maxChain));
@@ -556,7 +562,8 @@ class FlowWorkerLateSettleTest {
     void aCompleteThatFailsPastItsWindowIsLeftToItsLeaseAndRunsAgain() {
         queued(null);
         queue.failAll("unkeyed", new IllegalStateException("the batch statement failed"));
-        FlowWorker w = worker(5, 3, List.of(RunGate.STEP), RETRY, Duration.ofHours(1));
+        var history = new StepVisitsTest.History();
+        FlowWorker w = worker(5, 3, List.of(RunGate.STEP), RETRY, Duration.ofHours(1), history);
         gate.open();
         w.start();
         until(() -> resendWarnings().size() == 1, () -> "the complete failed: " + queue.calls);
@@ -575,6 +582,9 @@ class FlowWorkerLateSettleTest {
         WorkQueue.Item again = queue.handedOut.get(1);
         assertEquals(List.of(2, 1), List.of(again.attempts(), again.doubts()), "attempt 2, one doubt: " + again);
         assertEquals(2, gate.entered(), "it ran again");
+        assertEquals(List.of(1, 2), history.starts.stream().map(start -> start.attempt()).toList());
+        assertEquals(2L, history.starts.stream().map(start -> start.id()).distinct().count());
+        assertEquals(List.of("returned", "returned"), history.terminals.stream().map(terminal -> terminal.outcome()).toList());
     }
 
     /**

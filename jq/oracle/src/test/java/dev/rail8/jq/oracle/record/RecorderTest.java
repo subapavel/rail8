@@ -95,7 +95,7 @@ class RecorderTest {
     }
 
     assertThat(rc).isZero();
-    assertThat(captured.toString(UTF_8)).isEqualTo("recorded 1 seeds of values-v1, dropped 1\n");
+    assertThat(captured.toString(UTF_8)).isEqualTo("recorded 1 seeds of values-v1, dropped 1" + System.lineSeparator());
     assertThat(Files.readString(diff.resolve("gen/values-v1.cases"))).isEqualTo(ValuesV1.file(0, 2, Map.of(1L, "timeout")));
     assertThat(Files.readString(diff.resolve("gen/values-v1.rec"))).startsWith("# jq-fake sha256 00\n\ncase gen/values-v1/0\n");
     assertThat(Recording.read(diff.resolve("gen/values-v1.rec"))).containsOnlyKeys("gen/values-v1/0");
@@ -124,7 +124,7 @@ class RecorderTest {
     }
 
     assertThat(rc).isZero();
-    assertThat(captured.toString(UTF_8)).isEqualTo("recorded 2 seeds of core-v1, dropped 1\n");
+    assertThat(captured.toString(UTF_8)).isEqualTo("recorded 2 seeds of core-v1, dropped 1" + System.lineSeparator());
     assertThat(ids).containsExactly("gen/core-v1/5", "gen/core-v1/5", "gen/core-v1/6", "gen/core-v1/6", "gen/core-v1/7", "gen/core-v1/7");
     assertThat(Files.readString(diff.resolve("gen/core-v1.cases"))).isEqualTo(CoreV1.file(5, 8, Map.of(6L, "rc3")));
     List<CaseFormat.Block> blocks = CaseFormat.read(diff.resolve("gen/core-v1.cases"));
@@ -148,7 +148,7 @@ class RecorderTest {
     }
 
     assertThat(rc).isZero();
-    assertThat(captured.toString(UTF_8)).isEqualTo("recorded 2 seeds of builtins-math-v1, dropped 1\n");
+    assertThat(captured.toString(UTF_8)).isEqualTo("recorded 2 seeds of builtins-math-v1, dropped 1" + System.lineSeparator());
     assertThat(Files.readString(diff.resolve("gen/builtins-math-v1.cases"))).isEqualTo(BuiltinsMathV1.file(50, 53, Map.of(51L, "timeout")));
     assertThat(Recording.read(diff.resolve("gen/builtins-math-v1.rec"))).containsOnlyKeys("gen/builtins-math-v1/50", "gen/builtins-math-v1/52");
   }

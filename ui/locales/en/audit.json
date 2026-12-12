@@ -13,7 +13,7 @@
   "audit.action.login.refused": "Login refused",
   "audit.action.logout": "Logged out",
   "audit.action.message.body.view": "Viewed a payload",
-  "audit.action.message.body.view.step": "Viewed the payload after step {step}",
+  "audit.action.message.body.view.step": "Viewed the payload for step {step}",
   "audit.action.message.cancel": "Cancelled",
   "audit.action.message.retry": "Retried",
   "audit.action.password.change": "Changed their password",

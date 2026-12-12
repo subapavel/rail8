@@ -42,7 +42,10 @@ test('@stack a field link by drag and drop, a function and a constant are saved 
   // the target field
   await page.getByRole('toolbar', { name: 'Mapping tools' }).getByRole('button', { name: 'Layout mapping' }).click();
   await nodeMenu(page, /^Source field OrderId/, 'Connect to', 'concat · a');
-  await nodeMenu(page, /^Node function constant/, 'Connect to', 'concat · b');
+  // Layout can place the detached constant below the visible canvas. Open its menu from the keyboard.
+  await node(page, /^Node function constant/).press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Connect to', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'concat · b', exact: true }).click();
   await nodeMenu(page, /^Node function concat/, 'Connect to', 'OrderId · OrderId');
   await expect(node(page, /^Target field OrderId\. Complete/)).toBeVisible();
   await expect(node(page, /^Node function concat\. Complete/)).toBeVisible();

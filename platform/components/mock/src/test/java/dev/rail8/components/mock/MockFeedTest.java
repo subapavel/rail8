@@ -47,7 +47,7 @@ class MockFeedTest {
 
     @Test
     void messagesIsReadAsFiles() throws IOException {
-        assertEquals(Optional.of(base.resolve("fixtures/*.xml").normalize()), Behaviour.from(Map.of("messages", "fixtures/*.xml"), base).files(),
+        assertEquals(Optional.of(new Behaviour.Feed(base.resolve("fixtures"), "*.xml")), Behaviour.from(Map.of("messages", "fixtures/*.xml"), base).feed(),
                 "messages is the feed's glob, from the package root");
 
         Path fixtures = Files.createDirectories(base.resolve("fixtures"));

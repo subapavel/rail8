@@ -46,6 +46,9 @@ import dev.rail8.core.record.MessageStore;
 import dev.rail8.core.record.Recorder;
 import dev.rail8.core.record.RecordingPolicy;
 import dev.rail8.core.record.StepEvent;
+import dev.rail8.core.record.VisitSink;
+import dev.rail8.core.record.Visits;
+import dev.rail8.api.IdGenerator;
 import dev.rail8.core.scope.MessageContext;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
@@ -175,6 +178,15 @@ public final class FlowBuilder {
     public static final RetryPolicy DEFAULT_RETRIES = new RetryPolicy(3, Duration.ofMinutes(5), Duration.ofMinutes(5), 1.0);
 
     private final Runtime runtime;
+    private VisitSink visitSink;
+    private IdGenerator visitIds;
+
+    /** Offers execution and physical visit history to the node's non-blocking diagnostic sink. */
+    public FlowBuilder visits(VisitSink sink, IdGenerator historyIds) {
+        this.visitSink = Objects.requireNonNull(sink, "sink");
+        this.visitIds = Objects.requireNonNull(historyIds, "historyIds");
+        return this;
+    }
     private final Map<String, StepFactory> factories = new LinkedHashMap<>();
     private final Map<String, Expressions> languages = new LinkedHashMap<>();
     private final Map<String, EndpointConfig> endpoints;
@@ -467,8 +479,13 @@ public final class FlowBuilder {
                 requireDlq(flow);
                 Function<Envelope, Optional<String>> partitionKey = partitionKey(flow, baseDir);
                 Recorder recorder = new Recorder(store, runtime.clock(), meter, versionsOf(flow));
+                Intake save = intake != null ? intake : new SequentialIntake(store, queue);
+                if (visitSink != null) {
+                    save = new Visits(visitSink, runtime.clock(), visitIds, versionsOf(flow), flow.maxBodyBytes(), UnaryOperator::identity)
+                            .intake(save, flow.recording());
+                }
                 yield Delivery.atLeastOnce(admission, flow.id(), e -> recorder.startSnapshot(e, Recorder.INGRESS, RecordingPolicy.DEFAULT),
-                        partitionKey, intake != null ? intake : new SequentialIntake(store, queue),
+                        partitionKey, save,
                         flow.recording().keepsBody(), runtime.timer(), flow.saveTimeout());
             }
             default -> throw new IllegalArgumentException("flow '" + flow.id() + "': unknown delivery.mode '" + flow.deliveryMode() + "'");
@@ -587,14 +604,15 @@ public final class FlowBuilder {
      * outermost), without the start stage; the stage that binds the message's context, the recorder (null without a store) and
      * the producers the steps send through. A flow with ways has one step stage: its steps composed ({@link Ways#compose}).
      */
-    record Built(FlowDefinition flow, Stage context, List<Stage> steps, Recorder recorder, Producers producers) {
+    record Built(FlowDefinition flow, Stage context, List<Stage> steps, Recorder recorder, Producers producers, Visits visits) {
         /** The flow's pipeline: the context's binding, the ingress snapshot ({@code withIngress}, when recording), then the steps. */
         Pipeline pipeline(boolean withIngress) {
             List<Stage> stages = new ArrayList<>(steps.size() + 2);
             stages.add(context);
             if (withIngress && recorder != null) stages.add(recorder.start(flow.recording(), Recorder.INGRESS));
             stages.addAll(steps);
-            return Pipeline.of(stages);
+            Pipeline result = Pipeline.of(stages);
+            return visits == null ? result : visits.execution(result, flow.recording(), withIngress);
         }
     }
 
@@ -611,6 +629,7 @@ public final class FlowBuilder {
         Parking parker = parks ? new Parking(dlq, runtime.clock(), versions) : null;
         StepResources resources = resources(flow, baseDir, Services.NONE);
         FlowSecrets flowSecrets = new FlowSecrets(secrets, heldSecrets, consumerSecrets);
+        Visits visits = visitSink == null ? null : new Visits(visitSink, runtime.clock(), visitIds, versions, flow.maxBodyBytes(), flowSecrets::scrubber);
         Recorder recorder = store == null ? null : new Recorder(store, runtime.clock(), meter, versions, flowSecrets::scrubber);
         UnaryOperator<Envelope> forward = forwardHeaders(flow.forwardHeaders());
         List<Stage> stages = new ArrayList<>(flow.steps().size());
@@ -648,12 +667,22 @@ public final class FlowBuilder {
                     default -> flowSecrets.scrubbing(factoryFor(step).create(step,
                             resources(flow, baseDir, flowSecrets.services(step, caches.apply(step.type())))));
                 };
-                if (step.retryable()) stage = Retry.stage(stage, flow.retry(), runtime.timer());
-                stage = Runs.guard(numbered(stage, step), step);
                 boolean last = shape == null ? step.index() == lastIndex : lasts.contains(step.index());
                 RecordingPolicy policy = RecordingPolicy.from(step.config().get("recording"), flow.recording());
+                Visits.Site site = visits == null ? null : visits.site(step, last, ways != null, policy, ways == null ? step::path : Router::taken);
+                boolean buffered = step.retryable() && flow.retry().attempts() > 0;
+                if (buffered) stage = Retry.stage(stage, flow.retry(), runtime.timer(), site);
+                stage = numbered(stage, step);
+                if (site != null && buffered) {
+                    Stage tried = stage;
+                    stage = (e, rest) -> tried.apply(e, out -> { Visits.forwardBuffered(out); return rest.apply(out); });
+                } else if (site != null) {
+                    stage = site.wrap(stage);
+                }
+                stage = Runs.guard(stage, step);
                 if (recorder != null) stage = ways == null ? recorder.wrap(stage, step, last, policy, stepVersions(flow, step))
                         : recorder.wrap(stage, step, policy, stepVersions(flow, step), Router::taken);
+                if (site != null) stage = Visits.linked(stage);
                 if (parker != null) stage = parker.wrap(stage, step);
                 stages.add(stepEvents ? StepEvent.marked(stage, flow.id(), step) : stage);   // outermost: a step's CPU time includes its wrappers
             }
@@ -671,7 +700,7 @@ public final class FlowBuilder {
             flowSecrets.built();
             if (!done) Producers.closeAll(flow.id(), opened, flowSecrets);   // the flow does not build: nothing it created is left open
         }
-        return new Built(flow, runs.head(flow.timeout()), List.copyOf(stages), recorder, new Producers(flow.id(), opened, flowSecrets));
+        return new Built(flow, runs.head(flow.timeout()), List.copyOf(stages), recorder, new Producers(flow.id(), opened, flowSecrets), visits);
     }
 
     /** The refusal of {@code step}, which needs the whole body of a flow whose bodies may exceed the store's tree limit with no split on its path. */

@@ -53,7 +53,7 @@ const failedTwice: Timeline = {
   packageTitle: 'Demo',
   names: { 'connection:acme/erp/rest': { name: 'REST API' } },
   steps: [
-    step(1, 0, 'arrival'),
+    step(1, 0, 'arrival', { keys: { order: 'A-7' } }),
     step(1, 1, 'send', { outcome: 'FAILED', error: 'HTTP 503 from acme/erp/rest', phrase: status503, cpuNanos: 1_500 }),
     step(2, 0, 'arrival'),
     step(2, 1, 'send', { outcome: 'FAILED', error: 'partner refused: 502', body: { hash: 'sha256:21', size: 4, kept: false } }),
@@ -376,6 +376,68 @@ async function openTab(id: string) {
 const lastHour = { from: '2026-11-19T07:00:00.000Z', to: '2026-11-19T08:00:00.000Z' };
 
 describe('Messages', () => {
+  test.each([
+    ['returned', 'Returned', 'FAILED'],
+    ['threw', 'Threw', 'OK'],
+    [null, 'Unknown', 'OK'],
+  ] as const)('shows the pipeline terminal %s independently of its last step', async (outcome, label, stepOutcome) => {
+    const execution: NonNullable<Timeline['executions']>[number] = {
+      id: 'run-one', attempt: 1, level: 'TRACE', startedAt: NOW.toISOString(),
+      terminal: outcome === null ? null : { outcome, at: NOW.toISOString() },
+    };
+    const timeline = { ...delivered, executions: [execution], steps: [step(1, 1, 'map', { outcome: stepOutcome })] };
+    render(fakeApi({ timeline: async () => timeline }));
+    await openTab(timeline.id);
+    await expect.element(page.getByRole('region', { name: 'Execution 1' }).getByText(label, { exact: true })).toBeVisible();
+  });
+
+  test('inspects the recorded envelope and log of the selected attempt through the admin API', async () => {
+    const records = [
+      step(1, 0, 'arrival'),
+      step(1, 1, 'map'),
+      step(2, 1, 'map', {
+        outcome: 'FAILED', error: 'invalid quantity', headers: { 'x-source': 'warehouse' },
+        props: { quantity: 0, accepted: false },
+        log: { lines: [{ at: '2026-11-17T10:02:01Z', level: 'TRACE', logger: 'order.udf', text: 'Reading quantity', thrown: 'InvalidQuantity' }], dropped: 3 },
+      }),
+      step(2, 2, 'filter', { outcome: 'FILTERED', headers: {}, body: { hash: 'sha256:22', size: 12, kept: false } }),
+    ];
+    const send = vi.fn(async (url: RequestInfo | URL) =>
+      String(url) === '/admin/messages/m-1' ? json(200, { ...failedTwice, steps: records })
+        : String(url) === '/admin/messages/m-1/steps/1/body?attempt=2' ? new Response('second attempt input')
+        : json(404, {}));
+    const { timeline, payload } = httpAdminApi(send);
+    render(fakeApi({ timeline, payload }));
+    await openTab('m-1');
+    const inspect = (n: number, attempt: number) => page.getByRole('button', { name: `Inspect step ${n}, attempt ${attempt}` });
+    await inspect(0, 1).click();
+    await expect.element(page.getByText('Flow input', { exact: true })).toBeVisible();
+    await inspect(1, 1).click();
+    await expect.element(page.getByText('Step output', { exact: true })).toBeVisible();
+    await expect.element(page.getByText('Unavailable in this record')).toBeVisible();
+    await inspect(2, 2).click();
+    await expect.element(page.getByText('Step output (filtered)')).toBeVisible();
+    await expect.element(page.getByText('No headers recorded')).toBeVisible();
+    const filtered = page.getByRole('region', { name: 'Step 2, attempt 2' });
+    await filtered.getByRole('tab', { name: 'Payload' }).click();
+    await expect.element(filtered.getByText('Payload availability is unknown')).toBeVisible();
+    await inspect(1, 2).click();
+    const detail = page.getByRole('region', { name: 'Step 1, attempt 2' });
+    await expect.element(detail.getByText('Step input')).toBeVisible();
+    await expect.element(detail.getByText('warehouse')).toBeVisible();
+    await detail.getByRole('tab', { name: 'Properties' }).click();
+    await expect.element(detail.getByText('0', { exact: true })).toBeVisible();
+    await expect.element(detail.getByText('false', { exact: true })).toBeVisible();
+    await detail.getByRole('tab', { name: 'Log' }).click();
+    for (const word of ['TRACE', 'order.udf', 'Reading quantity', 'InvalidQuantity', 'Omitted log lines: 3']) {
+      await expect.element(detail.getByText(word, { exact: true })).toBeVisible();
+    }
+    expect(send.mock.calls.map(([url]) => String(url))).toEqual(['/admin/messages/m-1']);
+    await detail.getByRole('tab', { name: 'Payload' }).click();
+    await expect.element(detail.getByText('Payload provenance is unverified')).toBeVisible();
+    expect(send.mock.calls.map(([url]) => String(url))).toEqual(['/admin/messages/m-1']);
+  });
+
   test('opens on the messages of the last hour, newest first a page at a time', async () => {
     const api = fakeApi();
     render(api);
@@ -384,7 +446,7 @@ describe('Messages', () => {
     expect(api.list).toHaveBeenCalledWith(lastHour);
     await expect.element(list.getByText('Nov 19, 2026, 07:50 UTC')).toBeVisible();
     await expect.element(list.getByText('Failed')).toBeVisible();
-    await expect.element(list.getByText('order=A-7')).toBeVisible();
+    expect(list.getByText('order=A-7').elements()).toHaveLength(0);
 
     await page.getByRole('button', { name: 'Load more' }).click();
     await expect.element(list.getByRole('button', { name: 'm-2' })).toBeVisible();
@@ -857,8 +919,8 @@ describe('Messages', () => {
     await expect.element(timeline.getByText('Step 0 Arrival records by settings of its own.')).toBeVisible();
     await expect.element(page.getByRole('table', { name: 'Steps of attempt 1' }).getByRole('row').nth(1).getByText('Arrival', { exact: true })).toBeVisible();
     await expect.element(page.getByRole('table', { name: 'Payloads' }).getByRole('row').nth(1).getByText('Arrival', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Show the payload after step 0 of attempt 1' }).click();
-    await expect.element(page.getByRole('region', { name: 'Payload after step 0 (Arrival), attempt 1' })).toBeVisible();
+    await page.getByRole('button', { name: 'Show the payload for step 0 of attempt 1' }).click();
+    await expect.element(page.getByRole('region', { name: 'Payload for step 0 (Arrival), attempt 1' })).toBeVisible();
     expect(page.getByRole('tabpanel', { name: 'm-7' }).element().textContent).not.toContain('ingress');
   });
 
@@ -1001,7 +1063,12 @@ describe('Messages', () => {
     renderAs(api, READER);
     await page.getByRole('button', { name: 'm-1' }).click();
     await expect.element(page.getByRole('button', { name: 'Restart' })).toBeDisabled();
-    await expect.element(page.getByRole('button', { name: 'Show the payload after step 1 of attempt 1' })).toBeDisabled();
+    await expect.element(page.getByRole('button', { name: 'Show the payload for step 1 of attempt 1' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Inspect step 1, attempt 1' }).click();
+    const detail = page.getByRole('region', { name: 'Step 1, attempt 1' });
+    await detail.getByRole('tab', { name: 'Payload' }).click();
+    await expect.element(detail.getByRole('tabpanel', { name: 'Payload' })).toBeVisible();
+    expect(api.payload).not.toHaveBeenCalled();
     expect(page.getByRole('table', { name: 'Payloads' }).getByRole('button', { name: /expand row/i }).elements()).toHaveLength(0);
   });
 
@@ -1020,7 +1087,7 @@ describe('Messages', () => {
 
     const audit = page.getByRole('table', { name: 'Audit of the message' });
     const rows = audit.getByRole('row');
-    await expect.element(rows.nth(1)).toHaveTextContent('Nov 17, 2026, 10:05 UTCViewed the payload after step 1annaSession');
+    await expect.element(rows.nth(1)).toHaveTextContent('Nov 17, 2026, 10:05 UTCViewed the payload for step 1annaSession');
     expect(rows.nth(1).element().textContent).not.toContain('0123456789abcdef');
     await expect.element(rows.nth(2)).toHaveTextContent('Nov 17, 2026, 10:02 UTCRetriedci-deployToken');
     expect(rows.nth(2).element().textContent).not.toContain('fedcba9876543210');
@@ -1062,15 +1129,15 @@ describe('Messages', () => {
     expect(rows.nth(4).getByRole('button', { name: /expand row/i }).elements()).toHaveLength(0);
     expect(api.payload).not.toHaveBeenCalled();
 
-    await page.getByRole('button', { name: 'Show the payload after step 1 of attempt 1' }).click();
-    const shown = page.getByRole('region', { name: 'Payload after step 1 (send), attempt 1' });
+    await page.getByRole('button', { name: 'Show the payload for step 1 of attempt 1' }).click();
+    const shown = page.getByRole('region', { name: 'Payload for step 1 (send), attempt 1' });
     await expect.element(shown.getByText('{"order":7}')).toBeVisible();
     await expect.element(shown.getByText('JSON, 11 B', { exact: true })).toBeVisible();
     expect(shown.element().textContent).not.toContain('sha256');
     expect(api.payload).toHaveBeenCalledExactlyOnceWith('m-1', 1, 1);
 
     await rows.nth(1).getByRole('button', { name: /expand row/i }).click();
-    await expect.element(page.getByRole('region', { name: 'Payload after step 0 (Arrival), attempt 1' }).getByText('{"order":7}')).toBeVisible();
+    await expect.element(page.getByRole('region', { name: 'Payload for step 0 (Arrival), attempt 1' }).getByText('{"order":7}')).toBeVisible();
     expect(api.payload).toHaveBeenLastCalledWith('m-1', 0, 1);
 
     await rows.nth(3).getByRole('button', { name: /collapse row/i }).click();
@@ -1247,7 +1314,7 @@ describe('the Messages screen with the chosen message beside its list', () => {
   const chosen = () => page.getByRole('region', { name: 'Chosen message' });
   const list = () => page.getByRole('table', { name: 'Messages' });
   const headers = () => list().getByRole('columnheader').elements().map((cell) => cell.textContent);
-  const EVERY_COLUMN = ['Message id', 'Started at', 'Flow', 'Status', 'Duration', 'Business keys'];
+  const EVERY_COLUMN = ['Message id', 'Started at', 'Flow', 'Status', 'Duration'];
 
   test('opens on the list across the screen with every column, and nothing beside it', async () => {
     render(fakeApi());
@@ -1268,7 +1335,9 @@ describe('the Messages screen with the chosen message beside its list', () => {
     // the list's one column holds whole rows, under the card's title that says how they are sorted: it has no header
     expect(headers()).toEqual([]);
     const first = list().getByRole('row').first();
-    for (const part of ['m-1', 'Orders to the partner in Demo', 'Failed', 'Nov 19, 2026, 07:50 UTC', '2.5 ms', 'order=A-7'])
+    await expect.element(chosen().getByText('order=A-7')).toBeVisible();
+    expect(list().getByText('order=A-7').elements()).toHaveLength(0);
+    for (const part of ['m-1', 'Orders to the partner in Demo', 'Failed', 'Nov 19, 2026, 07:50 UTC', '2.5 ms'])
       await expect.element(first.getByText(part, { exact: true })).toBeVisible();
     // the flow stays a filter while its column is left out
     await expect.element(page.getByRole('form', { name: 'Filters' }).getByRole('combobox', { name: 'Flow' })).toBeVisible();
@@ -1475,8 +1544,8 @@ describe('the Messages screen in another language', () => {
     await expect.element(page.getByRole('heading', { name: 'Сообщение m-1' })).toBeVisible();
     await expect.element(page.getByText('Сбой шага 1 (send) в попытке 2', { exact: false })).toBeVisible();
     await expect.element(page.getByRole('table', { name: 'Шаги попытки 2' }).getByText('4 Б, не хранится')).toBeVisible();
-    await page.getByRole('button', { name: 'Показать содержимое после шага 1 попытки 1' }).click();
-    const shown = page.getByRole('region', { name: 'Содержимое после шага 1 (send), попытка 1' });
+    await page.getByRole('button', { name: 'Показать содержимое шага 1 попытки 1' }).click();
+    const shown = page.getByRole('region', { name: 'Содержимое шага 1 (send), попытка 1' });
     await expect.element(shown.getByText('{"order":7}')).toBeVisible();
   });
 });

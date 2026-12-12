@@ -663,14 +663,14 @@ describe('an undoable work of the runner', () => {
 });
 
 /**
- * Starts the real `/bin/sh -c script` in place of git, with exactly the options the runner gives git; `ready` resolves
+ * Starts Node in place of git, with exactly the options the runner gives git; `started` resolves
  * at the first bytes the script writes on its stdout.
  */
-function shell(script: string) {
+function nodeChild(script: string) {
   let ready: () => void = () => {};
   const started = new Promise<void>((done) => (ready = done));
   const spawn: Spawn = (_command, _args, options) => {
-    const child = nodeSpawn('/bin/sh', ['-c', script], options);
+    const child = nodeSpawn(process.execPath, ['-e', script], options);
     child.stdout?.once('data', () => ready());
     return child;
   };
@@ -695,24 +695,29 @@ describe('the runner on real child processes, with every deadline on a fake time
     git = undefined;
   });
 
-  test('stops a child that never exits and ignores TERM: TERM at its deadline, KILL 2 s later', async () => {
+  const wait = "process.on('SIGTERM', () => {}); process.stdout.write('ready'); setInterval(() => {}, 60000);";
+
+  test('stops a child at its deadline, with KILL 2 s later when TERM leaves it running', async () => {
     const timer = new FakeTimer();
-    const child = shell("trap '' TERM; echo ready; while :; do sleep 1; done");
+    const child = nodeChild(wait);
     git = runner({ env: process.env, timer, spawn: child.spawn, signals: new FakeSignals() });
 
-    const ran = git.run(read(['wait'], { clone: undefined }));
+    const refused = refusalOf(git.run(read(['wait'], { clone: undefined })));
     await child.started;
     timer.advance(READ_LIMITS.ms);
-    await settle();
-    expect(timer.pending).toBe(1);
-    timer.advance(KILL_AFTER_MS);
+    if (process.platform !== 'win32') {
+      await settle();
+      expect(timer.pending).toBe(1);
+      timer.advance(KILL_AFTER_MS);
+    }
 
-    expect((await refusalOf(ran)).status).toBe(504);
+    expect((await refused).status).toBe(504);
+    expect(timer.pending).toBe(0);
   });
 
   test('stops a child that floods both streams at the first limit it passes', async () => {
     const timer = new FakeTimer();
-    const child = shell('echo ready; yes out & yes err >&2 & wait');
+    const child = nodeChild("const chunk = Buffer.alloc(2 * 1024 * 1024); process.stdout.write(chunk); process.stderr.write(chunk);");
     git = runner({ env: process.env, timer, spawn: child.spawn, signals: new FakeSignals() });
 
     const refused = await refusalOf(git.run(read(['flood'], { clone: undefined, limits: { ms: 10_000, bytes: 1024 * 1024 } })));
@@ -723,7 +728,12 @@ describe('the runner on real child processes, with every deadline on a fake time
 
   test('ends a call whose descendant keeps a pipe open once the drain has passed, with what was written, and does not kill the descendant', async () => {
     const timer = new FakeTimer();
-    const child = shell('sleep 1000 & echo $!');
+    const child = nodeChild(`
+      const { spawn } = require('node:child_process');
+      const descendant = spawn(process.execPath, ['-e', 'setInterval(() => {}, 60000)'], { detached: true, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'] });
+      console.log(descendant.pid);
+      descendant.unref();
+    `);
     git = runner({ env: process.env, timer, spawn: child.spawn, signals: new FakeSignals() });
 
     const ran = git.run(read(['hold'], { clone: undefined }));
@@ -741,18 +751,22 @@ describe('the runner on real child processes, with every deadline on a fake time
 
   test('stops a child that runs when the server shuts down, and resolves once it has exited', async () => {
     const timer = new FakeTimer();
-    const child = shell("trap '' TERM; echo ready; while :; do sleep 1; done");
+    const child = nodeChild(wait);
     git = runner({ env: process.env, timer, spawn: child.spawn, signals: new FakeSignals() });
 
-    const ran = git.run(read(['wait'], { clone: undefined }));
+    const refused = refusalOf(git.run(read(['wait'], { clone: undefined })));
     await child.started;
     let closed = false;
     const closing = git.close().then(() => (closed = true));
-    await settle();
     expect(closed).toBe(false);
-    timer.advance(KILL_AFTER_MS);
+    if (process.platform !== 'win32') {
+      await settle();
+      expect(closed).toBe(false);
+      timer.advance(KILL_AFTER_MS);
+    }
     await closing;
 
-    expect((await refusalOf(ran)).status).toBe(503);
+    expect((await refused).status).toBe(503);
+    expect(timer.pending).toBe(0);
   });
 });

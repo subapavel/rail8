@@ -1043,7 +1043,7 @@ export function lockStillHolds(body: LockBody, now: { manifestTag: string | null
 /** The pins of the lines `rail8 lock` printed, `<name>@<version> <repository> <commit> <content>`; null when a line is none of them. */
 export function lockedPinsOf(said: string): LockedPin[] | null {
   const pins: LockedPin[] = [];
-  for (const line of said.split('\n')) {
+  for (const line of said.split(/\r?\n/)) {
     if (line.trim() === '') continue;
     const words = line.split(' ');
     const at = words[0]?.indexOf('@') ?? -1;

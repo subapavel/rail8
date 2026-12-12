@@ -3,14 +3,15 @@ package dev.rail8.api;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -297,23 +298,21 @@ class StepResourcesTest {
     /**
      * Beside dependencies, a reference without a package-name prefix is a path from the package root: a plain path, a name with
      * an upper-case letter, a leading digit, dash or underscore inside the name, more than 64 characters, a colon after the first
-     * {@code /}, and {@code ./common:x.xsl} — the way to name a root file called {@code common:x.xsl}.
+     * {@code /}, and {@code ./common:x.xsl}. A literal colon in a file name is valid on Linux and rejected on Windows.
      */
     @Test
     void aPlainPathStillResolvesInThePackage() {
         List<Path> reads = new ArrayList<>();
         StepResources r = invoice(reads);
-        Map<String, String> plain = new HashMap<>();
-        plain.put("xslt/to-ubl.xsl", "xslt/to-ubl.xsl");
-        plain.put("Common:x.xsl", "Common:x.xsl");
-        plain.put("1common:x.xsl", "1common:x.xsl");
-        plain.put("-common:x.xsl", "-common:x.xsl");
-        plain.put("co_mmon:x.xsl", "co_mmon:x.xsl");
-        plain.put("x.common:x.xsl", "x.common:x.xsl");
-        plain.put("a".repeat(65) + ":x.xsl", "a".repeat(65) + ":x.xsl");
-        plain.put("sub/common:x.xsl", "sub/common:x.xsl");
-        plain.put("./common:x.xsl", "common:x.xsl");
-        plain.forEach((reference, path) -> assertEquals(pkg().resolve(path), r.file(reference), reference + " is a path from the package root"));
+        assertEquals(pkg().resolve("xslt/to-ubl.xsl"), r.file("xslt/to-ubl.xsl"));
+        for (String reference : List.of("Common:x.xsl", "1common:x.xsl", "-common:x.xsl", "co_mmon:x.xsl",
+                "x.common:x.xsl", "a".repeat(65) + ":x.xsl", "sub/common:x.xsl", "./common:x.xsl")) {
+            if (File.separatorChar == '\\') {
+                assertThrows(InvalidPathException.class, () -> r.file(reference), reference);
+            } else {
+                assertEquals(pkg().resolve(reference).normalize(), r.file(reference), reference);
+            }
+        }
         assertEquals(pkg().resolve("a.xsd"), r.resolve(null, "a.xsd"), "no base: the package's directory");
         refusedNaming("../x.xsl", () -> r.file("../x.xsl"));   // the package's own confinement holds beside dependencies
         assertFalse(reads.isEmpty(), "fixture: the plain paths were reported");

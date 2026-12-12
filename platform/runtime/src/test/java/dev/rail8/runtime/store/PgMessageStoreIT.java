@@ -78,7 +78,7 @@ class PgMessageStoreIT {
                 .setDatabase(pg.getDatabaseName()).setUser(pg.getUsername()).setPassword(pg.getPassword()).setCachePreparedStatements(true);
         pool = PgBuilder.pool().connectingTo(connect).with(new PoolOptions().setMaxSize(8)).using(vertx).build();
         Migrations.Result r = Migrations.migrate(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
-        assertEquals("51", r.schemaVersion(), "V2 adds the snapshot columns, V3 the DLQ columns, V4 the work attempts, V5 the key sequence (P1-09a), V6 bodies (P1-09h), V7 deployments (P1-09c3, D-070), V8 processed_ids (P2-02D, D-084), V9 deployment dependencies (P2-02b, D-087), V10 the retention indexes (P2-07, D-088), V11 payloads dropped (P2-07c, D-097), V12 the body journal (CORE-4c1, D-105), V13 the journal losses (CORE-4c3), V14 the node lease (P2-15a), V15 the work key index (P2-16a), V16 the audit table (FIX-141), V17 work.max_attempts (CORE-14b), V18 nodes.peer_address (CORE-5a), V19 messages.attempt (FIX-175), V20 work.stopped_at, V21 work.cancel_audit, V22 processed_ids dropped, V23 messages.log, V24 the index messages_flow_step, V25 the indexes messages_arrivals and audit_message_cancel, V26 deployments from git, V27 the pool's generation, V28 the marks of retired flows, V29 the users, sessions and login limits, V30 the named tokens and their ceiling, V31 what each node of the pool runs, V32 the devices of the login limit, V33 the secret store, V34 the store as the only source, V35 the configuration store, V36 what each node holds of the configuration, V37 the indexes of the counts by status, V38 the record of what runs per flow, V39 the stored bodies of the configuration are objects, V40 every row of the configuration is one the store reads, V41 the token of a deploy's write + V42 the exclusive right to receive on an input, V43 the rounds of an input, V44 the tag of the row a fast path took, V45 the names of the configuration's objects, V46 the phrases of failures, V47 the party in place of the partner, V48 the feed's transaction column and streams, V49 the end of what the feed shipped before a rebuild, V50 the step paths and their labels, V51 the installation's name");
+        assertEquals("52", r.schemaVersion(), "V2 adds the snapshot columns, V3 the DLQ columns, V4 the work attempts, V5 the key sequence (P1-09a), V6 bodies (P1-09h), V7 deployments (P1-09c3, D-070), V8 processed_ids (P2-02D, D-084), V9 deployment dependencies (P2-02b, D-087), V10 the retention indexes (P2-07, D-088), V11 payloads dropped (P2-07c, D-097), V12 the body journal (CORE-4c1, D-105), V13 the journal losses (CORE-4c3), V14 the node lease (P2-15a), V15 the work key index (P2-16a), V16 the audit table (FIX-141), V17 work.max_attempts (CORE-14b), V18 nodes.peer_address (CORE-5a), V19 messages.attempt (FIX-175), V20 work.stopped_at, V21 work.cancel_audit, V22 processed_ids dropped, V23 messages.log, V24 the index messages_flow_step, V25 the indexes messages_arrivals and audit_message_cancel, V26 deployments from git, V27 the pool's generation, V28 the marks of retired flows, V29 the users, sessions and login limits, V30 the named tokens and their ceiling, V31 what each node of the pool runs, V32 the devices of the login limit, V33 the secret store, V34 the store as the only source, V35 the configuration store, V36 what each node holds of the configuration, V37 the indexes of the counts by status, V38 the record of what runs per flow, V39 the stored bodies of the configuration are objects, V40 every row of the configuration is one the store reads, V41 the token of a deploy's write + V42 the exclusive right to receive on an input, V43 the rounds of an input, V44 the tag of the row a fast path took, V45 the names of the configuration's objects, V46 the phrases of failures, V47 the party in place of the partner, V48 the feed's transaction column and streams, V49 the end of what the feed shipped before a rebuild, V50 the step paths and their labels, V51 the installation's name");
     }
 
     @AfterAll
@@ -195,6 +195,39 @@ class PgMessageStoreIT {
         assertEquals(log, t.get(1).log());
         assertEquals(1L, pool.query("select count(*) from messages where id = 'm-log' and step = 0 and log is null").execute().await().iterator().next().getLong(0),
                 "no line logged: the column is null");
+    }
+
+    @Test
+    void oneAndSeveralWinningTokensResolveFromTheSameTimeline() {
+        String id = "linked-records";
+        store.record(snap(id, 0, "arrival", Snapshot.Outcome.OK, Optional.empty(), Keys.empty(), Optional.empty())
+                .withVisitId(Optional.of("arrival-winner"))).await();
+        store.record(snap(id, 1, "map", Snapshot.Outcome.OK, Optional.empty(), Keys.empty(), Optional.empty())
+                .withVisitId(Optional.of("step-winner"))).await();
+        pool.preparedQuery("""
+                insert into trace_visits(id,execution,flow,message_id,ordinal,step,path,kind,started_at,duration_ns,outcome,discarded)
+                values ('arrival-winner',null,'invoice-sync',$1,0,0,'arrival','arrival',now(),0,'ingress',false),
+                       ('step-winner','run','invoice-sync',$1,1,1,'map','map',now(),1,'forwarded',false)
+                """).execute(Tuple.of(id)).await();
+        var catalog = new PgVisits(pool, null, null, Map.of());
+        assertEquals(Map.of("step-winner", "run"), catalog.linked(id, List.of("step-winner")));
+        assertEquals(Map.of("arrival-winner", "arrival", "step-winner", "run"), catalog.linked(id, List.of("arrival-winner", "step-winner")));
+    }
+
+    @Test
+    void aWinningLegacyRowKeepsItsOwnIdentityWhenAnotherWriterOffersTheSameStep() {
+        pool.query("""
+                insert into messages(id,step,flow,step_path,outcome,body_hash,body_size,attempt)
+                values ('same-row',1,'invoice-sync','older','ok',decode('0000000000000001','hex'),2,1)
+                """).execute().await();
+        var newer = snap("same-row", 1, "newer", Snapshot.Outcome.OK, Optional.empty(), Keys.empty(), Optional.empty())
+                .withVisitId(Optional.of("new-visit"));
+        store.record(newer).await();
+        assertEquals("older", store.timeline("same-row").await().getFirst().stepPath());
+        assertTrue(store.timeline("same-row").await().getFirst().visitId().isEmpty());
+        var next = withAttempt(newer, 2).withVisitId(Optional.of("next-attempt"));
+        store.record(next).await();
+        assertEquals(List.of(Optional.empty(), Optional.of("next-attempt")), store.timeline("same-row").await().stream().map(Snapshot::visitId).toList());
     }
 
     @Test

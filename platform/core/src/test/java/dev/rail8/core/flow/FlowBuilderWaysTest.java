@@ -276,7 +276,13 @@ class FlowBuilderWaysTest {
         FlowDefinition ends = flow("sync", List.of(router("r00001", "R", List.of(way("w00001", "A", "cur=CZK", mark("a00001"))), null), mark("a00002")), null,
                 Map.of("recording", Map.of("level", "ends")));
         Envelope atEnds = message("CZK");
-        builder().build(ends, NO_FILES).apply(atEnds);
+        var history = new StepVisitsTest.History();
+        builder().visits(history, history.ids).build(ends, NO_FILES).apply(atEnds);
+        var decision = history.visits.get(1);
+        assertEquals("w00001", decision.path());
+        assertTrue(decision.input().isPresent() && decision.output().isPresent());
+        assertTrue(history.visits.get(2).input().isEmpty());
+        assertTrue(history.visits.get(3).output().isPresent());
         assertEquals(List.of("1 w00001 OK", "3 a00002 OK"), rows(atEnds), "at ends the decision is recorded: after the join it alone says which way was taken");
 
         Map<String, Object> lowered = router("r00001", "R", List.of(way("w00001", "A", "cur=CZK", mark("a00001"))), null);

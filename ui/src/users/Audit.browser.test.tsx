@@ -82,7 +82,7 @@ describe('Audit', () => {
     const api = fakeAuditApi(ROWS, 3);
     const read = vi.spyOn(api, 'read');
     render(api);
-    await expect.element(rows().nth(1)).toHaveTextContent('2026-11-24T09:50:00ZViewed the payload after step 2Message m-1AannaSession-');
+    await expect.element(rows().nth(1)).toHaveTextContent('2026-11-24T09:50:00ZViewed the payload for step 2Message m-1AannaSession-');
     await expect.element(rows().nth(2)).toHaveTextContent('2026-11-24T09:40:00ZRetriedMessage m-1CDci-deployToken-');
     expect(read).toHaveBeenCalledWith({});
 

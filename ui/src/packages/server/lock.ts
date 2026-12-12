@@ -30,6 +30,20 @@ export function lockBodyOf(body: unknown): LockBody {
 
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT' || (error as NodeJS.ErrnoException).code === 'ENOTDIR';
 
+/** A CLI executable or the Java runtime and Maven output directory for the packaged CLI on Windows. */
+export type LockCli = string | { java: string; target: string };
+
+async function lockCommand(cli: LockCli, missingCli: Refused): Promise<{ file: string; args: string[] }> {
+  if (typeof cli === 'string') return { file: cli, args: [] };
+  const entries = await readdir(cli.target, { withFileTypes: true }).catch((error: unknown) => missing(error) ? [] : Promise.reject(error));
+  const jars = entries
+    .filter((entry) => !entry.isDirectory() && /^rail8-cli-.*\.jar$/.test(entry.name) && !/-(sources|javadoc|tests)\.jar$/.test(entry.name))
+    .map((entry) => entry.name).sort();
+  const jar = jars.at(-1);
+  if (jar === undefined) throw new LockRefused(503, missingCli);
+  return { file: cli.java, args: ['-jar', join(cli.target, jar)] };
+}
+
 /** The bytes of the file `file`, null when it is not there; refused with 413 over the read limit. */
 async function bytesOf(file: string): Promise<Buffer | null> {
   const info = await stat(file).catch((error: unknown) => (missing(error) ? null : Promise.reject(error)));
@@ -122,7 +136,7 @@ export async function dependenciesOf(
  * line that is missing or cannot start its jar is a 503 that says how to build it; any other end is a 500 with what it
  * said.
  */
-export function lockPackage(git: Runner, lock: WorkingFolderLock, cli: string, clone: string, repository: string, body: LockBody): Promise<LockedPin[]> {
+export function lockPackage(git: Runner, lock: WorkingFolderLock, cli: LockCli, clone: string, repository: string, body: LockBody): Promise<LockedPin[]> {
   return lock(async () => {
     // what the node runs is no part of the check, so the node is not read while the lock is held
     const now = await dependenciesOf(git, clone, repository, null);
@@ -131,12 +145,13 @@ export function lockPackage(git: Runner, lock: WorkingFolderLock, cli: string, c
       const several = now.several.get(d.name);
       if (several !== undefined) throw refusal(409, LOCK_REFUSALS.several({ dependency: `${d.name}@${d.version}`, folders: several.join(', ') }));
     }
-    const missingCli = LOCK_REFUSALS.missing({ cli, build: BUILD_CLI });
+    const missingCli = LOCK_REFUSALS.missing({ cli: typeof cli === 'string' ? cli : join(cli.target, 'rail8-cli-*.jar'), build: BUILD_CLI });
+    const command = await lockCommand(cli, missingCli);
     const ran = await git.run({
-      args: ['lock', clone, '--deps', dirname(clone)],
+      args: [...command.args, 'lock', clone, '--deps', dirname(clone)],
       mode: 'write',
       limits: LOCK_LIMITS,
-      program: { file: cli, name: 'rail8 lock', missing: missingCli },
+      program: { file: command.file, name: 'rail8 lock', missing: missingCli },
     });
     const stdout = ran.stdout.toString('utf8');
     const said = formatted([stdout, ran.stderr.toString('utf8')].filter((t) => t.trim() !== '').join('\n'));

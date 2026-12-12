@@ -197,6 +197,9 @@ public interface Access {
      */
     void bodyViewed(Actor by, String message, int step);
 
+    /** Audits a read of one observed side before the response opens its body. */
+    void bodyViewed(Actor by, String message, int step, int attempt, String execution, String visit, String side);
+
     /**
      * One page of the audit rows of {@code message}: its retries, its cancels and the views of its bodies, newest first (by
      * instant, then by id, both descending). {@code after} is the previous page's {@link Page#next()} cursor, empty for the

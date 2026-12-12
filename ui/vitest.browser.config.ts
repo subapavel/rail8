@@ -17,7 +17,7 @@ export default mergeConfig(
         headless: true,
         viewport: { width: 1280, height: 800 },
         // a time zone other than UTC, so a time the screen says is in UTC is shown and read in UTC, not in the browser's zone
-        provider: playwright({ contextOptions: { timezoneId: 'Europe/Prague' } }),
+        provider: playwright({ contextOptions: { timezoneId: 'Europe/Prague', locale: 'en-US' } }),
         instances: [{ browser: 'chromium' }],
       },
     },

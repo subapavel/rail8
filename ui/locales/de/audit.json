@@ -13,7 +13,7 @@
   "audit.action.login.refused": "Anmeldung abgewiesen",
   "audit.action.logout": "Abgemeldet",
   "audit.action.message.body.view": "Inhalt angesehen",
-  "audit.action.message.body.view.step": "Inhalt nach Schritt {step} angesehen",
+  "audit.action.message.body.view.step": "Inhalt von Schritt {step} angesehen",
   "audit.action.message.cancel": "Abgebrochen",
   "audit.action.message.retry": "Wiederholt",
   "audit.action.password.change": "Eigenes Passwort geändert",

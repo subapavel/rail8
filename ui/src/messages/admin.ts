@@ -31,10 +31,55 @@ export interface StepRecord {
   wallNanos: number;
   /** Null when the CPU time is not known. */
   cpuNanos: number | null;
-  /** The payload after the step: its hash, its size in bytes, and whether its bytes were kept. */
+  /** The recorded envelope's payload: its hash, its size in bytes, and whether its bytes were kept. */
   body: { hash: string; size: number; kept: boolean };
+  headers?: Record<string, string>;
+  props?: Record<string, string | number | boolean>;
+  /** Lines emitted while this step ran and the number beyond the capture limit. */
+  log?: { lines: { at: string; level: string; logger: string; text: string; thrown?: string }[]; dropped: number };
   /** What the step ran with, by name: a send through a connection names its key under `connection`. */
   versions?: Record<string, string>;
+  /** Present when the row belongs to an inspection record visible for this message. */
+  observation?: { execution: string; visit: string };
+  keys?: Record<string, string>;
+}
+
+export interface Execution {
+  id: string;
+  attempt: number;
+  level: string;
+  startedAt: string;
+  terminal: { outcome: 'returned' | 'threw'; at: string; cause?: string } | null;
+}
+
+export interface Visit {
+  id: string;
+  ordinal: number;
+  step: number;
+  type: string;
+  outcome: string;
+  durationNanos: number;
+  discarded: boolean;
+  path?: string;
+  startedAt?: string;
+}
+
+export interface ObservedSide {
+  role: 'input' | 'first-forwarded' | 'returned-result';
+  message: string;
+  headers: Record<string, unknown>;
+  properties: Record<string, unknown>;
+  mediaType: string;
+  size: number;
+  incomplete: boolean;
+  availability: string;
+}
+
+export interface Observation extends Visit {
+  input?: ObservedSide;
+  output?: ObservedSide;
+  log: StepRecord['log'];
+  cause?: string;
 }
 
 /** A recording setting as a flow file writes it: which steps are recorded, and whether their bodies are kept. */
@@ -100,6 +145,7 @@ export interface Timeline {
   /** The names of what the steps' phrases refer to. */
   names?: Names;
   steps: StepRecord[];
+  executions?: Execution[];
   runs?: Runs | null;
   attemptsStartAt?: 'arrival' | 'split';
 }
@@ -170,8 +216,12 @@ export interface AdminApi {
   flows(): Promise<FlowTitle[]>;
   /** The message's recorded steps, or null when the node recorded no message with that id. */
   timeline(id: string): Promise<Timeline | null>;
-  /** The payload after step `step` of attempt `attempt`, its first {@link PAYLOAD_SHOWN} bytes at most. */
+  /** The recorded payload of step `step` of attempt `attempt`, its first {@link PAYLOAD_SHOWN} bytes at most. */
   payload(id: string, step: number, attempt: number): Promise<Payload>;
+  visits?(id: string, execution: string, after?: string): Promise<Page<Visit>>;
+  observation?(id: string, execution: string, visit: string): Promise<Observation>;
+  sidePayload?(id: string, execution: string, visit: string, side: 'input' | 'output'): Promise<Payload>;
+  executions?(query: { from: string; to: string; flow: string }, after?: string): Promise<Page<Execution & { message: string }>>;
   /** Runs a failed message again from its arrival, as its next attempt. */
   restart(id: string): Promise<Restarted>;
   /** Who retried the message, cancelled it or viewed its bodies, newest first, a page at a time from `after`. */
@@ -245,18 +295,60 @@ async function readStart(res: Response, limit: number): Promise<{ bytes: Uint8Ar
   return { bytes: bytes.subarray(0, limit), complete: read <= limit };
 }
 
+/** Preserve numeric literals that rounding or reformatting would change in user properties. */
+function exactNumbers(source: string) {
+  return source.replace(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, token =>
+    token.startsWith('"') || String(Number(token)) === token ? token : JSON.stringify(token));
+}
+
+async function readTimeline(response: Response): Promise<Timeline> {
+  const source = await response.text();
+  const timeline: Timeline = JSON.parse(source);
+  if (!timeline.steps?.some(step => step.props && Object.values(step.props).some(value => typeof value === 'number'))) return timeline;
+  const quoted = exactNumbers(source);
+  if (quoted !== source) {
+    const exact: { steps: Pick<StepRecord, 'props'>[] } = JSON.parse(quoted);
+    for (const [i, step] of timeline.steps.entries()) {
+      if (step.props) step.props = exact.steps[i]!.props;
+    }
+  }
+  return timeline;
+}
+
+async function readObservation(response: Response): Promise<Observation> {
+  const source = await response.text();
+  const row: Observation = JSON.parse(source);
+  const quoted = exactNumbers(source);
+  if (quoted !== source) {
+    const exact: Observation = JSON.parse(quoted);
+    for (const side of ['input', 'output'] as const) {
+      if (row[side] && exact[side]) row[side].properties = exact[side].properties;
+    }
+  }
+  return row;
+}
+
 /**
  * The admin API at `/admin` of the server that serves the UI, through `send` (the page's `uiFetch` by default). In
  * development, that server passes the requests on to the node.
  */
 export function httpAdminApi(send: typeof fetch = uiFetch): AdminApi {
   const message = (id: string) => `/admin/messages/${encodeURIComponent(id)}`;
+  const visits = (id: string, execution: string) => `${message(id)}/executions/${encodeURIComponent(execution)}/visits`;
+  const observation = (id: string, execution: string, visit: string) => `${visits(id, execution)}/${encodeURIComponent(visit)}`;
+
+  async function payload(url: string, init?: RequestInit): Promise<Payload> {
+    const res = await send(url, init);
+    if (!res.ok) throw await refusal(res);
+    const { bytes, complete } = await readStart(res, PAYLOAD_SHOWN);
+    return { contentType: res.headers.get('content-type') ?? 'application/octet-stream', text: new TextDecoder().decode(bytes), complete };
+  }
 
   // the browser neither answers a JSON read from its cache nor keeps the answer: a node may answer differently a moment later
-  async function json<T>(url: string, init?: RequestInit): Promise<T> {
+  async function json<T>(url: string, init?: RequestInit, read: (response: Response) => Promise<T> = (response) => response.json()) {
     const res = await send(url, { ...init, cache: 'no-store', headers: { accept: 'application/json' } });
     if (!res.ok) throw await refusal(res);
-    return (await res.json()) as T;
+    return read(res);
   }
 
   return {
@@ -264,6 +356,12 @@ export function httpAdminApi(send: typeof fetch = uiFetch): AdminApi {
       const params = listed(query);
       if (after !== undefined) params.set('after', after);
       return json<Page<Listed>>(`/admin/messages?${params}`);
+    },
+
+    executions(query, after) {
+      const params = listed(query);
+      if (after !== undefined) params.set('after', after);
+      return json<Page<Execution & { message: string }>>(`/admin/executions?${params}`);
     },
 
     counts(query) {
@@ -277,19 +375,17 @@ export function httpAdminApi(send: typeof fetch = uiFetch): AdminApi {
 
     async timeline(id) {
       try {
-        return await json<Timeline>(message(id));
+        return await json(message(id), undefined, readTimeline);
       } catch (refused) {
         if (refused instanceof AdminError && refused.status === 404) return null;
         throw refused;
       }
     },
 
-    async payload(id, step, attempt) {
-      const res = await send(`${message(id)}/steps/${step}/body?attempt=${attempt}`);
-      if (!res.ok) throw await refusal(res);
-      const { bytes, complete } = await readStart(res, PAYLOAD_SHOWN);
-      return { contentType: res.headers.get('content-type') ?? 'application/octet-stream', text: new TextDecoder().decode(bytes), complete };
-    },
+    payload: (id, step, attempt) => payload(`${message(id)}/steps/${step}/body?attempt=${attempt}`),
+    visits: (id, execution, after) => json<Page<Visit>>(visits(id, execution) + (after === undefined ? '' : `?${new URLSearchParams({ after })}`)),
+    observation: (id, execution, visit) => json<Observation>(observation(id, execution, visit), undefined, readObservation),
+    sidePayload: (id, execution, visit, side) => payload(`${observation(id, execution, visit)}/${side}/body`, { cache: 'no-store' }),
 
     restart(id) {
       return json<Restarted>(`/admin/dlq/${encodeURIComponent(id)}/retry`, { method: 'POST' });
