@@ -236,7 +236,7 @@ class OwnedWritesTest {
     }
   }
 
-  /** The steps of an owned delete of {@code paths} from a root {@code root} makes. */
+  /** The steps an owned delete of {@code paths} takes from the root that {@code root} supplies. */
   private static long steps(Owner o, JqValue paths, Supplier<BuiltArray> root) {
     RunState state = running(Long.MAX_VALUE);
     Paths.delpaths(state, o, root.get(), paths);
