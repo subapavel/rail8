@@ -312,7 +312,11 @@ public final class Regex {
         if (kind == PLAIN && run.force != RegexRun.FORCE_LINEAR) {
             run.used = 0;
             long budget = run.force == RegexRun.FORCE_VM ? Long.MAX_VALUE : 16L * (end - start) + 64;
-            if (Vm.find(code, run, start, false, budget, run.force == RegexRun.FORCE_VM, caps) == end) return;
+            boolean bounded = run.force == RegexRun.FORCE_VM;
+            int e = code.straight && !run.noOnePass && !run.noPossessive
+                    ? Vm.straight(code, run, start, budget, caps)
+                    : Vm.find(code, run, start, false, budget, bounded, caps);
+            if (e == end) return;
         }
         Pike.run(expanded(run), run, start, false, false, end, false, nslots, caps);
     }

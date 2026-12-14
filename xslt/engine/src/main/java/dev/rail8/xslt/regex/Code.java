@@ -55,6 +55,11 @@ final class Code {
     final CharSet first;
     /** Prefilter: the fewest code points a match consumes. */
     final int minLen;
+    /**
+     * Whether the program makes no choice: only characters, sets, possessive spans, saves and anchors. Such a program
+     * follows one path, so it runs without a stack ({@link Vm#straight}).
+     */
+    final boolean straight;
 
     private Code(int[] code, CharSet[] sets, int loops, int reps, int groups, boolean xsd, int minLen) {
         this.code = code;
@@ -67,6 +72,22 @@ final class Code {
         this.anchored = anchored(code);
         this.prefix = prefix(code);
         this.first = first(code, sets);
+        this.straight = straight(code);
+    }
+
+    private static boolean straight(int[] code) {
+        for (int pc = 0; pc < code.length; pc += width(code[pc])) {
+            switch (op(code[pc])) {
+                case CHAR, SET, SAVE, BOL, EOL, MBOL, MEOL, MATCH -> { }
+                case SPAN -> {
+                    if (mode(code[pc]) != POSSESSIVE) return false;
+                }
+                default -> {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     static int op(int cell) { return cell & 0xFF; }
