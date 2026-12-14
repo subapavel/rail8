@@ -91,8 +91,9 @@ class AgreementPropertyTest {
         }
     }
 
-    /** The counted form and the written-out form of the VM's program accept the same strings as the linear matcher. */
+    /** The subjects on which the VM alone met its step bound, so had no answer to compare. */
     private static int unbounded;
+    /** The subjects on which java.util.regex passed its bound of reads, so had no answer to compare. */
     private static int javaGaveUp;
 
     /** A subject that java.util.regex may read at most {@code LIMIT} times. */
@@ -123,6 +124,7 @@ class AgreementPropertyTest {
         public String toString() { return s; }
     }
 
+    /** The counted form and the written-out form of the VM's program accept the same strings as the linear matcher. */
     private static void countedAndWrittenOut(String pattern, String flags, String subject, String where)
             throws RegexError {
         Ctx ctx = new Ctx(Probe.FREE, RegexLimits.defaults());
