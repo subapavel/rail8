@@ -122,6 +122,8 @@ mutation tests, a second Postgres, Windows and performance are switched off for 
 - The W3C test suites (XML conformance, QT3 for XPath, XSLT 3.0, XSD) are test inputs, not dependencies, and their
   W3C licences are allowed for that one use: a test run downloads each at a pinned commit; none is copied into the
   repository, modified or shipped.
+- Unicode data the XSLT engine keeps as a table of its own (the names of the Unicode blocks) is under the Unicode
+  licence (Unicode-3.0), allowed for that one use; its licence notice stays next to the table.
 - Never weaken or skip a test to go green; never put a secret in the repository.
 - A security weakness goes to the parent session by message, and to no issue, pull request, commit
   or comment until its fix is merged; the fix's own text names what it changes, never the attack.

@@ -93,6 +93,35 @@ class AgreementPropertyTest {
 
     /** The counted form and the written-out form of the VM's program accept the same strings as the linear matcher. */
     private static int unbounded;
+    private static int javaGaveUp;
+
+    /** A subject that java.util.regex may read at most {@code LIMIT} times. */
+    private record Bounded(String s, int[] reads) implements CharSequence {
+        static final int LIMIT = 10_000_000;
+
+        static final class Exhausted extends RuntimeException {
+            private static final long serialVersionUID = 1L;
+
+            Exhausted() { super(null, null, false, false); }
+        }
+
+        Bounded(String s) { this(s, new int[1]); }
+
+        @Override
+        public char charAt(int index) {
+            if (++reads[0] > LIMIT) throw new Exhausted();
+            return s.charAt(index);
+        }
+
+        @Override
+        public int length() { return s.length(); }
+
+        @Override
+        public CharSequence subSequence(int start, int end) { return s.subSequence(start, end); }
+
+        @Override
+        public String toString() { return s; }
+    }
 
     private static void countedAndWrittenOut(String pattern, String flags, String subject, String where)
             throws RegexError {
@@ -140,20 +169,27 @@ class AgreementPropertyTest {
                 String subject = sb.toString();
                 String where = "pattern /" + pattern + "/ flags " + flags + " subject \"" + subject + "\" case " + i;
                 if (Boolean.getBoolean("regex.trace")) System.err.println("TRACE " + where);
-                Matcher m = java.matcher(subject);
+                Matcher m = java.matcher(new Bounded(subject));
                 List<List<Integer>> expected = new ArrayList<>();
-                while (m.find()) {
-                    List<Integer> row = new ArrayList<>(List.of(m.start(), m.end()));
-                    for (int gi = 1; gi <= m.groupCount(); gi++) {
-                        row.add(m.start(gi));
-                        row.add(m.end(gi));
+                try {
+                    while (m.find()) {
+                        List<Integer> row = new ArrayList<>(List.of(m.start(), m.end()));
+                        for (int gi = 1; gi <= m.groupCount(); gi++) {
+                            row.add(m.start(gi));
+                            row.add(m.end(gi));
+                        }
+                        expected.add(row);
                     }
-                    expected.add(row);
+                } catch (Bounded.Exhausted e) {
+                    // java.util.regex backtracks without a bound; past this many reads it gives no answer to compare
+                    javaGaveUp++;
+                    continue;
                 }
                 assertThat(Probe.matches(pattern, flags, Dialect.XPATH, subject)).as(where).isEqualTo(!expected.isEmpty());
                 assertThat(Probe.scan(pattern, flags, subject)).as(where).isEqualTo(expected);
             }
         }
+        assertThat(javaGaveUp).as("subjects on which java.util.regex gave no answer").isLessThan(PATTERNS / 100 + 1);
     }
 
     private static String flags(Random rnd) {

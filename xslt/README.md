@@ -5,7 +5,7 @@ Rail8's XSLT 3.0 and XPath 3.1 engine, and what measures it. It is built on its 
 
 | Module | What it is |
 | --- | --- |
-| `engine` | The engine, `dev.rail8:rail8-xslt`, module `dev.rail8.xslt`. It reads nothing but the JDK; the build fails on any other dependency of compile, runtime or provided scope. So far it holds the XPath Data Model's values and types, the XPath 3.1 parser, the XML parser (`dev.rail8.xslt.xml`) and the tree it builds (`dev.rail8.xslt.tree`): an `Engine` compiles an expression and reports its static errors, and runs nothing yet. |
+| `engine` | The engine, `dev.rail8:rail8-xslt`, module `dev.rail8.xslt`. It reads nothing but the JDK; the build fails on any other dependency of compile, runtime or provided scope. So far it holds the XPath Data Model's values and types, the XPath 3.1 parser, the XML parser (`dev.rail8.xslt.xml`) and the tree it builds (`dev.rail8.xslt.tree`): an `Engine` compiles an expression and reports its static errors, and runs nothing yet. Its package `regex`, not exported, compiles and runs the regular expressions of XPath 3.1, XSD 1.0 and XSD 1.1, for the functions and the validator still to come. |
 | `w3c` | The runners of the W3C suites: QT3 (XPath 3.1), XSLT 3.0, XSD 1.0/1.1 and the XML Conformance Test Suite. A runner reads a suite's catalog, decides from the engine's profile which cases apply, runs each one on a candidate, checks its result and writes a report. |
 | `bench` | The baselines: today's `xslt` step and `xpath` conditions on Saxon-HE, in JMH, and the profile of the step. Built with `-Pbench`; see `bench/BASELINES.md` and `bench/PROFILE.md`. |
 
@@ -63,3 +63,28 @@ The run that wrote them, on 4 virtual CPUs with JDK 25.0.5, counted:
 
 Among the JDK validator's failures are the XSD 1.1 schemas it cannot read, and the 92 cases of the `introspection` set, whose schema
 imports `xlink.xsd` from www.w3.org: the runner reads files only, never the network.
+
+## The XSD suite's regex set
+
+`-Pw3c` also runs the engine's regex package over the XSD suite's set `MS-Regex2006-07-15` (`msMeta/Regex_w3c.xml`),
+from the engine's own tests (`XsdRegexSuiteIT`): each schema's `pattern` is compiled, and each `value` of its instances is
+matched, once under the dialect `XSD10` against the case's expectation for XSD 1.0 and once under `XSD11` against the
+one for 1.1. Where a case gives an expectation per version of Unicode, the newest counts. A schema expected invalid must
+fail to compile; an instance expected valid must match in every value, and one expected invalid must fail to match in
+at least one. `ratchet/regex-xsd10.txt` and `ratchet/regex-xsd11.txt` list the cases that pass, under the same rule as the
+other lists (`-Dregex.regen=true` rewrites them); each run writes the failures with their reasons to
+`engine/target/regex-xsd/`.
+
+| Dialect | Pass | Fail |
+| --- | --- | --- |
+| `XSD10` | 3 960 | 46 |
+| `XSD11` | 3 992 | 30 |
+
+The cases that fail, and why:
+
+| Cases | Dialects | Why |
+| --- | --- | --- |
+| `p2`, `p4`, `p7`, `reDE3`, `reDE4`, `reDF3`, `reDF5`, `reDH7a` (instances) | both | The instance is invalid by its base type (`integer` and its bounds, `dateTime`, `time`, `IDREF`); every value matches the pattern, which is all the regex package checks. |
+| `reJ11`, `reJ13`, `reJ19`, `reJ21`, `reJ23`, `reJ25`, `reJ29`, `reJ31`, `reJ33`, `reJ35`, `reJ61`, `reJ69`, `reJ75`, `reJ77`, `reL98`, `reL99`, `reM98`, `reN99`, `reS21`, `reS42`, `reT63`, `reT84` (instances) | both | Supplementary characters matched by a category, `\d`, `\D` or `PrivateUse`. The suite expects the instance invalid, under the status `queried` (W3C bug 4113); by the Unicode database and the block table of XSD 1.0 each value matches. |
+| `reF20` to `reF23`, `reG26` to `reG33`, `reH19` to `reH21` (schemas) | `XSD10` | Hyphens after a range, such as `[a-c-1-4]`: XSD 1.0 expects an error, while the engine follows the hyphen rules of XSD 1.1 in every dialect, as XSD 1.1 gives them as the clear form of what XSD 1.0 meant. |
+| `reZ006i` (instance) | `XSD10` | `\c` on U+0346: the suite expects it to match by the name characters of XML 1.0 Fifth Edition, while `XSD10` uses those of XML 1.0 Second Edition, Appendix B, as XSD 1.0 says. |
