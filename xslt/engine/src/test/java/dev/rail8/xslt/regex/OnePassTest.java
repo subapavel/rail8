@@ -39,6 +39,7 @@ class OnePassTest {
         run.noOnePass = !onePass;
         long before = run.work.total;
         out.addAll(Probe.scanIn(r, subject, 0, true, run));
+        assertThat(run.straightPasses).isEqualTo(onePass ? out.size() : 0);
         return new long[] {run.work.total - before, run.steps};
     }
 
