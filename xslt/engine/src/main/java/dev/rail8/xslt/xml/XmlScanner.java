@@ -8,6 +8,9 @@ import dev.rail8.xslt.tree.Names;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
@@ -1351,6 +1354,47 @@ public final class XmlScanner implements AutoCloseable {
         }
     }
 
+    /** Bytes in a run of text or of an attribute value read one at a time before the run is read eight at a time. */
+    static final int RUN = 64;
+    private static final VarHandle LONG = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
+    private static final long ONES = 0x0101010101010101L;
+    private static final long HIGH = 0x8080808080808080L;
+    private static final long B_LT = '<' * ONES, B_AMP = '&' * ONES, B_BRACKET = ']' * ONES, B_QUOT = '"' * ONES,
+            B_APOS = '\'' * ONES, B_SPACE = 0x20 * ONES;
+
+    /**
+     * The end of the run from {@code p}, before {@code l}, of bytes whose class in {@code t} is at most {@code max}. Read
+     * through the table one byte at a time; after {@link #RUN} such bytes, sixteen at a time as two {@code long}s, stopping
+     * at any sixteen that hold a byte below 0x20, 0x7F or above, or one of {@code c1} to {@code c4} (each a byte repeated
+     * eight times), and there one byte at a time again, for at most sixteen. So a long run costs a few operations per eight bytes, and the bytes that
+     * stop it are still judged by the table.
+     */
+    private static int run(byte[] bb, int p, int l, byte[] t, int max, long c1, long c2, long c3, long c4) {
+        int stop = l - p > RUN ? p + RUN : l;
+        while (p < stop && t[bb[p] & 0xFF] <= max) p++;
+        while (p == stop && p < l) {
+            while (l - p >= 16) {
+                long x = (long) LONG.get(bb, p);
+                long y = (long) LONG.get(bb, p + 8);
+                if (((stops(x, c1, c2, c3, c4) | stops(y, c1, c2, c3, c4)) & HIGH) != 0) break;
+                p += 16;
+            }
+            stop = l - p > 16 ? p + 16 : l;
+            while (p < stop && t[bb[p] & 0xFF] <= max) p++;
+        }
+        return p;
+    }
+
+    /** The high bit set in each byte of {@code x} below 0x20, 0x7F or above, or equal to a byte of c1 to c4 (and maybe more). */
+    private static long stops(long x, long c1, long c2, long c3, long c4) {
+        return x | (x + ONES) | (x - B_SPACE) | zero(x ^ c1) | zero(x ^ c2) | zero(x ^ c3) | zero(x ^ c4);
+    }
+
+    /** The high bit set in each byte of {@code v} that is zero, and possibly in some above it. */
+    private static long zero(long v) {
+        return (v - ONES) & ~v;
+    }
+
     private static final int CUT = -1, SHORT = 0, OK = 1;
     private boolean pieceWs;
 
@@ -1428,7 +1472,7 @@ public final class XmlScanner implements AutoCloseable {
                     while (p < l && t[bb[p] & 0xFF] == 1) p++;
                     if (p < l && t[bb[p] & 0xFF] == 0) ws = false;
                 }
-                if (!ws) while (p < l && t[bb[p] & 0xFF] <= 1) p++;
+                if (!ws) p = run(bb, p, l, t, 1, B_BRACKET, B_BRACKET, B_BRACKET, B_BRACKET);
                 cls = p < l ? t[bb[p] & 0xFF] : -1;
             } else {
                 byte[] t = xml11 ? TXT11 : TXT10;
@@ -1442,7 +1486,7 @@ public final class XmlScanner implements AutoCloseable {
                         ws = false;
                     }
                 }
-                if (!ws) while (p < l && t[bb[p] & 0xFF] <= 1) p++;
+                if (!ws) p = run(bb, p, l, t, 1, B_LT, B_AMP, B_BRACKET, B_BRACKET);
                 cls = p < l ? t[bb[p] & 0xFF] : -1;
             }
             moveRun(p);
@@ -1775,7 +1819,7 @@ public final class XmlScanner implements AutoCloseable {
             byte[] bb = b;
             int p = pos;
             int l = lim;
-            while (p < l && t[bb[p] & 0xFF] == 0) p++;
+            p = run(bb, p, l, t, 0, B_QUOT, B_APOS, B_AMP, B_LT);
             int n = p - pos;
             if (n > 0) {
                 if (vSide) sideAppend(bb, pos, n);
