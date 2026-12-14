@@ -116,6 +116,7 @@ public final class Profile {
                 case QT3 -> qt3(d);
                 case XSLT30 -> xslt(d);
                 case XSD -> xsd(d);
+                case XMLCONF -> throw new IllegalArgumentException("the XML conformance suite has its own runner");
             };
             if (met == null) return new Applies.Undecided(d);
             if (met != d.satisfied()) return new Applies.No(d);
