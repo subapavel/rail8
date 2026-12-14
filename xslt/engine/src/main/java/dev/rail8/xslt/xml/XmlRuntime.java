@@ -20,7 +20,7 @@ public final class XmlRuntime {
     record Bounds(int docNames, int prefixes, int nodes, int attributes, long text, long defaultsBase, int defaultsPerByte,
                   int window) {
         static final Bounds FIXED = new Bounds(DocNames.MAX_NAMES, DocNames.MAX_PREFIXES, 1 << 30, 1 << 30,
-                Integer.MAX_VALUE - 64L, 65_536, 4, 64 << 10);
+                (1L << 31) - 64, 65_536, 4, 64 << 10);
     }
 
     final long k0;

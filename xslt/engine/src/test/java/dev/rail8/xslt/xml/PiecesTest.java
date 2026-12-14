@@ -2,6 +2,7 @@ package dev.rail8.xslt.xml;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.rail8.xslt.tree.Names;
 import dev.rail8.xslt.tree.Tree;
 
 import java.io.FilterInputStream;
@@ -101,7 +102,15 @@ class PiecesTest {
             for (var at : List.of(before.at, after.at)) {
                 TreeWriter w = TreeWriter.fresh(rt, at, 16, new Docs.Counting());
                 w.copy(from, 1);
-                assertThat(Docs.dump(w.finish("urn:copy"))).isEqualTo(Docs.dump(before));
+                Tree copied = w.finish("urn:copy");
+                assertThat(Docs.dump(copied)).isEqualTo(Docs.dump(before));
+                // a name the target's snapshot does not hold has a code of the copy's own
+                for (int i = 0; i < copied.nodes; i++) {
+                    assertThat(copied.name[i] & 0xFFFFFF).matches(c -> c < at.names() || c >= Names.LOCAL_BASE);
+                }
+                for (int i = 0; i < copied.attributes; i++) {
+                    assertThat(copied.attrName[i] & 0xFFFFFF).matches(c -> c < at.names() || c >= Names.LOCAL_BASE);
+                }
             }
         }
     }
