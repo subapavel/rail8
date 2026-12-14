@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
  * The arithmetic family's math functions (#73), called through {@link SingleValueLibrary} as a
  * {@code Lift}'s body calls them: numbers in the {@code xs:decimal} lexical form, results in the
  * XPath canonical form, and {@code err:FORG0001} at the function box otherwise. The corpus cases
- * {@code fn/sqr} to {@code fn/round} pin the same through the facade and against Saxon-HE.
+ * {@code fn/sqr} to {@code fn/round} pin the same through the facade.
  */
 class ArithmeticFamilyTest {
 

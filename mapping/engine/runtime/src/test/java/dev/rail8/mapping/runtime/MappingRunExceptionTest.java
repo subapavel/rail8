@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 /**
  * The one way the runtime raises a function's data error (ADR-0026, F-19): at the function box,
  * single-value or queue, its message the place {@code the function box <id>: } and then what the
- * function says, as the export's po:data-error words it.
+ * function says.
  */
 class MappingRunExceptionTest {
 

@@ -12,8 +12,8 @@ import java.util.Map;
  * value is cast as PO's {@code Bool.toBoolean} casts it ({@link BooleanFunctions#truth}, observed
  * on PO 7.5 and CPI): {@code 1} and {@code true} in any case are true, {@code 0} and {@code false}
  * in any case false, and any other value, the empty string included, raises {@code err:FORG0001} at
- * the box, as the export does. A result is written {@code true} or {@code false}. The binders are
- * methods, not lambdas of the map, so that PIT mutates them.
+ * the box. A result is written {@code true} or {@code false}. The binders are methods, not lambdas
+ * of the map, so that PIT mutates them.
  */
 final class BooleanFamily {
 

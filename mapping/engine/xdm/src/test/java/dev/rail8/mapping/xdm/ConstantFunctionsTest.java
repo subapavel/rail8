@@ -173,8 +173,8 @@ class ConstantFunctionsTest {
   }
 
   /**
-   * The {@code xs:nonNegativeInteger} lexical form, XML whitespace around it ignored, as the
-   * export's cast reads it.
+   * The {@code xs:nonNegativeInteger} lexical form, XML whitespace around it ignored, as an XPath
+   * cast reads it.
    */
   @ParameterizedTest(name = "{index}: position {1}")
   @MethodSource("positions")

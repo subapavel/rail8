@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
  * The text family's bindings (#76), called through {@link SingleValueLibrary} as the interpreter
  * calls them: code point counts, indexes and order, the {@code xs:decimal} params of {@code
  * substring} and the {@code err:FORG0001} at the box. The corpus cases {@code fn/concat} to {@code
- * fn/compare} pin the same through the facade and against Saxon-HE.
+ * fn/compare} pin the same through the facade.
  */
 class TextFamilyTest {
 

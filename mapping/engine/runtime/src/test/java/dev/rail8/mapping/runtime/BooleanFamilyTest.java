@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
  * case true, {@code 0} and {@code false} in any case false, and any other value, {@code ""}
  * included, is {@code err:FORG0001} at the box; a result is {@code true} or {@code false}.
  * ifWithoutElse's parameter changes nothing. The corpus cases {@code fn/and} to {@code fn/isNil}
- * and {@code fn/ifWithoutElse} pin the same through the facade and against Saxon-HE.
+ * and {@code fn/ifWithoutElse} pin the same through the facade.
  */
 class BooleanFamilyTest {
 

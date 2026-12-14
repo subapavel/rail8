@@ -13,7 +13,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * The conversions family's bindings (#83), called through {@link SingleValueLibrary} as the
  * interpreter calls them: {@code fixValues} matches its key exactly and gives, for a key its table
  * lacks, the key, its default value or {@code po:FIXVALUES} at the box, by {@code missing}. The
- * corpus cases {@code fn/fixValues} pin the same through the facade and against Saxon-HE.
+ * corpus cases {@code fn/fixValues} pin the same through the facade.
  */
 class ConversionsFamilyTest {
 

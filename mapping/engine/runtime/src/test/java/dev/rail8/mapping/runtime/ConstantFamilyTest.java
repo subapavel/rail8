@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
  * SingleValueLibrary} as the interpreter calls them: {@code copyValue}'s position is parsed once,
  * and one that is no {@code xs:nonNegativeInteger} raises {@code err:FORG0001} at the box on every
  * run, without reading the input. {@code constant} is its value. The corpus cases {@code
- * fn/copyValue} and {@code fn/constant} pin the same through the facade and against Saxon-HE.
+ * fn/copyValue} and {@code fn/constant} pin the same through the facade.
  */
 class ConstantFamilyTest {
 
@@ -68,7 +68,7 @@ class ConstantFamilyTest {
     assertThat(read(bind(frame -> values, "3").eval(null))).containsExactly(List.of("c"));
   }
 
-  /** A malformed position raises on every run, whatever the input holds, as the export does. */
+  /** A malformed position raises on every run, whatever the input holds. */
   @Test
   void aPositionThatIsNoNonNegativeIntegerIsForg0001AtTheBoxBeforeTheInputIsRead() {
     Node.OfQueue unread =

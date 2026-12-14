@@ -25,8 +25,8 @@ public final class ConstantFunctions {
 
   /**
    * {@code text} as a position: its {@code xs:nonNegativeInteger} lexical form, with XML whitespace
-   * around it ignored, as the export's cast reads it. A position beyond {@link Integer#MAX_VALUE}
-   * is beyond every queue's last slot, so it is that. Empty when {@code text} is none, such as a
+   * around it ignored, as an XPath cast reads it. A position beyond {@link Integer#MAX_VALUE} is
+   * beyond every queue's last slot, so it is that. Empty when {@code text} is none, such as a
    * negative number.
    */
   public static OptionalInt position(String text) {

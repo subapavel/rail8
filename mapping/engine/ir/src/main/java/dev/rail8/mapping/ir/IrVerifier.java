@@ -32,7 +32,7 @@ import java.util.Set;
  *       and a param is a {@link Literal};
  *   <li>an {@link AtomicToQueue}'s value is a {@code STRING};
  *   <li>a {@link Lift} has at least one input, each a queue, one slot variable per input, all
- *       distinct and none named {@code in}, which the export binds, and a {@code STRING} body;
+ *       distinct and none named {@code in}, a reserved name, and a {@code STRING} body;
  *   <li>a {@link TextConstructor}'s value is a {@code STRING}, and the document's content, an
  *       {@link ElementConstructor}'s content and the body of a {@link TargetSlots} and of a {@link
  *       TargetRepeat} are content;
@@ -46,7 +46,7 @@ public final class IrVerifier {
 
   private static final QueueType QUEUE = new QueueType();
 
-  /** The inline function of an exported {@code Lift} takes its slot's values as {@code $in}. */
+  /** The name no slot variable of a {@code Lift} may take. */
   private static final String RESERVED_SLOT_VAR = "in";
 
   private IrVerifier() {}
@@ -270,7 +270,7 @@ public final class IrVerifier {
       value(l, queues.get(k), QUEUE, scope, "its input");
       String slotVar = l.slotVars().get(k);
       if (slotVar.equals(RESERVED_SLOT_VAR)) {
-        throw refused(l, "its slot variable in is reserved: the export binds $in (ADR-0025)");
+        throw refused(l, "its slot variable in is reserved");
       }
       if (slots.put(slotVar, AtomicType.STRING) != null) {
         throw refused(l, "it binds the slot variable " + slotVar + " twice");

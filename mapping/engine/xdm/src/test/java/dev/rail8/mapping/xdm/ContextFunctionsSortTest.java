@@ -208,7 +208,7 @@ class ContextFunctionsSortTest {
         .containsExactly("10", "9", " 2 ", "1.50", "1.5", "+0.5", ".25", "-1");
   }
 
-  /** The xs:decimal lexical form, whitespace collapsed, as the export's cast reads it. */
+  /** The xs:decimal lexical form, whitespace collapsed, as an XPath cast reads it. */
   @ParameterizedTest(name = "\"{0}\"")
   @MethodSource("decimals")
   void numericReadsTheDecimalLexicalForm(String value, String same) {
@@ -228,9 +228,8 @@ class ContextFunctionsSortTest {
   }
 
   /**
-   * A value that is not in the xs:decimal lexical form (ADR-0005; po:SORT in the export) stops a
-   * numeric sort, even alone in its context, where nothing is compared. A lexicographic sort of the
-   * same value is fine.
+   * A value that is not in the xs:decimal lexical form stops a numeric sort, even alone in its
+   * context, where nothing is compared. A lexicographic sort of the same value is fine.
    */
   @ParameterizedTest(name = "\"{0}\"")
   @MethodSource("nonNumbers")

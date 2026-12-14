@@ -261,7 +261,7 @@ final class JsonParser {
   /**
    * The string at its opening quote, what it escapes taken into {@link #text}, as {@code
    * json-to-xml} reads it: a character that XML 1.0 cannot hold is {@link #REPLACEMENT} (observed
-   * in Saxon-HE 12.5), so a run writes what the export writes.
+   * in Saxon-HE 12.5).
    */
   private void string() throws MalformedInputException, IOException {
     text.setLength(0);

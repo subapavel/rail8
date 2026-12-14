@@ -12,7 +12,7 @@ import java.util.SequencedMap;
  * The text of a table param: a table travels through the IR as one {@code Literal} of its compact
  * canonical JSON, the keys sorted by UTF-16 code unit and every string quoted as {@code
  * JSON.stringify} quotes it, with no white space. The runtime reads it back once, when it binds the
- * call; the export's helper reads the same text with {@code parse-json}.
+ * call.
  */
 public final class TableText {
 
