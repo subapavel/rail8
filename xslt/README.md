@@ -7,7 +7,7 @@ Rail8's XSLT 3.0 and XPath 3.1 engine, and what measures it. It is built on its 
 | --- | --- |
 | `engine` | The engine, `dev.rail8:rail8-xslt`, module `dev.rail8.xslt`. It reads nothing but the JDK; the build fails on any other dependency of compile, runtime or provided scope. So far it holds the XPath Data Model's values and types, the XPath 3.1 parser, the XML parser (`dev.rail8.xslt.xml`) and the tree it builds (`dev.rail8.xslt.tree`): an `Engine` compiles an expression and reports its static errors, and runs nothing yet. Its package `regex`, not exported, compiles and runs the regular expressions of XPath 3.1, XSD 1.0 and XSD 1.1, for the functions and the validator still to come. |
 | `w3c` | The runners of the W3C suites: QT3 (XPath 3.1), XSLT 3.0, XSD 1.0/1.1 and the XML Conformance Test Suite. A runner reads a suite's catalog, decides from the engine's profile which cases apply, runs each one on a candidate, checks its result and writes a report. |
-| `bench` | The baselines: today's `xslt` step and `xpath` conditions on Saxon-HE, in JMH, and the profile of the step. Built with `-Pbench`; see `bench/BASELINES.md` and `bench/PROFILE.md`. |
+| `bench` | The baselines: today's `xslt` step and `xpath` conditions on Saxon-HE, in JMH, and the profile of the step. Built with `-Pbench`; see `bench/BASELINES.md` and `bench/PROFILE.md`. `RegexBench` runs the engine's regex package and Saxon's on the same subjects, writes `bench/REGEX.md` and `bench/regex.tsv`, and fails when a row is slower than Saxon (`java -cp bench/target/benchmarks.jar dev.rail8.xslt.regex.RegexBench bench`). |
 
 ## The W3C suites
 
