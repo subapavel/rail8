@@ -32,6 +32,21 @@ class ShortTagsTest {
     /** The document read a byte at a time through a window of sixteen bytes. */
     private static String inPieces(String doc) { return outcome(doc, new XmlRuntime(1L, 2L, 16), 1); }
 
+    /**
+     * The document through a window of sixteen bytes that each refill fills: tags of nine to sixteen bytes fall short of the
+     * window's end, before which no read may go.
+     */
+    private static String inSmallWindow(String doc, int chunk) { return outcome(doc, new XmlRuntime(1L, 2L, 16), chunk); }
+
+    /** The outcome of every way of reading the document: all must equal {@code expected}. */
+    private static void sameEveryWay(String doc, String expected, String what) {
+        assertThat(whole(doc)).as(what).isEqualTo(expected);
+        assertThat(inPieces(doc)).as(what + " in pieces").isEqualTo(expected);
+        for (int chunk : new int[] {0, 5, 16}) {
+            assertThat(inSmallWindow(doc, chunk)).as(what + " in a small window, chunks of " + chunk).isEqualTo(expected);
+        }
+    }
+
     @Test
     void a_name_seen_before_gives_the_tree_of_tags_with_a_space_before_their_end() {
         for (int len = 1; len <= 16; len++) {
@@ -46,8 +61,7 @@ class ShortTagsTest {
             String spaced = doc.replaceAll("<(/?[a-z]+)>", "<$1 >");
             String expected = whole(spaced);
             assertThat(expected).as("len %d", len).doesNotStartWith("reject");
-            assertThat(whole(doc)).as("len %d", len).isEqualTo(expected);
-            assertThat(inPieces(doc)).as("len %d in pieces", len).isEqualTo(expected);
+            sameEveryWay(doc, expected, "len " + len);
         }
     }
 
@@ -60,19 +74,30 @@ class ShortTagsTest {
             for (String wrong : new String[] {last, first, n + "z", n.substring(0, len - 1)}) {
                 if (wrong.isEmpty()) continue;
                 String doc = "<r><N>x</N><N>y</W></r>".replace("N", n).replace("W", wrong);
-                String w = whole(doc);
+                String w = inPieces(doc);
                 assertThat(w).as("len %d, %s", len, wrong).startsWith("reject");
-                assertThat(inPieces(doc)).as("len %d, %s in pieces", len, wrong).isEqualTo(w);
+                sameEveryWay(doc, w, "len " + len + ", " + wrong);
             }
         }
     }
 
     @Test
-    void a_start_tag_of_a_name_seen_before_is_checked_as_a_qname_and_its_prefix_must_be_declared() {
-        String doc = "<r xmlns:p='urn:p'><p:a>x</p:a><p:a>y</p:a></r>";
-        assertThat(whole(doc)).isEqualTo(whole(doc.replaceAll("<(/?[a-z:]+)>", "<$1 >")));
-        // the prefix is declared on the first element only: the second start tag, read in one go, must fail as the first did
-        String undeclared = "<r><p:a xmlns:p='urn:p'>x</p:a><p:a>y</p:a></r>";
-        assertThat(whole(undeclared)).startsWith("reject").isEqualTo(inPieces(undeclared));
+    void a_start_tag_read_in_one_go_must_have_its_prefix_declared() {
+        // the second p:a makes p:a the guess after p:a, and the end tag of q is read in one go, which leaves the guess
+        // alone: the last p:a is read in one go, outside the declaration of p
+        String doc = "<r><q xmlns:p='urn:p'><p:a>x</p:a><p:a>y</p:a></q><p:a>z</p:a></r>";
+        String expected = inPieces(doc);
+        assertThat(expected).startsWith("reject").contains("PREFIX_DECLARED");
+        sameEveryWay(doc, expected, "undeclared");
+        String declared = doc.replace("<r>", "<r xmlns:p='urn:p'>");
+        sameEveryWay(declared, whole(declared.replaceAll("<(/?[a-z:]+)>", "<$1 >")), "declared");
+    }
+
+    @Test
+    void an_end_tag_inside_an_entity_does_not_end_an_element_opened_outside_it() {
+        String doc = "<!DOCTYPE r [<!ENTITY e \"</a><a>xxxx\">]><r><a>&e;</a></r>";
+        String expected = inPieces(doc);
+        assertThat(expected).contains("PARSED_ENTITY_CONTENT");
+        sameEveryWay(doc, expected, "entity");
     }
 }

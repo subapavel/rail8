@@ -164,7 +164,7 @@ public final class XmlScanner implements AutoCloseable {
      * Per entry {@code e}, at {@code 2e} and {@code 2e + 1}: its start tag without attributes ({@code <name>}) and its end
      * tag ({@code </name>}) as the little-endian values of their first and next eight bytes, each with the mask of its
      * length (0 for the second when the tag has at most eight bytes): a tag of at most sixteen bytes is then recognized in
-     * one or two reads. A longer tag gets a pattern its first byte never matches.
+     * one or two reads. A longer tag gets the mask 0xFF, which says it does not fit: nothing is read for it.
      */
     private long[] qStartTag = new long[128];
     private long[] qStartMask = new long[128];
@@ -1238,7 +1238,7 @@ public final class XmlScanner implements AutoCloseable {
 
     /**
      * The pattern at {@code at} and {@code at + 1} of a tag of {@code lead} bytes ({@code <} or {@code </}), the name and
-     * {@code >}; a tag of more than sixteen bytes gets a first byte of 0, which a tag's {@code <} never matches.
+     * {@code >}; a tag of more than sixteen bytes gets the mask 0xFF, so that the scanner reads nothing for it.
      */
     private static void pattern(long[] tag, long[] mask, int at, byte[] a, int s, int len, int lead) {
         int n = lead + len + 1;
