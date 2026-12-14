@@ -92,17 +92,17 @@ class CompileCorpusTest {
     assertThat(required).as("the ids of each mode").isEqualTo(Map.of("conservative", Set.of("a", "b"), "trampoline", Set.of("a", "c")));
     assertThat(CompileCorpus.modes("a", required, true)).as("the modes a is listed under").containsExactly("conservative", "trampoline");
     assertThat(CompileCorpus.modes("b", required, true)).as("the modes b is listed under").containsExactly("conservative");
-    assertThat(CompileCorpus.modes("b", required, false)).as("the modes b is not listed under").containsExactly("trampoline");
-    assertThat(CompileCorpus.modes("c", required, false)).as("the modes c is not listed under").containsExactly("conservative");
+    assertThat(CompileCorpus.modes("b", required, false)).as("the modes b is not listed under").containsExactly("copy-only", "trampoline");
+    assertThat(CompileCorpus.modes("c", required, false)).as("the modes c is not listed under").containsExactly("conservative", "copy-only");
     assertThat(CompileCorpus.modes("d", required, true)).as("the modes an unlisted id is listed under").isEmpty();
-    assertThat(CompileCorpus.modes("d", required, false)).as("the modes an unlisted id is not listed under").containsExactly("conservative", "trampoline");
+    assertThat(CompileCorpus.modes("d", required, false)).as("the modes an unlisted id is not listed under").containsExactly("conservative", "copy-only", "trampoline");
     assertThat(CompileCorpus.required(dir.resolve("none.txt"))).as("the ids of a pass list that does not exist").isEmpty();
   }
 
   /**
    * One optimised run, then one run per mode through that mode's hook: F on 9999 on a 256 KiB thread, declaring 1 GiB,
-   * ends with STACK in push form under the optimised and the conservative compile (the backstop witness of ADR-0046
-   * "Where the stack is tested"), and completes only in the trampoline run, so only
+   * ends with STACK in push form under the optimised, the conservative and the copy-only compile (the backstop witness
+   * of where the stack is tested), and completes only in the trampoline run, so only
    * that mode disagrees, and its verdict names it. Each run's end is its stdout here, so a termination is compared.
    */
   @Test
@@ -116,18 +116,19 @@ class CompileCorpusTest {
             deep.id(),
             deep.def(),
             hook -> {
-              // S2b.5 (#111): a push run declaring the oracle's 512 KiB starts the trampoline at U_f, so the optimised
-              // and the conservative runs, the first two, declare 1 GiB, which keeps every level on the Java stack; the
-              // trampoline run, the third, keeps its stackBytes 0.
-              UnaryOperator<JqEngine.Builder> declared = runs.incrementAndGet() < 3 ? b -> hook.apply(b).limits(gib) : hook;
+              // A push run declaring the oracle's 512 KiB starts the trampoline at U_f, so the optimised,
+              // the conservative and the copy-only runs, the first three, declare 1 GiB, which keeps every level on the
+              // Java stack; the trampoline run, the fourth, keeps its stackBytes 0.
+              UnaryOperator<JqEngine.Builder> declared = runs.incrementAndGet() < 4 ? b -> hook.apply(b).limits(gib) : hook;
               return endAsStdout(onSmallStack(() -> CompileModes.cli(deep, scratch, declared)));
             });
 
     Map<String, Verdict> verdicts = CompileCorpus.judge(c, CompileCorpus.MODES);
 
-    assertThat(runs).as("the runs of one case under both modes").hasValue(3);
-    assertThat(verdicts.keySet()).as("the modes judged, in order").containsExactly("conservative", "trampoline");
+    assertThat(runs).as("the runs of one case under every mode").hasValue(4);
+    assertThat(verdicts.keySet()).as("the modes judged, in order").containsExactly("conservative", "copy-only", "trampoline");
     assertThat(verdicts.get("conservative").kind()).as("the conservative run, which ends as the optimised one").isEqualTo(Verdict.Kind.PASS);
+    assertThat(verdicts.get("copy-only").kind()).as("the copy-only run, which ends as the optimised one").isEqualTo(Verdict.Kind.PASS);
     assertThat(verdicts.get("trampoline").detail()).as("the trampoline run, which completes").isEqualTo("disagree: stdout differs at byte 0");
     assertThat(verdicts.get("trampoline").diff())
         .as("its comparison")
@@ -142,7 +143,7 @@ class CompileCorpusTest {
   @Test
   void aModeOutsideTheModesIsRefused(@TempDir Path dir) throws IOException {
     Path ratchet = dir.resolve("compile.txt");
-    Files.writeString(ratchet, "a\td1\tconservative\na\td1\tcopy-only\n", UTF_8);
+    Files.writeString(ratchet, "a\td1\tconservative\na\td1\tno-such-mode\n", UTF_8);
     Map<String, Set<String>> required = CompileCorpus.required(ratchet);
     AtomicInteger runs = new AtomicInteger();
     CompileCorpus.Case c =
@@ -155,14 +156,14 @@ class CompileCorpusTest {
             });
 
     assertThatIllegalStateException()
-        .as("the required check of a line under copy-only")
+        .as("the required check of a line under no-such-mode")
         .isThrownBy(() -> CompileCorpus.requireKnown(required, List.of(c)))
-        .withMessage("compile oracle: required modes that are none of [conservative, trampoline]: [copy-only]");
+        .withMessage("compile oracle: required modes that are none of [conservative, copy-only, trampoline]: [no-such-mode]");
     assertThatIllegalArgumentException()
-        .as("judging a case under copy-only")
-        .isThrownBy(() -> CompileCorpus.judge(c, List.of("copy-only")))
-        .withMessage("compile oracle: no mode copy-only, only [conservative, trampoline]");
-    assertThat(runs).as("the runs started for copy-only").hasValue(0);
+        .as("judging a case under no-such-mode")
+        .isThrownBy(() -> CompileCorpus.judge(c, List.of("no-such-mode")))
+        .withMessage("compile oracle: no mode no-such-mode, only [conservative, copy-only, trampoline]");
+    assertThat(runs).as("the runs started for no-such-mode").hasValue(0);
   }
 
   /** A termination as an end with exit code 0 and its cause on stdout, so the runs are compared rather than left out. */

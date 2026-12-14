@@ -6,6 +6,7 @@ import dev.rail8.jq.internal.value.BuiltString;
 import dev.rail8.jq.query.run.Charges;
 import dev.rail8.jq.query.run.Edit;
 import dev.rail8.jq.query.run.FilterException;
+import dev.rail8.jq.query.run.Owner;
 import dev.rail8.jq.query.run.Path;
 import dev.rail8.jq.query.run.PathFormat;
 import dev.rail8.jq.query.run.RunState;
@@ -18,6 +19,11 @@ import dev.rail8.jq.value.JqValue;
  * a modify's get and an assign's set at more than 10 000 keys, and a modify's set at 10 000 too, since builtin.jq sets
  * {@code [0] + $p} in its reduce state; a path of 10 000 keys so raises only after its right side gave a result. One
  * instance serves every program.
+ *
+ * <p>A set and an end carry the update's owner: a level of the root stamped with it, under levels all kept in place,
+ * is written in place, and every other level the write reaches is copied once and stamped ({@link Paths}). Under
+ * {@link Owner#NONE}, the copy-only compile's, a set is the native {@code setpath}, which copies every level it writes
+ * and stamps nothing, and an end deletes as the native {@code delpaths} does.
  */
 public final class PathEdits implements PathFormat {
   /** The one instance. */
@@ -58,6 +64,21 @@ public final class PathEdits implements PathFormat {
   }
 
   /**
+   * {@code root} with {@code v} at {@code p}, of at most {@link Paths#MAX_DEPTH} keys: the native {@code setpath} under
+   * {@link Owner#NONE}, an owned one under any other owner.
+   */
+  private static JqValue set(RunState state, Owner o, JqValue root, Path p, JqValue v) {
+    if (o == Owner.NONE) {
+      return Paths.setpath(state, root, keys(p), v);
+    }
+    JqValue[] keys = new JqValue[p.length()];
+    for (Path at = p; at.length() > 0; at = at.parent()) {
+      keys[at.length() - 1] = (JqValue) at.key();
+    }
+    return Paths.setpath(state, o, root, keys, v);
+  }
+
+  /**
    * builtin.jq's {@code _modify}: each path read with {@code getpath} on the current root and set with {@code setpath},
    * or added to the delete list, which is a built array of path arrays charged as it grows; {@code end} is
    * {@code delpaths} of that list on the root.
@@ -78,11 +99,11 @@ public final class PathEdits implements PathFormat {
     }
 
     @Override
-    public void set(RunState state, Path p, Object v) {
+    public void set(RunState state, Owner o, Path p, Object v) {
       if (p.length() >= Paths.MAX_DEPTH) {
         throw Paths.tooDeep();
       }
-      root = Paths.setpath(state, root, keys(p), (JqValue) v);
+      root = PathEdits.set(state, o, root, p, (JqValue) v);
     }
 
     @Override
@@ -95,8 +116,8 @@ public final class PathEdits implements PathFormat {
     }
 
     @Override
-    public Object end(RunState state) {
-      return deletes == null ? root : Paths.delpaths(state, root, deletes.array());
+    public Object end(RunState state, Owner o) {
+      return deletes == null ? root : Paths.delpaths(state, o, root, deletes.array());
     }
   }
 
@@ -115,8 +136,11 @@ public final class PathEdits implements PathFormat {
     }
 
     @Override
-    public void set(RunState state, Path p, Object v) {
-      root = Paths.setpath(state, root, keys(p), (JqValue) v);
+    public void set(RunState state, Owner o, Path p, Object v) {
+      if (p.length() > Paths.MAX_DEPTH) {
+        throw Paths.tooDeep();
+      }
+      root = PathEdits.set(state, o, root, p, (JqValue) v);
     }
 
     /** Never called: an assign deletes nothing. */
@@ -126,7 +150,7 @@ public final class PathEdits implements PathFormat {
     }
 
     @Override
-    public Object end(RunState state) {
+    public Object end(RunState state, Owner o) {
       return root;
     }
   }

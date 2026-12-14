@@ -2,31 +2,39 @@ package dev.rail8.jq.internal.value;
 
 import dev.rail8.jq.internal.json.Printer;
 import dev.rail8.jq.query.run.Charges;
+import dev.rail8.jq.query.run.Owned;
+import dev.rail8.jq.query.run.Owner;
 import dev.rail8.jq.query.run.RunState;
 import dev.rail8.jq.value.JqObject;
 import dev.rail8.jq.value.JqString;
 import dev.rail8.jq.value.JqValue;
+import java.util.Arrays;
+import java.util.Set;
 import java.util.function.BiConsumer;
 
 /**
- * An object built at run time: its key list, distinct keys in their first place, and the last value of each, never
- * written once the object is made. The key list is its construction site's shape when every key there is constant,
- * shared by every object the site builds, or its own for a growable object, whose keys a run computes. A key is a
- * document's string or a built one. A lookup compares up to 8 keys in order; past 8, either form looks up through an
- * index the object builds on its first lookup. Public only so the kind can permit it. Equality is the object's, never
- * jq's.
+ * An object built at run time: its key list, distinct keys in their first place, and the last value of each. The key
+ * list is its construction site's shape when every key there is constant, shared by every object the site builds, or
+ * its own for a growable object, whose keys a run computes. A key is a document's string or a built one. A lookup
+ * compares up to 8 keys in order; past 8, either form looks up through an index the object builds on its first lookup.
+ * Public only so the kind can permit it. Equality is the object's, never jq's.
+ *
+ * <p>An object stamped with an {@link Owner} when it was made has a key list of its own, and may be written in place by
+ * a write that carries the same owner, through {@link #put} and {@link #remove}, while the update that made it still
+ * holds it alone; every other object is never written once made. A write charges and ticks before it changes anything,
+ * and writes the size last.
  */
-public final class BuiltObject implements JqObject, Members, Keyed {
+public final class BuiltObject implements JqObject, Members, Keyed, Owned {
   /** The most keys a lookup compares in order; past it, a lookup probes an index. */
   static final int LINEAR = 8;
 
   /** The keys, distinct, {@code [0, size)} of it. */
-  private final JqString[] keys;
+  private JqString[] keys;
 
   /** The value of each key, each a {@link JqValue}, {@code [0, size)} of it. */
-  private final Object[] values;
+  private Object[] values;
 
-  private final int size;
+  private int size;
 
   /**
    * The index of the keys, null until the first lookup past {@link #LINEAR} keys builds it. Two threads looking up at
@@ -34,11 +42,8 @@ public final class BuiltObject implements JqObject, Members, Keyed {
    */
   private Index index;
 
-  /**
-   * The ownership mark for updates in place: the activation that made the value and may write it without a copy. Every
-   * built class carries it; nothing sets it, so it is always null and no built value is written in place.
-   */
-  private final Object owner;
+  /** The owner stamped at the object's making, or null. */
+  private final Owner owner;
 
   /**
    * The object of the distinct {@code keys} and their {@code values}, in order, which it keeps without a copy: the
@@ -50,10 +55,99 @@ public final class BuiltObject implements JqObject, Members, Keyed {
 
   /** The object of the distinct keys {@code [0, size)} of {@code keys} and their values, kept without a copy. */
   BuiltObject(JqString[] keys, Object[] values, int size) {
+    this(keys, values, size, null);
+  }
+
+  /**
+   * The object of the distinct keys {@code [0, size)} of {@code keys} and their values, kept without a copy and stamped
+   * with {@code owner}, or with nothing for null: a stamped object's arrays are its own, shared with no other value, so
+   * a write that carries {@code owner} may change them.
+   */
+  public BuiltObject(JqString[] keys, Object[] values, int size, Owner owner) {
     this.keys = keys;
     this.values = values;
     this.size = size;
-    this.owner = null;
+    this.owner = owner;
+  }
+
+  /** Whether the object was stamped with {@code o} at its making: the test of a write in place. */
+  public boolean stampedBy(Owner o) {
+    return owner == o;
+  }
+
+  /** Whether the object was stamped with {@code o}. */
+  @Override
+  public boolean carries(Owner o) {
+    return owner == o;
+  }
+
+  /**
+   * Writes {@code v} at {@code key} in place, in its place or last when it is new: an object stamped by the write's
+   * owner only. It looks {@code key} up as {@link #get(RunState, String)} does, with its ticks and charges. A new key
+   * ticks once; when the key list is full it grows to twice its size, charging an entry per slot it adds, and when the
+   * index has no room left for half its slots free, a new one is built for the keys and charged as the first lookup
+   * charges one, with a tick per slot probed. Every charge and tick comes before the first change.
+   */
+  public void put(RunState state, JqString key, Object v) {
+    String name = key.value();
+    int at = (int) lookup(state, name);
+    if (at < size) {
+      values[at] = v;
+      return;
+    }
+    int n = size + 1;
+    state.tick();
+    Index built = index;
+    boolean rebuild = built != null && 2 * n > built.slots.length;
+    if (rebuild) {
+      state.chargeBuilt(Charges.CONTAINER + Charges.ENTRY * n);
+    }
+    int capacity = keys.length;
+    if (size == capacity) {
+      capacity = (int) Math.min(Integer.MAX_VALUE - 8, Math.max(4, 2L * size));
+      state.chargeBuilt(Charges.ENTRY * (capacity - keys.length));
+    }
+    int slot = -1;
+    if (built != null) {
+      if (rebuild) {
+        built = Index.of(keys, size, n);
+        state.tick(built.probes);
+      }
+      long free = built.free(name);
+      state.tick((int) (free >>> 32));
+      slot = (int) free;
+    }
+    if (capacity != keys.length) {
+      keys = Arrays.copyOf(keys, capacity);
+      values = Arrays.copyOf(values, capacity);
+    }
+    keys[size] = key;
+    values[size] = v;
+    if (built != null) {
+      built.slots[slot] = n;
+      index = built;
+    }
+    size = n;
+  }
+
+  /**
+   * Removes in place each key that {@code names} holds, decoded, keeping the others in order: an object stamped by the
+   * write's owner only. One tick per entry, kept or dropped, before any change; the index is dropped, and the next
+   * lookup past {@link #LINEAR} keys builds a new one.
+   */
+  public void remove(RunState state, Set<String> names) {
+    state.tick(size);
+    int kept = 0;
+    for (int i = 0; i < size; i++) {
+      if (!names.contains(keys[i].value())) {
+        keys[kept] = keys[i];
+        values[kept++] = values[i];
+      }
+    }
+    Arrays.fill(keys, kept, size, null);
+    Arrays.fill(values, kept, size, null);
+    index = null;
+    size = kept;
   }
 
   /**
@@ -121,15 +215,20 @@ public final class BuiltObject implements JqObject, Members, Keyed {
    */
   @Override
   public JqValue get(RunState state, String key) {
+    return valueAt((int) lookup(state, key));
+  }
+
+  /** {@link #find} with {@link #get(RunState, String)}'s ticks and charges. */
+  private long lookup(RunState state, String key) {
     if (size > LINEAR && index == null) {
       state.chargeBuilt(Charges.CONTAINER + Charges.ENTRY * size);
-      Index built = Index.of(keys, size);
+      Index built = Index.of(keys, size, size);
       state.tick(built.probes);
       index = built;
     }
     long found = find(key);
     state.tick((int) (found >>> 32));
-    return valueAt((int) found);
+    return found;
   }
 
   /**
@@ -147,7 +246,7 @@ public final class BuiltObject implements JqObject, Members, Keyed {
     }
     Index built = index;
     if (built == null) {
-      built = Index.of(keys, size);
+      built = Index.of(keys, size, size);
       index = built;
     }
     return built.find(keys, size, key);
@@ -213,9 +312,12 @@ public final class BuiltObject implements JqObject, Members, Keyed {
       this.probes = probes;
     }
 
-    /** The index of {@code keys[0, size)}, distinct, {@code size} more than {@link #LINEAR}. */
-    static Index of(JqString[] keys, int size) {
-      int[] slots = new int[Integer.highestOneBit(2 * size - 1) << 1];
+    /**
+     * The index of {@code keys[0, size)}, distinct, with slots for {@code room} keys, {@code room} at least {@code size}
+     * and more than {@link #LINEAR}.
+     */
+    static Index of(JqString[] keys, int size, int room) {
+      int[] slots = new int[Integer.highestOneBit(2 * room - 1) << 1];
       int mask = slots.length - 1;
       int probes = 0;
       for (int i = 0; i < size; i++) {
@@ -246,6 +348,18 @@ public final class BuiltObject implements JqObject, Members, Keyed {
         at = slots[s];
       }
       return (long) probes << 32 | (at == 0 ? size : at - 1);
+    }
+
+    /** The slots probed for {@code key}, which no key placed here spells, in the high half; in the low half the free slot it takes. */
+    long free(String key) {
+      int mask = slots.length - 1;
+      int s = key.hashCode() & mask;
+      int probes = 1;
+      while (slots[s] != 0) {
+        s = (s + 1) & mask;
+        probes++;
+      }
+      return (long) probes << 32 | s;
     }
   }
 }
