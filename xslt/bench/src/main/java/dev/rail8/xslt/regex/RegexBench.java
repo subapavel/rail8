@@ -606,9 +606,14 @@ public class RegexBench {
             double nanos = p.getScore() * scale;
             double error = p.getScoreError() * scale;
             if (name.equals("r17Engine")) {
-                Result<?> worst = r.getSecondaryResults().get("slowestNanos");
-                nanos = worst.getScore();
-                error = worst.getScoreError();
+                // the slowest call of any measured single shot; JMH itself would add the iterations' counters up
+                nanos = 0;
+                error = 0;
+                for (var fork : r.getBenchmarkResults()) {
+                    for (var it : fork.getIterationResults()) {
+                        nanos = Math.max(nanos, it.getSecondaryResults().get("slowestNanos").getScore());
+                    }
+                }
             }
             m.put(name + "|" + param, new Measured(nanos, error, bytes));
         }
@@ -619,7 +624,7 @@ public class RegexBench {
                 # The regex package against Saxon
 
                 Written by `dev.rail8.xslt.regex.RegexBench` from one run, one thread, JMH average time per operation
-                (R17: the slowest single call, from single shots). Ratio is the reference's time over the engine's.
+                (R17: the slowest single call of all its single shots). Ratio is the reference's time over the engine's.
                 A row slower than the reference fails the run; a row that beats the reference but misses its target is a miss.
 
                 - JDK: %s %s
