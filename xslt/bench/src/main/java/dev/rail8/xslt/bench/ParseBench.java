@@ -259,6 +259,42 @@ public class ParseBench {
         return tree(in.runtime, in.limits, in.p4, in.meter);
     }
 
+    /** P4 read by the JDK's reader and by today's tree build, each after it has read P3 before each P4. */
+    public abstract static class ReferenceSmallAfterLarge {
+        byte[] p3;
+        byte[] p4;
+        Processor processor;
+
+        @Setup(Level.Trial)
+        public void setUp() {
+            p3 = input("P3");
+            p4 = input("P4");
+            processor = new SaxonXml().processor();
+        }
+    }
+
+    /** The JDK's reader of {@link ReferenceSmallAfterLarge}, which reads P3 before each P4. */
+    @State(Scope.Thread)
+    public static class JdkSmallAfterLarge extends ReferenceSmallAfterLarge {
+        @Setup(Level.Invocation)
+        public void large() throws IOException, SAXException { sax(p3); }
+    }
+
+    /** Today's tree build of {@link ReferenceSmallAfterLarge}, which builds P3 before each P4. */
+    @State(Scope.Thread)
+    public static class TodaySmallAfterLarge extends ReferenceSmallAfterLarge {
+        @Setup(Level.Invocation)
+        public void large() throws SaxonApiException { today(processor, p3); }
+    }
+
+    @Benchmark
+    public int jdkSaxNoopSmallAfterLarge(JdkSmallAfterLarge in) throws IOException, SAXException { return sax(in.p4); }
+
+    @Benchmark
+    public XdmNode todayTreeSmallAfterLarge(TodaySmallAfterLarge in) throws SaxonApiException {
+        return today(in.processor, in.p4);
+    }
+
     /** The pool shared: as many benchmark threads as processors, on P1 and P4. */
     @State(Scope.Benchmark)
     public static class Shared {
