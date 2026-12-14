@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<!DOCTYPE TESTSUITE [
+<!ENTITY set SYSTEM "set/set.xml">
+]>
+<TESTSUITE PROFILE="fixture">
+&set;
+</TESTSUITE>

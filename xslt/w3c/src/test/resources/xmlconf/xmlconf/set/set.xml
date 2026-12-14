@@ -1,0 +1,6 @@
+<TESTCASES PROFILE="fixture set" xml:base="set/">
+<TEST ID="good" TYPE="valid" ENTITIES="none" URI="good.xml">A well-formed document.</TEST>
+<TEST ID="bad" TYPE="not-wf" ENTITIES="none" URI="bad.xml">An unclosed element.</TEST>
+<TEST ID="old" TYPE="not-wf" ENTITIES="none" EDITION="1 2 3 4" URI="bad.xml">Earlier editions only.</TEST>
+<TEST ID="ns" TYPE="valid" ENTITIES="none" NAMESPACE="no" URI="colon.xml">Not namespace-aware.</TEST>
+</TESTCASES>
