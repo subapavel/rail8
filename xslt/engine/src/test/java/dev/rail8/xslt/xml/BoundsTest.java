@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Hostile input ends in the bound meant for it, with the work and the memory it took counted: expanding entities, deep
@@ -318,5 +319,42 @@ class BoundsTest {
         assertThat(cp.n.get()).isGreaterThanOrEqualTo((size >> 16) - 1);
         assertThat(m.held.get()).isZero();
         assertThat(m.peak.get()).isLessThanOrEqualTo(256L << 10);
+    }
+
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void a_stream_that_never_delivers_calls_the_checkpoint_and_can_be_cancelled() {
+        byte[] head = Docs.utf8("<r>");
+        for (boolean tree : new boolean[] {true, false}) {
+            Calls cp = new Calls();
+            ByteSource src = new ByteSource(() -> new InputStream() {
+                int at;
+
+                @Override
+                public int read() { return at < head.length ? head[at++] : 0; }
+
+                @Override
+                public int read(byte[] b, int off, int len) {
+                    if (at < head.length) {
+                        b[off] = head[at++];
+                        return 1;
+                    }
+                    return 0;
+                }
+            }, -1, "urn:test");
+            ParseEnv env = new ParseEnv(Docs.RT, D, new Docs.Counting(), () -> {
+                if (cp.n.incrementAndGet() > 1000) throw new IllegalStateException("cancelled");
+            });
+            IllegalStateException e = assertThrows(IllegalStateException.class, () -> {
+                if (tree) {
+                    Xml.parse(src, Shape.DOCUMENT, env);
+                } else {
+                    try (XmlScanner s = Xml.scan(src, Shape.DOCUMENT, env)) {
+                        while (s.next() != XmlScanner.EOF) { }
+                    }
+                }
+            });
+            assertThat(e).hasMessage("cancelled");
+        }
     }
 }
