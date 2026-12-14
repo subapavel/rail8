@@ -221,4 +221,16 @@ class NamesTest {
         long h = dev.rail8.xslt.tree.Hashing.fast(b, 0, b.length, K0, K1);
         return (int) (h ^ (h >>> 32)) & 0xFFF;
     }
+
+    @Test
+    void a_name_read_where_another_came_before_is_read_whole() {
+        // each name follows one that is a prefix of it, or that it is a prefix of, so a guess from the last order is wrong
+        String doc = "<r><a/><ab/><a/><ab/><a b='1' bc='2' b:c='3' xmlns:b='u'/><ab bc='4' b='5'/><a\u00e9/><a/><abc/>"
+                + "<ab/></r>";
+        String expected = "S r\nS a\nE\nS ab\nE\nS a\nE\nS ab\nE\nS a\n  N b=u\n  A b=\"1\"\n  A bc=\"2\"\n"
+                + "  A b:c{u}=\"3\"\nE\nS ab\n  A bc=\"4\"\n  A b=\"5\"\nE\nS a\u00e9\nE\nS a\nE\nS abc\nE\nS ab\nE\nE\n";
+        for (int round = 0; round < 3; round++) {
+            assertThat(Docs.dump(Docs.parse(doc))).as("round %d", round).isEqualTo(expected);
+        }
+    }
 }
