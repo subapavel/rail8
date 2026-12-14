@@ -19,7 +19,7 @@ nightly PIT dispatched on the gate commit (`nightly.yml` has a manual trigger).
    byte, syntax-error text excepted (ADR-0020); every case id is in
    `ratchet/oracle/differential.txt`.
    - **Generated cases:** at least 1000 cases in `differential.txt`, counted after ADR-0020's drops,
-     each for `values-v1`, `core-v1` and `ownership-v1`, and 200 for each builtin family
+     each for `values-v1`, `core-v1`, `paths-v1` and `ownership-v1`, and 200 for each builtin family
      (`builtins-<family>-v1`: collections, strings, regex, dates, math, formats), and 200 for each
      of `malformed-v1`'s six forms (F-78). The host-facing
      builtins still unbuilt (`input`, `inputs`, `env`, `halt`, `halt_error/0,1`, `input_filename`,
