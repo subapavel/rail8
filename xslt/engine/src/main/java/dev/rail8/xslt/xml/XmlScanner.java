@@ -160,6 +160,16 @@ public final class XmlScanner implements AutoCloseable {
     private int[] qAtt = new int[64];
     /** Per entry, the entry of the name that came next the last time: tried first, before the name is hashed. */
     private int[] qNext = new int[64];
+    /**
+     * Per entry {@code e}, at {@code 2e} and {@code 2e + 1}: its start tag without attributes ({@code <name>}) and its end
+     * tag ({@code </name>}) as the little-endian values of their first and next eight bytes, each with the mask of its
+     * length (0 for the second when the tag has at most eight bytes): a tag of at most sixteen bytes is then recognized in
+     * one or two reads. A longer tag gets a pattern its first byte never matches.
+     */
+    private long[] qStartTag = new long[128];
+    private long[] qStartMask = new long[128];
+    private long[] qEndTag = new long[128];
+    private long[] qEndMask = new long[128];
     /** The entry of the last name looked up, or −1. */
     private int lastName;
     private int stamp;
@@ -318,7 +328,7 @@ public final class XmlScanner implements AutoCloseable {
     /** The bytes the scanner's own arrays hold, as allocated. */
     long bytes() {
         long n = (win == null ? 0 : win.length) + ebuf.length + side.length + hold.length
-                + 4L * (fEnt.length * 5 + xEnt.length * 3 + stEntry.length * 3 + qColon.length * 13 + bound.length
+                + 4L * (fEnt.length * 5 + xEnt.length * 3 + stEntry.length * 3 + qColon.length * 29 + bound.length
                 + undoSlot.length * 2 + attrEntry.length * 6 + nsEntry.length * 5 + dup.length) + attrArr.length + nsVArr.length
                 + attrFlags.length;
         if (qn != null) n += qn.bytes() + doc.bytes();
@@ -662,6 +672,41 @@ public final class XmlScanner implements AutoCloseable {
     // ================================================================== markup in content
 
     private int markup() {
+        int p = pos;
+        if (lim - p >= 8) {
+            // a whole tag of at most sixteen bytes in one or two reads: the open element's end tag, or the start tag of
+            // the name that came next last time, without attributes; read only when that tag fits
+            if (b[p + 1] == '/') {
+                int d = depth;
+                if (d > 0 && fd == 0) {
+                    int e = stEntry[d - 1];
+                    int at = e << 1;
+                    long m = qEndMask[at];
+                    long mh;
+                    if (m != 0xFF && (((long) LONG.get(b, p) ^ qEndTag[at]) & m) == 0 && ((mh = qEndMask[at + 1]) == 0
+                            || lim - p >= 16 && (((long) LONG.get(b, p + 8) ^ qEndTag[at + 1]) & mh) == 0)) {
+                        pos = p + qn.len(e) + 3;
+                        return endOf();
+                    }
+                }
+            } else {
+                int last = lastName;
+                int e = last < 0 ? -1 : qNext[last];
+                int at = e << 1;
+                long m;
+                long mh;
+                if (e >= 0 && (m = qStartMask[at]) != 0xFF && (((long) LONG.get(b, p) ^ qStartTag[at]) & m) == 0
+                        && ((mh = qStartMask[at + 1]) == 0
+                        || lim - p >= 16 && (((long) LONG.get(b, p + 8) ^ qStartTag[at + 1]) & mh) == 0)) {
+                    if (qColon[e] < 0) throw wf(Rule.QNAME, p + 1);
+                    newTag();
+                    m1 = p + 1;
+                    pos = p + qn.len(e) + 2;
+                    lastName = e;
+                    return started(e, false);
+                }
+            }
+        }
         if (!need(2)) throw wf(Rule.CONTENT);
         int c = b[pos + 1] & 0xFF;
         if (c == '/') return endTag();
@@ -677,16 +722,8 @@ public final class XmlScanner implements AutoCloseable {
     // ================================================================== start tags
 
     private int startTag() {
-        tokStart = pos;
-        tagArr = b;
+        newTag();
         pos++;
-        if (++stamp == 0) {
-            Arrays.fill(qStamp, 0, qn.count(), 0);
-            stamp = 1;
-        }
-        attrCount = 0;
-        nsTmp = 0;
-        sideLen = 0;
         int e = name(Rule.START_TAG, true);
         boolean empty = false;
         for (;;) {
@@ -708,6 +745,19 @@ public final class XmlScanner implements AutoCloseable {
         }
         tagArr = b;
         return started(e, empty);
+    }
+
+    /** Starts a start tag at {@link #pos}: no attributes or declarations yet, a new stamp for its attributes' names. */
+    private void newTag() {
+        tokStart = pos;
+        tagArr = b;
+        if (++stamp == 0) {
+            Arrays.fill(qStamp, 0, qn.count(), 0);
+            stamp = 1;
+        }
+        attrCount = 0;
+        nsTmp = 0;
+        sideLen = 0;
     }
 
     /** One attribute of a start tag: its name, its value normalized, recorded as an attribute or a declaration. */
@@ -1176,7 +1226,40 @@ public final class XmlScanner implements AutoCloseable {
         qElem[e] = 0;
         qAtt[e] = -1;
         qNext[e] = -1;
+        tags(e, a, s, len);
         return e;
+    }
+
+    /** Sets entry {@code e}'s start and end tag patterns from its name's bytes. */
+    private void tags(int e, byte[] a, int s, int len) {
+        pattern(qStartTag, qStartMask, 2 * e, a, s, len, 1);
+        pattern(qEndTag, qEndMask, 2 * e, a, s, len, 2);
+    }
+
+    /**
+     * The pattern at {@code at} and {@code at + 1} of a tag of {@code lead} bytes ({@code <} or {@code </}), the name and
+     * {@code >}; a tag of more than sixteen bytes gets a first byte of 0, which a tag's {@code <} never matches.
+     */
+    private static void pattern(long[] tag, long[] mask, int at, byte[] a, int s, int len, int lead) {
+        int n = lead + len + 1;
+        if (n > 16) {
+            tag[at] = 0;
+            mask[at] = 0xFF;
+            tag[at + 1] = 0;
+            mask[at + 1] = 0;
+            return;
+        }
+        long lo = 0;
+        long hi = 0;
+        for (int i = 0; i < n; i++) {
+            int c = i == 0 ? '<' : i < lead ? '/' : i < lead + len ? a[s + i - lead] & 0xFF : '>';
+            if (i < 8) lo |= (long) c << (8 * i);
+            else hi |= (long) c << (8 * (i - 8));
+        }
+        tag[at] = lo;
+        mask[at] = n >= 8 ? -1L : (1L << (8 * n)) - 1;
+        tag[at + 1] = hi;
+        mask[at + 1] = n <= 8 ? 0 : n == 16 ? -1L : (1L << (8 * (n - 8))) - 1;
     }
 
     private static boolean startsName(byte[] a, int p, int end) {
@@ -1191,7 +1274,7 @@ public final class XmlScanner implements AutoCloseable {
 
     private void growQ() {
         int cap = qColon.length * 2;
-        charge(52L * (cap - qColon.length));
+        charge(116L * (cap - qColon.length));
         qColon = Arrays.copyOf(qColon, cap);
         qNs = Arrays.copyOf(qNs, cap);
         qSpecial = Arrays.copyOf(qSpecial, cap);
@@ -1205,6 +1288,10 @@ public final class XmlScanner implements AutoCloseable {
         qElem = Arrays.copyOf(qElem, cap);
         qAtt = Arrays.copyOf(qAtt, cap);
         qNext = Arrays.copyOf(qNext, cap);
+        qStartTag = Arrays.copyOf(qStartTag, 2 * cap);
+        qStartMask = Arrays.copyOf(qStartMask, 2 * cap);
+        qEndTag = Arrays.copyOf(qEndTag, 2 * cap);
+        qEndMask = Arrays.copyOf(qEndMask, 2 * cap);
     }
 
     /** Makes room in {@link #bound} for {@code slot}. */
