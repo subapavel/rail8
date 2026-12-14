@@ -6870,9 +6870,15 @@ own-owner/assign-grows-past-the-end	73b9d0b2e275	interpreter
 own-owner/bound-input-kept	02675649cffe	interpreter
 own-owner/closure-in-a-collect	a1322e2e7094	interpreter
 own-owner/delete-at-two-levels	c7ffce5d2a45	interpreter
+own-owner/delete-at-two-levels-of-an-object	c624b23cbae0	interpreter
 own-owner/delete-every-element	22c857ac0365	interpreter
+own-owner/delete-from-a-copied-level-under-an-own-one	415a2c6e6f1a	interpreter
 own-owner/delete-from-array	db07aeebf074	interpreter
 own-owner/delete-from-object	fe3a2ac75222	interpreter
+own-owner/delete-through-a-level-reached-twice-below	bff988fd5839	interpreter
+own-owner/delete-through-negative-and-positive-index	3344f63a876d	interpreter
+own-owner/delete-through-negative-index-then-from-the-end	a5aa68e8212b	interpreter
+own-owner/delete-through-whole-and-fractional-index	c62b49992d16	interpreter
 own-owner/each-run-of-foreach	cf04ab5e02de	interpreter
 own-owner/element-after-level	a30a974f08c3	interpreter
 own-owner/element-of-replaced-slice	14bda89e0011	interpreter
