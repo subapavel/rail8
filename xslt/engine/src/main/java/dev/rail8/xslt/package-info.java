@@ -1,5 +1,5 @@
 /**
- * The engine's public types: an {@code Engine} compiles a stylesheet or an expression into a {@code Program}, which runs
- * once per message. The package holds no type yet; the build adds them one step at a time.
+ * The engine's public types: an {@link dev.rail8.xslt.Engine} compiles an expression into a {@link dev.rail8.xslt.Program};
+ * a static error in it is a {@link dev.rail8.xslt.BuildError} that says where it is.
  */
 package dev.rail8.xslt;

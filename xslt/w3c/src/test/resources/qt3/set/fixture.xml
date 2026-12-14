@@ -40,4 +40,8 @@
     <test>1</test>
     <result><assert-true/></result>
   </test-case>
+  <test-case name="syntax">
+    <test>for $x in (1, 2) where $x = 1 return $x</test>
+    <result><error code="XPST0003"/></result>
+  </test-case>
 </test-set>

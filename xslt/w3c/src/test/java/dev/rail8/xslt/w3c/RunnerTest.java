@@ -54,10 +54,11 @@ class RunnerTest {
     }
 
     @Test
-    void theEngineRunsNoCaseYet() throws Exception {
-        Catalog catalog = Catalog.read(Suite.QT3, resource("qt3"));
-        List<Runner.Line> lines = Runner.run(catalog, new EngineCandidate(), 30, 1);
-        assertThat(lines).extracting(Runner.Line::verdict).doesNotContain(Verdict.PASS, Verdict.FAIL);
+    void theEngineRaisesStaticErrorsAndRunsNoExpressionYet() throws Exception {
+        Map<String, Runner.Line> lines = run(Suite.QT3, "qt3", new EngineCandidate());
+        assertThat(lines.get("fixture/syntax").verdict()).as(lines.get("fixture/syntax").detail()).isEqualTo(Verdict.PASS);
+        assertThat(lines.values()).filteredOn(l -> !l.id().equals("fixture/syntax"))
+                .extracting(Runner.Line::verdict).doesNotContain(Verdict.PASS, Verdict.FAIL);
     }
 
     @Test

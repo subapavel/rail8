@@ -5,7 +5,7 @@ Rail8's XSLT 3.0 and XPath 3.1 engine, and what measures it. It is built on its 
 
 | Module | What it is |
 | --- | --- |
-| `engine` | The engine, `dev.rail8:rail8-xslt`, module `dev.rail8.xslt`. It reads nothing but the JDK; the build fails on any other dependency of compile, runtime or provided scope. It holds no type yet. |
+| `engine` | The engine, `dev.rail8:rail8-xslt`, module `dev.rail8.xslt`. It reads nothing but the JDK; the build fails on any other dependency of compile, runtime or provided scope. So far it holds the XPath Data Model's values and types and the XPath 3.1 parser: an `Engine` compiles an expression and reports its static errors, and runs nothing yet. |
 | `w3c` | The runners of the W3C suites: QT3 (XPath 3.1), XSLT 3.0 and XSD 1.0/1.1. A runner reads a suite's catalog, decides from the engine's profile which cases apply, runs each one on a candidate, checks its result and writes a report. |
 | `bench` | The baselines: today's `xslt` step and `xpath` conditions on Saxon-HE, in JMH, and the profile of the step. Built with `-Pbench`; see `bench/BASELINES.md` and `bench/PROFILE.md`. |
 
@@ -30,6 +30,13 @@ expectation for 1.1 is the one checked, and a case for XSD 1.0 alone is reported
 against. `-Pw3c` runs the engine over the three suites and fails when a listed case no longer passes, or when the list was made
 against another commit than the pinned one. When the engine passes more, `Ratchet regen` rewrites the lists from the
 reports; it refuses while the check fails, so a list only grows.
+
+`-Pw3c` also runs the QT3 parse round-trip: every applicable expression of QT3 is parsed, printed back as text, parsed
+again, and must give the same syntax tree; a case that expects only XPST0003 must fail to parse with it.
+
+| Suite | Candidate | Pass | Fail | Not run | Not applicable |
+| --- | --- | --- | --- | --- | --- |
+| QT3 | the engine, its static errors only | 341 | 0 | 21 926 | 9 554 |
 
 `ratchet/baseline-saxon-he.tsv` counts, per test set of QT3 and XSLT 3.0, the cases that apply to the engine and the
 ones Saxon-HE passes, from `-Pw3c-saxon`; `ratchet/baseline-jdk-xsd.tsv` counts the same for the XSD suite and the JDK's
