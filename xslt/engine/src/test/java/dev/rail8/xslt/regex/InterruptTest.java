@@ -3,6 +3,8 @@ package dev.rail8.xslt.regex;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -25,7 +27,7 @@ class InterruptTest {
         int n = 1_000_000;
         String subject = "x".repeat(n);
         byte[] bytes = Probe.framed(subject);
-        for (String pattern : new String[] {"(a|b)+c", "(?:a*)*c", "(x)\\1y"}) {
+        for (String pattern : new String[] {"(a|b)+c", "(?:a*)*c", "(x)\\1y", "^(x)[a-z]*\\1y"}) {
             Regex r = Probe.literal(pattern, "", Dialect.XPATH);
             for (int force : Probe.forces(r)) {
                 for (int form = 0; form < 2; form++) {
@@ -51,6 +53,19 @@ class InterruptTest {
                 }
             }
         }
+    }
+
+    @Test
+    void aLongSpanIsChargedAsItIsReadNotAllAtItsEnd() throws RegexError {
+        Regex r = Probe.literal("^(x)[a-z]*\\1y", "", Dialect.XPATH);
+        String subject = "x".repeat(1_000_000);
+        List<Long> seen = new ArrayList<>();
+        RegexRun[] run = new RegexRun[1];
+        run[0] = new RegexRun(RegexLimits.defaults(), units -> seen.add(run[0].used));
+        assertThat(r.matches(subject, run[0])).isFalse();
+        // the work the VM had counted when each charge came: it grows from one charge to the next
+        assertThat(seen).hasSizeGreaterThan(3);
+        for (int i = 1; i < 4; i++) assertThat(seen.get(i)).as("charge " + i).isGreaterThan(seen.get(i - 1));
     }
 
     @Test
