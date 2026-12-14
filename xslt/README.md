@@ -6,19 +6,23 @@ Rail8's XSLT 3.0 and XPath 3.1 engine, and what measures it. It is built on its 
 | Module | What it is |
 | --- | --- |
 | `engine` | The engine, `dev.rail8:rail8-xslt`, module `dev.rail8.xslt`. It reads nothing but the JDK; the build fails on any other dependency of compile, runtime or provided scope. It holds no type yet. |
-| `w3c` | The runners of the W3C suites: QT3 (XPath 3.1) and XSLT 3.0. A runner reads a suite's catalog, decides from the engine's profile which cases apply, runs each one on a candidate, checks its result and writes a report. |
+| `w3c` | The runners of the W3C suites: QT3 (XPath 3.1), XSLT 3.0 and XSD 1.0/1.1. A runner reads a suite's catalog, decides from the engine's profile which cases apply, runs each one on a candidate, checks its result and writes a report. |
 | `bench` | The baselines: today's `xslt` step and `xpath` conditions on Saxon-HE, in JMH, and the profile of the step. Built with `-Pbench`; see `bench/BASELINES.md` and `bench/PROFILE.md`. |
 
 ## The W3C suites
 
 The suites are never copied into the repository or modified. `ratchet/suites.tsv` pins each one to a commit, and
-`scripts/fetch-w3c.sh` fetches them into `w3c/target/w3c` (profile `w3c`, or `w3c-saxon`) to run tests only.
+`scripts/fetch-w3c.sh` fetches them into `w3c/target/w3c` (profile `w3c`, or `w3c-saxon`) to run tests only, as the
+repository's rule for the W3C suites allows.
 
 | Suite | Repository | Commit | Licence |
 | --- | --- | --- | --- |
 | QT3 | `w3c/qt3tests` | `201a6e466940cdfc727f4babfedcde5332b9f578` | The W3C's test suite licences, as its `guide/running.html` says: the W3C Test Suite Licence or the 3-clause BSD licence, BSD for development. |
 | XSLT 3.0 | `w3c/xslt30-test` | `fddf1cf920087e791f13315d68dfbe874d97dc56` | No statement of its own; the W3C's policy for its test suites applies, the same dual licence. It also holds a copy of docbook-xsl (MIT-style) and a Saxon-JS report viewer under `report/`, which the runner never reads or runs. |
-| XSD | `w3c/xsdtests` | `7bc3365c652a322f3d762021b3879eb92dae7e30` | The W3C Document Notice and Licence of 1999 (`00COPYRIGHT`): no right to make modified copies. Not used yet: no runner reads it and the build does not fetch it. |
+| XSD | `w3c/xsdtests` | `7bc3365c652a322f3d762021b3879eb92dae7e30` | The W3C Document Notice and Licence of 1999 (`00COPYRIGHT`): copies allowed, no right to make modified ones. |
+
+The XSD runner runs the engine as an XSD 1.1 processor with full XPath in conditional type assignment: a case's
+expectation for 1.1 is the one checked, and a case for XSD 1.0 alone is reported not run.
 
 ## The ratchet
 
@@ -27,6 +31,7 @@ against. `-Pw3c` runs the engine over both suites and fails when a listed case n
 against another commit than the pinned one. When the engine passes more, `Ratchet regen` rewrites the lists from the
 reports; it refuses while the check fails, so a list only grows.
 
-`ratchet/baseline-saxon-he.tsv` counts, per test set, the cases that apply to the engine and the ones Saxon-HE passes,
-from `-Pw3c-saxon`. A case Saxon-HE cannot run (a schema, a validated source) is a failure there: the engine's bar is
+`ratchet/baseline-saxon-he.tsv` counts, per test set of QT3 and XSLT 3.0, the cases that apply to the engine and the
+ones Saxon-HE passes, from `-Pw3c-saxon`; `ratchet/baseline-jdk-xsd.tsv` counts the same for the XSD suite and the JDK's
+XSD 1.0 validator, the one the platform's `xsd` step uses today, as Saxon-HE has no validator. A case Saxon-HE cannot run (a schema, a validated source) is a failure there: the engine's bar is
 the specifications, not what Saxon-HE implements.

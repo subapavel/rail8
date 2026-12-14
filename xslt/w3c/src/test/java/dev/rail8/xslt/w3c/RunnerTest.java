@@ -10,17 +10,21 @@ import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** The runners over small catalogs of each suite's shape, with Saxon-HE as the candidate. */
+/** The runners over small catalogs of each suite's shape, with the baselines as the candidates: Saxon-HE, and the JDK's validator for XSD. */
 class RunnerTest {
 
     private static Map<String, Runner.Line> run(Suite suite, String dir) throws Exception {
+        return run(suite, dir, new SaxonCandidate());
+    }
+
+    private static Map<String, Runner.Line> run(Suite suite, String dir, Candidate candidate) throws Exception {
         Catalog catalog = Catalog.read(suite, resource(dir));
-        List<Runner.Line> lines = Runner.run(catalog, new SaxonCandidate(), 30, 2);
+        List<Runner.Line> lines = Runner.run(catalog, candidate, 30, 2);
         return lines.stream().collect(Collectors.toMap(Runner.Line::id, l -> l));
     }
 
     private static Path resource(String dir) throws URISyntaxException {
-        return Path.of(RunnerTest.class.getResource("/" + dir + "/catalog.xml").toURI()).getParent();
+        return Path.of(RunnerTest.class.getResource("/" + dir).toURI());
     }
 
     @Test
@@ -54,5 +58,30 @@ class RunnerTest {
         Catalog catalog = Catalog.read(Suite.QT3, resource("qt3"));
         List<Runner.Line> lines = Runner.run(catalog, new EngineCandidate(), 30, 1);
         assertThat(lines).extracting(Runner.Line::verdict).doesNotContain(Verdict.PASS, Verdict.FAIL);
+    }
+
+    @Test
+    void xsdSchemaAndInstanceCasesAreCheckedAgainstTheValidityTheCaseExpects() throws Exception {
+        Map<String, Runner.Line> lines = run(Suite.XSD, "xsd", new JdkXsdCandidate());
+        assertThat(lines.get("fixture/order/schema").verdict()).as(lines.get("fixture/order/schema").detail()).isEqualTo(Verdict.PASS);
+        assertThat(lines.get("fixture/order/good").verdict()).as("an instance against its group's schema").isEqualTo(Verdict.PASS);
+        assertThat(lines.get("fixture/order/bad").verdict()).isEqualTo(Verdict.PASS);
+        assertThat(lines.get("fixture/order/wrong").verdict()).isEqualTo(Verdict.FAIL);
+        assertThat(lines.get("fixture/order/wrong").detail()).contains("invalid");
+        assertThat(lines.get("fixture/broken/schema").verdict()).isEqualTo(Verdict.PASS);
+        assertThat(lines.get("fixture/by-version/schema").verdict()).as("the 1.1 expectation").isEqualTo(Verdict.PASS);
+        assertThat(lines.get("fixture/only-1.0/schema").verdict()).as("the engine runs as an XSD 1.1 processor").isEqualTo(Verdict.NOT_RUN);
+        assertThat(lines.get("fixture/restricted-cta/schema").verdict()).isEqualTo(Verdict.NOT_APPLICABLE);
+    }
+
+    @Test
+    void saxonHeValidatesNothing() throws Exception {
+        assertThat(run(Suite.XSD, "xsd").get("fixture/order/schema").detail()).startsWith("incapable");
+    }
+
+    @Test
+    void theEngineValidatesNothingYet() throws Exception {
+        assertThat(run(Suite.XSD, "xsd", new EngineCandidate()).values()).extracting(Runner.Line::verdict)
+                .doesNotContain(Verdict.PASS, Verdict.FAIL);
     }
 }

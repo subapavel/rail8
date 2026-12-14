@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testSet name="fixture" xmlns="http://www.w3.org/XML/2004/xml-schema-test-suite/" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <testGroup name="order">
+    <schemaTest name="schema">
+      <schemaDocument xlink:href="../data/order.xsd"/>
+      <expected validity="valid"/>
+    </schemaTest>
+    <instanceTest name="good">
+      <instanceDocument xlink:href="../data/good.xml"/>
+      <expected validity="valid"/>
+    </instanceTest>
+    <instanceTest name="bad">
+      <instanceDocument xlink:href="../data/bad.xml"/>
+      <expected validity="invalid"/>
+    </instanceTest>
+    <instanceTest name="wrong">
+      <instanceDocument xlink:href="../data/good.xml"/>
+      <expected validity="invalid"/>
+    </instanceTest>
+  </testGroup>
+  <testGroup name="broken">
+    <schemaTest name="schema">
+      <schemaDocument xlink:href="../data/broken.xsd"/>
+      <expected validity="invalid"/>
+    </schemaTest>
+  </testGroup>
+  <testGroup name="by-version">
+    <schemaTest name="schema">
+      <schemaDocument xlink:href="../data/order.xsd"/>
+      <expected validity="invalid" version="1.0"/>
+      <expected validity="valid" version="1.1"/>
+    </schemaTest>
+  </testGroup>
+  <testGroup name="only-1.0" version="1.0">
+    <schemaTest name="schema">
+      <schemaDocument xlink:href="../data/order.xsd"/>
+      <expected validity="valid"/>
+    </schemaTest>
+  </testGroup>
+  <testGroup name="restricted-cta">
+    <schemaTest name="schema" version="restricted-xpath-in-CTA">
+      <schemaDocument xlink:href="../data/order.xsd"/>
+      <expected validity="valid"/>
+    </schemaTest>
+  </testGroup>
+</testSet>

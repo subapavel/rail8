@@ -5,7 +5,9 @@ public enum Suite {
     /** QT3, the XPath and XQuery suite: its XPath cases. */
     QT3("qt3"),
     /** The XSLT 3.0 suite. */
-    XSLT30("xslt30");
+    XSLT30("xslt30"),
+    /** The XSD 1.0 and 1.1 suite: its schema and instance tests. */
+    XSD("xsd");
 
     private final String id;
 
@@ -15,6 +17,6 @@ public enum Suite {
 
     public static Suite of(String id) {
         for (Suite s : values()) if (s.id.equals(id)) return s;
-        throw new IllegalArgumentException("no suite " + id + ": qt3 or xslt30");
+        throw new IllegalArgumentException("no suite " + id + ": qt3, xslt30 or xsd");
     }
 }

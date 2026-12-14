@@ -102,12 +102,15 @@ public final class Ratchet {
         return true;
     }
 
-    /** Writes {@code baseline-<name>.tsv}: suite, set, applicable, pass, from each suite's counts per set. */
+    /**
+     * Writes {@code baseline-<name>.tsv}: suite, set, applicable, pass, from the counts per set of each suite the report
+     * directory holds; a baseline candidate need not run every suite.
+     */
     public static void baseline(Path ratchet, Path reports, String name) {
         StringBuilder s = new StringBuilder("suite\tset\tapplicable\tpass\n");
         for (String suite : suites(ratchet).keySet()) {
             Path sets = Runner.sets(reports.resolve(suite + ".tsv"));
-            if (!Files.exists(sets)) throw new IllegalStateException("no counts per set " + sets);
+            if (!Files.exists(sets)) continue;
             for (String line : lines(sets).subList(1, lines(sets).size())) {
                 String[] f = line.split("\t");
                 if (f[1].equals("0")) continue;

@@ -84,15 +84,20 @@ public final class Profile {
 
     private Profile() { }
 
-    /** The dependencies of a case: its test set's, then its own. */
+    /** The dependencies of a case: its test set's, its group's for an XSD case, then its own. */
     public static List<Dependency> dependencies(Catalog.Case c) {
         List<Dependency> out = new ArrayList<>();
         collect(c.setElement(), out);
+        if (c.suite() == Suite.XSD) collect((Element) c.element().getParentNode(), out);
         collect(c.element(), out);
         return out;
     }
 
     private static void collect(Element owner, List<Dependency> out) {
+        // XSD: a version attribute on the test set, the group or the test
+        if (owner.hasAttribute("version") && "http://www.w3.org/XML/2004/xml-schema-test-suite/".equals(owner.getNamespaceURI())) {
+            out.add(new Dependency("version", owner.getAttribute("version"), true));
+        }
         // QT3: <dependency type= value= satisfied=/>; XSLT 3.0: <dependencies><spec value=/><feature value=/>...</dependencies>
         for (Element d : Catalog.children(owner, "dependency")) out.add(of(d.getAttribute("type"), d));
         for (Element ds : Catalog.children(owner, "dependencies")) {
@@ -107,7 +112,11 @@ public final class Profile {
     /** Whether a case with {@code dependencies} applies to the engine in {@code suite}. */
     public static Applies applies(Suite suite, List<Dependency> dependencies) {
         for (Dependency d : dependencies) {
-            Boolean met = suite == Suite.QT3 ? qt3(d) : xslt(d);
+            Boolean met = switch (suite) {
+                case QT3 -> qt3(d);
+                case XSLT30 -> xslt(d);
+                case XSD -> xsd(d);
+            };
             if (met == null) return new Applies.Undecided(d);
             if (met != d.satisfied()) return new Applies.No(d);
         }
@@ -171,6 +180,21 @@ public final class Profile {
         if (!m.matches()) return false;
         int version = Integer.parseInt(m.group(1));
         return m.group(2).isEmpty() ? version == 30 : version <= 30;
+    }
+
+    /**
+     * An XSD version list: the runner runs the engine as an XSD 1.1 processor with full XPath in conditional type
+     * assignment. A case for 1.0 alone is left undecided, not run: the engine's 1.0 mode is not run by this runner.
+     */
+    private static Boolean xsd(Dependency d) {
+        if (xsdVersion(d.value())) return true;
+        return anyToken(d.value(), t -> t.equals("1.0")) ? null : false;
+    }
+
+    /** Whether one of the version tokens {@code value} lists is one the runner's XSD 1.1 processor meets. */
+    static boolean xsdVersion(String value) {
+        // the engine's Unicode is the JDK's, never a version a case pins
+        return anyToken(value, t -> t.equals("1.1") || t.equals("full-xpath-in-CTA"));
     }
 
     private static boolean anyToken(String value, java.util.function.Predicate<String> test) {

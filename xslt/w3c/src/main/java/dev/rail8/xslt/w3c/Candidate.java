@@ -19,6 +19,13 @@ public interface Candidate {
     /** Runs an XSLT 3.0 case's transformation in its environment. */
     Outcome xslt(Catalog.Case c) throws NotRun;
 
+    /**
+     * Runs an XSD case: a schema test answers whether its schema documents make a valid schema, an instance test whether
+     * its instance is valid against the schema of its group's schema test, or against the instance's own schema hints when
+     * the group has none.
+     */
+    Outcome xsd(Catalog.Case c) throws NotRun;
+
     /** The runner cannot set this case up for the candidate: the case is reported {@link Verdict#NOT_RUN}. */
     final class NotRun extends Exception {
         private static final long serialVersionUID = 1L;
@@ -27,13 +34,16 @@ public interface Candidate {
     }
 
     /** What running a case gave: a result, an error, or the candidate's own statement that it cannot do the case. */
-    sealed interface Outcome permits Outcome.Raised, Outcome.Incapable, Result {
+    sealed interface Outcome permits Outcome.Raised, Outcome.Incapable, Outcome.Validity, Result {
 
         /** An error with its code: a QName's local part, or an EQName. */
         record Raised(String code, String message) implements Outcome { }
 
         /** The candidate cannot do what the case needs (Saxon-HE and schema awareness, say): a failure, never an error code. */
         record Incapable(String what) implements Outcome { }
+
+        /** An XSD case's answer: valid or not, and what the candidate reported when it was not. */
+        record Validity(boolean valid, String why) implements Outcome { }
     }
 
     /** A successful run's result, asked by the assertions. */

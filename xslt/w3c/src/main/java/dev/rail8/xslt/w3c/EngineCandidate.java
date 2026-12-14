@@ -11,4 +11,6 @@ public final class EngineCandidate implements Candidate {
     @Override public Outcome xpath(Catalog.Case c) throws NotRun { throw new NotRun("the engine evaluates no XPath yet"); }
 
     @Override public Outcome xslt(Catalog.Case c) throws NotRun { throw new NotRun("the engine runs no stylesheet yet"); }
+
+    @Override public Outcome xsd(Catalog.Case c) throws NotRun { throw new NotRun("the engine validates nothing yet"); }
 }

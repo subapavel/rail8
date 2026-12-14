@@ -109,6 +109,10 @@ public final class Runner {
 
     private static Line verdict(Catalog.Case c, Candidate candidate) {
         try {
+            if (c.suite() == Suite.XSD) {
+                Verdicts.Checked checked = Verdicts.xsd(c.element(), candidate.xsd(c));
+                return new Line(c.id(), checked.verdict(), checked.detail());
+            }
             Candidate.Outcome outcome = c.suite() == Suite.QT3 ? candidate.xpath(c) : candidate.xslt(c);
             Verdicts.Checked checked = Verdicts.check(Catalog.child(c.element(), "result")
                     .orElseThrow(() -> new Candidate.NotRun("the case has no result element")), outcome, c.setFile());
