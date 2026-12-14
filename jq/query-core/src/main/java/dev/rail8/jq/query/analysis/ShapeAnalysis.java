@@ -6,28 +6,35 @@ import dev.rail8.jq.query.ir.Break;
 import dev.rail8.jq.query.ir.Call;
 import dev.rail8.jq.query.ir.Const;
 import dev.rail8.jq.query.ir.Identity;
+import dev.rail8.jq.query.ir.If;
 import dev.rail8.jq.query.ir.Intrinsic;
 import dev.rail8.jq.query.ir.Node;
 import dev.rail8.jq.query.ir.ParamCall;
+import dev.rail8.jq.query.ir.PathRule;
 import dev.rail8.jq.query.ir.PathOf;
 import dev.rail8.jq.query.ir.Pipe;
 import dev.rail8.jq.query.ir.Tracking;
 import dev.rail8.jq.query.ir.Update;
 import dev.rail8.jq.query.ir.Var;
+import dev.rail8.jq.query.run.PathStep;
 import java.util.List;
 
 /**
  * The path shape of every Update's left side and every PathOf's body. A chain is the empty one ({@code .}), a step, a
- * Pipe of two chains, or a Bind or Binds whose values are keys and whose body is a chain; every other node is no chain.
+ * Pipe of two chains, a Bind or Binds whose values are keys and whose body is a chain, or a guard; every other node is
+ * no chain.
  *
  * <ul>
  *   <li>A step is an Intrinsic whose operation's path rule is KEY, INDEX, DYNAMIC or ALL, with each argument a Const or a
  *       Var: a FIXED step when the rule is KEY or INDEX and each argument a Const, and a WALK step otherwise. SLICE,
- *       KEY_LIST, SAME and NONE make no step.
- *   <li>A key is a bound value of VALUE tracking that has at most one result and does not read {@code .}; its chain is
- *       WALK.
- *   <li>A chain is FIXED when all its steps are, and WALK otherwise. A chain of {@link #MAX_STEPS} steps or more, and
- *       every node that is no chain, is TRACKED.
+ *       KEY_LIST, SAME and NONE make no step, and neither does an operation that stands for more than one step, a run
+ *       of steps fused into one.
+ *   <li>A key is a bound value of VALUE tracking that has at most one result and reads neither {@code .} nor input; its
+ *       chain is WALK.
+ *   <li>A guard is an If whose condition has at most one result, and so has the If, with each branch a chain or an
+ *       Intrinsic of path rule NONE, whose result is no path; its chain is WALK, with the steps of its longer branch.
+ *   <li>A chain is FIXED when all its steps are, and WALK otherwise. A chain of {@link #MAX_STEPS} steps or more, one
+ *       that may read input, and every node that is no chain, is TRACKED.
  * </ul>
  *
  * <p>Only a body that holds an Update or a PathOf is read, and in it only the nodes a left side's or body's chain is
@@ -59,6 +66,9 @@ final class ShapeAnalysis {
   /** The cardinality of each node of the body, by freeze id. */
   private final Cardinality[] cardinality;
 
+  /** Whether each node of the body may read input, by freeze id; null when none may. */
+  private final boolean[] reads;
+
   /** Each node's chain value, by freeze id: {@link #UNREAD}, {@link #NO_CHAIN}, or its steps, at most {@link #MAX_STEPS}, plus 2. */
   private final int[] chain;
 
@@ -73,10 +83,11 @@ final class ShapeAnalysis {
 
   private final int[] dots;
 
-  private ShapeAnalysis(Numbering numbering, List<Node> nodes, Cardinality[] cardinality) {
+  private ShapeAnalysis(Numbering numbering, List<Node> nodes, Cardinality[] cardinality, boolean[] reads) {
     this.numbering = numbering;
     this.nodes = nodes;
     this.cardinality = cardinality;
+    this.reads = reads;
     int size = nodes.size();
     this.chain = new int[size];
     this.walk = new boolean[size];
@@ -91,6 +102,9 @@ final class ShapeAnalysis {
    */
   static Shape[][] of(Numbering numbering, Cardinality[][] cardinality) {
     Shape[][] shapes = new Shape[cardinality.length][];
+    // May read input is the whole program's fact, found once and only when some body holds an Update or a PathOf.
+    boolean[][] reads = null;
+    boolean found = false;
     for (int body = 0; body < shapes.length; body++) {
       List<Node> nodes = numbering.nodes(body - 1);
       ShapeAnalysis analysis = null;
@@ -98,7 +112,11 @@ final class ShapeAnalysis {
         Node node = nodes.get(id);
         if (node instanceof Update || node instanceof PathOf) {
           if (analysis == null) {
-            analysis = new ShapeAnalysis(numbering, nodes, cardinality[body]);
+            if (!found) {
+              reads = MayReadAnalysis.of(numbering);
+              found = true;
+            }
+            analysis = new ShapeAnalysis(numbering, nodes, cardinality[body], reads == null ? null : reads[body]);
             shapes[body] = new Shape[nodes.size()];
           }
           // The left side or the body is the node's first part.
@@ -130,7 +148,7 @@ final class ShapeAnalysis {
   private Shape shape(int root) {
     read(root);
     int value = chain[root];
-    if (value == NO_CHAIN || value - 2 >= MAX_STEPS) {
+    if (value == NO_CHAIN || value - 2 >= MAX_STEPS || mayRead(root)) {
       return Shape.TRACKED;
     }
     return walk[root] ? Shape.WALK : Shape.FIXED;
@@ -165,6 +183,7 @@ final class ShapeAnalysis {
             }
           }
           case Bind b -> next = bound(id, b.tracking() == Tracking.VALUE && key(first(id)), id(b.body()));
+          case If f -> next = guard(id, f);
           case Binds b -> {
             boolean keys = true;
             for (int k = 0; k < b.values().size() && keys; k++) {
@@ -192,6 +211,9 @@ final class ShapeAnalysis {
       atomic &= arg instanceof Const || arg instanceof Var;
     }
     chain[id] = NO_CHAIN;
+    if (i.op().form() instanceof PathStep fused && fused.steps() > 1) {
+      return;
+    }
     switch (i.op().facts().path()) {
       case KEY, INDEX -> {
         if (atomic) {
@@ -229,9 +251,43 @@ final class ShapeAnalysis {
     return -1;
   }
 
-  /** Whether the bound value at {@code id} is a key: at most one result, and no read of {@code .}. */
+  /**
+   * The If at {@code id}: a guard when its condition and itself have at most one result and each branch is a chain or
+   * an Intrinsic of path rule NONE. Returns a branch when it must be read first, else -1.
+   */
+  private int guard(int id, If f) {
+    if (cardinality[id] == Cardinality.MANY || cardinality[first(id)] == Cardinality.MANY) {
+      chain[id] = NO_CHAIN;
+      return -1;
+    }
+    int value = 2;
+    for (Node branch : List.of(f.then(), f.otherwise())) {
+      if (branch instanceof Intrinsic i && i.op().facts().path() == PathRule.NONE) {
+        continue;
+      }
+      int b = id(branch);
+      if (chain[b] == UNREAD) {
+        return b;
+      }
+      if (chain[b] == NO_CHAIN) {
+        chain[id] = NO_CHAIN;
+        return -1;
+      }
+      value = Math.max(value, chain[b]);
+    }
+    chain[id] = value;
+    walk[id] = true;
+    return -1;
+  }
+
+  /** Whether the bound value at {@code id} is a key: at most one result, and no read of {@code .} or of input. */
   private boolean key(int id) {
-    return cardinality[id] != Cardinality.MANY && !readsDot(id);
+    return cardinality[id] != Cardinality.MANY && !mayRead(id) && !readsDot(id);
+  }
+
+  /** Whether the node at {@code id} may read input. */
+  private boolean mayRead(int id) {
+    return reads != null && reads[id];
   }
 
   /**
