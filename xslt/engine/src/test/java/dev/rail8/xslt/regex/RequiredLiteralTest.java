@@ -18,7 +18,7 @@ class RequiredLiteralTest {
         Ctx ctx = new Ctx(Probe.FREE, RegexLimits.defaults());
         Node tree = Parser.parse(pattern, Dialect.XPATH, Parser.flags(flags, Dialect.XPATH), ctx, new ArrayList<>(), new int[1]);
         Literal l = Literal.of(tree);
-        return l == null ? null : l.text;
+        return l == Literal.NONE ? null : l.text;
     }
 
     @Test
@@ -120,5 +120,23 @@ class RequiredLiteralTest {
         assertThat(Probe.matches("(1(2)3-4567X? )*", "", Dialect.XSD11, never)).isTrue();
         assertThat(Probe.matches("(123-4567X )*", "", Dialect.XSD11, often)).isTrue();
         assertThat(Probe.matches(".*\\s123-4567X", "", Dialect.XSD11, atEnd)).isTrue();
+    }
+
+    @Test
+    void theLiteralIsFoundOnTheFirstLongCallAndItsBytesAreCountedOnce() throws RegexError {
+        Regexes regexes = new Regexes(RegexLimits.defaults());
+        Regex r = regexes.computed("[0-9]{3}-[0-9]{4}X", "", Dialect.XPATH, Probe.FREE);
+        RegexRun run = Probe.run();
+        long before = regexes.bytes();
+        // a short subject leaves the literal unsought
+        assertThat(r.matches("123-4567X", run)).isTrue();
+        assertThat(regexes.bytes()).isEqualTo(before);
+        String subject = "123-4567 ".repeat(100);
+        assertThat(r.matches(subject, run)).isFalse();
+        long after = regexes.bytes();
+        assertThat(after).isGreaterThan(before);
+        assertThat(r.matches(subject, run)).isFalse();
+        assertThat(r.scan(subject, true, run).next()).isFalse();
+        assertThat(regexes.bytes()).isEqualTo(after);
     }
 }
