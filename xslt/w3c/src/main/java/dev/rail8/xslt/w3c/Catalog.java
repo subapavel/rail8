@@ -20,9 +20,10 @@ import java.util.Optional;
 
 /**
  * One W3C suite's catalog, read from its root: its test sets in catalog order and, in each, its test cases in file order.
- * Both suites share the shape this reads: a {@code catalog.xml} of {@code test-set} elements naming their files, and
- * environments declared in the catalog or in a test set. Elements are matched by local name, so the QT3 and the XSLT
- * 3.0 catalog namespaces read alike.
+ * QT3 and XSLT 3.0 share one shape: a {@code catalog.xml} of {@code test-set} elements naming their files, and
+ * environments declared in the catalog or in a test set. Elements are matched by local name, so their catalog namespaces
+ * read alike. The XSD suite's {@code suite.xml} names {@code testSet} files of {@code testGroup}s; each {@code schemaTest}
+ * and {@code instanceTest} in a group is a case named {@code group/test}.
  */
 public final class Catalog {
 
@@ -49,6 +50,7 @@ public final class Catalog {
     /** Reads the catalog of {@code suite} under {@code root} and every test set it names. */
     public static Catalog read(Suite suite, Path root) {
         Catalog c = new Catalog(suite, root);
+        if (suite == Suite.XSD) return readXsd(c, root);
         Path catalogFile = root.resolve("catalog.xml");
         Element top = parse(catalogFile).getDocumentElement();
         for (Element e : children(top, "environment")) c.environments.put(e.getAttribute("name"), new Environment(e, catalogFile));
@@ -59,6 +61,33 @@ public final class Catalog {
             for (Element tc : children(set, "test-case")) c.cases.add(new Case(suite, setName, tc.getAttribute("name"), tc, set, setFile, c));
         }
         return c;
+    }
+
+    private static final String XLINK = "http://www.w3.org/1999/xlink";
+
+    private static Catalog readXsd(Catalog c, Path root) {
+        Element top = parse(root.resolve("suite.xml")).getDocumentElement();
+        for (Element ref : children(top, "testSetRef")) {
+            Path setFile = root.resolve(ref.getAttributeNS(XLINK, "href")).normalize();
+            Element set = parse(setFile).getDocumentElement();
+            for (Element group : children(set, "testGroup")) {
+                for (Element test : children(group)) {
+                    if (!test.getLocalName().equals("schemaTest") && !test.getLocalName().equals("instanceTest")) continue;
+                    String name = group.getAttribute("name") + "/" + test.getAttribute("name");
+                    c.cases.add(new Case(Suite.XSD, set.getAttribute("name"), name, test, set, setFile, c));
+                }
+            }
+        }
+        return c;
+    }
+
+    /** The files an XSD test's {@code schemaDocument} or {@code instanceDocument} children name, resolved. */
+    public static List<Path> documents(Element test, Path setFile) {
+        List<Path> out = new ArrayList<>();
+        for (Element d : children(test)) {
+            if (d.getLocalName().endsWith("Document")) out.add(setFile.resolveSibling(d.getAttributeNS(XLINK, "href")).normalize());
+        }
+        return out;
     }
 
     public Suite suite() { return suite; }

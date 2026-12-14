@@ -86,6 +86,21 @@
                 </configuration>
               </execution>
               <execution>
+                <id>run-xsd</id>
+                <phase>integration-test</phase>
+                <goals><goal>exec</goal></goals>
+                <configuration>
+                  <executable>java</executable>
+                  <arguments>
+                    <argument>-classpath</argument><classpath/>
+                    <argument>dev.rail8.xslt.w3c.Runner</argument>
+                    <argument>xsd</argument><argument>${w3c.suites}/xsd</argument>
+                    <argument>dev.rail8.xslt.w3c.EngineCandidate</argument><argument>${w3c.reports}/xsd.tsv</argument>
+                    <argument>${w3c.timeout}</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+              <execution>
                 <id>ratchet-check</id>
                 <phase>verify</phase>
                 <goals><goal>exec</goal></goals>
@@ -103,8 +118,9 @@
         </plugins>
       </build>
     </profile>
-    <!-- -Pw3c-saxon: the baseline, run once: Saxon-HE (test scope) over both suites; ratchet/baseline-saxon-he.tsv written
-         from its reports. -->
+    <!-- -Pw3c-saxon: the baselines, run once, both in test scope: Saxon-HE over QT3 and XSLT 3.0, written to
+         ratchet/baseline-saxon-he.tsv; the JDK's XSD 1.0 validator, today's xsd step's, over the XSD suite, written to
+         ratchet/baseline-jdk-xsd.tsv. Saxon-HE has no validator. -->
     <profile>
       <id>w3c-saxon</id>
       <build>
@@ -160,6 +176,23 @@
                 </configuration>
               </execution>
               <execution>
+                <id>jdk-xsd</id>
+                <phase>integration-test</phase>
+                <goals><goal>exec</goal></goals>
+                <configuration>
+                  <classpathScope>test</classpathScope>
+                  <executable>java</executable>
+                  <arguments>
+                    <argument>-Xmx2g</argument>
+                    <argument>-classpath</argument><classpath/>
+                    <argument>dev.rail8.xslt.w3c.Runner</argument>
+                    <argument>xsd</argument><argument>${w3c.suites}/xsd</argument>
+                    <argument>dev.rail8.xslt.w3c.JdkXsdCandidate</argument><argument>${w3c.reports}/jdk/xsd.tsv</argument>
+                    <argument>${w3c.timeout}</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+              <execution>
                 <id>saxon-baseline</id>
                 <phase>verify</phase>
                 <goals><goal>exec</goal></goals>
@@ -170,6 +203,20 @@
                     <argument>dev.rail8.xslt.w3c.Ratchet</argument>
                     <argument>baseline</argument><argument>${xslt.root}/ratchet</argument><argument>${w3c.reports}/saxon</argument>
                     <argument>saxon-he</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+              <execution>
+                <id>jdk-xsd-baseline</id>
+                <phase>verify</phase>
+                <goals><goal>exec</goal></goals>
+                <configuration>
+                  <executable>java</executable>
+                  <arguments>
+                    <argument>-classpath</argument><classpath/>
+                    <argument>dev.rail8.xslt.w3c.Ratchet</argument>
+                    <argument>baseline</argument><argument>${xslt.root}/ratchet</argument><argument>${w3c.reports}/jdk</argument>
+                    <argument>jdk-xsd</argument>
                   </arguments>
                 </configuration>
               </execution>

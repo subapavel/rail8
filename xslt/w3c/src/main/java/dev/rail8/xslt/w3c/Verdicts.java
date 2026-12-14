@@ -35,6 +35,30 @@ public final class Verdicts {
         return wrong.isEmpty() ? new Checked(Verdict.PASS, "") : new Checked(Verdict.FAIL, wrong.get());
     }
 
+    /**
+     * The verdict on an XSD case's {@code outcome}: the case's {@code expected} validity for an XSD 1.1 processor, its
+     * unversioned one when it has none for 1.1. An indeterminate validity takes either answer.
+     */
+    public static Checked xsd(Element test, Outcome outcome) throws Candidate.NotRun {
+        Element expected = null;
+        for (Element e : Catalog.children(test, "expected")) {
+            if (e.getAttribute("version").isEmpty() ? expected == null : Profile.xsdVersion(e.getAttribute("version"))) expected = e;
+        }
+        if (expected == null) throw new Candidate.NotRun("no expected validity for an XSD 1.1 processor");
+        String validity = expected.getAttribute("validity");
+        return switch (outcome) {
+            case Outcome.Incapable i -> new Checked(Verdict.FAIL, "incapable: " + i.what());
+            case Outcome.Raised r -> new Checked(Verdict.FAIL, "raised " + r.code() + ": " + oneLine(r.message()));
+            case Result r -> new Checked(Verdict.FAIL, "a result where a validity was expected");
+            case Outcome.Validity v -> switch (validity) {
+                case "indeterminate" -> new Checked(Verdict.PASS, "");
+                case "valid", "invalid" -> v.valid() == validity.equals("valid") ? new Checked(Verdict.PASS, "")
+                        : new Checked(Verdict.FAIL, "expected " + validity + ", got " + (v.valid() ? "valid" : "invalid: " + oneLine(v.why())));
+                default -> throw new Candidate.NotRun("the runner does not check validity " + validity);
+            };
+        };
+    }
+
     /** Empty when {@code outcome} meets {@code a}; else what was wrong. */
     static Optional<String> wrong(Element a, Outcome outcome, Path base) throws Candidate.NotRun {
         String name = a.getLocalName();
@@ -67,6 +91,7 @@ public final class Verdicts {
             }
             default -> { }
         }
+        if (outcome instanceof Outcome.Validity) return Optional.of("a validity where a result was expected");
         if (!(outcome instanceof Result r)) {
             Outcome.Raised raised = (Outcome.Raised) outcome;
             return Optional.of("raised " + raised.code() + ": " + oneLine(raised.message()));

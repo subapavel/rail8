@@ -129,6 +129,11 @@ public final class SaxonCandidate implements Candidate {
     // ---- XSLT 3.0
 
     @Override
+    public Outcome xsd(Catalog.Case c) {
+        return new Outcome.Incapable("Saxon-HE has no schema validator");
+    }
+
+    @Override
     public Outcome xslt(Catalog.Case c) throws NotRun {
         Element test = Catalog.child(c.element(), "test").orElseThrow(() -> new NotRun("no test element"));
         Optional<Catalog.Environment> env = c.catalog().environment(c);
