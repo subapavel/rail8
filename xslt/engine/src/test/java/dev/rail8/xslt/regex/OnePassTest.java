@@ -58,16 +58,16 @@ class OnePassTest {
 
     /**
      * The pass and the VM from one start, on runs that are equal before it: the same end, groups, work, steps and
-     * allowance used. {@code fill} takes the run's kept scratch near its bound first, so a stack that grows is charged.
+     * allowance used. {@code grown} ints of stack are kept from an earlier call first, when it is not 0.
      */
-    private static void sameAsTheVm(Code c, String subject, int start, RegexLimits limits, int fill) {
+    private static int sameAsTheVm(Code c, String subject, int start, RegexLimits limits, int grown) {
         int[] ends = new int[2];
         int[][] caps = new int[2][2 * (c.groups + 1)];
         long[][] counted = new long[2][];
         for (int i = 0; i < 2; i++) {
             RegexRun run = new RegexRun(limits, Probe.FREE);
             run.subject(subject);
-            if (fill > 0) run.scratch(RegexRun.MARKS, fill);
+            if (grown > 0) run.scratch(RegexRun.STACK, grown);
             long before = run.work.total;
             ends[i] = i == 0
                     ? Vm.straight(c, run, start, Long.MAX_VALUE, caps[i])
@@ -78,6 +78,7 @@ class OnePassTest {
         assertThat(ends[0]).as(what).isEqualTo(ends[1]);
         if (ends[1] >= 0) assertThat(caps[0]).as(what).containsExactly(caps[1]);
         assertThat(counted[0]).as(what).containsExactly(counted[1]);
+        return ends[0];
     }
 
     @Test
@@ -92,21 +93,18 @@ class OnePassTest {
     }
 
     @Test
-    void aStackTheVmWouldGrowIsChargedAndBoundedAsTheVms() throws RegexError {
+    void theStackBoundIsReadFromTheFramesTheVmWouldHold() throws RegexError {
         Code c = code("(a)".repeat(60), "");
         assertThat(c.straight).isTrue();
         String subject = "a".repeat(60);
         RegexLimits d = RegexLimits.defaults();
-        // the stack the VM grows within its kept scratch, then beyond it, where a growth is charged
-        sameAsTheVm(c, subject, 0, d, 0);
-        sameAsTheVm(c, subject, 0, d, RegexRun.KEPT_INTS - 200);
-        // a stack bound the VM's frames pass: both stop there
+        assertThat(sameAsTheVm(c, subject, 0, d, 0)).isEqualTo(60);
+        assertThat(sameAsTheVm(c, subject, 0, d, 8_192)).isEqualTo(60);
+        // 122 saves hold 366 ints of frames, past a bound of 128: both stop there, whatever stack an earlier call kept
         RegexLimits small = new RegexLimits(d.patternBytes(), d.nesting(), d.programBytes(), d.dfaStates(),
                 d.dfaBuildWork(), d.backtrackSteps(), 512, d.cacheEntries(), d.cacheBytes(), d.literalDfaBytes());
-        sameAsTheVm(c, subject, 0, small, 0);
-        RegexRun run = new RegexRun(small, Probe.FREE);
-        run.subject(subject);
-        assertThat(Vm.straight(c, run, 0, Long.MAX_VALUE, new int[2 * (c.groups + 1)])).isEqualTo(Vm.ABORT_STACK);
+        assertThat(sameAsTheVm(c, subject, 0, small, 0)).isEqualTo(Vm.ABORT_STACK);
+        assertThat(sameAsTheVm(c, subject, 0, small, 8_192)).isEqualTo(Vm.ABORT_STACK);
     }
 
     @Test

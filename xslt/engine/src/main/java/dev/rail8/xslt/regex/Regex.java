@@ -232,7 +232,7 @@ public final class Regex {
                 if (a != null && a.forward != null) return dfaMatches(a.forward, run);
             }
         }
-        return Pike.run(expanded(run), run, run.base, !xsd, true, -1, xsd, 2, caps) >= 0;
+        return Pike.run(expanded(run.work), run, run.base, !xsd, true, -1, xsd, 2, caps) >= 0;
     }
 
     private boolean dfaMatches(Dfa f, RegexRun run) {
@@ -280,7 +280,7 @@ public final class Regex {
             caps[1] = e;
             return s.found(start, e, caps);
         }
-        e = Pike.run(expanded(run), run, p, true, false, -1, false, nslots, caps);
+        e = Pike.run(expanded(run.work), run, p, true, false, -1, false, nslots, caps);
         return s.found(e < 0 ? -1 : caps[0], e, caps);
     }
 
@@ -294,7 +294,10 @@ public final class Regex {
         return l != Literal.NONE && l.find(run, from) < 0;
     }
 
-    /** The literal every match contains, or {@link Literal#NONE}; found once, its bytes reported once. */
+    /**
+     * The literal every match contains, or {@link Literal#NONE}; found once, on the first long call of a computed
+     * pattern and by {@link #prepareLiteral} for a literal one, its bytes reported once.
+     */
     private Literal required() {
         Literal l = required;
         if (l != null) return l;
@@ -322,18 +325,21 @@ public final class Regex {
             }
             if (e == end) return;
         }
-        Pike.run(expanded(run), run, start, false, false, end, false, nslots, caps);
+        Pike.run(expanded(run.work), run, start, false, false, end, false, nslots, caps);
     }
 
     private boolean located(Automata a) { return a != null && a.forward != null && (a.reverse != null || startAnchored); }
 
     // ------------------------------------------------------------------ automata and the expanded program
 
-    /** The expanded program with captures, built on first use for a plain pattern; its bytes are reported once. */
-    private Expanded expanded(RegexRun run) {
+    /**
+     * The expanded program with captures, built on first use for a plain computed pattern, and by
+     * {@link #prepareLiteral} for a literal one; its bytes are reported once.
+     */
+    private Expanded expanded(Work work) {
         Expanded x = expanded;
         if (x != null) return x;
-        x = Expanded.of(tree, true, false, new Code.SetTable(), run.work);
+        x = Expanded.of(tree, true, false, new Code.SetTable(), work);
         synchronized (this) {
             if (expanded != null) return expanded;
             expanded = x;
@@ -382,7 +388,10 @@ public final class Regex {
         }
     }
 
-    /** Builds a literal pattern's automata before its program is used, within {@code room} bytes of tables. */
+    /**
+     * Prepares a literal pattern in full before its program is used: its automata within {@code room} bytes of tables,
+     * its expanded program and the literal every match contains.
+     */
     void prepareLiteral(Work work, Regexes.Room room) {
         if (dfaTree != null) {
             Automata a = buildAutomata(work);
@@ -391,7 +400,9 @@ public final class Regex {
             automata = new Automata(f, r, (f == null ? 0 : f.bytes()) + (r == null ? 0 : r.bytes()));
             builds.incrementAndGet();
         }
-        state.set(DONE);
+        // a literal pattern is prepared in full: a run then writes nothing to it and takes no lock
+        if (kind == PLAIN) expanded(work);
+        required();
     }
 
     private Automata buildAutomata(Work work) {

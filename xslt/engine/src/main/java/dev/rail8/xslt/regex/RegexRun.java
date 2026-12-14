@@ -171,8 +171,8 @@ public final class RegexRun {
 
     /**
      * Scratch array {@code which} with at least {@code need} ints, for the call in progress: the kept one, grown while
-     * the kept arrays stay within 64 KiB, else one allocated for this call alone and charged one unit of work per 16
-     * bytes. A grown array's contents are not copied.
+     * the kept arrays stay within 64 KiB, else one allocated for this call alone. It charges nothing, so what a call is
+     * charged never depends on what earlier calls left kept. A grown array's contents are not copied.
      */
     int[] scratch(int which, int need) {
         int[] current = kept[which];
@@ -184,7 +184,6 @@ public final class RegexRun {
             if (which == MARKS) gen = 0;
             return kept[which] = new int[(int) size];
         }
-        work.add(need * 4L / 16);
         return new int[need];
     }
 

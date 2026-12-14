@@ -20,21 +20,27 @@ class CacheTest {
     }
 
     @Test
-    void anExpandedProgramBuiltOnFirstUseIsCountedOnce() throws RegexError {
+    void anExpandedProgramIsCountedOnceWhenAComputedPatternFirstUsesItOrALiteralOneIsPrepared() throws RegexError {
         String pattern = "[A-Z]{2}[0-9]{2}[A-Z0-9]{1,30}";
+        long[] prepared = new long[2];
         for (boolean literal : new boolean[] {false, true}) {
             Regexes regexes = new Regexes(RegexLimits.defaults());
             Regex r = literal ? regexes.literal(pattern, "", Dialect.XPATH, Probe.FREE)
                     : regexes.computed(pattern, "", Dialect.XPATH, Probe.FREE);
             long before = regexes.bytes();
+            prepared[literal ? 1 : 0] = before;
             RegexRun run = Probe.run();
             run.force = RegexRun.FORCE_LINEAR;
             assertThat(r.matches("AB12C", run)).isTrue();
             long after = regexes.bytes();
-            assertThat(after).as("literal " + literal).isGreaterThan(before + 1_000);
+            // a literal pattern was prepared in full when it was compiled: a run adds nothing to it
+            if (literal) assertThat(after).isEqualTo(before);
+            else assertThat(after).isGreaterThan(before + 1_000);
             assertThat(r.matches("AB12CD", run)).isTrue();
             assertThat(regexes.bytes()).as("literal " + literal).isEqualTo(after);
         }
+        // the literal pattern's automata are counted in both; its expanded program only in the literal one
+        assertThat(prepared[1]).isGreaterThan(prepared[0] + 1_000);
     }
 
     @Test
