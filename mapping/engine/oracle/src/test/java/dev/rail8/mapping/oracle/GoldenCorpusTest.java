@@ -54,6 +54,13 @@ class GoldenCorpusTest {
   Stream<DynamicTest> cases() {
     List<CorpusCase> cases = CaseFiles.all();
     assertThat(cases).as("cases under %s", CaseFiles.cases()).isNotEmpty();
+    // witness: the runtime-error cases meet both places a message names
+    assertThat(
+            cases.stream()
+                .filter(GoldenCorpusTest::expectsRuntimeError)
+                .map(c -> (String) c.expectedError().get("code")))
+        .as("the codes of the runtime-error cases")
+        .contains("po:MINOCCURS", "po:USEONEASMANY");
     return cases.stream().map(c -> dynamicTest(c.id(), () -> check(c)));
   }
 
@@ -76,6 +83,7 @@ class GoldenCorpusTest {
 
     if (expectsRuntimeError(c)) {
       // a runtime error: every variant compiles, and its run raises the code at the authoring id
+      // with a message that starts with that place
       Map<String, Object> expected = c.expectedError();
       String code = (String) expected.get("code");
       AuthoringId at = new AuthoringId((String) expected.get("authoringId"));
@@ -103,6 +111,8 @@ class GoldenCorpusTest {
         }
         assertThat(raised.code()).as("%s %s: code", c.id(), options).isEqualTo(code);
         assertThat(raised.authoringId()).as("%s %s: authoring id", c.id(), options).isEqualTo(at);
+        OracleVerdict.assertNamesItsPlace(
+            raised.getMessage(), code, at.value(), c.id() + " " + options);
       }
       return;
     }
