@@ -118,6 +118,9 @@ mutation tests, a second Postgres, Windows and performance are switched off for 
 - Sizes are `long`. Every limit is finite.
 - Dependency licences: Apache 2.0, MIT, BSD, MPL 2.0, EPL only, and OFL 1.1 for fonts the UI bundles, whose licence
   files stay as their packages ship them. SAP JCo is `provided` scope.
+- The W3C test suites (XML conformance, QT3 for XPath, XSLT 3.0, XSD) are test inputs, not dependencies, and their
+  W3C licences are allowed for that one use: a test run downloads each at a pinned commit; none is copied into the
+  repository, modified or shipped.
 - Never weaken or skip a test to go green; never put a secret in the repository.
 - A security weakness goes to the parent session by message, and to no issue, pull request, commit
   or comment until its fix is merged; the fix's own text names what it changes, never the attack.
