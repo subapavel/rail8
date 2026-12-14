@@ -87,7 +87,7 @@ class LongRunsTest {
 
     @Test
     void a_reference_read_a_few_bytes_at_a_time_is_read_once_whatever_its_length() {
-        // a mebibyte of digits in reads of seven bytes: read once, it takes milliseconds; read again after each read, hours
+        // a long reference in small reads: each of its bytes is read once
         String doc = "<r>&#" + "0".repeat(1 << 20) + "65;</r>";
         Tree t = assertTimeoutPreemptively(Duration.ofSeconds(60),
                 () -> Xml.parse(Docs.chunked(Docs.utf8(doc), 7), Shape.DOCUMENT, Docs.env()));
