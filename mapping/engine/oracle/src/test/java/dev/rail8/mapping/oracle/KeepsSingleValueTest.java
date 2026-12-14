@@ -6,21 +6,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.rail8.mapping.api.CompileOptions;
 import dev.rail8.mapping.api.CompileResult;
 import dev.rail8.mapping.api.EngineFacade;
-import dev.rail8.mapping.api.ExportResult;
 import dev.rail8.mapping.structure.importer.ReferenceResolver;
-import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /**
- * removeContexts over single values is a single value on both back ends, and over a queue the queue
- * it is: graphs around a constant fed into removeContexts that SAP PO and CPI have not been seen to
- * run, so the outputs pinned here are assumed readings. Over src-orders and tgt-list, one Item per
- * Order of three: removeContexts of its own call and concat of it with a second constant go into
- * every Item, as a constant does; count over it and removeContexts over copyValue's block read one
- * context, so only the first Item gets them. The models are no corpus cases.
+ * removeContexts over single values is a single value, and over a queue the queue it is: graphs
+ * around a constant fed into removeContexts that SAP PO and CPI have not been seen to run, so the
+ * outputs pinned here are assumed readings. Over src-orders and tgt-list, one Item per Order of
+ * three: removeContexts of its own call and concat of it with a second constant go into every Item,
+ * as a constant does; count over it and removeContexts over copyValue's block read one context, so
+ * only the first Item gets them. The models are no corpus cases.
  */
-class KeepsSingleValueAgreementTest {
+class KeepsSingleValueTest {
 
   /** The fingerprints of {@code src-orders.xsd} and {@code tgt-list.xsd}, which compile checks. */
   private static final String SOURCE_FINGERPRINT =
@@ -36,8 +33,6 @@ class KeepsSingleValueAgreementTest {
               + "<Order><Id>o3</Id><Line><Sku>e</Sku></Line><Line><Sku>f</Sku></Line></Order>"
               + "</Orders>")
           .getBytes(UTF_8);
-
-  @TempDir Path dir;
 
   private final EngineFacade facade = new EngineFacade();
 
@@ -68,16 +63,11 @@ class KeepsSingleValueAgreementTest {
     return DirectoryResolver.over(CaseFiles.corpus().resolve("structures/observations"));
   }
 
-  /** Our output and Saxon-HE's over the export, which agree; ours is returned. */
-  private byte[] agreed(byte[] model, String what) throws Exception {
+  /** Our output of {@code model} compiled as deployed, run on the input. */
+  private byte[] ours(byte[] model, String what) throws Exception {
     CompileResult compiled = facade.compile(model, structures(), CompileOptions.DEPLOY);
     assertThat(compiled).as(what).isInstanceOf(CompileResult.Compiled.class);
-    byte[] ours = facade.run(((CompileResult.Compiled) compiled).mapping(), INPUT);
-    ExportResult.Exported exported = SaxonRunner.exported(facade.export(model, structures()), what);
-    byte[] saxon =
-        SaxonRunner.run(exported.stylesheet(), exported.helperModule(), INPUT, dir.resolve(what));
-    SaxonRunner.assertAgree(saxon, ours, what);
-    return ours;
+    return facade.run(((CompileResult.Compiled) compiled).mapping(), INPUT);
   }
 
   /**
@@ -101,7 +91,7 @@ class KeepsSingleValueAgreementTest {
                 .formatted(K2));
 
     String item = "<Item><V>k</V><W>kz</W></Item>";
-    assertThat(new String(agreed(model, "every-item"), UTF_8))
+    assertThat(new String(ours(model, "every-item"), UTF_8))
         .isEqualTo(DECLARATION + "<Out>" + item + item + item + "</Out>");
   }
 
@@ -126,7 +116,7 @@ class KeepsSingleValueAgreementTest {
                      "params": {"position": "1"}},
               "R2": {"kind": "function", "fn": "removeContexts", "inputs": ["F1"]}}""");
 
-    assertThat(new String(agreed(model, "first-item"), UTF_8))
+    assertThat(new String(ours(model, "first-item"), UTF_8))
         .isEqualTo(DECLARATION + "<Out><Item><V>1</V><W>b</W></Item><Item/><Item/></Out>");
   }
 }

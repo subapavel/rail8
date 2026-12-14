@@ -22,7 +22,6 @@ import dev.rail8.mapping.runtime.MappingRunException;
 import dev.rail8.mapping.runtime.Tracer;
 import dev.rail8.mapping.structure.Structure;
 import dev.rail8.mapping.structure.importer.ReferenceResolver;
-import dev.rail8.mapping.xslt.export.XsltExporter;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -228,28 +227,6 @@ public final class EngineFacade {
   }
 
   /**
-   * Exports a mapping model to XSLT 3.0 in the portable profile: load, structures, stage 3 and
-   * lowering as {@link #compile} does them, then the export of the unoptimised IR. A refused model
-   * gives no stylesheet, not even of the target fields that would export. An unchecked exception
-   * from {@code resolver} passes through unchanged.
-   *
-   * @param model the mapping model's bytes
-   * @param resolver the host's resolver of the model's schema bundle references
-   * @return the stylesheet and its helper module, or the diagnostics that refuse the model
-   * @throws MalformedJsonException if the bytes are no JSON document
-   */
-  public ExportResult export(byte[] model, ReferenceResolver resolver)
-      throws MalformedJsonException {
-    return loadAndLower(
-        model,
-        resolver,
-        ExportResult.Refused::new,
-        lowered ->
-            new ExportResult.Exported(
-                XsltExporter.export(lowered.document()), XsltExporter.helperModule()));
-  }
-
-  /**
    * Refreshes a mapping model: load with stages 1 and 2, then the source and target structures the
    * model has; a side not chosen yet is not read and stays absent. Each side whose bundle loads
    * gets the fingerprint of the structure just read; a side whose bundle fails to load keeps its
@@ -305,13 +282,13 @@ public final class EngineFacade {
   }
 
   /**
-   * The chain compile and export share: load with stages 1 and 2, a check that the model has both
-   * sides, the source and target structures, then stage 3 and lowering. The first of these that
-   * refuses the model gives {@code refused} its diagnostics, which the result sorts; the structures
-   * are both read before either refusal is reported. Stage 3 is the fingerprint check of both sides
-   * and lowering, whose diagnostics are reported together. A model that lowers with both
-   * fingerprints matching gives {@code lowered} its unoptimised IR, with the model and the target
-   * structure it was lowered from.
+   * The chain of compile: load with stages 1 and 2, a check that the model has both sides, the
+   * source and target structures, then stage 3 and lowering. The first of these that refuses the
+   * model gives {@code refused} its diagnostics, which the result sorts; the structures are both
+   * read before either refusal is reported. Stage 3 is the fingerprint check of both sides and
+   * lowering, whose diagnostics are reported together. A model that lowers with both fingerprints
+   * matching gives {@code lowered} its unoptimised IR, with the model and the target structure it
+   * was lowered from.
    */
   private static <R> R loadAndLower(
       byte[] model,

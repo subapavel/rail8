@@ -210,8 +210,7 @@ class StructuresTest {
 
   /**
    * An unchecked exception from the resolver is the host's (the service's workspace escape): it
-   * passes through {@code load}, {@code compile} and {@code export} as the same instance, never as
-   * a diagnostic.
+   * passes through {@code load} and {@code compile} as the same instance, never as a diagnostic.
    */
   @Test
   void anUncheckedResolverExceptionPropagatesUnchanged() throws Exception {
@@ -229,7 +228,7 @@ class StructuresTest {
             .formatted(SKELETON_FINGERPRINT, ORDER.element())
             .getBytes(UTF_8);
     EngineFacade facade = new EngineFacade();
-    // the witness: the model loads, so compile and export go on to read its structures
+    // the witness: the model loads, so compile goes on to read its structures
     assertThat(facade.load(model)).isInstanceOf(Loaded.class);
 
     assertThatThrownBy(() -> Structures.load(resolver, bundle("order.xsd"), ORDER))
@@ -238,7 +237,6 @@ class StructuresTest {
     assertThatThrownBy(() -> facade.compile(model, resolver, CompileOptions.DEPLOY))
         .as("compile")
         .isSameAs(hosts);
-    assertThatThrownBy(() -> facade.export(model, resolver)).as("export").isSameAs(hosts);
   }
 
   // --- #97: a JSON Schema bundle under the JSON root (ADR-0008); the reader's rules are tested in

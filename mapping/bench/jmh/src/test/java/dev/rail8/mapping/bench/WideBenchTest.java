@@ -9,8 +9,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Each {@code wide} benchmark once, without JMH, as its fork runs it after the trial's setup: it
- * times a run that writes the target message. That the message is right is the differential case
- * {@code bench/wide/001}.
+ * times a run that writes the target message. The message is the output of the golden-corpus case
+ * {@code bench/wide/001}, which has no expected output.
  */
 class WideBenchTest {
 

@@ -8,24 +8,18 @@ import dev.rail8.mapping.api.CompileOptions;
 import dev.rail8.mapping.api.CompileResult;
 import dev.rail8.mapping.api.CompiledMapping;
 import dev.rail8.mapping.api.EngineFacade;
-import dev.rail8.mapping.api.ExportResult;
 import dev.rail8.mapping.runtime.MalformedInputException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A duplicate key in a JSON input is malformed input on both sides (ADR-0008 "JSON as a source at
- * run time", #98): our runtime refuses the run with {@link MalformedInputException}, as it refuses
- * XML that is not well-formed, and the export's {@code json-to-xml} with {@code map{'duplicates':
- * 'reject'}} raises {@code err:FOJS0003} in Saxon-HE 12.5. The corpus has no case for malformed
- * input, so this pins it. The mapping is the corpus's {@code json-tags}, which reads {@code
- * $/tags}.
+ * A duplicate key in a JSON input is malformed input: our runtime refuses the run with {@link
+ * MalformedInputException}, as it refuses XML that is not well-formed. The corpus has no case for
+ * malformed input, so this pins it. The mapping is the corpus's {@code json-tags}, which reads
+ * {@code $/tags}.
  */
 class JsonDuplicateKeyTest {
-
-  @TempDir Path dir;
 
   private static final Path MAPPING = CaseFiles.corpus().resolve("mappings/json-tags.mapping.json");
 
@@ -33,58 +27,43 @@ class JsonDuplicateKeyTest {
   private static final String BACKSLASH = "\\";
 
   @Test
-  void aDuplicateKeyOfAFieldTheMappingReadsFailsOnBothSides() throws Exception {
-    assertBothRefuse("{\"tags\": [\"a\"], \"tags\": [\"b\"]}", "the key tags twice");
+  void aDuplicateKeyOfAFieldTheMappingReadsFails() throws Exception {
+    assertRefused("{\"tags\": [\"a\"], \"tags\": [\"b\"]}", "the key tags twice");
   }
 
   @Test
-  void aDuplicateKeyInAMemberTheProjectionSkipsFailsOnBothSides() throws Exception {
-    assertBothRefuse(
+  void aDuplicateKeyInAMemberTheProjectionSkipsFails() throws Exception {
+    assertRefused(
         "{\"other\": {\"k\": 1, \"k\": 2}, \"tags\": [\"a\"]}",
         "the key k twice in a skipped member");
   }
 
   /** The keys compare as the strings they escape: the second key escapes its t, and is tags too. */
   @Test
-  void aDuplicateKeySpelledWithAnEscapeFailsOnBothSides() throws Exception {
-    assertBothRefuse(
+  void aDuplicateKeySpelledWithAnEscapeFails() throws Exception {
+    assertRefused(
         "{\"tags\": [\"a\"], \"" + BACKSLASH + "u0074ags\": [\"b\"]}", "tags and its escaped twin");
   }
 
-  /** The witness: the same mapping with distinct keys runs on both sides, and they agree. */
+  /** The witness: the same mapping with distinct keys runs. */
   @Test
-  void distinctKeysRunOnBothSides() throws Exception {
+  void distinctKeysRun() throws Exception {
     byte[] input = "{\"other\": {\"k\": 1, \"j\": 2}, \"tags\": [\"a\"]}".getBytes(UTF_8);
     EngineFacade facade = new EngineFacade();
-    ExportResult.Exported exported = exported(facade);
 
-    byte[] saxon = SaxonRunner.run(exported.stylesheet(), exported.helperModule(), input, dir);
     byte[] ours = facade.run(compiled(facade), input);
 
-    SaxonRunner.assertAgree(saxon, ours, "distinct keys");
     assertThat(new String(ours, UTF_8)).contains("<All>a</All>");
   }
 
-  private void assertBothRefuse(String json, String what) throws Exception {
+  private static void assertRefused(String json, String what) throws Exception {
     byte[] input = json.getBytes(UTF_8);
     EngineFacade facade = new EngineFacade();
-    ExportResult.Exported exported = exported(facade);
-
-    SaxonRunner.assertSameError(
-        SaxonRunner.raised(exported.stylesheet(), exported.helperModule(), input, dir, what),
-        "err:FOJS0003",
-        what);
     CompiledMapping compiled = compiled(facade);
     assertThatThrownBy(() -> facade.run(compiled, input))
         .as("%s: ours", what)
         .isInstanceOf(MalformedInputException.class)
         .hasMessageContaining("duplicate key");
-  }
-
-  private static ExportResult.Exported exported(EngineFacade facade) throws Exception {
-    return SaxonRunner.exported(
-        facade.export(Files.readAllBytes(MAPPING), DirectoryResolver.over(MAPPING.getParent())),
-        "json-tags");
   }
 
   private static CompiledMapping compiled(EngineFacade facade) throws Exception {

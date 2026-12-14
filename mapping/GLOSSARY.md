@@ -326,8 +326,7 @@ _Avoid_: exception, failure, diagnostic
 
 **Runtime library**:
 The engine's context and queue functions: the algebra over queue blocks in `engine/xdm`, bound by
-catalogue name at compile in `engine/runtime` (ADR-0025). The helper module is its export
-counterpart.
+catalogue name at compile in `engine/runtime` (ADR-0025).
 _Avoid_: function registry
 
 **Fidelity**:
@@ -338,12 +337,8 @@ mark, only a deviation's note in the tooltip (ADR-0028).
 _Avoid_: compatibility level
 
 **Portable function**:
-A function whose exported XSLT 3.0 runs on any conforming processor without Rail8's own Java
-functions. Only portable functions are covered by the differential oracle.
-
-**Export profile**:
-The target of an XSLT export: _portable_ (pure XSLT 3.0) or, later, _rail8_ (may call
-Rail8's Java functions).
+A function the catalogue marks `portable`: one the XSLT export, removed on 14 December 2026,
+could write in pure XSLT 3.0. The mark stays in the catalogue.
 
 ## Queues and contexts
 
@@ -547,20 +542,9 @@ _Avoid_: error response, API error
 ## Verification
 
 **Oracle**:
-An independent source of the expected output for a case: the W3C test suites, Saxon-HE running
-the exported XSLT, or the golden corpus.
-
-**Differential oracle**:
-Running a corpus case's mapping both in our runtime and, exported to XSLT, in Saxon-HE, and
-requiring the same output. It applies to every case whose functions are all portable.
-_Avoid_: differential case (it is a second oracle over the same cases, not a kind of case)
-
-**Helper module**:
-The XSLT module `po-runtime.xsl` that every portable export imports. It holds the PO queue
-semantics as `po:` functions in `urn:rail8:mapping:po` (`po:slots`, later `po:lift`,
-`po:at-least`, `po:show`). The build joins `core.xsl` and one module per function family into it
-(F-15).
-_Avoid_: runtime library (that is the engine's), helper stylesheet
+An independent source of the expected output for a case: the W3C test suites or the golden
+corpus. The differential oracle, which ran a case's mapping exported to XSLT in Saxon-HE, was
+removed on 14 December 2026.
 
 **Golden corpus**:
 Synthetic mappings with inputs and the outputs SAP PO semantics demand, kept in the repo.

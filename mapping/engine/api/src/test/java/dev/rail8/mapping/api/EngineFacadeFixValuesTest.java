@@ -276,26 +276,4 @@ class EngineFacadeFixValuesTest {
     compiled(
         fixValues("\"table\": {\"a\": \"A\"}, \"missing\": \"error\"", SKU), CompileOptions.DEPLOY);
   }
-
-  // --- the export (ADR-0026 "Table params")
-
-  /**
-   * The table travels as one XPath string literal of its compact canonical JSON (ADR-0010: keys by
-   * UTF-16 code unit, JSON.stringify escapes), the apostrophe doubled, escaped for the attribute;
-   * then {@code missing}, {@code defaultValue} and the box id.
-   */
-  @Test
-  void theExportPassesTheTableAsOneStringLiteral() throws Exception {
-    byte[] model = fixValues("\"table\": {\"it's\": \"x\", \"b\": \"\\\"q\\\"\"}", SKU);
-
-    ExportResult result =
-        facade.export(
-            Fingerprints.refreshed(model, observations()), DirectoryResolver.over(observations()));
-
-    assertThat(result).isInstanceOf(ExportResult.Exported.class);
-    assertThat(((ExportResult.Exported) result).stylesheet())
-        .contains(
-            "po:fixValues($in1, '{&quot;b&quot;:&quot;\\&quot;q\\&quot;&quot;,"
-                + "&quot;it''s&quot;:&quot;x&quot;}', 'key', '', 'F1')");
-  }
 }

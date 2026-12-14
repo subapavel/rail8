@@ -4,6 +4,8 @@ Status: accepted (2026-10-30, grilling #14); divergence rule amended 2026-11-13 
 
 Amended 2026-11-15 (D-151): the name reads `rail8`
 
+Amended 2026-12-14 (the owner): the differential oracle is removed with the export to XSLT, and Saxon-HE leaves `engine/oracle`. The golden corpus in its metamorphic variants and the observed cases run as before. A case with `expect: none` is now checked only by its variants agreeing. "The differential oracle" below records what was decided then.
+
 FOUNDING §10 names three oracles: the golden corpus, the differential run against Saxon-HE and
 the W3C suites. ADR-0002 adds observed cases from SAP PO 7.5 and SAP Cloud Integration. This
 ADR fixes where the oracles run, the shape of a corpus case, how an assumed reading becomes

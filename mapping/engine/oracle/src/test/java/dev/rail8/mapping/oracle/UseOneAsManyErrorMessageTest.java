@@ -8,27 +8,21 @@ import dev.rail8.mapping.api.CompileOptions;
 import dev.rail8.mapping.api.CompileResult;
 import dev.rail8.mapping.api.CompiledMapping;
 import dev.rail8.mapping.api.EngineFacade;
-import dev.rail8.mapping.api.ExportResult;
 import dev.rail8.mapping.oracle.CaseFiles.CorpusCase;
 import dev.rail8.mapping.runtime.MappingRunException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import net.sf.saxon.s9api.SaxonApiException;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * po:USEONEASMANY says which count failed (ADR-0025), on both back ends and in the same words: the
- * corpus's six useOneAsMany error cases, each its counts from its note, after the box its
- * expected-error.json names, U1 (ADR-0026, F-19); the conditions are PO 7.50's and CPI's (F-48).
- * The QName is the differential oracle's; this class is no corpus or differential class, so the
- * ratchet does not read its tests as case ids (scripts/ratchet.java).
+ * po:USEONEASMANY says which count failed: the corpus's six useOneAsMany error cases, each its
+ * counts from its note, after the box its expected-error.json names, U1; the conditions are PO
+ * 7.50's and CPI's. This class is no corpus class, so the ratchet does not read its tests as case
+ * ids (scripts/ratchet.java).
  */
 class UseOneAsManyErrorMessageTest {
-
-  @TempDir Path dir;
 
   @ParameterizedTest(name = "{0}")
   @CsvSource(
@@ -47,7 +41,7 @@ class UseOneAsManyErrorMessageTest {
         "fn/useOneAsMany/009 | the function box U1: useOneAsMany needs as many contexts in its first"
             + " input as in its second: the first has 1 contexts, the second 2"
       })
-  void bothBackEndsSayWhichCountFailed(String id, String message) throws Exception {
+  void theMessageSaysWhichCountFailed(String id, String message) throws Exception {
     CorpusCase c = CaseFiles.read(CaseFiles.cases(), CaseFiles.cases().resolve(id));
     Path mapping = CaseFiles.corpus().resolve(c.mapping());
     byte[] model = Files.readAllBytes(mapping);
@@ -57,17 +51,11 @@ class UseOneAsManyErrorMessageTest {
         facade.compile(model, DirectoryResolver.over(mapping.getParent()), CompileOptions.DEPLOY);
     assertThat(result).as(id).isInstanceOf(CompileResult.Compiled.class);
     CompiledMapping compiled = ((CompileResult.Compiled) result).mapping();
-    ExportResult.Exported exported =
-        SaxonRunner.exported(facade.export(model, DirectoryResolver.over(mapping.getParent())), id);
 
     Throwable ours = catchThrowable(() -> facade.run(compiled, input));
-    SaxonApiException saxon =
-        SaxonRunner.raised(exported.stylesheet(), exported.helperModule(), input, dir, id);
 
     assertThat(ours).as("%s: ours", id).isInstanceOf(MappingRunException.class);
     assertThat(ours.getMessage()).as("%s: ours", id).isEqualTo(message);
-    SaxonRunner.assertSameError(saxon, "po:USEONEASMANY", id);
-    assertThat(saxon.getMessage()).as("%s: Saxon's", id).isEqualTo(message);
   }
 
   /**
@@ -93,42 +81,29 @@ class UseOneAsManyErrorMessageTest {
 
   /**
    * Input 1 with as many contexts as input 2 but two values in one, Tag t1, t2 in the one Order:
-   * both back ends refuse it in the same words, after the box (F-48). Witness: one Tag runs on
-   * both.
+   * the run refuses it, after the box. Witness: one Tag runs.
    */
   @Test
-  void bothBackEndsRefuseTwoValuesInAContextOfTheFirstInput() throws Exception {
+  void theRunRefusesTwoValuesInAContextOfTheFirstInput() throws Exception {
     byte[] model = TAG_PER_SKU.getBytes(UTF_8);
     var resolver = DirectoryResolver.over(CaseFiles.corpus().resolve("mappings"));
     EngineFacade facade = new EngineFacade();
     CompileResult result = facade.compile(model, resolver, CompileOptions.DEPLOY);
     assertThat(result).isInstanceOf(CompileResult.Compiled.class);
     CompiledMapping compiled = ((CompileResult.Compiled) result).mapping();
-    ExportResult.Exported exported =
-        SaxonRunner.exported(facade.export(model, resolver), "two Tags");
     byte[] one =
         "<Orders><Order><Tag>t1</Tag><Line><Sku>s</Sku></Line></Order></Orders>".getBytes(UTF_8);
     byte[] two =
         "<Orders><Order><Tag>t1</Tag><Tag>t2</Tag><Line><Sku>s</Sku></Line></Order></Orders>"
             .getBytes(UTF_8);
-    // witness: one Tag per Order runs, the same on both back ends
-    byte[] ran = facade.run(compiled, one);
-    assertThat(new String(ran, UTF_8)).contains("<Out><All>t1</All></Out>");
-    SaxonRunner.assertAgree(
-        SaxonRunner.run(exported.stylesheet(), exported.helperModule(), one, dir.resolve("one")),
-        ran,
-        "one Tag");
+    // witness: one Tag per Order runs
+    assertThat(new String(facade.run(compiled, one), UTF_8)).contains("<Out><All>t1</All></Out>");
 
     Throwable ours = catchThrowable(() -> facade.run(compiled, two));
-    SaxonApiException saxon =
-        SaxonRunner.raised(
-            exported.stylesheet(), exported.helperModule(), two, dir.resolve("two"), "two Tags");
 
     String message =
         "the function box U1: useOneAsMany needs one value in each context of its first input: its"
             + " context 1 has 2 values";
     assertThat(ours).isInstanceOf(MappingRunException.class).hasMessage(message);
-    SaxonRunner.assertSameError(saxon, "po:USEONEASMANY", "two Tags");
-    assertThat(saxon.getMessage()).isEqualTo(message);
   }
 }

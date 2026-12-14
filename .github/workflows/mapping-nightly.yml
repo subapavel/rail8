@@ -20,7 +20,7 @@ permissions:
 env:
   MVNW_REPOURL: https://maven-central.storage-download.googleapis.com/maven2
   # MUTATION_MODULES of scripts/ratchet.java, named once (scripts/test/ratchet-ci-wiring-test.sh compares the two)
-  PIT_MODULES: engine/xdm,engine/ir,engine/runtime,engine/serializer,engine/mapping,engine/xslt-export,engine/api,engine/udf-api,engine/udf
+  PIT_MODULES: engine/xdm,engine/ir,engine/runtime,engine/serializer,engine/mapping,engine/api,engine/udf-api,engine/udf
 
 jobs:
   mutation:

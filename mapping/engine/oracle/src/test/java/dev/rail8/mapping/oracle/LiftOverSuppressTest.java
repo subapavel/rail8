@@ -20,10 +20,8 @@ import dev.rail8.mapping.ir.TextConstructor;
 import dev.rail8.mapping.ir.VarRef;
 import dev.rail8.mapping.runtime.Interpreter;
 import dev.rail8.mapping.runtime.Tracer;
-import dev.rail8.mapping.xslt.export.XsltExporter;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
@@ -31,21 +29,19 @@ import java.util.random.RandomGenerator;
 import java.util.stream.LongStream;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.w3c.dom.Document;
 import org.w3c.dom.NodeList;
 
 /**
- * {@code Lift} agrees with the export's {@code po:lift}, and a target leaf with {@code po:slots},
- * over SUPPRESS (ADR-0006, ADR-0025 since #51), in the style of {@code ExportAgreementTest}: IR is
- * built by hand as lowering gives it, our interpreter runs it, Saxon-HE runs its export, and {@link
- * SaxonRunner#assertAgree} judges. The source is {@code src-orders} without a namespace, the target
- * {@code Out} with its leaf {@code All}. No corpus or differential class: its tests are no case ids
+ * {@code Lift}, and a target leaf over it, over SUPPRESS: IR is built by hand as lowering gives it,
+ * our interpreter runs it, and its output is held against the written one or against a reference
+ * read off the queues by hand. The source is {@code src-orders} without a namespace, the target
+ * {@code Out} with its leaf {@code All}. No corpus class: its tests are no case ids
  * (scripts/ratchet.java).
  */
-class LiftAgreementTest {
+class LiftOverSuppressTest {
 
   private static final String DECLARATION = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
   private static final QueueType QUEUE = new QueueType();
@@ -53,8 +49,6 @@ class LiftAgreementTest {
   private static final FunctionRef REMOVE_CONTEXTS =
       new FunctionRef("removeContexts", List.of(QUEUE), QUEUE);
   private static final AuthoringId T1 = new AuthoringId("t1");
-
-  @TempDir Path dir;
 
   private static Name local(String name) {
     return new Name("", name);
@@ -93,16 +87,11 @@ class LiftAgreementTest {
                 T1)));
   }
 
-  private byte[] ours(TargetDocument document, byte[] input) throws Exception {
+  private static byte[] ours(TargetDocument document, byte[] input) throws Exception {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     Interpreter.compile(document, false)
         .run(new ByteArrayInputStream(input), out, new Tracer(), CaseFiles.DEFAULT_NOW);
     return out.toByteArray();
-  }
-
-  private byte[] saxon(TargetDocument document, byte[] input, String what) throws Exception {
-    return SaxonRunner.run(
-        XsltExporter.export(document), XsltExporter.helperModule(), input, dir.resolve(what));
   }
 
   /** The text of every {@code All} of {@code document}, in order. */
@@ -121,7 +110,7 @@ class LiftAgreementTest {
   /**
    * ADR-0006: a SUPPRESS slot creates nothing and does not count toward {@code max}. {@code
    * Lift([createIf(Tag), Sku], in2)} in context Orders is SUPPRESS, b, SUPPRESS, d, e; max 2 gives
-   * b and d, on both sides.
+   * b and d.
    */
   @Test
   void suppressSlotsAreSkippedAndDoNotCountTowardMax() throws Exception {
@@ -149,10 +138,6 @@ class LiftAgreementTest {
         .isEqualTo(DECLARATION + "<Out><All>b</All><All>d</All><All>e</All></Out>");
     assertThat(new String(ours, UTF_8))
         .isEqualTo(DECLARATION + "<Out><All>b</All><All>d</All></Out>");
-
-    SaxonRunner.assertAgree(saxon(two, input, "max-2"), ours, "max 2");
-    SaxonRunner.assertAgree(
-        saxon(unbounded, input, "unbounded"), ours(unbounded, input), "unbounded");
   }
 
   // --- generated lifts (ADR-0018: a seeded generator, the seed in the case name, no shrinking)
@@ -247,7 +232,7 @@ class LiftAgreementTest {
    */
   @ParameterizedTest(name = "seed {0}")
   @MethodSource("seeds")
-  void generatedLiftsAgreeWithPoLift(long seed) throws Exception {
+  void generatedLiftsGiveTheReferencesReading(long seed) throws Exception {
     RandomGenerator random = new SplittableRandom(seed);
     List<Order> orders = orders(random);
     boolean skuPerLine = random.nextBoolean();
@@ -268,11 +253,8 @@ class LiftAgreementTest {
     IrVerifier.verify(document);
     byte[] input = xml(orders).getBytes(UTF_8);
 
-    byte[] ours = ours(document, input);
-    // witness: ours is ADR-0006's reading, so the agreement is about it
-    assertThat(allTexts(ours)).as("seed %d", seed).isEqualTo(expected(orders, skuPerLine, max));
-    byte[] saxon = saxon(document, input, "seed-" + seed);
-
-    SaxonRunner.assertAgree(saxon, ours, "seed " + seed);
+    assertThat(allTexts(ours(document, input)))
+        .as("seed %d", seed)
+        .isEqualTo(expected(orders, skuPerLine, max));
   }
 }

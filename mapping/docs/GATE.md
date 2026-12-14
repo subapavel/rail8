@@ -38,10 +38,8 @@ the command and the evidence it needs. A change to a check after this point need
    The observation requests for the assumed readings of ADR-0004, ADR-0006, ADR-0008 and #2 §7
    are answered, and their cases are `observed`. Requests opened after spec #212 (#222) are
    deferred past milestone 1 by the owner (F-53).
-5. **Export.** Every corpus mapping whose functions are all portable exports to XSLT 3.0
-   (portable profile); the differential run (our runtime vs
-   Saxon-HE 12.5 on the exported XSLT, XMLUnit identical) agrees on every corpus input: every
-   such case id is in `ratchet/oracle/differential.txt` (ADR-0018).
+5. **Export.** Removed from milestone 1 by the owner on 14 December 2026, with the export to
+   XSLT and the differential oracle that ran it against Saxon-HE.
 6. **UDF.** Removed from milestone 1 (ADR-0030, F-33). User-defined functions depend on
    Rail8's data model and wait for it. A UDF box in a mapping stays a design-time error.
 7. **Speed.** The seven JMH benchmarks of ADR-0021 run on the gate commit in spec-gate step 5
@@ -61,7 +59,7 @@ the command and the evidence it needs. A change to a check after this point need
    enforcer bans, the licence check with only the per-artifact exceptions of ADR-0017, the
    ArchUnit rules A–C (ADR-0016) and an empty `contract/` diff. The spec gate
    (`scripts/gate-spec.sh`) passes on the VM. Floors on the gate commit (ADR-0019): JaCoCo lines
-   ≥ 90 % and branches ≥ 80 % on `xdm`, `ir`, `runtime`, `serializer`, `mapping`, `xslt-export`,
+   ≥ 90 % and branches ≥ 80 % on `xdm`, `ir`, `runtime`, `serializer`, `mapping`,
    `api`, lines ≥ 80 % on `structure`, `structure-import`, `service` (CI `backend`), and PIT
    ≥ 80 % on the class-C modules (the nightly run of the gate commit). The ratchet is green
    (`java scripts/ratchet.java check` on the gate commit). The drift tests (ADR-0011, ADR-0015),
@@ -87,9 +85,7 @@ the command and the evidence it needs. A change to a check after this point need
 Decided in grilling #19; the editor moved ahead of speed by the owner on 2026-11-03. Milestone 1 is built as a **walking skeleton** first, then widened axis by
 axis; each spec goes through `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/run-spec` in
 this order, and no spec issue exists before its `/to-spec`. Check 8 holds after every spec.
-Every ticket that adds a function also adds its XSLT export (or `portable: false` in the
-catalogue), its golden-corpus cases and, when portable, its differential cases; there is no
-separate export spec.
+Every ticket that adds a function also adds its golden-corpus cases.
 
 | # | Spec | Scope | Proves |
 | --- | --- | --- | --- |

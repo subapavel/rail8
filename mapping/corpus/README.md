@@ -31,7 +31,7 @@ corpus/
 - **`expect`**: `output` (`expected.xml`), `error` (`expected-error.json`: error QName or
   diagnostic code, `authoringId`; a design-time error at a place in the model gives `pointer`
   instead, such as `unmapped-mandatory-leaf` at `/targetFieldMappings/~1Unmapped~1Head~1Req`,
-  #65), or `none` (differential only).
+  #65), or `none` (no expected output: only the four variants are checked to agree).
 - **`provenance`** with **`ref`**:
   - `observed`: PO 7.5 + CPI run, `ref` = obs-id;
   - `documented`: SAP documentation, `ref` = a `SAP✓` claim of #2;
@@ -40,16 +40,13 @@ corpus/
 - A function milestone 1 ships has no case with `provenance: assumed` (GATE check 4).
 - Every case runs in `engine/oracle` against `expected.*` (XMLUnit similar, element-content
   whitespace ignored) in four metamorphic variants (optimised / unoptimised IR, with / without
-  tracer). A case whose mapping is all portable also runs against Saxon-HE 12.5 on the exported
-  XSLT (XMLUnit identical): the differential oracle.
+  tracer).
 
 ## UDF cases
 
 - UDF sources live in `udfs/`. The engine compiles them in-process, as in production; the
   reactor does not.
-- UDFs are never portable, so their cases are golden-corpus cases. A case also runs in the
-  differential oracle when an `<Class>.xsl` beside the source supplies XSLT bodies that override
-  the export's `po:UDF-NOT-EXPORTED` stubs.
+- Their cases are golden-corpus cases.
 - Provenance is `assumed` until an observation request confirms it, otherwise `decided`
   (ADR-0020).
 - The corpus keeps two witnesses: a deterministic UDF that the optimised variant folds, and a

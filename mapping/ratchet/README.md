@@ -13,7 +13,6 @@ All files are line-based, sorted, UTF-8, LF. Columns are separated by one tab.
 | File | One line per | Columns |
 | --- | --- | --- |
 | `oracle/corpus.txt` | golden-corpus case passing in all metamorphic variants | case id (`fn/removeContexts/001`) |
-| `oracle/differential.txt` | case where our runtime agrees with Saxon-HE 12.5 on the exported XSLT | case id |
 | `oracle/w3c-<suite>.txt` | passing W3C case (later milestones) | `<suite>:<test-set>/<test-case>` |
 | `coverage.tsv` | engine module, `service`, `../ui/src/mapping/model`, `../ui/src/mapping/studio/store` (the Rail8 UI beside `mapping/`) | `module`, `lines %`, `branches %` |
 | `mutation.tsv` | class-C module | `module`, `surviving mutants`, `generated mutants` |

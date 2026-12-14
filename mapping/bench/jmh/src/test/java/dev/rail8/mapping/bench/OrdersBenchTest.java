@@ -10,8 +10,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Each {@code orders} benchmark once, without JMH, as its fork runs it after the trial's setup: it
- * times a run that writes the target message and a compile that is not refused. That the message is
- * right is the differential case {@code bench/orders/001}.
+ * times a run that writes the target message and a compile that is not refused. The message is the
+ * output of the golden-corpus case {@code bench/orders/001}, which has no expected output.
  */
 class OrdersBenchTest {
 

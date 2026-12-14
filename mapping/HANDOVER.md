@@ -161,7 +161,8 @@ accepted or decided):
 - F-13: the ticket-gate budget is missed once the engine has code; the profiling moved to a
   process spec after milestone 1.
 - F-16: the mutation ratchet counts timed-out mutants as killed; deferred to the same process spec.
-- F-18: the XSLT export's first-read rule rests on Saxon laziness; deferred to the export spec.
+- F-18: the XSLT export's first-read rule rests on Saxon laziness; closed, the export was removed
+  on 14 December 2026.
 - F-27, F-28, F-30, F-31, F-32: wording questions for the owner on ADR-0013 and ADR-0027.
 - F-38: a mandatory target field reads a context its queue lacks; open, deferred past milestone 1
   (#220). `target/minOccurs/004` stays `assumed`.

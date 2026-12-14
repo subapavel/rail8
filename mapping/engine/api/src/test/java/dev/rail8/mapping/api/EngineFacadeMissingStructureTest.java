@@ -17,10 +17,10 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * A mapping without its source or target structure (ADR-0029, #153): a new mapping has none until
- * the Signature tab chooses them. Compile, test and export give the stage-3 error {@code
- * missing-structure} at {@code /source} or {@code /target} before any bundle is read, and run no
- * further stage; refresh loads only the sides present. The structure is the skeleton's {@code
- * order.xsd}, held by a resolver that records every reference it is asked for.
+ * the Signature tab chooses them. Compile and test give the stage-3 error {@code missing-structure}
+ * at {@code /source} or {@code /target} before any bundle is read, and run no further stage;
+ * refresh loads only the sides present. The structure is the skeleton's {@code order.xsd}, held by
+ * a resolver that records every reference it is asked for.
  */
 class EngineFacadeMissingStructureTest {
 
@@ -149,21 +149,6 @@ class EngineFacadeMissingStructureTest {
     List<Diagnostic> diagnostics = new EngineFacade().diagnostics(model, resolver);
 
     assertThat(described(diagnostics)).containsExactlyElementsOf(expected);
-    assertThat(resolver.calls()).isEmpty();
-  }
-
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("modelsWithoutASide")
-  void exportOfAModelWithoutASideIsRefusedWithMissingStructure(
-      String what, byte[] model, List<String> expected) throws Exception {
-    RecordingResolver resolver = resolver();
-
-    ExportResult result = new EngineFacade().export(model, resolver);
-
-    assertThat(result)
-        .isInstanceOfSatisfying(
-            ExportResult.Refused.class,
-            r -> assertThat(described(r.diagnostics())).containsExactlyElementsOf(expected));
     assertThat(resolver.calls()).isEmpty();
   }
 

@@ -8,7 +8,6 @@ import dev.rail8.mapping.api.CompileOptions;
 import dev.rail8.mapping.api.CompileResult;
 import dev.rail8.mapping.api.CompiledMapping;
 import dev.rail8.mapping.api.EngineFacade;
-import dev.rail8.mapping.api.ExportResult;
 import dev.rail8.mapping.ir.AtomicType;
 import dev.rail8.mapping.ir.AuthoringId;
 import dev.rail8.mapping.ir.ElementConstructor;
@@ -22,7 +21,6 @@ import dev.rail8.mapping.ir.VarRef;
 import dev.rail8.mapping.runtime.Interpreter;
 import dev.rail8.mapping.runtime.MappingRunException;
 import dev.rail8.mapping.runtime.Tracer;
-import dev.rail8.mapping.xslt.export.XsltExporter;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
@@ -37,25 +35,22 @@ import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.w3c.dom.Document;
 
 /**
- * The export and our runtime agree outside the corpus (#27 design): Saxon-HE runs the exported
- * stylesheet, our runtime runs the same mapping as deployed, and {@link SaxonRunner#assertAgree}
- * judges. The empty-source and wrong-root inputs raise {@code po:MINOCCURS} since #52; the corpus
- * case target/minOccurs is theirs. This class is no corpus or differential class, so the ratchet
- * does not read its tests as case ids (scripts/ratchet.java).
+ * Our runtime outside the corpus cases: the corpus's field link run as deployed on empty sources,
+ * wrong roots and generated values, and a second output namespace from IR built by hand. The
+ * empty-source and wrong-root inputs raise {@code po:MINOCCURS}; the corpus case target/minOccurs
+ * is theirs. This class is no corpus class, so the ratchet does not read its tests as case ids
+ * (scripts/ratchet.java).
  */
-class ExportAgreementTest {
+class RunsOutsideTheCasesTest {
 
   private static final String NS = "urn:rail8:corpus:skeleton";
   private static final String DECLARATION = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
-
-  @TempDir Path dir;
 
   /** The corpus's field link {@code OrderId <- OrderId}. */
   private static Path fieldLink() {
@@ -74,18 +69,6 @@ class ExportAgreementTest {
       throw new AssertionError("order-id-copy: expected Compiled, got " + result);
     }
     return facade.run(compiled, input);
-  }
-
-  /** Saxon's: the field link exported through the facade, run on {@code input}. */
-  private byte[] saxon(byte[] input) throws Exception {
-    ExportResult.Exported exported =
-        SaxonRunner.exported(
-            new EngineFacade()
-                .export(
-                    Files.readAllBytes(fieldLink()),
-                    DirectoryResolver.over(fieldLink().getParent())),
-            "order-id-copy");
-    return SaxonRunner.run(exported.stylesheet(), exported.helperModule(), input, dir);
   }
 
   private static byte[] utf8(String text) {
@@ -112,13 +95,13 @@ class ExportAgreementTest {
   }
 
   /**
-   * OrderId is 1..1, so no OrderId raises {@code po:MINOCCURS} on both sides (ADR-0006 since #52):
-   * ours at the target field mapping t1, Saxon's {@code po:at-least} with the same QName. It
-   * replaces spec 1's tests, which wrote the root without the field on both sides.
+   * OrderId is 1..1, so no OrderId raises {@code po:MINOCCURS} at the target field mapping t1. It
+   * replaces spec 1's tests, which wrote the root without the field.
    */
   @ParameterizedTest(name = "{0}")
   @MethodSource("emptySources")
-  void anEmptySourceRaisesMinOccursOnBothSides(String why, String input) throws Exception {
+  void anEmptySourceRaisesMinOccursAtTheTargetFieldMapping(String why, String input)
+      throws Exception {
     assertThatThrownBy(() -> ours(utf8(input)))
         .as(why)
         .isInstanceOfSatisfying(
@@ -127,18 +110,6 @@ class ExportAgreementTest {
               assertThat(e.code()).isEqualTo("po:MINOCCURS");
               assertThat(e.authoringId()).isEqualTo(new AuthoringId("t1"));
             });
-    ExportResult.Exported exported =
-        SaxonRunner.exported(
-            new EngineFacade()
-                .export(
-                    Files.readAllBytes(fieldLink()),
-                    DirectoryResolver.over(fieldLink().getParent())),
-            "order-id-copy");
-
-    SaxonRunner.assertSameError(
-        SaxonRunner.raised(exported.stylesheet(), exported.helperModule(), utf8(input), dir, why),
-        "po:MINOCCURS",
-        why);
   }
 
   // --- generated values (ADR-0018: a seeded generator, the seed in the case name, no shrinking)
@@ -186,7 +157,7 @@ class ExportAgreementTest {
 
   @ParameterizedTest(name = "seed {0}")
   @MethodSource("seeds")
-  void generatedValuesAgree(long seed) throws Exception {
+  void generatedValuesAreCopiedUnchanged(long seed) throws Exception {
     String value = value(seed);
     // witness: the generator gives what the name promises
     assertThat(value).contains(REQUIRED).startsWith(" ").endsWith(" ");
@@ -194,12 +165,7 @@ class ExportAgreementTest {
     byte[] input =
         utf8("<s:Order xmlns:s=\"" + NS + "\"><OrderId>" + escaped(value) + "</OrderId></s:Order>");
 
-    byte[] ours = ours(input);
-    // witness: the value was copied, so the agreement is about it
-    assertThat(orderId(ours)).as("seed %d", seed).isEqualTo(value);
-    byte[] saxon = saxon(input);
-
-    SaxonRunner.assertAgree(saxon, ours, "seed " + seed);
+    assertThat(orderId(ours(input))).as("seed %d", seed).isEqualTo(value);
   }
 
   // --- a second output namespace, from IR built by hand as lowering gives it
@@ -228,8 +194,7 @@ class ExportAgreementTest {
 
   /**
    * Our serializer declares a binding on the first element that needs it (ADR-0022): {@code ns1} on
-   * each {@code Note}, which are siblings, and never on the root. Saxon's output must declare it on
-   * the same elements, which {@code checkForIdentical} alone does not see (F-11).
+   * each {@code Note}, which are siblings, and never on the root.
    */
   @Test
   void aSecondNamespaceIsDeclaredWhereOurSerializerDeclaresIt() throws Exception {
@@ -252,8 +217,6 @@ class ExportAgreementTest {
     Interpreter.compile(document, false)
         .run(new ByteArrayInputStream(input), out, new Tracer(), CaseFiles.DEFAULT_NOW);
     byte[] ours = out.toByteArray();
-    byte[] saxon =
-        SaxonRunner.run(XsltExporter.export(document), XsltExporter.helperModule(), input, dir);
 
     assertThat(new String(ours, UTF_8))
         .isEqualTo(
@@ -271,6 +234,5 @@ class ExportAgreementTest {
     assertThat(OracleVerdict.declarations(ours))
         .containsExactly(
             Set.of("ns0=" + NS), Set.of(), Set.of("ns1=" + SECOND), Set.of("ns1=" + SECOND));
-    SaxonRunner.assertAgree(saxon, ours, "a second namespace");
   }
 }

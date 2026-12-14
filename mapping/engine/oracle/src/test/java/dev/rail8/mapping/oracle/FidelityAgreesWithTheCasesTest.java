@@ -17,9 +17,9 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * ADR-0026: a function is {@code assumed} while one of its corpus cases, a case under {@code
  * fn/<function>/}, has {@code provenance: assumed}, and only then. The catalogue is the one the
- * engine facade publishes, read with the corpus's strict reader. Not a corpus or differential
- * class, so the ratchet does not read its tests as case ids (scripts/ratchet.java); that is why its
- * name holds neither word.
+ * engine facade publishes, read with the corpus's strict reader. Not a corpus class, so the ratchet
+ * does not read its tests as case ids (scripts/ratchet.java); that is why its name does not hold
+ * the word.
  */
 class FidelityAgreesWithTheCasesTest {
 

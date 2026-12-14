@@ -18,7 +18,7 @@ lines() { echo "$1" | grep -cF -- "$2"; }
 mkdir -p "$tmp/scripts" "$tmp/ratchet/oracle" "$tmp/bin" "$tmp/engine" "$tmp/bench/jmh/target" "$tmp/canned"
 cp "$here/../gate-spec.sh" "$here/../ratchet.java" "$tmp/scripts/"
 : > "$tmp/bench/jmh/target/benchmarks.jar"
-: > "$tmp/ratchet/oracle/corpus.txt"; : > "$tmp/ratchet/oracle/differential.txt"
+: > "$tmp/ratchet/oracle/corpus.txt"
 : > "$tmp/ratchet/mutation.tsv"; : > "$tmp/ratchet/coverage.tsv"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/mvnw"
 export MVNW="$tmp/mvnw"   # the gate's wrapper (BRAND-3: ../mvnw in the tree)

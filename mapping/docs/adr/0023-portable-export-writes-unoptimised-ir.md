@@ -4,6 +4,8 @@ Status: accepted (2026-11-02, #27 design); the portable profile needs higher-ord
 
 Amended 2026-11-15 (D-151): the name reads `rail8`
 
+Amended 2026-12-14 (the owner): the export this ADR designs is removed, with `engine/xslt-export`, `po-runtime.xsl` and `EngineFacade.export`. The ADR records what was decided then. The catalogue's `portable` member stays.
+
 - **Input.** `engine/xslt-export` writes the unoptimised IR (`TargetDocument`) of a mapping that lowered, as one
   XSLT 3.0 stylesheet. The IR is the only input any back end takes. Unoptimised IR keeps one node per box, which
   later lets the trace mode name each box.

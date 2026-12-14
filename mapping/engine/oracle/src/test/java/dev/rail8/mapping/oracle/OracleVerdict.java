@@ -1,5 +1,7 @@
 package dev.rail8.mapping.oracle;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -14,17 +16,11 @@ import org.xmlunit.builder.Input;
 import org.xmlunit.diff.Diff;
 
 /**
- * The verdicts of the oracles (ADR-0018).
- *
- * <ul>
- *   <li>Golden corpus: XMLUnit {@code checkForSimilar()} with {@code
- *       ignoreElementContentWhitespace()}, so an expected file may be indented and carry PO's
- *       prefixes, while whitespace inside a value still counts. {@code ignoreWhitespace} and {@code
- *       normalizeWhitespace} are never used.
- *   <li>Differential oracle: {@code checkForIdentical()}, which compares names, prefixes, URIs,
- *       text and the XML declaration, plus equal {@link #declarations} per element, because XMLUnit
- *       drops {@code xmlns} attributes (F-11). Bytes are not the verdict.
- * </ul>
+ * The verdicts of the oracles. The golden corpus's: XMLUnit {@code checkForSimilar()} with {@code
+ * ignoreElementContentWhitespace()}, so an expected file may be indented and carry PO's prefixes,
+ * while whitespace inside a value still counts. {@code ignoreWhitespace} and {@code
+ * normalizeWhitespace} are never used. Beside it, the namespace declarations per element, which
+ * XMLUnit does not see, and the place a runtime error's message names.
  */
 final class OracleVerdict {
 
@@ -35,13 +31,6 @@ final class OracleVerdict {
         .withTest(Input.fromByteArray(actual))
         .checkForSimilar()
         .ignoreElementContentWhitespace()
-        .build();
-  }
-
-  static Diff identical(byte[] expected, byte[] actual) {
-    return DiffBuilder.compare(Input.fromByteArray(expected))
-        .withTest(Input.fromByteArray(actual))
-        .checkForIdentical()
         .build();
   }
 
@@ -74,5 +63,18 @@ final class OracleVerdict {
       throw new IllegalArgumentException("no well-formed document: " + e.getMessage(), e);
     }
     return declarations;
+  }
+
+  /**
+   * The message of the runtime error {@code code} starts with the place it is raised at: {@code the
+   * target field mapping <id> } for {@code po:MINOCCURS}, {@code the function box <id>: } for a
+   * function's data error, {@code <id>} being {@code authoringId}.
+   */
+  static void assertNamesItsPlace(String message, String code, String authoringId, String what) {
+    String place =
+        code.equals("po:MINOCCURS")
+            ? "the target field mapping " + authoringId + " "
+            : "the function box " + authoringId + ": ";
+    assertThat(message).as("%s: the message names its place", what).startsWith(place);
   }
 }

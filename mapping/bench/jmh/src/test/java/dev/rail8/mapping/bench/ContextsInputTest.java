@@ -15,8 +15,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The digest test of the {@code contexts} generator (#181, #187): every run of a benchmark measures
- * the same bytes, and the small input is the differential case {@code bench/contexts/001}. A change
- * of the generator or of {@code bench.json} changes the pin, and is a finding that resets the
+ * the same bytes, and the small input is the corpus case {@code bench/contexts/001}. A change of
+ * the generator or of {@code bench.json} changes the pin, and is a finding that resets the
  * mapping's baselines (#181, user story 21).
  */
 class ContextsInputTest {
@@ -77,7 +77,7 @@ class ContextsInputTest {
   }
 
   @Test
-  void theSmallInputIsTheDifferentialCase() throws Exception {
+  void theSmallInputIsTheCorpusCase() throws Exception {
     Path committed =
         Path.of(System.getProperty("rail8.corpus")).resolve("cases/bench/contexts/001/input.xml");
 

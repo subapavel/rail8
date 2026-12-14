@@ -2,6 +2,8 @@
 
 Status: accepted (2026-10-30, grilling #13); refined by ADR-0019 (ratchet commands, floors, PIT scope, ticket-gate budget) and ADR-0018 (`engine/oracle` in ticket-gate step 1, no jqwik); the CI table and its notes amended by MAP-12b (2026-11-16, the repository's D-164 (2), (3), (6)): the ratchet step, the nightly comparison, no required check
 
+Amended 2026-12-14 (the owner): Saxon-HE leaves `mapping/` with the export to XSLT and the differential oracle; its `bannedDependencies` rule and its test-scope licence exception are removed.
+
 ADR-0016 fixes the modules. This ADR fixes how they build, where the UI is built and served,
 what CI runs, and the exact commands of the ticket gate and the spec gate (WORKFLOW §6). Nothing
 here is committed in Phase 0. The build skeleton is the first ticket of milestone 1's first spec,

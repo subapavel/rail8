@@ -17,8 +17,7 @@ Built:
   run by an interpreter; the standard functions and the node functions of SAP PO (queues, contexts,
   `SUPPRESS`), as listed in `contract/function-catalogue.json`. A JSON Schema can be a source; a
   mapping whose target is JSON is refused at design time (`json-target-unsupported`).
-- XML output, and an export of a mapping to XSLT 3.0 (`engine/xslt-export`), checked against Saxon on
-  the corpus. The studio has no endpoint for the export yet.
+- XML output.
 - The embedding API (`engine/embed`) and the `mapping` step of a flow that uses it
   (`../platform/steps/mapping`).
 - The studio's services (`studio/`: catalogue, canonical form, create, structure, compile, test with

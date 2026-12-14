@@ -2,7 +2,6 @@
 // runs it, one mode per module, and it writes into target/ only:
 //
 //   java scripts/function-families.java catalogue <function-catalogue.json> <input>...   engine/mapping
-//   java scripts/function-families.java helper <po-runtime.xsl> <input>...               engine/xslt-export
 //   java scripts/function-families.java index <FamilyIndex.java> <input>...              engine/runtime
 //
 // An input is a directory, whose files it lists (without walking into subdirectories), or one file;
@@ -10,10 +9,6 @@
 //   catalogue  <family>.json: a family file, keyed by function name, in canonical form (ADR-0010).
 //              Output: one catalogue in canonical form, each entry given its "family", the file's stem.
 //              A function name in two family files is refused.
-//   helper     core.xsl and <family>.xsl: each is well-formed XML, holds core's root start tag and its
-//              line end, byte for byte, and ends with the root end tag and a LF. Output: core.xsl up to
-//              its root end tag, then what each family module's root holds, the families by id, then
-//              the root end tag. A top-level declaration (element and name) in two modules is refused.
 //   index      <Family>Family.java: the family <family> of dev.rail8.mapping.runtime, holding the
 //              maps QUEUE and VALUE. Output: FamilyIndex, those maps by family id. A function name in
 //              the QUEUE maps of two families, or in the VALUE maps of two, is refused when the runtime
@@ -39,12 +34,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.parsers.ParserConfigurationException;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.Node;
-import org.xml.sax.SAXException;
 
 public final class FamilyGenerator {
 
@@ -56,7 +45,7 @@ public final class FamilyGenerator {
   }
 
   private static final String USAGE =
-      "usage: java scripts/function-families.java catalogue|helper|index <output> <input>...";
+      "usage: java scripts/function-families.java catalogue|index <output> <input>...";
 
   private FamilyGenerator() {}
 
@@ -69,7 +58,6 @@ public final class FamilyGenerator {
       String output =
           switch (args[0]) {
             case "catalogue" -> catalogue(families(files, ".json", UnaryOperator.identity()));
-            case "helper" -> helper(families(files, ".xsl", UnaryOperator.identity()));
             case "index" -> index(families(files, "Family.java", FamilyGenerator::decapitalize));
             default -> throw new Refusal(USAGE);
           };
@@ -370,74 +358,6 @@ public final class FamilyGenerator {
         throw new Refusal(file + " is no JSON: " + expected + " expected at offset " + at);
       }
     }
-  }
-
-  // --- helper
-
-  private static String helper(SortedMap<String, Path> modules) throws IOException {
-    Path core = modules.remove("core");
-    if (core == null) {
-      throw new Refusal("no core.xsl among the inputs");
-    }
-    // core's root start tag and the line end after it
-    Matcher rootTag = ROOT_START_TAG.matcher(Files.readString(core, UTF_8));
-    if (!rootTag.find()) {
-      throw new Refusal(core + " has no root start tag <xsl:stylesheet …> and its line end");
-    }
-    Pattern module =
-        Pattern.compile("(?s)(.*?" + Pattern.quote(rootTag.group()) + ")(.*)</xsl:stylesheet>\n");
-    List<Path> order = new ArrayList<>(List.of(core));
-    order.addAll(modules.values());
-    Map<String, Path> declaredIn = new HashMap<>();
-    StringBuilder out = new StringBuilder();
-    for (Path file : order) {
-      for (String declaration : declarations(file)) {
-        Path other = declaredIn.putIfAbsent(declaration, file);
-        if (other != null) {
-          throw new Refusal(
-              "the declaration " + declaration + " is in two modules: " + other + " and " + file);
-        }
-      }
-      Matcher parts = module.matcher(Files.readString(file, UTF_8));
-      if (!parts.matches()) {
-        throw new Refusal(
-            file
-                + " does not hold core.xsl's root start tag and its line end, byte for byte, or"
-                + " does not end with </xsl:stylesheet> and a LF");
-      }
-      if (out.isEmpty()) {
-        // core's prolog and root start tag begin the helper module
-        out.append(parts.group(1));
-      }
-      out.append(parts.group(2));
-    }
-    return out.append("</xsl:stylesheet>\n").toString();
-  }
-
-  private static final Pattern ROOT_START_TAG = Pattern.compile("<xsl:stylesheet\\b[^>]*>\n");
-
-  /**
-   * Each top-level declaration of {@code module}, an element of its root, as its element and its
-   * {@code name} (empty when it has none): {@code xsl:function po:slots}.
-   */
-  private static List<String> declarations(Path module) throws IOException {
-    Document document;
-    try {
-      DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-      factory.setNamespaceAware(true);
-      document = factory.newDocumentBuilder().parse(module.toFile());
-    } catch (ParserConfigurationException | SAXException e) {
-      throw new Refusal(module + " is no well-formed XML: " + e.getMessage());
-    }
-    List<String> declarations = new ArrayList<>();
-    for (Node child = document.getDocumentElement().getFirstChild();
-        child != null;
-        child = child.getNextSibling()) {
-      if (child instanceof Element declaration) {
-        declarations.add(declaration.getTagName() + " " + declaration.getAttribute("name"));
-      }
-    }
-    return declarations;
   }
 
   // --- index

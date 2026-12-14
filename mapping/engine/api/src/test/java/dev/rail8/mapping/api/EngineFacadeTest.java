@@ -25,7 +25,6 @@ import dev.rail8.mapping.structure.ElementRoot;
 import dev.rail8.mapping.structure.JsonRoot;
 import dev.rail8.mapping.structure.SchemaBundle;
 import dev.rail8.mapping.structure.importer.ReferenceResolver;
-import dev.rail8.mapping.xslt.export.XsltExporter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -629,13 +628,6 @@ class EngineFacadeTest {
             .as("%s", options)
             .containsExactlyElementsOf(described(refused.getValue()));
       }
-      // the export shares the chain, so it is refused too
-      assertThat(facade.export(refused.getKey(), skeleton()))
-          .isInstanceOfSatisfying(
-              ExportResult.Refused.class,
-              r ->
-                  assertThat(described(r.diagnostics()))
-                      .containsExactlyElementsOf(described(refused.getValue())));
     }
   }
 
@@ -662,8 +654,8 @@ class EngineFacadeTest {
 
   /**
    * #97, ADR-0008 "JSON as a target": a JSON Schema loads as a target, and a mapping with it does
-   * not compile or export: {@code json-target-unsupported} at {@code /target}, beside a stage-3
-   * error of the source side. The target's fingerprint is its bundle's, so nothing else refuses it.
+   * not compile: {@code json-target-unsupported} at {@code /target}, beside a stage-3 error of the
+   * source side. The target's fingerprint is its bundle's, so nothing else refuses it.
    */
   @Test
   void aJsonTargetIsJsonTargetUnsupportedAtTarget() throws Exception {
@@ -700,10 +692,6 @@ class EngineFacadeTest {
           .as("%s", options)
           .containsExactlyElementsOf(jsonTarget);
     }
-    assertThat(facade.export(matching, resolver))
-        .isInstanceOfSatisfying(
-            ExportResult.Refused.class,
-            r -> assertThat(described(r.diagnostics())).containsExactlyElementsOf(jsonTarget));
     assertThat(described(refusal(facade.compile(staleSource, resolver, DEPLOY))))
         .containsExactlyInAnyOrderElementsOf(
             described(
@@ -949,83 +937,10 @@ class EngineFacadeTest {
     return text.getBytes(UTF_8);
   }
 
-  // --- export (#27, ADR-0023): the facade loads, reads both structures and lowers as compile
-  // does, then the exporter writes the unoptimised IR. Whether the stylesheet runs is the
-  // differential oracle's question (engine/oracle).
-
-  /** The #27 design's stylesheet of the field link {@code OrderId <- OrderId}. */
-  private static final String FIELD_LINK_STYLESHEET =
-      """
-      <?xml version="1.0" encoding="UTF-8"?>
-      <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" \
-      xmlns:xs="http://www.w3.org/2001/XMLSchema" \
-      xmlns:array="http://www.w3.org/2005/xpath-functions/array" \
-      xmlns:po="urn:rail8:mapping:po" xmlns:s0="urn:rail8:corpus:skeleton" \
-      xmlns:ns0="urn:rail8:corpus:skeleton" exclude-result-prefixes="#all">
-        <xsl:import href="po-runtime.xsl"/>
-        <xsl:output method="xml" version="1.0" encoding="UTF-8" indent="no" \
-      omit-xml-declaration="no"/>
-        <xsl:template match="/">
-          <xsl:variable name="root" as="xs:integer" select="1"/>
-          <ns0:Order>
-            <xsl:for-each \
-      select="po:at-least(po:slots(po:source-queue(array:join(/s0:Order ! [OrderId ! string()])), $root, 1), 1, 't1')">
-              <xsl:variable name="slot2" as="xs:integer" select="?1"/>
-              <xsl:variable name="value2" as="xs:string" select="?2"/>
-              <OrderId><xsl:value-of select="$value2"/></OrderId>
-            </xsl:for-each>
-          </ns0:Order>
-        </xsl:template>
-      </xsl:stylesheet>
-      """;
-
-  private static List<Diagnostic> refusal(ExportResult result) {
-    if (result instanceof ExportResult.Refused(List<Diagnostic> diagnostics)) {
-      assertThat(diagnostics).allSatisfy(d -> assertThat(d.message()).isNotBlank());
-      return diagnostics;
-    }
-    throw new AssertionError("expected Refused, got " + result);
-  }
+  // --- what compile refuses at the box and in the chain before lowering
 
   @Test
-  void exportOfTheFieldLinkGivesTheStylesheetAndItsHelperModule() throws Exception {
-    ExportResult result = new EngineFacade().export(FIELD_LINK, skeleton());
-
-    if (!(result instanceof ExportResult.Exported(String stylesheet, String helperModule))) {
-      throw new AssertionError("expected Exported, got " + result);
-    }
-    assertThat(stylesheet).isEqualTo(FIELD_LINK_STYLESHEET);
-    assertThat(helperModule).isEqualTo(XsltExporter.helperModule()).contains("po:slots");
-  }
-
-  /**
-   * One target field would export, the other has a function box: the export is refused whole, never
-   * a stylesheet of the part that would (#27 AC3).
-   */
-  @Test
-  void exportOfAFunctionBoxIsRefusedWithUnsupportedBoxKindAtTheBox() throws Exception {
-    byte[] model =
-        orderToOrder(
-            """
-            {"%1$s/OrderId": {"id": "t1", "result": "a1",
-                              "boxes": {"a1": {"kind": "source", "field": "%1$s/OrderId"}}},
-             "%1$s/Quantity": {"id": "t2", "result": "f1",
-                               "boxes": {"f1": {"kind": "function", "fn": "rfcLookup",
-                                                "inputs": ["a2"]},
-                                         "a2": {"kind": "source", "field": "%1$s/Quantity"}}}}
-            """
-                .formatted(ORDER));
-
-    List<Diagnostic> diagnostics = refusal(new EngineFacade().export(model, skeleton()));
-
-    assertThat(described(diagnostics))
-        .containsExactlyElementsOf(
-            described(
-                List.of(error("unsupported-box-kind", new AtAuthoringId(new AuthoringId("f1"))))));
-  }
-
-  @Test
-  void exportOfAUdfBoxIsRefusedWithUnsupportedBoxKindAtTheBox() throws Exception {
+  void aUdfBoxIsRefusedWithUnsupportedBoxKindAtTheBox() throws Exception {
     byte[] model =
         new String(
                 orderToOrder(
@@ -1047,13 +962,9 @@ class EngineFacadeTest {
             .getBytes(UTF_8);
     List<String> atTheBox =
         described(List.of(error("unsupported-box-kind", new AtAuthoringId(new AuthoringId("u1")))));
-    // witness: the model passes stages 1 and 2, and compile refuses it at the box
+    // the model passes stages 1 and 2, and compile refuses it at the box
     assertThat(described(refusal(new EngineFacade().compile(model, skeleton(), DEPLOY))))
         .containsExactlyElementsOf(atTheBox);
-
-    List<Diagnostic> diagnostics = refusal(new EngineFacade().export(model, skeleton()));
-
-    assertThat(described(diagnostics)).containsExactlyElementsOf(atTheBox);
   }
 
   /** A refused model, the resolver of its bundle references, and its diagnostics. */
@@ -1061,7 +972,7 @@ class EngineFacadeTest {
       String why, byte[] model, ReferenceResolver base, List<Diagnostic> expected) {}
 
   @Test
-  void exportRefusesWhatCompileRefuses(@TempDir Path base) throws Exception {
+  void compileRefusesEachModelWithItsStagesDiagnostics(@TempDir Path base) throws Exception {
     // the target's file is not well-formed and the source's is not there: read source first,
     // reported in file order (bothStructuresAreReadAndTheirLoadErrorsComeInFileOrder)
     Files.writeString(
@@ -1103,20 +1014,11 @@ class EngineFacadeTest {
                     error("unconnected-target-field", new AtAuthoringId(new AuthoringId("t2"))))));
     EngineFacade facade = new EngineFacade();
 
-    // witness: compile refuses each model with exactly these diagnostics
     for (RefusedModel r : refused) {
       assertThat(described(refusal(facade.compile(r.model(), r.base(), DEPLOY))))
           .as("compile: %s", r.why())
           .containsExactlyElementsOf(described(r.expected()));
     }
-
-    for (RefusedModel r : refused) {
-      assertThat(described(refusal(facade.export(r.model(), r.base()))))
-          .as("export: %s", r.why())
-          .containsExactlyElementsOf(described(r.expected()));
-    }
-    assertThatThrownBy(() -> facade.export(utf8("{\"formatVersion\": 1,"), skeleton()))
-        .isInstanceOf(MalformedJsonException.class);
   }
 
   @Test
@@ -1933,8 +1835,8 @@ class EngineFacadeTest {
   }
 
   // --- the runtime errors of sort and sortByKey (#59): since #52 one code per function at its box,
-  // po:SORT and po:SORTBYKEY, which the export raises for the same inputs (ADR-0025); these
-  // replace #59's interim tests, and corpus cases follow them.
+  // po:SORT and po:SORTBYKEY; these replace the interim tests, and corpus cases
+  // follow them.
 
   /**
    * sort of Tag with {@code params}, on {@code Out/All}: context 1 of the queue, the first Order.
@@ -2054,8 +1956,7 @@ class EngineFacadeTest {
   /**
    * #2 §3 (documented): "numeric keys must not be equal to the constant ResultList.SUPPRESS". A
    * numeric sortByKey over a SUPPRESS key stops the run with {@code po:SORTBYKEY} at the box k1
-   * (#52); compared as strings the same key is the greatest (ADR-0006 as amended, F-47). The export
-   * raises po:SORTBYKEY for the same inputs.
+   * when compared as numbers; as strings the same key is the greatest.
    */
   @Test
   void aNumericSortByKeyOverASuppressKeyIsARuntimeErrorAtItsBox() throws Exception {

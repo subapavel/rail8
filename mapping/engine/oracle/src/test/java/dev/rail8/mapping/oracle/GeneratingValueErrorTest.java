@@ -8,23 +8,16 @@ import dev.rail8.mapping.api.CompileOptions;
 import dev.rail8.mapping.api.CompileResult;
 import dev.rail8.mapping.api.CompiledMapping;
 import dev.rail8.mapping.api.EngineFacade;
-import dev.rail8.mapping.api.ExportResult;
 import dev.rail8.mapping.runtime.MappingRunException;
 import dev.rail8.mapping.structure.importer.ReferenceResolver;
-import java.nio.file.Path;
-import net.sf.saxon.s9api.SaxonApiException;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A generating structure field evaluates its value on both back ends though it never writes it
- * (ADR-0006 as amended by #83): on tgt-gen's structure field Gen (2..3, per Grp per Order), add
- * over the constants x and 1 raises err:FORG0001 at the add box A1, in the runtime and in Saxon-HE,
- * which evaluates the export's zero-length {@code substring(value, 1, 0)}. That Saxon-HE 12.5
- * evaluates it is observed, not required by XSLT 3.0; this test pins it. Witness: with the
- * constants 2 and 1 both back ends run and agree. The model is no corpus case and needs no
- * observation row; this class is no corpus or differential class, so the ratchet does not read its
- * test as a case id (scripts/ratchet.java).
+ * A generating structure field evaluates its value though it never writes it: on tgt-gen's
+ * structure field Gen (2..3, per Grp per Order), add over the constants x and 1 raises err:FORG0001
+ * at the add box A1. Witness: with the constants 2 and 1 the run writes its document. The model is
+ * no corpus case and needs no observation row; this class is no corpus class, so the ratchet does
+ * not read its test as a case id (scripts/ratchet.java).
  */
 class GeneratingValueErrorTest {
 
@@ -39,8 +32,6 @@ class GeneratingValueErrorTest {
       "sha256:4a92b5bce393664363954017c2b1029537235b8a4557f9a2a220c66d516f4e35";
   private static final String WHAT = "add(constant, constant) on Gen";
   private static final byte[] INPUT = "<Orders><Order><Id>o1</Id></Order></Orders>".getBytes(UTF_8);
-
-  @TempDir Path dir;
 
   private final EngineFacade facade = new EngineFacade();
 
@@ -74,21 +65,12 @@ class GeneratingValueErrorTest {
     return ((CompileResult.Compiled) result).mapping();
   }
 
-  private ExportResult.Exported exported(byte[] model) throws Exception {
-    return SaxonRunner.exported(facade.export(model, structures()), WHAT);
-  }
-
   @Test
-  void bothBackEndsRaiseTheValuesDataErrorAtItsBox() throws Exception {
-    byte[] runs = model("2");
-    ExportResult.Exported witness = exported(runs);
-    byte[] ours = facade.run(compiled(runs, CompileOptions.DEPLOY), INPUT);
-    byte[] saxon =
-        SaxonRunner.run(witness.stylesheet(), witness.helperModule(), INPUT, dir.resolve("runs"));
-    SaxonRunner.assertAgree(saxon, ours, WHAT + ", witness");
+  void theValuesDataErrorIsRaisedAtItsBox() throws Exception {
+    byte[] ours = facade.run(compiled(model("2"), CompileOptions.DEPLOY), INPUT);
+    assertThat(new String(ours, UTF_8)).as("%s, witness", WHAT).contains("<Gens");
 
     byte[] fails = model("x");
-    ExportResult.Exported exported = exported(fails);
     for (CompileOptions options :
         new CompileOptions[] {CompileOptions.DEPLOY, CompileOptions.TEST_RUN}) {
       Throwable error = catchThrowable(() -> facade.run(compiled(fails, options), INPUT));
@@ -97,10 +79,5 @@ class GeneratingValueErrorTest {
       assertThat(run.code()).as("%s: ours", WHAT).isEqualTo("err:FORG0001");
       assertThat(run.authoringId().value()).as("%s: ours", WHAT).isEqualTo("A1");
     }
-    SaxonApiException raised =
-        SaxonRunner.raised(
-            exported.stylesheet(), exported.helperModule(), INPUT, dir.resolve("fails"), WHAT);
-    SaxonRunner.assertSameError(raised, "err:FORG0001", WHAT);
-    SaxonRunner.assertNamesItsPlace(raised.getMessage(), "err:FORG0001", "A1", WHAT);
   }
 }

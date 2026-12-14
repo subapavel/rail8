@@ -24,31 +24,26 @@ import dev.rail8.mapping.ir.VarRef;
 import dev.rail8.mapping.runtime.Interpreter;
 import dev.rail8.mapping.runtime.MappingRunException;
 import dev.rail8.mapping.runtime.Tracer;
-import dev.rail8.mapping.xslt.export.XsltExporter;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.SplittableRandom;
 import java.util.random.RandomGenerator;
 import java.util.stream.LongStream;
-import net.sf.saxon.s9api.SaxonApiException;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The context functions over the SUPPRESS that createIf makes agree with their {@code po:}
- * functions (ADR-0006 since #51, ADR-0025), in the style of {@code LiftAgreementTest}: IR built by
- * hand, our interpreter and Saxon-HE on its export, {@link SaxonRunner#assertAgree} judges. Each
- * seed writes one leaf per reading under {@code Out}; a function's SUPPRESS is made visible by the
+ * The context functions over the SUPPRESS that createIf makes, in the style of {@code
+ * LiftOverSuppressTest}: IR built by hand, run by our interpreter. Each seed writes one leaf per
+ * reading under {@code Out} and must complete its run; a function's SUPPRESS is made visible by the
  * removeContexts or collapseContexts after it, as the target creates context 1 only and skips a
- * SUPPRESS slot. No corpus or differential class: its tests are no case ids (scripts/ratchet.java).
+ * SUPPRESS slot. No corpus class: its tests are no case ids (scripts/ratchet.java).
  */
-class SuppressContextFunctionsAgreementTest {
+class SuppressContextFunctionsTest {
 
   private static final QueueType QUEUE = new QueueType();
   private static final AtomicType STRING = AtomicType.STRING;
@@ -62,8 +57,6 @@ class SuppressContextFunctionsAgreementTest {
   private static final List<String> COMPARISONS =
       List.of("lexicographic", "caseInsensitive", "numeric");
   private static final List<String> MODES = List.of("eachValue", "valueChange", "emptyValue");
-
-  @TempDir Path dir;
 
   private static Name local(String name) {
     return new Name("", name);
@@ -216,11 +209,6 @@ class SuppressContextFunctionsAgreementTest {
     return out.toByteArray();
   }
 
-  private byte[] saxon(TargetDocument document, byte[] input, String what) throws Exception {
-    return SaxonRunner.run(
-        XsltExporter.export(document), XsltExporter.helperModule(), input, dir.resolve(what));
-  }
-
   static LongStream seeds() {
     return LongStream.rangeClosed(1, 200);
   }
@@ -237,7 +225,7 @@ class SuppressContextFunctionsAgreementTest {
 
   @ParameterizedTest(name = "seed {0}")
   @MethodSource("seeds")
-  void contextFunctionsOverSuppressAgreeWithTheirExport(long seed) throws Exception {
+  void contextFunctionsOverSuppressCompleteTheirRun(long seed) throws Exception {
     RandomGenerator random = new SplittableRandom(seed);
     String comparison = comparison(seed);
     String order = (seed / 3) % 2 == 0 ? "ascending" : "descending";
@@ -246,17 +234,14 @@ class SuppressContextFunctionsAgreementTest {
     TargetDocument document = document(comparison, order, mode);
     IrVerifier.verify(document);
 
-    byte[] ours = ours(document, input);
-    // witness: the seed's run writes the root, so the agreement is about a run that completed
-    assertThat(new String(ours, UTF_8)).as("seed %d", seed).contains("<Out");
-    String what = "seed " + seed + " " + comparison + " " + order + " " + mode;
-
-    SaxonRunner.assertAgree(saxon(document, input, "seed-" + seed), ours, what);
+    assertThat(new String(ours(document, input), UTF_8))
+        .as("seed %d %s %s %s", seed, comparison, order, mode)
+        .contains("<Out");
   }
 
   /**
    * Witness for the seeds: some seed splits by emptyValue over the words with an empty Sku among
-   * them, so the agreement compares a split at "" in the mixed queue (carried review finding 6).
+   * them, so a seed's run splits at "" in the mixed queue (carried review finding 6).
    */
   @Test
   void someSeedSplitsAMixedQueueAtAnEmptyValue() {
@@ -272,11 +257,11 @@ class SuppressContextFunctionsAgreementTest {
 
   /**
    * #2 §3: "numeric keys must not be equal to the constant ResultList.SUPPRESS". A numeric
-   * sortByKey whose keys hold SUPPRESS stops on both sides: ours throws, the export raises
-   * po:SORTBYKEY; compared as strings the same keys sort on both sides.
+   * sortByKey whose keys hold SUPPRESS stops the run with po:SORTBYKEY; compared as strings the
+   * same keys sort.
    */
   @Test
-  void aNumericSortByKeyOverASuppressKeyStopsOnBothSides() throws Exception {
+  void aNumericSortByKeyOverASuppressKeyStopsTheRun() throws Exception {
     byte[] input =
         ("<Orders><Order><Tag>1</Tag><Tag>0</Tag><Line><Sku>2</Sku></Line>"
                 + "<Line><Sku>1</Sku></Line></Order></Orders>")
@@ -314,10 +299,9 @@ class SuppressContextFunctionsAgreementTest {
                             skus,
                             param("numeric", "y1"),
                             param("ascending", "y1"))))));
-    // witness: as strings the SUPPRESS key comes last on both sides (F-47)
-    byte[] ours = ours(lexicographic, input);
-    assertThat(new String(ours, UTF_8)).contains("<Out><C>2</C><C>1</C></Out>");
-    SaxonRunner.assertAgree(saxon(lexicographic, input, "lexicographic"), ours, "lexicographic");
+    // witness: as strings the SUPPRESS key comes last
+    assertThat(new String(ours(lexicographic, input), UTF_8))
+        .contains("<Out><C>2</C><C>1</C></Out>");
 
     // since #52 the run stops with sortByKey's one code at its box (ADR-0025)
     assertThatThrownBy(() -> ours(numeric, input))
@@ -328,9 +312,5 @@ class SuppressContextFunctionsAgreementTest {
               assertThat(e.authoringId()).isEqualTo(new AuthoringId("y1"));
             })
         .hasMessageContaining("SUPPRESS");
-    assertThatThrownBy(() -> saxon(numeric, input, "numeric"))
-        .isInstanceOfSatisfying(
-            SaxonApiException.class,
-            e -> assertThat(e.getErrorCode().getLocalName()).isEqualTo("SORTBYKEY"));
   }
 }

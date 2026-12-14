@@ -2,6 +2,8 @@
 
 Status: accepted (2026-11-02, #50 design, spec #48); amended by F-48 (#219): useOneAsMany's error conditions are the observed ones of PO 7.5 and CPI; amended by F-51 (subapavel/rail8#56): a family binds a function that keeps a single value single in both its maps
 
+Amended 2026-12-14 (the owner): the helper module `po-runtime.xsl`, its family modules and the generator's `helper` mode are removed with the export to XSLT. A family is now its catalogue file and its runtime binder; the `po:<name>` export of a `FunCall` below records what was decided then.
+
 ## Decision
 
 - **Catalogue as data.**
