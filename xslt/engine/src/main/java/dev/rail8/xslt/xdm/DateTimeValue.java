@@ -1,7 +1,7 @@
 package dev.rail8.xslt.xdm;
 
 /**
- * A value of one of the seven date and time primitives, or of {@code xs:dateTimeStamp}: the fields its type has, with
+ * A value of one of the eight date and time primitives, or of {@code xs:dateTimeStamp}: the fields its type has, with
  * an optional timezone as an offset in minutes. Years follow XSD 1.1: year 0 is 1 BCE and is a leap year. Fractional
  * seconds past the ninth digit are dropped. A field the type lacks holds the value of the reference date 1972-12-31,
  * so that values of one type compare field by field.

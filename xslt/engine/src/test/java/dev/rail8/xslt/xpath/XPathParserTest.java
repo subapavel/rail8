@@ -52,6 +52,7 @@ class XPathParserTest {
             "concat#99999999999999999999 | FOAR0002 | 7",
             "child::local:b(:ada | XPST0003 | 14",
             "(: a (: nested :) comment :) 1 + | XPST0003 | 32",
+            "/Q{ http://www.w3.org/2000/xmlns/}a | XQST0070 | 1",
     })
     void staticErrors(String text, String code, int offset) {
         XdmError e = error(text);
@@ -177,5 +178,6 @@ class XPathParserTest {
     void lineAndColumnCountEachKindOfLineEnd() {
         assertThat(XPathParser.lineAndColumn("a\nb\r\nc\rd", 7)).containsExactly(4, 1);
         assertThat(XPathParser.lineAndColumn("abc", 2)).containsExactly(1, 3);
+        assertThat(XPathParser.lineAndColumn("'\uD83D\uDE00' +", 4)).as("a surrogate pair is one character").containsExactly(1, 4);
     }
 }

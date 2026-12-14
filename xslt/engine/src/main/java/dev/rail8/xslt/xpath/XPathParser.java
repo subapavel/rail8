@@ -59,7 +59,10 @@ public class XPathParser {
         return new XPathParser(text, context).whole();
     }
 
-    /** The line and column, both from 1, of {@code offset} in {@code text}; a line ends at LF, CR or CR LF. */
+    /**
+     * The line and column, both from 1, of {@code offset} in {@code text}; a line ends at LF, CR or CR LF, and a column
+     * counts characters, a surrogate pair as one.
+     */
     public static int[] lineAndColumn(String text, int offset) {
         int line = 1;
         int lineStart = 0;
@@ -71,7 +74,7 @@ public class XPathParser {
                 lineStart = i + 1;
             }
         }
-        return new int[] {line, end - lineStart + 1};
+        return new int[] {line, text.codePointCount(lineStart, end) + 1};
     }
 
     /** The whole text as one expression. */

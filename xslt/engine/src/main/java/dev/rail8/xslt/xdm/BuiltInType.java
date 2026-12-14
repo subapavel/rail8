@@ -127,11 +127,16 @@ public enum BuiltInType {
      */
     public BuiltInType primitive() { return primitive; }
 
-    /** Whether it is {@code other} or derives from it, or is a member of {@code other} when that is a union. */
+    /**
+     * Whether it is {@code other} or derives from it, or is a member of {@code other} when that is a union. A union derives
+     * from {@code other} when each of its members does: {@code xs:numeric} from {@code xs:anyAtomicType}, and
+     * {@code xs:error}, which has none, from every type.
+     */
     public boolean derivesFrom(BuiltInType other) {
-        if (other == NUMERIC) return this == NUMERIC || isNumeric();
+        if (other == NUMERIC && (this == NUMERIC || isNumeric())) return true;
         for (BuiltInType t = this; t != null; t = t.base) if (t == other) return true;
-        return false;
+        if (this == NUMERIC) return DOUBLE.derivesFrom(other) && FLOAT.derivesFrom(other) && DECIMAL.derivesFrom(other);
+        return this == ERROR;
     }
 
     /** Whether it is {@code xs:double}, {@code xs:float}, {@code xs:decimal} or derives from one of them. */
