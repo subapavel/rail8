@@ -19,6 +19,9 @@ final class Literal {
     /** Characters from the most common to the least, roughly as they occur in text; any other is rarer than all. */
     private static final String COMMON = " etaoinsrhldcumfpgwybvk0123456789.,-'\"/:;()_\n\tETAOINSRHLDCUMFPGWYBVKxjqzXJQZ";
 
+    /** What {@link #of} gives for a pattern without a literal; never searched. */
+    static final Literal NONE = new Literal("");
+
     /** The literal as {@code char}s and as UTF-8 bytes. */
     final String text;
     private final byte[] utf8;
@@ -30,7 +33,7 @@ final class Literal {
 
     /**
      * The literal of {@code tree}: of the runs of single characters its top level reads one after another (through
-     * groups), the one whose rarest character is rarest, the longer on a tie; null when there is none. U+FFFD and
+     * groups), the one whose rarest character is rarest, the longer on a tie; {@link #NONE} when there is none. U+FFFD and
      * surrogates are left out, as a malformed subject reads as U+FFFD without containing its units.
      */
     static Literal of(Node tree) {
@@ -55,7 +58,7 @@ final class Literal {
             }
             rank = -1;
         }
-        return best == null ? null : new Literal(best.toString());
+        return best == null ? NONE : new Literal(best.toString());
     }
 
     /** The nodes {@code tree} reads one after another: the items of its sequences, through groups. */
@@ -81,7 +84,7 @@ final class Literal {
     }
 
     /** The bytes this literal retains. */
-    long bytes() { return 64L + 2L * text.length() + utf8.length; }
+    long bytes() { return text.isEmpty() ? 0 : 64L + 2L * text.length() + utf8.length; }
 
     /**
      * The first position at or after {@code from} where the literal starts in the run's subject and ends before its end;
