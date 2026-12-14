@@ -20,6 +20,24 @@ class CacheTest {
     }
 
     @Test
+    void anExpandedProgramBuiltOnFirstUseIsCountedOnce() throws RegexError {
+        String pattern = "[A-Z]{2}[0-9]{2}[A-Z0-9]{1,30}";
+        for (boolean literal : new boolean[] {false, true}) {
+            Regexes regexes = new Regexes(RegexLimits.defaults());
+            Regex r = literal ? regexes.literal(pattern, "", Dialect.XPATH, Probe.FREE)
+                    : regexes.computed(pattern, "", Dialect.XPATH, Probe.FREE);
+            long before = regexes.bytes();
+            RegexRun run = Probe.run();
+            run.force = RegexRun.FORCE_LINEAR;
+            assertThat(r.matches("AB12C", run)).isTrue();
+            long after = regexes.bytes();
+            assertThat(after).as("literal " + literal).isGreaterThan(before + 1_000);
+            assertThat(r.matches("AB12CD", run)).isTrue();
+            assertThat(regexes.bytes()).as("literal " + literal).isEqualTo(after);
+        }
+    }
+
+    @Test
     void theEntryAfterTheLastDropsTheFirst() throws RegexError {
         Regexes regexes = new Regexes(RegexLimits.defaults());
         Regex first = regexes.computed("p0", "", Dialect.XPATH, Probe.FREE);

@@ -160,7 +160,7 @@ final class Code {
         e.emit(tree);
         e.op(MATCH, 0, 0, 0);
         int[] code = e.code.toArray();
-        possessive(code, e.table.sets);
+        possessive(code, e.table.sets, ctx);
         Code c = new Code(code, e.table.sets.toArray(CharSet[]::new), e.loops, e.reps, groups, xsd, minLen(tree));
         ctx.work(code.length >> 2);
         if (c.bytes() > ctx.limits.programBytes()) {
@@ -307,25 +307,31 @@ final class Code {
     /**
      * Makes a greedy span possessive when no path from the instruction after it, through instructions that consume
      * nothing, meets an assertion other than {@code $}, a back-reference, or a consuming instruction whose set shares a
-     * code point with the span's.
+     * code point with the span's. Each instruction a walk visits counts a unit of work.
      */
-    private static void possessive(int[] code, List<CharSet> sets) {
+    private static void possessive(int[] code, List<CharSet> sets, Ctx ctx) {
+        int[] seen = new int[code.length];
+        Ints todo = new Ints(8);
+        int walk = 0;
         for (int pc = 0; pc < code.length; pc += width(code[pc])) {
-            if (op(code[pc]) == SPAN && mode(code[pc]) == GREEDY && disjointAfter(code, sets, pc)) {
+            if (op(code[pc]) == SPAN && mode(code[pc]) == GREEDY
+                    && disjointAfter(code, sets, pc, seen, ++walk, todo, ctx)) {
                 code[pc] = SPAN | POSSESSIVE << 8;
             }
         }
     }
 
-    private static boolean disjointAfter(int[] code, List<CharSet> sets, int span) {
+    /** Walks from the instruction after {@code span}; {@code seen} holds {@code walk} at each instruction visited. */
+    private static boolean disjointAfter(int[] code, List<CharSet> sets, int span, int[] seen, int walk, Ints todo,
+                                         Ctx ctx) {
         CharSet own = sets.get(code[span + 1]);
-        boolean[] seen = new boolean[code.length];
-        Ints todo = new Ints(8);
+        todo.n = 0;
         todo.add(span + 4);
         while (todo.n > 0) {
             int pc = todo.a[--todo.n];
-            if (seen[pc]) continue;
-            seen[pc] = true;
+            if (seen[pc] == walk) continue;
+            seen[pc] = walk;
+            ctx.work(1);
             int cell = code[pc];
             switch (op(cell)) {
                 case CHAR -> { if (own.contains(code[pc + 1])) return false; }

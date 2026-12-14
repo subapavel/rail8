@@ -50,7 +50,8 @@ final class Vm {
             if (end - q < c.minLen) break;
             if (search) {
                 if (c.prefix.length > 0) {
-                    q = indexOf(c, run, q);
+                    q = indexOf(c, run, q, budget);
+                    if (q == ABORT) return ABORT;
                 } else if (c.first != null) {
                     q = skipTo(c.first, run, q);
                 }
@@ -83,31 +84,36 @@ final class Vm {
         return q < end ? q : -1;
     }
 
-    /** The first position at or after {@code from} where the pattern's literal prefix stands; -1 when there is none. */
-    private static int indexOf(Code c, RegexRun run, int from) {
+    /**
+     * The first position at or after {@code from} where the pattern's literal prefix stands; FAIL when there is none,
+     * ABORT when the units compared pass {@code budget}. Every unit compared counts, an eighth of a unit of work each.
+     */
+    private static int indexOf(Code c, RegexRun run, int from, long budget) {
         int[] prefix = c.prefix;
         int end = run.end;
-        int mark = from;
+        long read = 0;
         outer:
         for (int i = from; i < end; ) {
             int k = i;
             for (int p : prefix) {
                 if (k >= end || run.cp(k) != p) {
+                    read += k - i + 1;
                     run.cp(i);
                     i += run.n;
-                    if (i - mark >= SLICE) {
-                        flush(run, (i - mark) >> 3);
-                        mark = i;
+                    if (read >= SLICE) {
+                        flush(run, read >> 3);
+                        read &= 7;
+                        if (run.used > budget) return ABORT;
                     }
                     continue outer;
                 }
                 k += run.n;
             }
-            flush(run, (i - mark) >> 3);
+            flush(run, (read + k - i) >> 3);
             return i;
         }
-        flush(run, (end - mark) >> 3);
-        return -1;
+        flush(run, read >> 3);
+        return FAIL;
     }
 
     private static int attempt(Code c, RegexRun run, int start, int[] caps, int[] slots, long budget, boolean bounded) {
@@ -394,7 +400,12 @@ final class Vm {
                     throw new RegexLimit("backtrack steps");
                 }
                 run.steps++;
-                w++;
+                if (++w >= FLUSH) {
+                    run.work.add(w);
+                    run.used += w;
+                    w = 0;
+                    if (run.used > budget) return ABORT;
+                }
                 switch (st[--sp]) {
                     case F_ALT -> {
                         pos = st[--sp];

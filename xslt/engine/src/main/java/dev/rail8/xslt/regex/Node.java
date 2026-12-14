@@ -61,7 +61,10 @@ final class Node {
 
     boolean assertion() { return kind >= BOL && kind <= MEOL; }
 
-    /** Whether this node matches the zero-length string, on the tree as the contract defines it. */
+    /**
+     * Whether this node matches the zero-length string at some position: an assertion and a back-reference count as
+     * matching it, since one of each does at some position of some subject.
+     */
     boolean matchesEmpty() {
         return switch (kind) {
             case CHAR, SET -> false;
