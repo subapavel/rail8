@@ -17,13 +17,14 @@ import dev.rail8.jq.value.JqString;
 import dev.rail8.jq.value.JqValue;
 import java.lang.reflect.Modifier;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
 /**
  * Writes in place by an owner, on built arrays and objects and through {@link Paths}: a level is written in place only
  * when it is stamped with the write's owner and every level above it was kept in place too, and is copied and stamped
- * otherwise; a write that fails, by an error or a budget, changes nothing; a slice carries its array's owner but is
- * never stamped; and the owner a value was made with never changes.
+ * otherwise; a write that fails, by an error or a budget, changes nothing, a delete of many paths included; a slice
+ * carries its array's owner but is never stamped; and the owner a value was made with never changes.
  */
 class OwnedWritesTest {
 
@@ -135,7 +136,7 @@ class OwnedWritesTest {
     }
     assertThat(object.size()).as("the size after writes of existing keys").isEqualTo(100);
 
-    object.remove(state, Set.of("k1", "k50", "k99"));
+    object.remove(Set.of("k1", "k50", "k99"));
     object.put(state, BuiltString.of("k1"), num(1000));
 
     assertThat(object.size()).as("the size after three removes and one put").isEqualTo(98);
@@ -187,10 +188,67 @@ class OwnedWritesTest {
   }
 
   @Test
+  void anOwnedDeleteThatEndsPartwayChangesNothing() {
+    Owner o = new Owner();
+    JqValue paths = array(null, array(null, num(0), num(0)), array(null, num(1), num(0)));
+    long steps = steps(o, paths, () -> array(o, array(o, num(1), num(2), num(3)), array(o, num(4), num(5), num(6))));
+
+    BuiltArray first = array(o, num(1), num(2), num(3));
+    BuiltArray second = array(o, num(4), num(5), num(6));
+    BuiltArray root = array(o, first, second);
+    endsOneStepShort(steps, o, root, paths);
+    assertThat(root.toJson()).as("the root after the budget ended the delete at its second level").isEqualTo("[[1,2,3],[4,5,6]]");
+    assertThat(root.member(running(Long.MAX_VALUE), 0)).as("its first level").isSameAs(first);
+    assertThat(first.length()).as("the first level's length").isEqualTo(3);
+
+    long copying = steps(o, paths, () -> array(o, array(null, num(1), num(2)), array(o, num(4), num(5))));
+    BuiltArray unowned = array(null, num(1), num(2));
+    BuiltArray over = array(o, unowned, array(o, num(4), num(5)));
+    endsOneStepShort(copying, o, over, paths);
+    assertThat(over.member(running(Long.MAX_VALUE), 0)).as("the owned root's slot of the level it copied").isSameAs(unowned);
+    assertThat(over.toJson()).as("the owned root after the budget ended the delete").isEqualTo("[[1,2],[4,5]]");
+  }
+
+  @Test
+  void aLevelReachedAgainIsReadWithItsDeletesAndChangesNothingUntilTheEnd() {
+    Owner o = new Owner();
+    JqValue paths = array(null, array(null, num(-1), num(0)), array(null, num(2), num(-1)), array(null, num(0)));
+    RunState state = running(Long.MAX_VALUE);
+    BuiltArray inner = array(o, num(3), num(4), num(5));
+
+    JqValue done = Paths.delpaths(state, o, array(o, num(1), num(2), inner), paths);
+    long steps = state.steps();
+
+    assertThat(done.toJson()).as("-1 and 2 reach the same element, the second seeing the first's delete as jq does").isEqualTo("[2,[4]]");
+
+    BuiltArray kept = array(o, num(3), num(4), num(5));
+    BuiltArray root = array(o, num(1), num(2), kept);
+    endsOneStepShort(steps, o, root, paths);
+    assertThat(root.toJson()).as("the root after the budget ended the delete past the second visit").isEqualTo("[1,2,[3,4,5]]");
+    assertThat(root.member(running(Long.MAX_VALUE), 2)).as("the level reached twice").isSameAs(kept);
+    assertThat(kept.length()).as("its length").isEqualTo(3);
+  }
+
+  @Test
   void theOwnerOfAValueNeverChanges() throws NoSuchFieldException {
     for (Class<?> c : new Class<?>[] {BuiltArray.class, BuiltObject.class}) {
       assertThat(Modifier.isFinal(c.getDeclaredField("owner").getModifiers())).as("%s's owner is final", c.getSimpleName()).isTrue();
     }
+  }
+
+  /** The steps of an owned delete of {@code paths} from a root {@code root} makes. */
+  private static long steps(Owner o, JqValue paths, Supplier<BuiltArray> root) {
+    RunState state = running(Long.MAX_VALUE);
+    Paths.delpaths(state, o, root.get(), paths);
+    return state.steps();
+  }
+
+  /** Runs the owned delete of {@code paths} from {@code root} with one step fewer than it takes, which ends it. */
+  private static void endsOneStepShort(long steps, Owner o, BuiltArray root, JqValue paths) {
+    RunState state = new RunState();
+    state.begin(steps - 1, Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE);
+    Termination over = assertThatExceptionOfType(Termination.class).as("the delete one step short").isThrownBy(() -> Paths.delpaths(state, o, root, paths)).actual();
+    assertThat(over.budget()).as("its budget").isEqualTo(Budget.STEPS);
   }
 
   private static RunState running(long bytesBuilt) {

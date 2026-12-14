@@ -24,7 +24,8 @@ public interface Edit {
 
   /**
    * The current root with every added path deleted, deleting in place from levels that carry {@code o}: the update's
-   * one result. When it raises, the edit is dropped, and a level it changed is one only the edit reached.
+   * one result. Every error, tick and charge comes before its first change, so when it raises it changes nothing, and
+   * the edit is dropped.
    */
   Object end(RunState s, Owner o);
 }

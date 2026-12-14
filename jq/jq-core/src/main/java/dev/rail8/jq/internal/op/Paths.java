@@ -55,6 +55,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -241,9 +242,10 @@ public final class Paths {
 
   /**
    * {@link #delpaths(RunState, JqValue, JqValue)} by a write that carries {@code o}: a level stamped with {@code o},
-   * under levels all kept in place, has its keys written and deleted in place; every other level is copied as the
-   * native copies it. An error after a level was changed in place leaves that level changed: only the caller, which
-   * then drops {@code root}, reaches it. {@link Owner#NONE} keeps no level in place.
+   * under levels all kept in place, has its keys deleted in place; every other level is copied as the native copies it.
+   * Every error, tick and charge of the call comes before its first change: the deletes in place are kept until the
+   * whole walk has passed, and then made, each container's length or size written last. {@link Owner#NONE} keeps no
+   * level in place.
    */
   static JqValue delpaths(RunState state, Owner o, JqValue root, JqValue paths) {
     if (!(paths instanceof JqArray list)) {
@@ -282,9 +284,10 @@ public final class Paths {
   /**
    * jq's {@code delpaths_sorted} of the sorted, nonempty {@code paths} on {@code root}, its recursion an explicit stack
    * of levels: a level's group whose value is to be written opens the level below, and a finished level writes its
-   * value into the one above.
+   * value into the one above. The deletes kept for levels in place are made once the root's level has finished.
    */
   private static JqValue deleteSorted(RunState state, Owner o, JqValue root, JqValue[][] paths, int n) {
+    Kept kept = new Kept();
     Level level = new Level(null, o, root, 0, n);
     for (;;) {
       if (level.next < level.to) {
@@ -304,13 +307,14 @@ public final class Paths {
         JqValue below = level.get(state, key);
         if (!(below instanceof JqNull)) {
           level.key = key;
-          level = new Level(level, o, below, i, j);
+          level = new Level(level, o, kept.read(state, below), i, j);
         }
         continue;
       }
-      JqValue done = level.finish(state);
+      JqValue done = level.finish(state, kept);
       level = level.outer;
       if (level == null) {
+        kept.make();
         return done;
       }
       level.set(state, level.key, done);
@@ -477,7 +481,11 @@ public final class Paths {
    * other key is jq's error. One tick per element, kept or dropped.
    */
   private static BuiltArray withoutElements(RunState state, JqArray array, List<JqValue> keys) {
-    int[] cover = cover(state, Slice.length(state, array), keys);
+    return without(state, array, cover(state, Slice.length(state, array), keys));
+  }
+
+  /** {@code array} without the elements {@code cover} deletes, as {@link #cover} reads them: one tick per element. */
+  private static BuiltArray without(RunState state, JqArray array, int[] cover) {
     Built.Elements kept = new Built.Elements(state);
     Members elements = (Members) array;
     int i = 0;
@@ -531,7 +539,11 @@ public final class Paths {
    * tick per entry, kept or dropped.
    */
   private static BuiltObject withoutKeys(RunState state, JqObject object, List<JqValue> keys) {
-    Set<String> names = names(keys);
+    return without(state, object, names(keys));
+  }
+
+  /** {@code object} without the keys {@code names} holds, decoded: one tick per entry. */
+  private static BuiltObject without(RunState state, JqObject object, Set<String> names) {
     Members entries = KeyProof.members(state, object);
     Keyed of = (Keyed) entries;
     Entries kept = new Entries(state);
@@ -582,8 +594,10 @@ public final class Paths {
    * deletes, in sorted order, and the key of the group the level below works on. The first write into an array element
    * or an object key copies the container into a scratch, which later writes change in place, so a level that writes
    * many keys copies its container once; any other write, a slice's or an error, is {@code jv_set}'s. A level kept in
-   * place, whose container was stamped with the write's owner under levels all kept in place, is its own scratch: its
-   * element and key writes and its deletes change the container itself, until a slice's write replaces it by a copy.
+   * place, whose container was stamped with the write's owner under levels all kept in place, writes nothing while the
+   * walk goes on: a write of the value its key already holds, the level below that was kept in place itself, changes
+   * nothing, any other write turns the level to the copy, and its deletes are kept ({@link Kept}) for the end of the
+   * walk.
    */
   private static final class Level {
     final Level outer;
@@ -632,13 +646,15 @@ public final class Paths {
 
     /** jq's {@code jv_set} of {@code v} at {@code k}, a key {@link #get} found a value for. */
     void set(RunState state, JqValue k, JqValue v) {
-      if (inPlace && k instanceof JqNumber number && container instanceof BuiltArray array) {
-        array.put(state, index(state, array.length(), number), v);
-        return;
-      }
-      if (inPlace && k instanceof JqString name && container instanceof BuiltObject object) {
-        object.put(state, name, v);
-        return;
+      if (inPlace) {
+        if (k instanceof JqNumber number && container instanceof BuiltArray array
+            && array.member(state, index(state, array.length(), number)) == v) {
+          return;
+        }
+        if (k instanceof JqString name && container instanceof BuiltObject object && object.get(state, name.value()) == v) {
+          return;
+        }
+        inPlace = false;
       }
       if (k instanceof JqNumber number && container instanceof JqArray array) {
         if (elements == null) {
@@ -680,18 +696,25 @@ public final class Paths {
       return entries != null ? entries.object(null) : container;
     }
 
-    /** jq's {@code jv_dels} of this level's deletes from its container, in place when the level is kept in place. */
-    JqValue finish(RunState state) {
+    /**
+     * jq's {@code jv_dels} of this level's deletes from its container; a level kept in place ticks once per element or
+     * entry and keeps its deletes in {@code kept} for the end of the walk.
+     */
+    JqValue finish(RunState state, Kept kept) {
       JqValue t = value();
       if (deletes.isEmpty() || t instanceof JqNull) {
         return t;
       }
       if (inPlace && t instanceof BuiltArray array) {
-        array.remove(state, cover(state, array.length(), deletes));
+        int[] cover = cover(state, array.length(), deletes);
+        state.tick(array.length());
+        kept.add(state, array, cover, cover.length);
         return array;
       }
       if (inPlace && t instanceof BuiltObject object) {
-        object.remove(state, names(deletes));
+        Set<String> names = names(deletes);
+        state.tick(object.size());
+        kept.add(state, object, names, names.size());
         return object;
       }
       return switch (t) {
@@ -699,6 +722,63 @@ public final class Paths {
         case JqObject object -> withoutKeys(state, object, deletes);
         default -> throw error("Cannot delete fields from " + NavigationErrors.kind(t));
       };
+    }
+  }
+
+  /**
+   * The deletes an owned {@code delpaths} keeps for the end of its walk, each recorded after every error and tick of its
+   * level has passed: the places of an array's elements, as {@link #cover} reads them, or the names of an object's
+   * keys. A container that another key reaches again, as -1 and 2 reach the last of 3 elements, is read as a copy with
+   * its kept deletes made, as the native makes it, so the rest of the walk sees jq's value and the container itself
+   * stays as it was until {@link #make}, which makes the deletes in the order they were kept. The table by container
+   * and the list in that order are each charged as a container when the first delete is kept; each kept delete is
+   * charged as an entry, two elements and an element per place or name it holds.
+   */
+  private static final class Kept {
+    /** The deletes by container: an {@code int[]} cover or a {@code Set<String>} of names. */
+    private IdentityHashMap<JqValue, Object> drops;
+
+    /** Each kept container followed by its deletes, in the order they were kept. */
+    private Object[] order;
+
+    private int length;
+
+    /** Keeps the deletes {@code drop} of {@code container}, of {@code size} places or names. */
+    void add(RunState state, JqValue container, Object drop, int size) {
+      if (drops == null) {
+        state.chargeBuilt(2 * Charges.CONTAINER);
+        drops = new IdentityHashMap<>();
+        order = new Object[2 * Built.Elements.FIRST];
+      }
+      state.chargeBuilt(Charges.ENTRY + 2 * Charges.ELEMENT + Charges.ELEMENT * (long) size);
+      if (length == order.length) {
+        order = Arrays.copyOf(order, Built.grown(state, length));
+      }
+      drops.put(container, drop);
+      order[length++] = container;
+      order[length++] = drop;
+    }
+
+    /** {@code v} as the walk sees it: a copy with the deletes made when deletes of it are kept, else {@code v}. */
+    @SuppressWarnings("unchecked")
+    JqValue read(RunState state, JqValue v) {
+      Object drop = drops == null ? null : drops.get(v);
+      if (drop == null) {
+        return v;
+      }
+      return drop instanceof int[] cover ? without(state, (JqArray) v, cover) : without(state, (JqObject) v, (Set<String>) drop);
+    }
+
+    /** Makes every kept delete in place: the walk has passed, so nothing after it raises. */
+    @SuppressWarnings("unchecked")
+    void make() {
+      for (int i = 0; i < length; i += 2) {
+        if (order[i + 1] instanceof int[] cover) {
+          ((BuiltArray) order[i]).remove(cover);
+        } else {
+          ((BuiltObject) order[i]).remove((Set<String>) order[i + 1]);
+        }
+      }
     }
   }
 

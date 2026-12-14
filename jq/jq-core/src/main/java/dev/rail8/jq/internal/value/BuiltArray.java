@@ -88,11 +88,10 @@ public final class BuiltArray implements JqArray, Members, Owned {
 
   /**
    * Removes in place every element whose place {@code i} has a nonzero sum {@code cover[0] + … + cover[i]}, keeping the
-   * others in order: an array stamped by the write's owner only. One tick per element, kept or dropped, before any
-   * change.
+   * others in order: an array stamped by the write's owner only. It ticks and charges nothing: the caller ticks once per
+   * element, kept or dropped, before its first change. The length is written last.
    */
-  public void remove(RunState state, int[] cover) {
-    state.tick(length);
+  public void remove(int[] cover) {
     int kept = 0;
     int covered = 0;
     for (int i = 0; i < length; i++) {
