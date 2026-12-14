@@ -386,6 +386,8 @@ final class Code {
         boolean[] seen = new boolean[code.length];
         Ints todo = new Ints(8);
         Ints ranges = new Ints(16);
+        // the sets the first instruction may read, copied into ranges only when there is more than one source
+        List<CharSet> found = new ArrayList<>(4);
         todo.add(0);
         while (todo.n > 0) {
             int pc = todo.a[--todo.n];
@@ -394,9 +396,9 @@ final class Code {
             int cell = code[pc];
             switch (op(cell)) {
                 case CHAR -> ranges.add(code[pc + 1], code[pc + 1]);
-                case SET -> addAll(ranges, sets[code[pc + 1]]);
+                case SET -> found.add(sets[code[pc + 1]]);
                 case SPAN -> {
-                    addAll(ranges, sets[code[pc + 1]]);
+                    found.add(sets[code[pc + 1]]);
                     if (code[pc + 2] == 0) todo.add(pc + 4);
                 }
                 case SPLIT -> { todo.add(code[pc + 1]); todo.add(code[pc + 2]); }
@@ -407,6 +409,8 @@ final class Code {
                 default -> todo.add(pc + 4);
             }
         }
+        if (ranges.n == 0 && found.size() == 1) return found.get(0).isAll() ? null : found.get(0);
+        for (CharSet f : found) addAll(ranges, f);
         long[] keyed = new long[ranges.n >> 1];
         for (int i = 0; i < keyed.length; i++) keyed[i] = (long) ranges.a[2 * i] << 32 | ranges.a[2 * i + 1];
         Arrays.sort(keyed);
