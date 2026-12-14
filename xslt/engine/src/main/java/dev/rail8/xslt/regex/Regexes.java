@@ -108,7 +108,7 @@ public final class Regexes {
     synchronized int cached() { return order.size(); }
 
     /**
-     * Counts what a pattern built after its compile, its automata or its expanded program, once: always for a literal
+     * Counts what a pattern built after its compile, its automata, its expanded program or its required literal, once: always for a literal
      * pattern, and for a computed one unless the cache has dropped it.
      */
     synchronized void grew(Regex r, long bytes) {
