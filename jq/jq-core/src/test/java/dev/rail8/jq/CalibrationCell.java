@@ -122,6 +122,12 @@ final class CalibrationCell {
   }
 
   /**
+   * The compiles the calibration measures, the two a host runs. The copy-only compile's activations are the conservative
+   * compile's without the owner cells of updates, so the conservative cells bound them.
+   */
+  static final List<CompileMode> MODES = List.of(CompileMode.OPTIMISED, CompileMode.CONSERVATIVE);
+
+  /**
    * The 14 shapes: Spike A's T, E, M and N on {@link #ONES}; the wide body W; the closure chain C; the nested drivers
    * ND; {@code [..]|length} on DEEP; the collect, reduce, first-or and hold recursions; the Collect-heavy descent
    * {@link #COLLECT_DESCENT}; and the PLAIN-call descent {@link #PLAIN_DESCENT}.

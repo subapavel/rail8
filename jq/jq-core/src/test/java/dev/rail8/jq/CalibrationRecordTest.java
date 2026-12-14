@@ -197,7 +197,7 @@ class CalibrationRecordTest {
     Set<String> matrix = new LinkedHashSet<>();
     for (String tier : List.of("xint", "c1", "warm")) {
       for (String thread : tier.equals("warm") ? WARM_THREADS : MEASURED_THREADS) {
-        for (CompileMode m : CompileMode.values()) {
+        for (CompileMode m : CalibrationCell.MODES) {
           for (Shape shape : CalibrationCell.SHAPES) matrix.add(String.join(" ", tier, thread, m.name(), shape.id()));
         }
       }

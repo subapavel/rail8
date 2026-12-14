@@ -44,6 +44,7 @@ import dev.rail8.jq.query.ir.Var;
 import dev.rail8.jq.query.run.FilterException;
 import dev.rail8.jq.query.run.Fn1;
 import dev.rail8.jq.query.run.FnN;
+import dev.rail8.jq.query.run.Owner;
 import dev.rail8.jq.query.run.RunState;
 import dev.rail8.jq.query.run.Truth;
 import java.util.ArrayList;
@@ -359,6 +360,34 @@ class PathVariantTest {
     // .a = . reads the input once, before the lhs runs.
     Node input = new Update(AT, Update.Kind.ASSIGN, field("a"), new Identity(AT), paths);
     assertThat(outcome(input, object("a", 0L))).isEqualTo("results [{a={a=0}}], answer true, steps 0, built 0, log [set [a] {a=0}, end]");
+  }
+
+  /**
+   * Every write of one run of an update carries the same owner, one that no other run carries: two runs of one update
+   * and a run of a second update each have their own. The copy-only compile writes with no owner.
+   */
+  @Test
+  void eachRunOfAnUpdateWritesWithItsOwnOwner() {
+    // ({}, {}) | (.a, .b) |= 1, and then .c |= 1 on its result
+    Node twice = pipe(comma(c(object()), c(object())), modify(comma(field("a"), field("b")), c(1L)));
+    Node program = pipe(twice, modify(field("c"), c(1L)));
+    for (CompileMode mode : CompileMode.values()) {
+      paths.owners.clear();
+      assertThat(ran(new Program(program, List.of()), mode, UNLIMITED, null)).as("the run under %s", mode).startsWith("results [{a=1, b=1, c=1}, {a=1, b=1, c=1}], answer true");
+      List<Owner> o = paths.owners;
+      assertThat(o).as("the owners of the sets and ends under %s", mode).hasSize(10);
+      if (mode == CompileMode.COPY_ONLY) {
+        assertThat(o).as("the owners under the copy-only compile").containsOnly(Owner.NONE);
+        continue;
+      }
+      // The order: set a, set b, end of the first run; set c, end; set a, set b, end of the second run; set c, end.
+      List<Owner> runs = List.of(o.get(0), o.get(3), o.get(5), o.get(8));
+      assertThat(runs).as("each run's owner under %s", mode).doesNotHaveDuplicates().doesNotContainNull().doesNotContain(Owner.NONE);
+      assertThat(List.of(o.get(1), o.get(2))).as("the owners of the first run's other writes under %s", mode).containsOnly(o.get(0));
+      assertThat(o.get(4)).as("the owner of the first run of .c's end under %s", mode).isSameAs(o.get(3));
+      assertThat(List.of(o.get(6), o.get(7))).as("the owners of the second run's other writes under %s", mode).containsOnly(o.get(5));
+      assertThat(o.get(9)).as("the owner of the second run of .c's end under %s", mode).isSameAs(o.get(8));
+    }
   }
 
   @Test

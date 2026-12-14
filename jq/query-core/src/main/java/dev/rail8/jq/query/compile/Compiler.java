@@ -76,6 +76,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -91,7 +92,9 @@ import java.util.Set;
  *
  * <p>A program that holds a PathOf or an Update has hidden cells besides, after a frame's other cells: in a function's
  * frame first the cell of its input's path, then in every frame one cell per ITEM bind that runs in it, which keeps the
- * path of the bind's slot. A program that holds neither has none.
+ * path of the bind's slot, then, except in {@link CompileMode#COPY_ONLY}, one cell per Update that runs in it, which
+ * keeps the owner of the Update's writes. A program that holds neither has none. A closure argument that binds no slot
+ * but holds an Update runs in a frame of its own, so the Update's cell is never in a frame the closure only reads.
  *
  * <p>A Var of an ITEM bind's slot passes that path on only when nothing separates it from its bind: no PathOf body, no
  * Update lhs, no closure argument of a Call and no lifted function body lies between them. Everywhere else it is
@@ -110,9 +113,10 @@ public final class Compiler {
   /**
    * A frame the nodes run in: a body's, whose slot s is cell s and whose closure parameter j is cell {@code base + j},
    * or a closure's, with the cell of each slot it binds and the region it was written in. {@code items} gives the
-   * hidden cell of each slot an ITEM bind of the frame binds.
+   * hidden cell of each slot an ITEM bind of the frame binds, and {@code owners} the owner cell of each Update of the
+   * frame, by identity.
    */
-  private record Region(Region outer, Map<Integer, Integer> cells, int base, Map<Integer, Integer> items) {}
+  private record Region(Region outer, Map<Integer, Integer> cells, int base, Map<Integer, Integer> items, Map<Node, Integer> owners) {}
 
   /** Where a slot or closure parameter is: {@code level} links out from the running frame, at {@code cell}. */
   private record At(int level, int cell) {}
@@ -135,11 +139,16 @@ public final class Compiler {
   /** Whether the program holds a PathOf or an Update, so that its frames have hidden cells. */
   private final boolean paths;
 
+  /** Whether each Update keeps its owner in a hidden cell: in every mode but {@link CompileMode#COPY_ONLY}. */
+  private final boolean owning;
+
   /** The slots of the ITEM binds in scope here that nothing separates from the node being built. */
   private Set<Integer> near = new HashSet<>();
 
-  private Compiler(LiftedFunction[] shells, Map<Node, List<Integer>> closures, Nesting nesting, Numbering numbering, Facts facts, CallKinds kinds, boolean paths) {
+  private Compiler(
+      LiftedFunction[] shells, Map<Node, List<Integer>> closures, Nesting nesting, Numbering numbering, Facts facts, CallKinds kinds, boolean paths, boolean owning) {
     this.paths = paths;
+    this.owning = owning;
     this.shells = shells;
     this.closures = closures;
     this.nesting = nesting;
@@ -183,7 +192,8 @@ public final class Compiler {
    * {@link #compile(Program, int, CompileMode)} with the specialisation cap {@code cap}. The order is verify, specialise,
    * verify, freeze, facts, build: {@link CompileMode#OPTIMISED} specialises the program under
    * {@code cap}, verifies the result again and analyses it; {@link CompileMode#CONSERVATIVE} makes no copy and keeps
-   * every fact at its safe value. The interpreter reads two things from the facts, over the frozen program's
+   * every fact at its safe value, and {@link CompileMode#COPY_ONLY} compiles as it does, with no owner cell. The
+   * interpreter reads two things from the facts, over the frozen program's
    * numbering, so a copy's nodes take their own: each node's run form, value form only where the
    * optimised facts allow it, and each Call's kind ({@link CallKinds}), a jump only for a tail kind, which
    * only the optimised compile stores. The executable runs the frozen program and carries it
@@ -203,26 +213,33 @@ public final class Compiler {
     int[] slots = layout.slots();
     List<Function> functions = frozen.functions();
     boolean paths = holdsPaths(numbering, functions.size());
+    boolean owning = paths && mode != CompileMode.COPY_ONLY;
     LiftedFunction[] shells = new LiftedFunction[functions.size()];
     List<Map<Integer, Integer>> items = new ArrayList<>();
+    List<Map<Node, Integer>> owners = new ArrayList<>();
     for (int i = 0; i < shells.length; i++) {
       Function f = functions.get(i);
-      Map<Integer, Integer> own = paths ? items(f.body(), slots[i + 1] + f.closures() + 1) : Map.of();
+      int first = slots[i + 1] + f.closures() + 1;
+      Map<Integer, Integer> own = paths ? items(f.body(), first) : Map.of();
+      Map<Node, Integer> updates = owning ? owners(f.body(), first + own.size()) : Map.of();
       items.add(own);
-      shells[i] = new LiftedFunction(slots[i + 1], f.closures(), paths ? 1 + own.size() : 0);
+      owners.add(updates);
+      shells[i] = new LiftedFunction(slots[i + 1], f.closures(), paths ? 1 + own.size() + updates.size() : 0);
     }
     Nesting nesting = Nesting.of(frozen, graph, kinds, paths);
-    Compiler compiler = new Compiler(shells, layout.closures(), nesting, numbering, facts, kinds, paths);
+    Compiler compiler = new Compiler(shells, layout.closures(), nesting, numbering, facts, kinds, paths, owning);
     for (int i = 0; i < shells.length; i++) {
-      compiler.region = new Region(null, null, slots[i + 1], items.get(i));
+      compiler.region = new Region(null, null, slots[i + 1], items.get(i), owners.get(i));
       compiler.body = i;
       shells[i].define(compiler.apart(functions.get(i).body()));
     }
     Map<Integer, Integer> main = paths ? items(frozen.main(), slots[0]) : Map.of();
-    compiler.region = new Region(null, null, slots[0], main);
+    Map<Node, Integer> mainOwners = owning ? owners(frozen.main(), slots[0] + main.size()) : Map.of();
+    compiler.region = new Region(null, null, slots[0], main, mainOwners);
     compiler.body = -1;
     Frozen record = new Frozen(frozen, numbering, graph, pass.origin(), pass.specialised(), pass.refused());
-    return new Executable(compiler.apart(frozen.main()), slots[0] + main.size(), parameters, facts, kinds, nesting, record);
+    return new Executable(
+        compiler.apart(frozen.main()), slots[0] + main.size() + mainOwners.size(), parameters, facts, kinds, nesting, record);
   }
 
   /** Whether any body of the program {@code numbering} numbers, with {@code functions} functions, holds a PathOf or an Update. */
@@ -249,6 +266,26 @@ public final class Compiler {
       Node node = pending.pop();
       if (node instanceof Bind b && b.tracking() == Tracking.ITEM) {
         cells.put(b.slot(), first + cells.size());
+      }
+      for (Node part : Nesting.parts(node)) {
+        pending.push(part);
+      }
+    }
+    return cells;
+  }
+
+  /**
+   * The owner cell of each Update of the frame of {@code root}, by identity, from {@code first} on in the walk's order;
+   * a Call's closure arguments run in frames of their own or in no Update's frame, and are not walked.
+   */
+  private static Map<Node, Integer> owners(Node root, int first) {
+    Map<Node, Integer> cells = new IdentityHashMap<>();
+    Deque<Node> pending = new ArrayDeque<>();
+    pending.push(root);
+    while (!pending.isEmpty()) {
+      Node node = pending.pop();
+      if (node instanceof Update) {
+        cells.put(node, first + cells.size());
       }
       for (Node part : Nesting.parts(node)) {
         pending.push(part);
@@ -288,10 +325,12 @@ public final class Compiler {
         yield new ParamCallOp(at.level(), at.cell(), nesting.units(p), nesting.starterUnits());
       }
       case PathOf p -> new PathOfOp(value, apart(p.body()), p.paths());
-      case Update u ->
-          u.kind() == Update.Kind.MODIFY
-              ? UpdateOp.modify(value, apart(u.lhs()), interpreter(u.rhs()), u.paths())
-              : UpdateOp.assign(value, apart(u.lhs()), argument(u.rhs()), u.paths());
+      case Update u -> {
+        int owner = region.owners().getOrDefault(u, -1);
+        yield u.kind() == Update.Kind.MODIFY
+            ? UpdateOp.modify(value, apart(u.lhs()), interpreter(u.rhs()), u.paths(), owner)
+            : UpdateOp.assign(value, apart(u.lhs()), argument(u.rhs()), u.paths(), owner);
+      }
     };
   }
 
@@ -389,9 +428,9 @@ public final class Compiler {
   }
 
   /**
-   * A closure argument: a bare ParamCall passed on; a body that binds no slot built here, in its defining frame; any
-   * other built in a region of its own, cell 0 the link and its slots from cell 1. At a jump ({@code closed}) a written
-   * one is bound once, with no defining frame.
+   * A closure argument: a bare ParamCall passed on; a body that binds no slot and keeps no owner built here, in its
+   * defining frame; any other built in a region of its own, cell 0 the link, its slots from cell 1, then its hidden
+   * cells. At a jump ({@code closed}) a written one is bound once, with no defining frame.
    */
   private ClosureArgument closure(Node body, boolean closed) {
     if (body instanceof ParamCall p) {
@@ -402,7 +441,8 @@ public final class Compiler {
     long emitDepth = nesting.emitDepth(body);
     int cells = 0;
     Op op;
-    if (own.isEmpty()) {
+    Map<Node, Integer> updates = owning ? owners(body, 0) : Map.of();
+    if (own.isEmpty() && updates.isEmpty()) {
       op = apart(body);
     } else {
       Map<Integer, Integer> at = new HashMap<>();
@@ -410,9 +450,10 @@ public final class Compiler {
         at.put(slot, at.size() + 1);
       }
       Map<Integer, Integer> items = paths ? items(body, own.size() + 1) : Map.of();
-      cells = own.size() + 1 + items.size();
+      Map<Node, Integer> owners = owning ? owners(body, own.size() + 1 + items.size()) : Map.of();
+      cells = own.size() + 1 + items.size() + owners.size();
       Region outer = region;
-      region = new Region(outer, at, 0, items);
+      region = new Region(outer, at, 0, items, owners);
       op = apart(body);
       region = outer;
     }

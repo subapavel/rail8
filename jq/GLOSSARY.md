@@ -295,7 +295,8 @@ To give an owning activation a fresh owner when one of its values leaves the sol
 every value it made so far is copied before any later write.
 
 **Copy-only**:
-The engine-internal switch under which no owner ever matches; the ownership tests' baseline.
+The engine-internal compile under which no owner ever matches: the conservative compile whose updates
+copy every level they write; the ownership tests' baseline.
 
 **Escape**:
 The moment a built value becomes reachable from somewhere other than the operation that owns it:
@@ -809,7 +810,7 @@ The fresh directory a differential case runs in, holding its files. Its real pat
 _Avoid_: temp dir
 
 **Disagreement**:
-A compile-mode case two of whose runs (optimised, conservative, `trampoline`) both end without a
+A compile-mode case two of whose runs (optimised, conservative, copy-only, `trampoline`) both end without a
 termination but differ in exit code, stdout or stderr. It stops the next merge (F-29, ADR-0020
 amendment for #60; the `trampoline` run, F-58).
 _Avoid_: mismatch
@@ -823,8 +824,8 @@ Running a case in both backends and requiring identical output. It starts with t
 backend (ADR-0018).
 
 **Compile-mode oracle**:
-Running a case under the optimised and the conservative compile of one backend, and the
-`trampoline` run (the conservative compile with `stackBytes` 0, F-58), and requiring the same
+Running a case under the optimised, the conservative and the copy-only compile of one backend, and
+the `trampoline` run (the conservative compile with `stackBytes` 0, F-58), and requiring the same
 output and error.
 
 **Optimised compile**:

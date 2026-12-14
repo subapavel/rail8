@@ -31,8 +31,9 @@ import java.util.function.UnaryOperator;
 /**
  * The compile-mode oracle's cases, ratchet and reports (ADR-0020 amendment for #60, F-58): every jqtest case, through
  * the public API, and every differential and generated case, through the command line; the json corpus is not run.
- * Each runs under the optimised compile and under each of {@link #MODES}: the conservative compile, and the trampoline
- * run, the conservative compile with {@code stackBytes} 0.
+ * Each runs under the optimised compile and under each of {@link #MODES}: the conservative compile, the copy-only
+ * compile, which copies every level an update writes, and the trampoline run, the conservative compile with
+ * {@code stackBytes} 0.
  */
 final class CompileCorpus {
 
@@ -42,7 +43,7 @@ final class CompileCorpus {
   /**
    * The runs compared with the optimised one, in order: each a report's file suffix and the pass list's mode column.
    */
-  static final List<String> MODES = List.of("conservative", "trampoline");
+  static final List<String> MODES = List.of("conservative", "copy-only", "trampoline");
 
   /**
    * One case of the oracle.
@@ -84,6 +85,7 @@ final class CompileCorpus {
   private static UnaryOperator<JqEngine.Builder> hook(String mode) {
     return switch (mode) {
       case "conservative" -> CompileModes.hook(CompileMode.CONSERVATIVE);
+      case "copy-only" -> CompileModes.hook(CompileMode.COPY_ONLY);
       case "trampoline" -> CompileModes.trampoline();
       default -> throw new IllegalArgumentException("compile oracle: no mode " + mode + ", only " + MODES);
     };

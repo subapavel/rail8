@@ -41,6 +41,7 @@ import dev.rail8.jq.query.run.Charges;
 import dev.rail8.jq.query.run.FilterException;
 import dev.rail8.jq.query.run.Fn1;
 import dev.rail8.jq.query.run.Fn2;
+import dev.rail8.jq.query.run.Owner;
 import dev.rail8.jq.query.run.Path;
 import dev.rail8.jq.query.run.PathStep;
 import dev.rail8.jq.query.run.RunState;
@@ -70,6 +71,12 @@ import java.util.Set;
  * per slot of each container it copies to write into, and once per element or entry of each container it deletes
  * from, kept or dropped. Every container built is charged before it is allocated: a container plus an element per
  * slot of an array or an entry per key of an object.
+ *
+ * <p>An update's writes carry its {@link Owner}: {@link #setpath(RunState, Owner, JqValue, JqValue[], JqValue)} and
+ * {@link #delpaths(RunState, Owner, JqValue, JqValue)} write in place each level of the path, from the root down, that
+ * was stamped with that owner while every level above it was kept in place too, and copy every other level once,
+ * stamping the copy. A level written through a slice key is always copied. The natives carry no owner: they copy every
+ * level they write, and stamp nothing.
  */
 public final class Paths {
   /** The most keys a path holds, jq's {@code MAX_PATH_DEPTH}. */
@@ -161,9 +168,64 @@ public final class Paths {
     }
     JqValue result = value;
     for (i = n - 1; i >= 0; i--) {
-      result = set(state, containers[i], keys[i], result);
+      result = set(state, null, containers[i], keys[i], result);
     }
     return result;
+  }
+
+  /**
+   * {@link #setpath(RunState, JqValue, JqValue, JqValue)} at the path of {@code keys}, at most {@link #MAX_DEPTH} of
+   * them, by a write that carries {@code o}: the levels from the root down that were stamped with {@code o}, up to the
+   * first that was not or that a slice key writes, are kept in place, and every level below them is copied once and
+   * stamped with {@code o}. The deepest kept level takes the new value, or the copy of the level below it, after every
+   * error, tick and charge of the call; the result is then {@code root} itself.
+   */
+  static JqValue setpath(RunState state, Owner o, JqValue root, JqValue[] keys, JqValue value) {
+    int n = keys.length;
+    if (n == 0) {
+      return value;
+    }
+    JqValue[] containers = new JqValue[n];
+    JqValue at = root;
+    for (int i = 0; i < n; i++) {
+      state.tick();
+      JqValue key = keys[i];
+      containers[i] = at;
+      JqValue below = Index.get(state, at, key);
+      if (!(key instanceof JqObject)) {
+        settable(state, at, key);
+      }
+      at = below;
+    }
+    int kept = 0;
+    while (kept < n && !(keys[kept] instanceof JqObject) && stamped(containers[kept], o)) {
+      kept++;
+    }
+    JqValue result = value;
+    for (int i = n - 1; i >= kept; i--) {
+      result = set(state, o, containers[i], keys[i], result);
+    }
+    if (kept == 0) {
+      return result;
+    }
+    JqValue t = containers[kept - 1];
+    JqValue k = keys[kept - 1];
+    if (t instanceof BuiltObject object) {
+      object.put(state, (JqString) k, result);
+    } else {
+      BuiltArray array = (BuiltArray) t;
+      array.put(state, index(state, array.length(), (JqNumber) k), result);
+    }
+    return root;
+  }
+
+  /** Whether {@code t} is a container stamped with {@code o}, which a write that carries {@code o} keeps in place. */
+  private static boolean stamped(JqValue t, Owner o) {
+    return switch (t) {
+      case BuiltArray array -> array.stampedBy(o);
+      case BuiltObject object -> object.stampedBy(o);
+      default -> false;
+    };
   }
 
   /**
@@ -174,6 +236,16 @@ public final class Paths {
    * value is null. Each level's deletes run last, together, after its writes.
    */
   static JqValue delpaths(RunState state, JqValue root, JqValue paths) {
+    return delpaths(state, Owner.NONE, root, paths);
+  }
+
+  /**
+   * {@link #delpaths(RunState, JqValue, JqValue)} by a write that carries {@code o}: a level stamped with {@code o},
+   * under levels all kept in place, has its keys written and deleted in place; every other level is copied as the
+   * native copies it. An error after a level was changed in place leaves that level changed: only the caller, which
+   * then drops {@code root}, reaches it. {@link Owner#NONE} keeps no level in place.
+   */
+  static JqValue delpaths(RunState state, Owner o, JqValue root, JqValue paths) {
     if (!(paths instanceof JqArray list)) {
       throw error("Paths must be specified as an array");
     }
@@ -204,7 +276,7 @@ public final class Paths {
     if (keys[0].length == 0) {
       return JqNull.NULL;
     }
-    return deleteSorted(state, root, keys, n);
+    return deleteSorted(state, o, root, keys, n);
   }
 
   /**
@@ -212,8 +284,8 @@ public final class Paths {
    * of levels: a level's group whose value is to be written opens the level below, and a finished level writes its
    * value into the one above.
    */
-  private static JqValue deleteSorted(RunState state, JqValue root, JqValue[][] paths, int n) {
-    Level level = new Level(null, root, 0, n);
+  private static JqValue deleteSorted(RunState state, Owner o, JqValue root, JqValue[][] paths, int n) {
+    Level level = new Level(null, o, root, 0, n);
     for (;;) {
       if (level.next < level.to) {
         int depth = level.depth;
@@ -232,7 +304,7 @@ public final class Paths {
         JqValue below = level.get(state, key);
         if (!(below instanceof JqNull)) {
           level.key = key;
-          level = new Level(level, below, i, j);
+          level = new Level(level, o, below, i, j);
         }
         continue;
       }
@@ -278,19 +350,20 @@ public final class Paths {
   /**
    * jq's {@code jv_set}: {@code t} with {@code v} at {@code k}. A string key writes an object's key, in its place or
    * last when it is new; a number writes an array's element ({@link #index}), with null up to it; an object key writes
-   * an array's slice with the array {@code v}. Null is an empty object or array to all three.
+   * an array's slice with the array {@code v}. Null is an empty object or array to all three. The container it builds
+   * is stamped with {@code stamp}, or with nothing for null.
    */
-  private static JqValue set(RunState state, JqValue t, JqValue k, JqValue v) {
+  private static JqValue set(RunState state, Owner stamp, JqValue t, JqValue k, JqValue v) {
     boolean nul = t instanceof JqNull;
     if (k instanceof JqString name && (nul || t instanceof JqObject)) {
-      return withKey(state, nul ? null : (JqObject) t, name, v);
+      return withKey(state, stamp, nul ? null : (JqObject) t, name, v);
     }
     if (k instanceof JqNumber number && (nul || t instanceof JqArray)) {
       JqArray array = nul ? empty() : (JqArray) t;
-      return withElement(state, array, index(state, Slice.length(state, array), number), v);
+      return withElement(state, stamp, array, index(state, Slice.length(state, array), number), v);
     }
     if (k instanceof JqObject bounds && (nul || t instanceof JqArray)) {
-      return withSlice(state, nul ? empty() : (JqArray) t, (Keyed) bounds, v);
+      return withSlice(state, stamp, nul ? empty() : (JqArray) t, (Keyed) bounds, v);
     }
     if (k instanceof JqObject && t instanceof JqString) {
       throw error("Cannot update string slices");
@@ -321,8 +394,11 @@ public final class Paths {
     return (int) at;
   }
 
-  /** {@code object}, or a new object for null, with {@code v} at {@code name}: one tick per entry of the result. */
-  private static BuiltObject withKey(RunState state, JqObject object, JqString name, JqValue v) {
+  /**
+   * {@code object}, or a new object for null, with {@code v} at {@code name}, stamped with {@code stamp}: one tick per
+   * entry of the result.
+   */
+  private static BuiltObject withKey(RunState state, Owner stamp, JqObject object, JqString name, JqValue v) {
     Entries out = new Entries(state);
     boolean found = false;
     if (object != null) {
@@ -341,25 +417,28 @@ public final class Paths {
       state.tick();
       out.add(name, v);
     }
-    return out.object();
+    return out.object(stamp);
   }
 
-  /** {@code array} with {@code v} at {@code at}, null between its end and {@code at}: one tick per slot. */
-  private static BuiltArray withElement(RunState state, JqArray array, int at, JqValue v) {
+  /**
+   * {@code array} with {@code v} at {@code at}, null between its end and {@code at}, stamped with {@code stamp}: one tick
+   * per slot.
+   */
+  private static BuiltArray withElement(RunState state, Owner stamp, JqArray array, int at, JqValue v) {
     int length = Slice.length(state, array);
     Object[] out = Built.elements(state, Math.max(length, at + 1L));
     state.tick(out.length);
     copy(state, (Members) array, out);
     Arrays.fill(out, length, out.length, JqNull.NULL);
     out[at] = v;
-    return new BuiltArray(out, out.length);
+    return new BuiltArray(out, out.length, stamp);
   }
 
   /**
    * {@code array} with its slice of {@code bounds}, read as {@code .[k]} reads a slice ({@link Slice#bounds}), replaced
-   * by the elements of the array {@code v}: one tick per slot of the result.
+   * by the elements of the array {@code v}, stamped with {@code stamp}: one tick per slot of the result.
    */
-  private static BuiltArray withSlice(RunState state, JqArray array, Keyed bounds, JqValue v) {
+  private static BuiltArray withSlice(RunState state, Owner stamp, JqArray array, Keyed bounds, JqValue v) {
     JqValue from = bounds.get(state, "start");
     JqValue to = bounds.get(state, "end");
     if (!Slice.isBound(from) || !Slice.isBound(to)) {
@@ -389,7 +468,7 @@ public final class Paths {
     for (int c = insert.first(); c != -1; c = insert.next(state, c)) {
       out[at++] = insert.member(state, c);
     }
-    return new BuiltArray(out, out.length);
+    return new BuiltArray(out, out.length, stamp);
   }
 
   /**
@@ -398,8 +477,27 @@ public final class Paths {
    * other key is jq's error. One tick per element, kept or dropped.
    */
   private static BuiltArray withoutElements(RunState state, JqArray array, List<JqValue> keys) {
-    int length = Slice.length(state, array);
-    // Each key adds one at the first place it deletes and takes it back after the last.
+    int[] cover = cover(state, Slice.length(state, array), keys);
+    Built.Elements kept = new Built.Elements(state);
+    Members elements = (Members) array;
+    int i = 0;
+    int covered = 0;
+    for (int c = elements.first(); c != -1; c = elements.next(state, c), i++) {
+      state.tick();
+      covered += cover[i];
+      if (covered == 0) {
+        kept.add(elements.member(state, c));
+      }
+    }
+    return kept.array();
+  }
+
+  /**
+   * The places of an array of {@code length} elements that {@code keys} delete, as {@code jv_dels} reads them: element
+   * {@code i} is deleted when {@code cover[0] + … + cover[i]} is not zero. Each key adds one at the first place it
+   * deletes and takes it back after the last; a key that is no number and no object is jq's error.
+   */
+  private static int[] cover(RunState state, int length, List<JqValue> keys) {
     int[] cover = new int[length + 1];
     for (JqValue key : keys) {
       switch (key) {
@@ -425,18 +523,7 @@ public final class Paths {
         default -> throw error("Cannot delete " + NavigationErrors.kind(key) + " element of array");
       }
     }
-    Built.Elements kept = new Built.Elements(state);
-    Members elements = (Members) array;
-    int i = 0;
-    int covered = 0;
-    for (int c = elements.first(); c != -1; c = elements.next(state, c), i++) {
-      state.tick();
-      covered += cover[i];
-      if (covered == 0) {
-        kept.add(elements.member(state, c));
-      }
-    }
-    return kept.array();
+    return cover;
   }
 
   /**
@@ -444,13 +531,7 @@ public final class Paths {
    * tick per entry, kept or dropped.
    */
   private static BuiltObject withoutKeys(RunState state, JqObject object, List<JqValue> keys) {
-    Set<String> names = new HashSet<>();
-    for (JqValue key : keys) {
-      if (!(key instanceof JqString name)) {
-        throw error("Cannot delete " + NavigationErrors.kind(key) + " field of object");
-      }
-      names.add(name.value());
-    }
+    Set<String> names = names(keys);
     Members entries = KeyProof.members(state, object);
     Keyed of = (Keyed) entries;
     Entries kept = new Entries(state);
@@ -461,7 +542,19 @@ public final class Paths {
         kept.add(key, entries.member(state, c));
       }
     }
-    return kept.object();
+    return kept.object(null);
+  }
+
+  /** The decoded names that {@code keys} delete from an object, each a string or jq's error. */
+  private static Set<String> names(List<JqValue> keys) {
+    Set<String> names = new HashSet<>();
+    for (JqValue key : keys) {
+      if (!(key instanceof JqString name)) {
+        throw error("Cannot delete " + NavigationErrors.kind(key) + " field of object");
+      }
+      names.add(name.value());
+    }
+    return names;
   }
 
   /** The elements of {@code array} into {@code out} from its start. */
@@ -488,10 +581,15 @@ public final class Paths {
    * One level of {@code delpaths_sorted}: its container, the paths {@code [next, to)} still to group, the keys it
    * deletes, in sorted order, and the key of the group the level below works on. The first write into an array element
    * or an object key copies the container into a scratch, which later writes change in place, so a level that writes
-   * many keys copies its container once; any other write, a slice's or an error, is {@code jv_set}'s.
+   * many keys copies its container once; any other write, a slice's or an error, is {@code jv_set}'s. A level kept in
+   * place, whose container was stamped with the write's owner under levels all kept in place, is its own scratch: its
+   * element and key writes and its deletes change the container itself, until a slice's write replaces it by a copy.
    */
   private static final class Level {
     final Level outer;
+
+    /** Whether the container is written in place. */
+    boolean inPlace;
 
     /** The place of this level's keys in each path. */
     final int depth;
@@ -514,9 +612,10 @@ public final class Paths {
 
     JqValue key;
 
-    Level(Level outer, JqValue container, int from, int to) {
+    Level(Level outer, Owner o, JqValue container, int from, int to) {
       this.outer = outer;
       this.depth = outer == null ? 0 : outer.depth + 1;
+      this.inPlace = (outer == null || outer.inPlace) && stamped(container, o);
       this.container = container;
       this.next = from;
       this.to = to;
@@ -533,6 +632,14 @@ public final class Paths {
 
     /** jq's {@code jv_set} of {@code v} at {@code k}, a key {@link #get} found a value for. */
     void set(RunState state, JqValue k, JqValue v) {
+      if (inPlace && k instanceof JqNumber number && container instanceof BuiltArray array) {
+        array.put(state, index(state, array.length(), number), v);
+        return;
+      }
+      if (inPlace && k instanceof JqString name && container instanceof BuiltObject object) {
+        object.put(state, name, v);
+        return;
+      }
       if (k instanceof JqNumber number && container instanceof JqArray array) {
         if (elements == null) {
           elements = Built.elements(state, Slice.length(state, array));
@@ -558,7 +665,8 @@ public final class Paths {
         entries.values[places.get(name.value())] = v;
         return;
       }
-      container = Paths.set(state, value(), k, v);
+      container = Paths.set(state, null, value(), k, v);
+      inPlace = false;
       elements = null;
       entries = null;
       places = null;
@@ -569,14 +677,22 @@ public final class Paths {
       if (elements != null) {
         return new BuiltArray(elements, elements.length);
       }
-      return entries != null ? entries.object() : container;
+      return entries != null ? entries.object(null) : container;
     }
 
-    /** jq's {@code jv_dels} of this level's deletes from its container. */
+    /** jq's {@code jv_dels} of this level's deletes from its container, in place when the level is kept in place. */
     JqValue finish(RunState state) {
       JqValue t = value();
       if (deletes.isEmpty() || t instanceof JqNull) {
         return t;
+      }
+      if (inPlace && t instanceof BuiltArray array) {
+        array.remove(state, cover(state, array.length(), deletes));
+        return array;
+      }
+      if (inPlace && t instanceof BuiltObject object) {
+        object.remove(state, names(deletes));
+        return object;
       }
       return switch (t) {
         case JqArray array -> withoutElements(state, array, deletes);
@@ -612,9 +728,9 @@ public final class Paths {
       values[size++] = value;
     }
 
-    /** The object of the entries so far, its keys distinct. */
-    BuiltObject object() {
-      return new BuiltObject(Arrays.copyOf(keys, size), Arrays.copyOf(values, size));
+    /** The object of the entries so far, its keys distinct, stamped with {@code stamp}, or with nothing for null. */
+    BuiltObject object(Owner stamp) {
+      return new BuiltObject(Arrays.copyOf(keys, size), Arrays.copyOf(values, size), size, stamp);
     }
   }
 }

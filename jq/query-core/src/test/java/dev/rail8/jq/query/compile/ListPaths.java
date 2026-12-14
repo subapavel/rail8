@@ -8,6 +8,7 @@ import dev.rail8.jq.query.ir.PathRule;
 import dev.rail8.jq.query.ir.Source;
 import dev.rail8.jq.query.run.CallForm;
 import dev.rail8.jq.query.run.Edit;
+import dev.rail8.jq.query.run.Owner;
 import dev.rail8.jq.query.run.FilterException;
 import dev.rail8.jq.query.run.Fn0;
 import dev.rail8.jq.query.run.Fn1;
@@ -44,6 +45,9 @@ final class ListPaths implements PathFormat {
 
   /** What the edits and the tests' own operations did, in order. */
   final List<String> log = new ArrayList<>();
+
+  /** The owner of each set and end, in order. */
+  final List<Owner> owners = new ArrayList<>();
 
   @Override
   public Object value(RunState s, Path p) {
@@ -169,8 +173,9 @@ final class ListPaths implements PathFormat {
     }
 
     @Override
-    public void set(RunState s, Path p, Object v) {
+    public void set(RunState s, Owner o, Path p, Object v) {
       log.add("set " + keys(p) + " " + v);
+      owners.add(o);
       root = with(root, keys(p), 0, v);
     }
 
@@ -182,8 +187,9 @@ final class ListPaths implements PathFormat {
 
     /** The root with each deleted path removed, the last in key order first, so no index moves before its turn. */
     @Override
-    public Object end(RunState s) {
+    public Object end(RunState s, Owner o) {
       log.add("end");
+      owners.add(o);
       List<List<Object>> sorted = new ArrayList<>(deletes);
       sorted.sort(KEY_ORDER.reversed());
       Object v = root;
