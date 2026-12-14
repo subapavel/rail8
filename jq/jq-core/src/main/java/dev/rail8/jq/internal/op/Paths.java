@@ -730,9 +730,10 @@ public final class Paths {
    * level has passed: the places of an array's elements, as {@link #cover} reads them, or the names of an object's
    * keys. A container that another key reaches again, as -1 and 2 reach the last of 3 elements, is read as a copy with
    * its kept deletes made, as the native makes it, so the rest of the walk sees jq's value and the container itself
-   * stays as it was until {@link #make}, which makes the deletes in the order they were kept. The table by container
-   * and the list in that order are each charged as a container when the first delete is kept; each kept delete is
-   * charged as an entry, two elements and an element per place or name it holds.
+   * stays as it was until {@link #make}. The table by container serves those reads; {@link #make} goes through a list
+   * of the same deletes in the order the walk kept them: no delete depends on another, and that order, close to the one
+   * the containers were built in, makes them faster than the table's order does. The table and the list are each charged as a container when the first
+   * delete is kept; each kept delete is charged as an entry, two elements and an element per place or name it holds.
    */
   private static final class Kept {
     /** The deletes by container: an {@code int[]} cover or a {@code Set<String>} of names. */
