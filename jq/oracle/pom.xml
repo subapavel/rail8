@@ -12,7 +12,7 @@
   <name>oracle</name>
 
   <!-- The compile-mode oracle's tests (JUnit tag compile-mode) run only under -Pcompile-oracle: after every merge, in
-       the spec gate, and in the ticket gate since #89 (F-29, F-46, ADR-0020 amendment for #60).
+       the spec gate and in the ticket gate.
        They hold each of its runs against the optimised one: the conservative compile, the copy-only compile and the
        trampoline run. -->
   <properties>
