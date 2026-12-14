@@ -584,7 +584,7 @@ public class RegexBench {
             new Row("R14", "R1 under the flag i", "r14EngineR1", "r14ReferenceR1", 3, 0, -1),
             new Row("R14", "R4 under the flag i", "r14EngineR4", "r14ReferenceR4", 3, 0, -1),
             new Row("R15", "matches (\\w+) \\1, 80-character lines", "r15Engine", "r15Reference", 2, 0, -1),
-            new Row("R17", "slowest of the first 10 000 calls of R4, computed from cold", "r17Engine", null, 0, 1e6, -1));
+            new Row("R17", "the first 10 000 calls of R4 computed from cold: the slowest call of 20 single shots (the bound is judged on the median of 60 shots interleaved with the previous code)", "r17Engine", null, 0, 1e6, -1));
 
     /** A measured benchmark: time in nanoseconds per operation, its error, bytes allocated per operation. */
     record Measured(double nanos, double error, double bytes) { }

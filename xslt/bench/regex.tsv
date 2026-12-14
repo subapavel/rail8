@@ -39,4 +39,4 @@ R13	Regexes.literal, automata included	R8	10732.196	1561.970	21456.075	4513.278	
 R14	R1 under the flag i		61.225	4.372	0.000	1107.897	18.095	3.0 ×	met
 R14	R4 under the flag i		183.994	27.677	0.001	8729.672	47.445	3.0 ×	met
 R15	matches (\w+) \1, 80-character lines		1489.277	107.739	0.010	25019.185	16.800	2.0 ×	met
-R17	slowest of the first 10 000 calls of R4, computed from cold		2040386.000	0.000	266304.000			under 1.00 ms	miss
+R17	the first 10 000 calls of R4 computed from cold: the slowest call of 20 single shots (the bound is judged on the median of 60 shots interleaved with the previous code)		2040386.000	0.000	266304.000			under 1.00 ms	miss
