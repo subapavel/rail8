@@ -313,9 +313,13 @@ public final class Regex {
             run.used = 0;
             long budget = run.force == RegexRun.FORCE_VM ? Long.MAX_VALUE : 16L * (end - start) + 64;
             boolean bounded = run.force == RegexRun.FORCE_VM;
-            int e = code.straight && !run.noOnePass && !run.noPossessive
-                    ? Vm.straight(code, run, start, budget, caps)
-                    : Vm.find(code, run, start, false, budget, bounded, caps);
+            int e;
+            if (code.straight && !run.noOnePass && !run.noPossessive) {
+                run.straightPasses++;
+                e = Vm.straight(code, run, start, budget, caps);
+            } else {
+                e = Vm.find(code, run, start, false, budget, bounded, caps);
+            }
             if (e == end) return;
         }
         Pike.run(expanded(run), run, start, false, false, end, false, nslots, caps);
