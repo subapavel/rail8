@@ -40,18 +40,30 @@ class HashingTest {
     }
 
     @Test
-    void same_reads_no_byte_past_either_end_it_is_given() {
-        byte[] a = {'a', 'b', 'c', 9, 9, 9, 9, 9, 9, 9, 9, 9};
-        byte[] b = {'a', 'b', 'c', 7, 7, 7, 7, 7, 7, 7, 7, 7};
-        // eight bytes readable before both ends: one masked read of each
-        assertThat(Hashing.wide(0, 8, 0, 8, 3)).isTrue();
-        assertThat(Hashing.same(a, 0, 8, b, 0, 8, 3)).isTrue();
-        // fewer before either end: the bytes past it are never read, though the array goes on
-        assertThat(Hashing.wide(0, 3, 0, 12, 3)).isFalse();
-        assertThat(Hashing.wide(0, 12, 0, 3, 3)).isFalse();
-        assertThat(Hashing.wide(4, 11, 0, 12, 3)).isFalse();
-        assertThat(Hashing.same(a, 0, 3, b, 0, 3, 3)).isTrue();
-        assertThat(Hashing.same(a, 0, b, 0, 3)).isTrue();
-        assertThat(Hashing.same(a, 0, 3, b, 1, 4, 3)).isFalse();
+    void same_reads_no_byte_at_or_after_the_end_of_either_range() {
+        Random r = new Random(5);
+        for (int len = 1; len < 8; len++) {
+            for (int ao = 0; ao <= 9; ao++) {
+                // each array ends where its range ends: a read past the range would throw
+                byte[] a = new byte[ao + len];
+                byte[] b = new byte[8 + len];
+                r.nextBytes(a);
+                r.nextBytes(b);
+                System.arraycopy(a, ao, b, 8, len);
+                assertThat(Hashing.backward(ao, 8, len)).isEqualTo(ao + len >= 8);
+                assertThat(Hashing.same(a, ao, b, 8, len)).as("len %d at %d", len, ao).isTrue();
+                b[8 + len - 1] ^= 1;
+                assertThat(Hashing.same(a, ao, b, 8, len)).as("last byte, len %d at %d", len, ao).isFalse();
+                b[8 + len - 1] ^= 1;
+                b[8] ^= 1;
+                assertThat(Hashing.same(a, ao, b, 8, len)).as("first byte, len %d at %d", len, ao).isFalse();
+                b[8] ^= 1;
+                // the bytes before a range are read and shifted off
+                b[7] ^= 1;
+                assertThat(Hashing.same(a, ao, b, 8, len)).as("byte before, len %d at %d", len, ao).isTrue();
+            }
+        }
+        assertThat(Hashing.backward(8, 8, 0)).isFalse();
+        assertThat(Hashing.backward(8, 8, 8)).isFalse();
     }
 }

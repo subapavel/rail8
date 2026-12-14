@@ -58,16 +58,13 @@ public final class ByteKeys {
 
     public byte[] store() { return store; }
 
-    /** The bytes of {@link #store} in use: those after are left from earlier documents and never read. */
-    public int used() { return used; }
-
     public int off(int i) { return off[i]; }
 
     public int len(int i) { return len[i]; }
 
     /** Whether entry {@code i} holds the same bytes as {@code len} bytes of {@code b} from {@code o}. */
     public boolean same(int i, byte[] b, int o, int l) {
-        return len[i] == l && Hashing.same(store, off[i], used, b, o, o + l, l);
+        return len[i] == l && Hashing.same(store, off[i], b, o, l);
     }
 
     private int h(byte[] b, int o, int l) {
@@ -83,7 +80,7 @@ public final class ByteKeys {
         int[] t = table;
         for (int e; (e = t[s]) != 0; s = (s + 1) & mask, n++) {
             int i = e - 1;
-            if (hash[i] == hi && len[i] == l && Hashing.same(store, off[i], used, b, o, o + l, l)) {
+            if (hash[i] == hi && len[i] == l && Hashing.same(store, off[i], b, o, l)) {
                 count(n);
                 return i;
             }
@@ -100,7 +97,7 @@ public final class ByteKeys {
         int[] t = table;
         for (int e; (e = t[s]) != 0; s = (s + 1) & mask, n++) {
             int i = e - 1;
-            if (hash[i] == hi && len[i] == l && Hashing.same(store, off[i], used, b, o, o + l, l)) {
+            if (hash[i] == hi && len[i] == l && Hashing.same(store, off[i], b, o, l)) {
                 count(n);
                 return i;
             }
