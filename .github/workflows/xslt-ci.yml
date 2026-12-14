@@ -1,0 +1,54 @@
+name: xslt-ci
+
+# The XSLT engine's check (xslt/): the build with its unit tests, licences and bans; the W3C suites fetched at their
+# pinned commits and the ratchet checked against them; the bench built and its reports checked, without running it. Run by
+# ci/check xslt with the repository's wrapper, once a day on main, before the owner's morning overview, and on demand; it
+# has no pull request trigger, and the session that wrote a change runs ci/check xslt before it merges. The platform's
+# ci.yml checks the sign-off of every commit.
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: xslt-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Central rate-limits shared IPs; the Google mirror of Central serves the same artefacts.
+  MVNW_REPOURL: https://maven-central.storage-download.googleapis.com/maven2
+
+jobs:
+  build:
+    name: xslt · build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: xslt-ci-build
+      - name: Maven mirror
+        shell: bash
+        run: |
+          mkdir -p ~/.m2
+          cat > ~/.m2/settings.xml <<'XML'
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <mirrorOf>central</mirrorOf>
+                <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+              </mirror>
+            </mirrors>
+          </settings>
+          XML
+      - name: Build, unit tests, licences, bans, the W3C ratchet, the bench's reports (ci/check xslt)
+        run: ci/check xslt

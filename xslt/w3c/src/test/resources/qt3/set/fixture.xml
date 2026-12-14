@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<test-set xmlns="http://www.w3.org/2010/09/qt-fots-catalog" name="fixture">
+  <dependency type="spec" value="XP20+ XQ10+"/>
+  <test-case name="sum">
+    <environment ref="doc"/>
+    <test>sum(//a)</test>
+    <result><assert-eq>3</assert-eq></result>
+  </test-case>
+  <test-case name="wrong">
+    <test>1 + 1</test>
+    <result><assert-eq>3</assert-eq></result>
+  </test-case>
+  <test-case name="error-any-of">
+    <test>1 div 0</test>
+    <result><any-of><assert-eq>0</assert-eq><error code="FOAR0001"/></any-of></result>
+  </test-case>
+  <test-case name="error-other-code">
+    <test>1 div 0</test>
+    <result><error code="XPTY0004"/></result>
+  </test-case>
+  <test-case name="xquery-only">
+    <dependency type="spec" value="XQ30+"/>
+    <test>1</test>
+    <result><assert-true/></result>
+  </test-case>
+  <test-case name="undecided">
+    <dependency type="feature" value="no-such-feature"/>
+    <test>1</test>
+    <result><assert-true/></result>
+  </test-case>
+  <test-case name="xml">
+    <environment ref="doc"/>
+    <test>//a[2]</test>
+    <result><assert-xml><![CDATA[<a>2</a>]]></assert-xml></result>
+  </test-case>
+  <test-case name="schema">
+    <environment>
+      <schema uri="urn:s" file="none.xsd"/>
+    </environment>
+    <test>1</test>
+    <result><assert-true/></result>
+  </test-case>
+</test-set>
