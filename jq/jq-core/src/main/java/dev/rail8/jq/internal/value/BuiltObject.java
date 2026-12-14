@@ -28,6 +28,12 @@ public final class BuiltObject implements JqObject, Members, Keyed, Owned {
   /** The most keys a lookup compares in order; past it, a lookup probes an index. */
   static final int LINEAR = 8;
 
+  /** The most keys an object holds: {@code jdk.internal.util.ArraysSupport.SOFT_MAX_ARRAY_LENGTH}, below the VMs' limits. */
+  private static final int MAX_SIZE = Integer.MAX_VALUE - 8;
+
+  /** The fewest keys a key list grows to. */
+  private static final int FIRST = 4;
+
   /** The keys, distinct, {@code [0, size)} of it. */
   private JqString[] keys;
 
@@ -104,7 +110,7 @@ public final class BuiltObject implements JqObject, Members, Keyed, Owned {
     }
     int capacity = keys.length;
     if (size == capacity) {
-      capacity = (int) Math.min(Integer.MAX_VALUE - 8, Math.max(4, 2L * size));
+      capacity = (int) Math.min(MAX_SIZE, Math.max(FIRST, 2L * size));
       state.chargeBuilt(Charges.ENTRY * (capacity - keys.length));
     }
     int slot = -1;
