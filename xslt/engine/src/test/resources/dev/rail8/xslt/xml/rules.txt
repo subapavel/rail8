@@ -1,0 +1,704 @@
+The parser's rule corpus: one case per rule of what is read and per error those rules name. Its format is the one
+Docs.corpus reads. The engine's tests check each case's expectation; the conformance module's tests also compare every
+accepted case with the JDK's parser, except a case tagged jdk-differs with the clause that decides it.
+
+=== X1 version 1.0
+<?xml version="1.0"?><a/>
+--- events
+S a
+E
+=== X1 no XML declaration
+<a/>
+--- events
+S a
+E
+=== X1 version 1.1 reads NEL as a line end
+<?xml version="1.1"?><a>x\u{85}y</a>
+--- events
+S a
+T "x\u{a}y"
+E
+=== [jdk-differs: XML 1.0 Fifth Edition section 2.8 reads a version 1.x as 1.0; the JDK rejects it] X1 version 1.5 is read as XML 1.0, where NEL is a character
+<?xml version="1.5"?><a>x\u{85}y</a>
+--- events
+S a
+T "x\u{85}y"
+E
+=== X1 version 2.0 is an error
+<?xml version="2.0"?><a/>
+--- reject NOT_WELL_FORMED VERSION 15
+=== X1 version 1. is an error
+<?xml version="1."?><a/>
+--- reject NOT_WELL_FORMED VERSION 15
+=== X1 standalone is checked for its syntax
+<?xml version="1.0" standalone="maybe"?><a/>
+--- reject NOT_WELL_FORMED STANDALONE 32
+=== X1 standalone no has no other effect
+<?xml version="1.0" standalone="no"?><a/>
+--- events
+S a
+E
+=== X1 an XML declaration after the start is an error
+ <?xml version="1.0"?><a/>
+--- reject NOT_WELL_FORMED PI_TARGET 3
+=== X2 a control character written in XML 1.0
+<a>\u{1}</a>
+--- reject NOT_WELL_FORMED CHAR 3
+=== X2 a control character referenced in XML 1.0
+<a>&#1;</a>
+--- reject NOT_WELL_FORMED LEGAL_CHARACTER 3
+=== X2 a control character referenced in XML 1.1
+<?xml version="1.1"?><a>&#1;</a>
+--- events
+S a
+T "\u{1}"
+E
+=== X2 a control character written in XML 1.1
+<?xml version="1.1"?><a>\u{1}</a>
+--- reject NOT_WELL_FORMED CHAR 24
+=== X2 a restricted character written in XML 1.1
+<?xml version="1.1"?><a>\u{80}</a>
+--- reject NOT_WELL_FORMED CHAR 24
+=== X2 a restricted character referenced in XML 1.1
+<?xml version="1.1"?><a>&#x80;</a>
+--- events
+S a
+T "\u{80}"
+E
+=== X2 DEL written in XML 1.0
+<a>\u{7f}</a>
+--- events
+S a
+T "\u{7f}"
+E
+=== X2 a reference to a surrogate
+<a>&#xD800;</a>
+--- reject NOT_WELL_FORMED LEGAL_CHARACTER 3
+=== X2 a reference above U+10FFFF
+<a>&#x110000;</a>
+--- reject NOT_WELL_FORMED LEGAL_CHARACTER 3
+=== X2 a reference to NUL
+<a>&#0;</a>
+--- reject NOT_WELL_FORMED LEGAL_CHARACTER 3
+=== X2 U+FFFE written
+<a>\u{fffe}</a>
+--- reject NOT_WELL_FORMED CHAR 3
+=== X2 a character reference that is not a number
+<a>&#x;</a>
+--- reject NOT_WELL_FORMED CHAR_REF 3
+=== [jdk-differs: XML 1.0 Fifth Edition section 2.3 names; the JDK reads the Fourth Edition's] X3 a Fifth Edition name start character
+<\u{2c00}\u{2c01}/>
+--- events
+S ⰀⰁ
+E
+=== X3 a name that starts with a digit
+<1a/>
+--- reject NOT_WELL_FORMED START_TAG 1
+=== X3 an element name with two colons
+<a:b:c xmlns:a="urn:a"/>
+--- reject NOT_WELL_FORMED QNAME 1
+=== X3 a PI target xml
+<a><?xml data?></a>
+--- reject NOT_WELL_FORMED PI_TARGET 5
+=== X3 a PI target xml in mixed case
+<a><?XmL data?></a>
+--- reject NOT_WELL_FORMED PI_TARGET 5
+=== X3 a PI target that starts with xml
+<a><?xml-stylesheet href="s"?></a>
+--- events
+S a
+P xml-stylesheet "href=\u{22}s\u{22}"
+E
+=== X3 a PI target with a colon
+<a><?p:q data?></a>
+--- reject NOT_WELL_FORMED NAME 5
+=== X3 an entity name with a colon
+<!DOCTYPE a [<!ENTITY e:f "x">]><a/>
+--- reject NOT_WELL_FORMED NAME 22
+=== X3 a notation name with a colon
+<!DOCTYPE a [<!NOTATION n:m SYSTEM "x">]><a/>
+--- reject NOT_WELL_FORMED NAME 24
+=== X4 CR LF and lone CR become LF in text
+<a>x\r\ny\rz</a>
+--- events
+S a
+T "x\u{a}y\u{a}z"
+E
+=== X4 NEL, CR NEL and LS become LF in XML 1.1
+<?xml version="1.1"?><a>x\r\u{85}y\u{2028}z\u{85}</a>
+--- events
+S a
+T "x\u{a}y\u{a}z\u{a}"
+E
+=== X4 NEL and LS stay in XML 1.0
+<a>x\u{85}y\u{2028}z</a>
+--- events
+S a
+T "x\u{85}y\u{2028}z"
+E
+=== X4 a character reference to CR stays CR
+<a>x&#13;y</a>
+--- events
+S a
+T "x\u{d}y"
+E
+=== X4 CR LF in an attribute value becomes one space
+<a x="1\r\n2"/>
+--- events
+S a
+  A x="1 2"
+E
+=== X5 ]]> in text
+<a>x]]>y</a>
+--- reject NOT_WELL_FORMED CHAR_DATA 4
+=== X5 ]] without > in text
+<a>x]]y]]&gt;</a>
+--- events
+S a
+T "x]]y]]>"
+E
+=== X5 < written in an attribute value
+<a x="1<2"/>
+--- reject NOT_WELL_FORMED NO_LT_IN_ATTRIBUTE 7
+=== X5 < from an entity in an attribute value
+<!DOCTYPE a [<!ENTITY lt2 "&#38;#60;"><!ENTITY bad "<">]><a x="&bad;"/>
+--- reject NOT_WELL_FORMED NO_LT_IN_ATTRIBUTE 63
+=== X5 < through a character reference in an attribute value
+<!DOCTYPE a [<!ENTITY lt2 "&#38;#60;">]><a x="&lt;&lt2;"/>
+--- events
+S a
+  A x="<<"
+E
+=== X6 tab, LF and CR written in an attribute value become spaces
+<a x="1\t2\n3\r4"/>
+--- events
+S a
+  A x="1 2 3 4"
+E
+=== X6 tab, LF and CR referenced in an attribute value stay
+<a x="1&#9;2&#10;3&#13;4"/>
+--- events
+S a
+  A x="1\u{9}2\u{a}3\u{d}4"
+E
+=== X6 a tab in an entity's replacement text becomes a space in an attribute value
+<!DOCTYPE a [<!ENTITY t "1&#9;2">]><a x="&t;"/>
+--- events
+S a
+  A x="1 2"
+E
+=== X6 an attribute declared NMTOKENS is trimmed and its runs of spaces collapsed
+<!DOCTYPE a [<!ATTLIST a x NMTOKENS #IMPLIED>]><a x="  p   q  "/>
+--- events
+S a
+  A x="p q"
+E
+=== [jdk-differs: xml:id section 4 normalizes xml:id as a declared ID; the JDK does not] X6 xml:id is trimmed as a declared ID
+<a xml:id="  i1  "/>
+--- events
+S a
+  A[i] xml:id{http://www.w3.org/XML/1998/namespace}="i1"
+E
+=== X6 an undeclared attribute is not trimmed
+<a x="  p   q  "/>
+--- events
+S a
+  A x="  p   q  "
+E
+=== X7 a prefix that is not declared, on an element
+<p:a/>
+--- reject NOT_WELL_FORMED PREFIX_DECLARED 0
+=== X7 a prefix that is not declared, on an attribute
+<a p:x="1"/>
+--- reject NOT_WELL_FORMED PREFIX_DECLARED 0
+=== X7 xml is bound from the start
+<a xml:lang="en"/>
+--- events
+S a
+  A xml:lang{http://www.w3.org/XML/1998/namespace}="en"
+E
+=== X7 xml may be declared to its own namespace
+<a xmlns:xml="http://www.w3.org/XML/1998/namespace" xml:lang="en"/>
+--- events
+S a
+  A xml:lang{http://www.w3.org/XML/1998/namespace}="en"
+E
+=== X7 xml bound to another namespace
+<a xmlns:xml="urn:x"/>
+--- reject NOT_WELL_FORMED RESERVED_PREFIX 0
+=== X7 another prefix bound to the xml namespace
+<a xmlns:p="http://www.w3.org/XML/1998/namespace"/>
+--- reject NOT_WELL_FORMED RESERVED_PREFIX 0
+=== X7 the default namespace bound to the xml namespace
+<a xmlns="http://www.w3.org/XML/1998/namespace"/>
+--- reject NOT_WELL_FORMED RESERVED_PREFIX 0
+=== X7 xmlns declared
+<a xmlns:xmlns="urn:x"/>
+--- reject NOT_WELL_FORMED RESERVED_PREFIX 0
+=== X7 xmlns as an element's prefix
+<xmlns:a/>
+--- reject NOT_WELL_FORMED RESERVED_PREFIX 0
+=== X7 a prefix bound to the xmlns namespace
+<a xmlns:p="http://www.w3.org/2000/xmlns/"/>
+--- reject NOT_WELL_FORMED RESERVED_PREFIX 0
+=== X7 two attributes with the same expanded name
+<a xmlns:p="urn:u" xmlns:q="urn:u" p:x="1" q:x="2"/>
+--- reject NOT_WELL_FORMED ATTRIBUTES_UNIQUE 0
+=== X7 an attribute written twice
+<a x="1" x="2"/>
+--- reject NOT_WELL_FORMED UNIQUE_ATT_SPEC 9
+=== X7 a namespace declaration written twice
+<a xmlns:p="urn:u" xmlns:p="urn:v"/>
+--- reject NOT_WELL_FORMED UNIQUE_ATT_SPEC 19
+=== X7 an empty prefix declaration in XML 1.0
+<a xmlns:p=""/>
+--- reject NOT_WELL_FORMED NO_PREFIX_UNDECLARING 0
+=== X7 an empty prefix declaration undeclares the prefix in XML 1.1
+<?xml version="1.1"?><a xmlns:p="urn:p"><b xmlns:p=""><p:c/></b></a>
+--- reject NOT_WELL_FORMED PREFIX_DECLARED 54
+=== X7 an empty prefix declaration in XML 1.1
+<?xml version="1.1"?><p:a xmlns:p="urn:p"><b xmlns:p=""/></p:a>
+--- events
+S p:a {urn:p}
+  N p=urn:p
+S b
+  N p=
+E
+E
+=== X7 the default namespace undeclared
+<a xmlns="urn:d"><b xmlns=""><c/></b></a>
+--- events
+S a {urn:d}
+  N =urn:d
+S b
+  N =
+S c
+E
+E
+E
+=== X7 a namespace name is taken after normalization
+<p:a xmlns:p="urn:&#x61;&#9;b"/>
+--- events
+S p:a {urn:a\u{9}b}
+  N p=urn:a\u{9}b
+E
+=== X7 prefixes and attributes in scope
+<p:a xmlns:p="urn:p" xmlns="urn:d" p:x="1" y="2"><b><p:c xmlns:p="urn:q"/></b></p:a>
+--- events
+S p:a {urn:p}
+  N =urn:d
+  N p=urn:p
+  A p:x{urn:p}="1"
+  A y="2"
+S b {urn:d}
+S p:c {urn:q}
+  N p=urn:q
+E
+E
+E
+=== X8 two root elements
+<a/><b/>
+--- reject NOT_WELL_FORMED DOCUMENT 4
+=== X8 text after the root
+<a/>x
+--- reject NOT_WELL_FORMED DOCUMENT 4
+=== X8 text before the root
+x<a/>
+--- reject NOT_WELL_FORMED DOCUMENT 0
+=== X8 a DOCTYPE after the root
+<a/><!DOCTYPE a>
+--- reject NOT_WELL_FORMED DOCUMENT 4
+=== X8 two DOCTYPEs
+<!DOCTYPE a><!DOCTYPE a><a/>
+--- reject NOT_WELL_FORMED DOCUMENT 12
+=== X8 no root
+<!-- c -->
+--- reject NOT_WELL_FORMED DOCUMENT 10
+=== X8 an empty document
+--- reject NOT_WELL_FORMED DOCUMENT 0
+=== X8 comments, PIs and whitespace around the root, which is no text node
+\n<!-- c1 -->\n<?p d?>\n<!DOCTYPE a>\n<a/>\n<!-- c2 -->\n
+--- events
+C " c1 "
+P p "d"
+S a
+E
+C " c2 "
+=== [fragment] X8 a fragment holds text and elements at the top
+x<a/>y<b/>z
+--- events
+T "x"
+S a
+E
+T "y"
+S b
+E
+T "z"
+=== [fragment] X8 a fragment with a text declaration
+<?xml encoding="UTF-8"?>x<a/>
+--- events
+T "x"
+S a
+E
+=== [fragment] X8 a fragment's text declaration needs its encoding
+<?xml version="1.0"?>x
+--- reject NOT_WELL_FORMED TEXT_DECL 19
+=== [fragment] X8 a fragment holds no DOCTYPE
+<!DOCTYPE a><a/>
+--- reject NOT_WELL_FORMED CONTENT 0
+=== [fragment] X8 a fragment may be empty
+--- events
+=== X9 xml:space preserve and default
+<a xml:space="preserve"><b><c xml:space="default"><d xml:space="other"/></c><e xml:space="other"/></b></a>
+--- events
+S a [preserve]
+  A xml:space{http://www.w3.org/XML/1998/namespace}="preserve"
+S b [preserve]
+S c
+  A xml:space{http://www.w3.org/XML/1998/namespace}="default"
+S d
+  A xml:space{http://www.w3.org/XML/1998/namespace}="other"
+E
+E
+S e [preserve]
+  A xml:space{http://www.w3.org/XML/1998/namespace}="other"
+E
+E
+E
+=== D1 the DOCTYPE's name need not match the root
+<!DOCTYPE b><a/>
+--- events
+S a
+E
+=== D1 an external identifier is not read
+<!DOCTYPE a SYSTEM "missing.dtd"><a/>
+--- events
+S a
+E
+=== D1 a public identifier is checked for its syntax
+<!DOCTYPE a PUBLIC "p{q" "missing.dtd"><a/>
+--- reject NOT_WELL_FORMED PUBID_LITERAL 21
+=== D1 a system literal must be quoted
+<!DOCTYPE a SYSTEM missing.dtd><a/>
+--- reject NOT_WELL_FORMED SYSTEM_LITERAL 19
+=== D2 comments and PIs in the internal subset
+<!DOCTYPE a [<!-- c --><?p d?><!ELEMENT a ANY>]><a/>
+--- events
+S a
+E
+=== D2 a conditional section in the internal subset
+<!DOCTYPE a [<![INCLUDE[<!ELEMENT a ANY>]]>]><a/>
+--- reject NOT_WELL_FORMED CONDITIONAL_SECT 13
+=== D2 a malformed declaration
+<!DOCTYPE a [<!ELEMENTS a ANY>]><a/>
+--- reject NOT_WELL_FORMED ELEMENT_DECL 22
+=== D2 text in the internal subset
+<!DOCTYPE a [x]><a/>
+--- reject NOT_WELL_FORMED MARKUP_DECL 13
+=== D3 an internal parameter entity is replaced by its declarations
+<!DOCTYPE a [<!ENTITY % p "<!ENTITY e 'x'>">%p;]><a>&e;</a>
+--- events
+S a
+T "x"
+E
+=== D3 a parameter-entity reference inside a declaration
+<!DOCTYPE a [<!ENTITY % p "CDATA"><!ATTLIST a x %p; #IMPLIED>]><a/>
+--- reject NOT_WELL_FORMED PE_IN_INTERNAL_SUBSET 48
+=== D3 a parameter entity whose text is not whole declarations
+<!DOCTYPE a [<!ENTITY % p "<!ENTITY e"> %p; 'x'>]><a/>
+--- reject NOT_WELL_FORMED ENTITY_DECL 40
+=== D3 a conditional section inside a parameter entity
+<!DOCTYPE a [<!ENTITY % p "<![INCLUDE[]]>"> %p;]><a/>
+--- reject NOT_WELL_FORMED CONDITIONAL_SECT 44
+=== D3 a reference to an undeclared parameter entity is skipped
+<!DOCTYPE a [%p;<!ENTITY e "x">]><a>&e;</a>
+--- events
+S a
+T "x"
+E
+=== D4 an external parameter entity is skipped, and the declarations after it are used
+<!DOCTYPE a [<!ENTITY % ext SYSTEM "ext.dtd">%ext;<!ENTITY e "x"><!ATTLIST a d CDATA "v">]><a>&e;</a>
+--- events
+S a
+  A[d] d="v"
+T "x"
+E
+=== D5 the first declaration of an entity wins
+<!DOCTYPE a [<!ENTITY e "1"><!ENTITY e "2">]><a>&e;</a>
+--- events
+S a
+T "1"
+E
+=== D5 redeclaring a predefined entity has no effect
+<!DOCTYPE a [<!ENTITY lt "&#38;#60;"><!ENTITY amp "&#38;#38;">]><a>&lt;&amp;</a>
+--- events
+S a
+T "<&"
+E
+=== D5 character references in an entity value are replaced at the declaration
+<!DOCTYPE a [<!ENTITY e "&#60;b/>">]><a>&e;</a>
+--- events
+S a
+S b
+E
+E
+=== D5 a bare & in an entity value
+<!DOCTYPE a [<!ENTITY e "x & y">]><a/>
+--- reject NOT_WELL_FORMED REFERENCE 28
+=== D5 general entity references in a value are expanded when used
+<!DOCTYPE a [<!ENTITY e1 "[&e2;]"><!ENTITY e2 "x">]><a>&e1;</a>
+--- events
+S a
+T "[x]"
+E
+=== D6 an entity's elements and text are parsed as content
+<!DOCTYPE a [<!ENTITY e "x<b y='1'>z</b>&#38;amp;">]><a>&e;&e;</a>
+--- events
+S a
+T "x"
+S b
+  A y="1"
+T "z"
+E
+T "&x"
+S b
+  A y="1"
+T "z"
+E
+T "&"
+E
+=== D6 an entity that opens an element it does not close
+<!DOCTYPE a [<!ENTITY e "<b>">]><a>&e;</b></a>
+--- reject NOT_WELL_FORMED PARSED_ENTITY_CONTENT 35
+=== D6 an entity that closes an element it did not open
+<!DOCTYPE a [<!ENTITY e "</b>">]><a><b>&e;</a>
+--- reject NOT_WELL_FORMED PARSED_ENTITY_CONTENT 39
+=== D6 an XML declaration inside an entity
+<!DOCTYPE a [<!ENTITY e "<?xml version='1.0'?>x">]><a>&e;</a>
+--- reject NOT_WELL_FORMED PI_TARGET 54
+=== D6 an entity that refers to itself
+<!DOCTYPE a [<!ENTITY e "x&e;">]><a>&e;</a>
+--- reject NOT_WELL_FORMED NO_RECURSION 36
+=== D6 entities that refer to each other
+<!DOCTYPE a [<!ENTITY e "&f;"><!ENTITY f "&e;">]><a>&e;</a>
+--- reject NOT_WELL_FORMED NO_RECURSION 52
+=== D6 an entity declared wrongly and never used
+<!DOCTYPE a [<!ENTITY e "<b>">]><a/>
+--- events
+S a
+E
+=== D7 an undeclared entity in content
+<a>&e;</a>
+--- reject NOT_WELL_FORMED ENTITY_DECLARED 3
+=== D7 an undeclared entity in an attribute value
+<a x="&e;"/>
+--- reject NOT_WELL_FORMED ENTITY_DECLARED 6
+=== D7 an undeclared entity in a default
+<!DOCTYPE a [<!ATTLIST a x CDATA "&e;">]><a/>
+--- reject NOT_WELL_FORMED ENTITY_DECLARED 34
+=== [jdk-differs: undeclared entities are an error in every document, see DEVIATIONS.md] D7 an undeclared entity after an external DTD and standalone no
+<?xml version="1.0" standalone="no"?><!DOCTYPE a SYSTEM "missing.dtd"><a>&e;</a>
+--- reject NOT_WELL_FORMED ENTITY_DECLARED 73
+=== D8 an external parsed entity in content
+<!DOCTYPE a [<!ENTITY e SYSTEM "e.xml">]><a>&e;</a>
+--- reject EXTERNAL_ENTITY NONE 44
+=== D8 an external parsed entity through another entity
+<!DOCTYPE a [<!ENTITY e SYSTEM "e.xml"><!ENTITY f "x&e;">]><a>&f;</a>
+--- reject EXTERNAL_ENTITY NONE 62
+=== D8 an external parsed entity in an attribute value
+<!DOCTYPE a [<!ENTITY e SYSTEM "e.xml">]><a x="&e;"/>
+--- reject NOT_WELL_FORMED NO_EXTERNAL_ENTITY 47
+=== D8 an unparsed entity in content
+<!DOCTYPE a [<!NOTATION n SYSTEM "n"><!ENTITY e SYSTEM "e.bin" NDATA n>]><a>&e;</a>
+--- reject NOT_WELL_FORMED PARSED_ENTITY 76
+=== D8 external entities declared and not used
+<!DOCTYPE a [<!ENTITY e SYSTEM "e.xml"><!ENTITY % p PUBLIC "-//p//EN" "p.dtd">]><a/>
+--- events
+S a
+E
+=== D9 unparsed entities are recorded, the first declaration wins
+<!DOCTYPE a [<!NOTATION n SYSTEM "n"><!ENTITY u SYSTEM "u.bin" NDATA n><!ENTITY v PUBLIC "-//v//EN" "v.bin" NDATA n><!ENTITY u SYSTEM "w.bin" NDATA n>]><a/>
+--- events
+S a
+E
+U u u.bin null
+U v v.bin -//v//EN
+=== D10 the first declaration of an attribute wins
+<!DOCTYPE a [<!ATTLIST a x CDATA "1"><!ATTLIST a x CDATA "2" y CDATA "3">]><a/>
+--- events
+S a
+  A[d] x="1"
+  A[d] y="3"
+E
+=== D10 a default is normalized at its declaration
+<!DOCTYPE a [<!ENTITY t "p&#9;q"><!ATTLIST a x CDATA "1\t&t;&#9;2" y NMTOKENS "  m   n ">]><a/>
+--- events
+S a
+  A[d] x="1 p q\u{9}2"
+  A[d] y="m n"
+E
+=== D10 < in a default
+<!DOCTYPE a [<!ATTLIST a x CDATA "1<2">]><a/>
+--- reject NOT_WELL_FORMED NO_LT_IN_ATTRIBUTE 35
+=== D10 < from an entity in a default
+<!DOCTYPE a [<!ENTITY bad "<"><!ATTLIST a x CDATA "&bad;">]><a/>
+--- reject NOT_WELL_FORMED NO_LT_IN_ATTRIBUTE 51
+=== D11 defaults are added and flagged
+<!DOCTYPE a [<!ATTLIST a x CDATA "1" y CDATA #FIXED "2" z CDATA #REQUIRED w CDATA #IMPLIED>]><a y="3"/>
+--- events
+S a
+  A y="3"
+  A[d] x="1"
+E
+=== D11 a default for xmlns declares a namespace for the element's own name
+<!DOCTYPE p:a [<!ATTLIST p:a xmlns:p CDATA "urn:p" xmlns CDATA "urn:d">]><p:a><b/></p:a>
+--- events
+S p:a {urn:p}
+  N =urn:d
+  N p=urn:p
+S b {urn:d}
+E
+E
+=== D11 defaults apply to the name as written
+<!DOCTYPE a [<!ATTLIST a x CDATA "1">]><p:a xmlns:p="urn:p"><a/></p:a>
+--- events
+S p:a {urn:p}
+  N p=urn:p
+S a
+  A[d] x="1"
+E
+E
+=== D12 ID, IDREF and IDREFS are flagged; duplicates are not reported
+<!DOCTYPE a [<!ATTLIST b i ID #IMPLIED j ID #IMPLIED r IDREF #IMPLIED s IDREFS #IMPLIED>]><a><b i="x" j="y" r="x" s=" x  y "/><b i="x"/></a>
+--- events
+S a
+S b
+  A[i] i="x"
+  A[i] j="y"
+  A[r] r="x"
+  A[r] s="x y"
+E
+S b
+  A[i] i="x"
+E
+E
+=== D13 the first element declaration wins
+<!DOCTYPE a [<!ELEMENT a ANY><!ELEMENT a (b)><!ELEMENT b EMPTY>]><a> <b/> </a>
+--- events
+S a
+T [ws] " "
+S b
+E
+T [ws] " "
+E
+=== D13 a malformed content model
+<!DOCTYPE a [<!ELEMENT a (b|c,d)>]><a/>
+--- reject NOT_WELL_FORMED CONTENT_SPEC 29
+=== D13 mixed content with names needs its star
+<!DOCTYPE a [<!ELEMENT a (#PCDATA|b)>]><a/>
+--- reject NOT_WELL_FORMED CONTENT_SPEC 36
+=== D13 content models of each form
+<!DOCTYPE a [<!ELEMENT a (#PCDATA|b|c)*><!ELEMENT b (#PCDATA)><!ELEMENT c ((d,e?)+|(f*))><!ELEMENT d EMPTY><!ELEMENT e ANY><!ELEMENT f (d)>]><a/>
+--- events
+S a
+E
+=== D14 whitespace in element content is not produced
+<!DOCTYPE a [<!ELEMENT a (b)*><!ELEMENT b EMPTY>]><a>\n  <b/>\n  <b/>\n</a>
+--- events
+S a
+S b
+E
+S b
+E
+E
+=== D14 whitespace from an entity in element content is not produced
+<!DOCTYPE a [<!ELEMENT a (b)*><!ELEMENT b EMPTY><!ENTITY sp " ">]><a>&sp;<b/> &sp; <b/></a>
+--- events
+S a
+S b
+E
+S b
+E
+E
+=== D14 xml:space does not change it
+<!DOCTYPE a [<!ELEMENT a (b)*><!ELEMENT b EMPTY>]><a xml:space="preserve"> <b/> </a>
+--- events
+S a [preserve]
+  A xml:space{http://www.w3.org/XML/1998/namespace}="preserve"
+S b [preserve]
+E
+E
+=== [jdk-differs: whitespace in a CDATA section in element content is kept whole] D14 a CDATA section of whitespace is produced with the whitespace around it
+<!DOCTYPE a [<!ELEMENT a (b)*><!ELEMENT b EMPTY>]><a> <![CDATA[ ]]> <b/></a>
+--- events
+S a
+T [ws] "   "
+S b
+E
+E
+=== D14 an empty CDATA section does not stop whitespace from being dropped
+<!DOCTYPE a [<!ELEMENT a (b)*><!ELEMENT b EMPTY>]><a> <![CDATA[]]> <b/></a>
+--- events
+S a
+S b
+E
+E
+=== D14 text in element content is produced whole
+<!DOCTYPE a [<!ELEMENT a (b)*><!ELEMENT b EMPTY>]><a> x <b/></a>
+--- events
+S a
+T " x "
+S b
+E
+E
+=== D14 whitespace in mixed content is produced
+<!DOCTYPE a [<!ELEMENT a (#PCDATA|b)*><!ELEMENT b EMPTY>]><a> <b/> </a>
+--- events
+S a
+T [ws] " "
+S b
+E
+T [ws] " "
+E
+=== D15 notation declarations
+<!DOCTYPE a [<!NOTATION n SYSTEM "n"><!NOTATION m PUBLIC "-//m//EN"><!NOTATION o PUBLIC "-//o//EN" "o">]><a/>
+--- events
+S a
+E
+=== D15 a malformed notation declaration
+<!DOCTYPE a [<!NOTATION n>]><a/>
+--- reject NOT_WELL_FORMED NOTATION_DECL 25
+=== A comment with a double hyphen
+<a><!-- x -- y --></a>
+--- reject NOT_WELL_FORMED COMMENT 10
+=== A comment that ends with a hyphen
+<a><!-- x ---></a>
+--- reject NOT_WELL_FORMED COMMENT 10
+=== A CDATA section that is not closed
+<a><![CDATA[x</a>
+--- reject NOT_WELL_FORMED CDATA 17
+=== An end tag that does not match
+<a></b>
+--- reject NOT_WELL_FORMED ELEMENT_TYPE_MATCH 3
+=== An element that is not closed
+<a><b></b>
+--- reject NOT_WELL_FORMED ELEMENT 10
+=== An attribute without a value
+<a x/>
+--- reject NOT_WELL_FORMED ATTRIBUTE 4
+=== Attributes need white space between them
+<a x="1"y="2"/>
+--- reject NOT_WELL_FORMED START_TAG 8
+=== A reference without its semicolon
+<a>&amp</a>
+--- reject NOT_WELL_FORMED REFERENCE 3
+=== Text, comments, PIs and CDATA in content
+<a>x<!--c-->y<?p  d e ?>z<![CDATA[<&]]>&amp;&#x41;&#66;</a>
+--- events
+S a
+T "x"
+C "c"
+T "y"
+P p "d e "
+T "z<&&AB"
+E

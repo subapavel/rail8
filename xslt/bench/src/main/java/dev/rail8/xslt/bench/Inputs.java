@@ -162,6 +162,36 @@ final class Inputs {
         return xml.append(end).toString().getBytes(StandardCharsets.UTF_8);
     }
 
+    /**
+     * An invoice of at least {@code atLeast} bytes in a namespace with a prefix on every element, three attributes on each
+     * line, and two- and three-byte characters in its text and attribute values.
+     */
+    static byte[] prefixedInvoice(long atLeast) {
+        StringBuilder xml = new StringBuilder("<inv:Invoice xmlns:inv='urn:example:invoice'><inv:Id>4711</inv:Id>"
+                + "<inv:Currency>EUR \u20ac</inv:Currency><inv:Lines>");
+        String end = "</inv:Lines></inv:Invoice>";
+        for (int n = 0; xml.length() + end.length() < atLeast; n++) {
+            xml.append("<inv:Line no='").append(n).append("' unit='St\u00fcck' tax='19 %'><inv:Sku>SKU-").append(n)
+                    .append("</inv:Sku><inv:Name>Gr\u00f6\u00dfe \u00e9t\u00e9 \u2013 ").append(n % 7)
+                    .append("</inv:Name><inv:Price>").append(10 + n % 90).append(",50 \u20ac</inv:Price></inv:Line>");
+        }
+        return xml.append(end).toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** An invoice of at least {@code atLeast} bytes whose lines each carry an attachment: base64 text in a run of 16 KB. */
+    static byte[] attachments(long atLeast) {
+        byte[] raw = new byte[12 * 1024];
+        new java.util.Random(7).nextBytes(raw);
+        String base64 = java.util.Base64.getEncoder().encodeToString(raw);
+        StringBuilder xml = new StringBuilder("<Invoice><Id>4711</Id><Currency>EUR</Currency><Lines>");
+        String end = "</Lines></Invoice>";
+        for (int n = 0; xml.length() + end.length() < atLeast; n++) {
+            xml.append("<Line><Sku>SKU-").append(n).append("</Sku><Qty>").append(1 + n % 5).append("</Qty><Attachment>")
+                    .append(base64).append("</Attachment></Line>");
+        }
+        return xml.append(end).toString().getBytes(StandardCharsets.UTF_8);
+    }
+
     /** S5: {@code count} rows, each a timestamp and a text with two codes in it. */
     static byte[] rows(int count) {
         StringBuilder xml = new StringBuilder("<Rows>");

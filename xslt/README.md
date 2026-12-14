@@ -5,13 +5,14 @@ Rail8's XSLT 3.0 and XPath 3.1 engine, and what measures it. It is built on its 
 
 | Module | What it is |
 | --- | --- |
-| `engine` | The engine, `dev.rail8:rail8-xslt`, module `dev.rail8.xslt`. It reads nothing but the JDK; the build fails on any other dependency of compile, runtime or provided scope. So far it holds the XPath Data Model's values and types and the XPath 3.1 parser: an `Engine` compiles an expression and reports its static errors, and runs nothing yet. Its package `regex`, not exported, compiles and runs the regular expressions of XPath 3.1, XSD 1.0 and XSD 1.1, for the functions and the validator still to come. |
-| `w3c` | The runners of the W3C suites: QT3 (XPath 3.1), XSLT 3.0 and XSD 1.0/1.1. A runner reads a suite's catalog, decides from the engine's profile which cases apply, runs each one on a candidate, checks its result and writes a report. |
+| `engine` | The engine, `dev.rail8:rail8-xslt`, module `dev.rail8.xslt`. It reads nothing but the JDK; the build fails on any other dependency of compile, runtime or provided scope. So far it holds the XPath Data Model's values and types, the XPath 3.1 parser, the XML parser (`dev.rail8.xslt.xml`) and the tree it builds (`dev.rail8.xslt.tree`): an `Engine` compiles an expression and reports its static errors, and runs nothing yet. Its package `regex`, not exported, compiles and runs the regular expressions of XPath 3.1, XSD 1.0 and XSD 1.1, for the functions and the validator still to come. |
+| `w3c` | The runners of the W3C suites: QT3 (XPath 3.1), XSLT 3.0, XSD 1.0/1.1 and the XML Conformance Test Suite. A runner reads a suite's catalog, decides from the engine's profile which cases apply, runs each one on a candidate, checks its result and writes a report. |
 | `bench` | The baselines: today's `xslt` step and `xpath` conditions on Saxon-HE, in JMH, and the profile of the step. Built with `-Pbench`; see `bench/BASELINES.md` and `bench/PROFILE.md`. `RegexBench` runs the engine's regex package and Saxon's on the same subjects, writes `bench/REGEX.md` and `bench/regex.tsv`, and fails when a row is slower than Saxon (`java -cp bench/target/benchmarks.jar dev.rail8.xslt.regex.RegexBench bench`). |
 
 ## The W3C suites
 
-The suites are never copied into the repository or modified. `ratchet/suites.tsv` pins each one to a commit, and
+The suites are never copied into the repository or modified. `ratchet/suites.tsv` pins each one to a commit, or to the
+SHA-256 of the archive it is published as, and
 `scripts/fetch-w3c.sh` fetches them into `w3c/target/w3c` (profile `w3c`, or `w3c-saxon`) to run tests only, as the
 repository's rule for the W3C suites allows.
 
@@ -20,14 +21,23 @@ repository's rule for the W3C suites allows.
 | QT3 | `w3c/qt3tests` | `201a6e466940cdfc727f4babfedcde5332b9f578` | The W3C's test suite licences, as its `guide/running.html` says: the W3C Test Suite Licence or the 3-clause BSD licence, BSD for development. |
 | XSLT 3.0 | `w3c/xslt30-test` | `fddf1cf920087e791f13315d68dfbe874d97dc56` | No statement of its own; the W3C's policy for its test suites applies, the same dual licence. It also holds a copy of docbook-xsl (MIT-style) and a Saxon-JS report viewer under `report/`, which the runner never reads or runs. |
 | XSD | `w3c/xsdtests` | `7bc3365c652a322f3d762021b3879eb92dae7e30` | The W3C Document Notice and Licence of 1999 (`00COPYRIGHT`): copies allowed, no right to make modified ones. |
+| XML conformance | archive `https://www.w3.org/XML/Test/xmlts20130923.tar.gz` | SHA-256 `9b61db9f5dbffa545f4b8d78422167083a8568c59bd1129f94138f936cf6fc1f` | The W3C's test suite licence, as for the other suites. |
 
 The XSD runner runs the engine as an XSD 1.1 processor with full XPath in conditional type assignment: a case's
 expectation for 1.1 is the one checked, and a case for XSD 1.0 alone is reported not run.
 
+The XML conformance runner (`XmlConf`) runs the engine's XML parser over every case of the fifth edition and compares it
+with the JDK's SAX parser configured as the platform's `xslt` step configures it. A case without external entities, of
+type `not-wf`, `valid` or `invalid`, must be rejected or accepted as its type says; any other case passes when both
+parsers agree. Where the Recommendation decides a case otherwise than the JDK, the runner's table names the clause; where
+the engine differs from the Recommendation on purpose, `DEVIATIONS.md` says so. On 4 virtual CPUs with JDK 25 it read
+2 585 cases: 1 922 that must hold, 350 that follow the reference, 313 of earlier editions only, not run; 2 271 pass, and
+the one that fails is a row of `DEVIATIONS.md`.
+
 ## The ratchet
 
 `ratchet/<suite>.txt` lists the cases the engine passes; its first line names the suite and the commit the list was made
-against. `-Pw3c` runs the engine over the three suites and fails when a listed case no longer passes, or when the list was made
+against. `-Pw3c` runs the engine over the four suites and fails when a listed case no longer passes, or when the list was made
 against another commit than the pinned one. When the engine passes more, `Ratchet regen` rewrites the lists from the
 reports; it refuses while the check fails, so a list only grows.
 
