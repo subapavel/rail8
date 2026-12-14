@@ -51,4 +51,10 @@ public final class StepRun implements Fn0, PathStep {
     }
     return p;
   }
+
+  /** The number of steps fused into this run. */
+  @Override
+  public int steps() {
+    return steps.length;
+  }
 }

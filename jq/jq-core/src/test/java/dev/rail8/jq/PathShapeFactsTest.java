@@ -19,9 +19,12 @@ import org.junit.jupiter.params.provider.MethodSource;
  *
  * <ul>
  *   <li>FIXED: a chain of steps by constant keys and indexes, the empty chain {@code .} among them.
- *   <li>WALK: a chain of field, index and iterate steps and of dynamic steps whose key has at most one result and does
- *       not read {@code .}, a key bound around the chain among them.
- *   <li>TRACKED: everything else, and every chain of 10 000 steps or more.
+ *   <li>WALK: a chain of field, index and iterate steps, of dynamic steps whose key has at most one result and does
+ *       not read {@code .}, a key bound around the chain among them, and of guards: an If of at most one result whose
+ *       condition has at most one and whose branches are chains or operations that make no path, {@code select} among
+ *       them.
+ *   <li>TRACKED: everything else, every chain of 10 000 steps or more, and a run of more than 512 constant steps, which
+ *       the resolver fuses into one operation.
  * </ul>
  */
 class PathShapeFactsTest {
@@ -69,6 +72,12 @@ class PathShapeFactsTest {
         Arguments.argumentSet("WALK: .[$k] += [$x] in a reduce", "reduce (1,2) as $x ({}; .[$x|tostring] += [$x])", List.of("WALK")),
         Arguments.argumentSet("WALK: path(.a[])", "path(.a[])", List.of("WALK")),
         Arguments.argumentSet("WALK: map_values", "map_values(. + 1)", List.of("WALK")),
+        // WALK: guards, select's If among them.
+        Arguments.argumentSet("WALK: (.[] | select(.a > 1)) |= 5", "(.[] | select(.a > 1)) |= 5", List.of("WALK")),
+        Arguments.argumentSet("WALK: a step after select", "(.[] | select(.a) | .b) |= 5", List.of("WALK")),
+        Arguments.argumentSet("WALK: path(.[] | select(.a))", "path(.[] | select(.a))", List.of("WALK")),
+        Arguments.argumentSet("WALK: a guard of two chains", "(if .a then .b.c else .d end) |= 1", List.of("WALK")),
+        Arguments.argumentSet("WALK: a guard with an operation that makes no path", "(if .a then . else length end) |= 1", List.of("WALK")),
         // TRACKED: a descendant visited before its ancestor, keys that read `.` or have many results, slices, calls.
         Arguments.argumentSet("TRACKED: (.[] | (.[], .)) |= f", "(.[] | (.[], .)) |= length", List.of("TRACKED")),
         Arguments.argumentSet("TRACKED: a key that reads .", ".[.k] |= 1", List.of("TRACKED")),
@@ -83,7 +92,14 @@ class PathShapeFactsTest {
         Arguments.argumentSet("TRACKED: an Update on the left", "(.a |= 1) |= 2", List.of("TRACKED", "FIXED")),
         Arguments.argumentSet("TRACKED: a variable on the left", ". as $v | $v |= 1", List.of("TRACKED")),
         Arguments.argumentSet("TRACKED: del", "del(.a, .b)", List.of("TRACKED")),
+        Arguments.argumentSet("TRACKED: a guard's condition of many results", "(if (.a, .b) then . else empty end) |= 1", List.of("TRACKED")),
+        Arguments.argumentSet("TRACKED: a guard's branch of many results", "(if .a then .[] else empty end) |= 1", List.of("TRACKED")),
+        Arguments.argumentSet("TRACKED: a branch that is no chain", "(if .a then . else 1 end) |= 1", List.of("TRACKED")),
         Arguments.argumentSet("FIXED: del(.a)", "del(.a)", List.of("FIXED")),
+        // A run of more than 512 constant steps is fused into one operation that stands for them all: TRACKED.
+        Arguments.argumentSet("FIXED: 512 field steps", chain(".a", 512) + " |= 1", List.of("FIXED")),
+        Arguments.argumentSet("TRACKED: 513 field steps, fused", chain(".a", 513) + " |= 1", List.of("TRACKED")),
+        Arguments.argumentSet("TRACKED: 10 000 field steps, fused", chain(".a", 10_000) + " |= 1", List.of("TRACKED")),
         // The 10 000-step rule: a chain of 10 000 steps or more is TRACKED.
         Arguments.argumentSet("WALK: 9 999 iterate steps", chain(".[]", 9_999) + " |= 1", List.of("WALK")),
         Arguments.argumentSet("TRACKED: 10 000 iterate steps", chain(".[]", 10_000) + " |= 1", List.of("TRACKED")),

@@ -20,4 +20,12 @@ public interface PathStep {
   default Path extend(RunState s, Path at, Object in, Object key, Object end) {
     return at.child(key);
   }
+
+  /**
+   * How many steps this one stands for: 1 by default, more for a run of steps fused into one. Read when the program is
+   * compiled, never while it runs.
+   */
+  default int steps() {
+    return 1;
+  }
 }

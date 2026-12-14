@@ -6,11 +6,14 @@ import static dev.rail8.jq.query.analysis.Shape.WALK;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.rail8.jq.query.ir.Bind;
+import dev.rail8.jq.query.ir.Break;
+import dev.rail8.jq.query.ir.Call;
 import dev.rail8.jq.query.ir.Binds;
 import dev.rail8.jq.query.ir.Comma;
 import dev.rail8.jq.query.ir.Const;
 import dev.rail8.jq.query.ir.Function;
 import dev.rail8.jq.query.ir.Identity;
+import dev.rail8.jq.query.ir.If;
 import dev.rail8.jq.query.ir.Intrinsic;
 import dev.rail8.jq.query.ir.Node;
 import dev.rail8.jq.query.ir.Operation;
@@ -22,12 +25,14 @@ import dev.rail8.jq.query.ir.Source;
 import dev.rail8.jq.query.ir.Tracking;
 import dev.rail8.jq.query.ir.Update;
 import dev.rail8.jq.query.ir.Var;
+import dev.rail8.jq.query.run.FilterException;
 import dev.rail8.jq.query.run.Fn0;
 import dev.rail8.jq.query.run.Fn1;
 import dev.rail8.jq.query.run.Fn2;
 import dev.rail8.jq.query.run.InertPaths;
 import dev.rail8.jq.query.run.Many;
 import dev.rail8.jq.query.run.PathFormat;
+import dev.rail8.jq.query.run.PathStep;
 import dev.rail8.jq.query.run.RunState;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,8 +45,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * The path-shape analysis at query-core's own seam (ADR-0007 "Path shape" with its amendments), over hand-built
- * programs: one case per rule of a step, a chain and a key, the 10 000-step rule, the conservative facts, and a body
- * that holds no Update or PathOf. The analysis reads node kinds, path rules and the cardinality fact only, so the
+ * programs: one case per rule of a step, a chain, a key and a guard, the rules of reading input and of fused steps, the
+ * 10 000-step rule, the conservative facts, and a body that holds no Update or PathOf. The analysis reads node kinds, path rules and the cardinality fact only, so the
  * operations here never run.
  */
 class ShapeAnalysisTest {
@@ -53,9 +58,9 @@ class ShapeAnalysisTest {
   private static Intrinsic op(PathRule rule, Node... args) {
     Operation op =
         switch (args.length) {
-          case 0 -> new Operation("step", (Fn0) (state, in) -> in, new dev.rail8.jq.query.ir.Facts(rule, true));
-          case 1 -> new Operation("step", (Fn1) (state, in, a) -> in, new dev.rail8.jq.query.ir.Facts(rule, true));
-          default -> new Operation("step", (Fn2) (state, in, a, b) -> in, new dev.rail8.jq.query.ir.Facts(rule, true));
+          case 0 -> new Operation("step", (Fn0) (state, in) -> in, new dev.rail8.jq.query.ir.Facts(rule, false, true));
+          case 1 -> new Operation("step", (Fn1) (state, in, a) -> in, new dev.rail8.jq.query.ir.Facts(rule, false, true));
+          default -> new Operation("step", (Fn2) (state, in, a, b) -> in, new dev.rail8.jq.query.ir.Facts(rule, false, true));
         };
     return new Intrinsic(AT, op, List.of(args));
   }
@@ -79,11 +84,44 @@ class ShapeAnalysisTest {
             return in;
           }
         };
-    return new Intrinsic(AT, new Operation("all", many, new dev.rail8.jq.query.ir.Facts(PathRule.ALL, true)), List.of());
+    return new Intrinsic(AT, new Operation("all", many, new dev.rail8.jq.query.ir.Facts(PathRule.ALL, false, true)), List.of());
   }
 
   private static Intrinsic key() {
     return op(PathRule.KEY);
+  }
+
+  /** An operation of one result that reads input, as {@code input} does. */
+  private static Intrinsic reads() {
+    return new Intrinsic(AT, new Operation("reads", (Fn0) (state, in) -> in, new dev.rail8.jq.query.ir.Facts(PathRule.NONE, true, true)), List.of());
+  }
+
+  /** A KEY step that stands for {@code steps} steps fused into one. */
+  private static Intrinsic fused(int steps) {
+    return new Intrinsic(AT, new Operation("fused", new Fused(steps), new dev.rail8.jq.query.ir.Facts(PathRule.KEY, false, true)), List.of());
+  }
+
+  /** A run of steps fused into one operation, as the resolver fuses a long run of constant steps. */
+  private record Fused(int steps) implements Fn0, PathStep {
+    @Override
+    public Object apply(RunState state, Object in) {
+      return in;
+    }
+
+    @Override
+    public FilterException untracked(RunState s, Object in, Object key, Object end) {
+      throw new UnsupportedOperationException();
+    }
+  }
+
+  /** A guard: an If of the condition {@code cond} and the branches {@code then} and {@code otherwise}. */
+  private static If guard(Node cond, Node then, Node otherwise) {
+    return new If(AT, cond, then, otherwise, v -> true);
+  }
+
+  /** A chain of no result: a Bind of a Break around a KEY step. */
+  private static Node never() {
+    return new Bind(AT, new Break(AT, 7), 0, key());
   }
 
   private static Identity id() {
@@ -113,6 +151,15 @@ class ShapeAnalysisTest {
     }
     int mid = from + (to - from + 1) / 2;
     return pipe(balanced(nodes, from, mid), balanced(nodes, mid, to));
+  }
+
+  /** {@code n} KEY steps, piped as a balanced tree. */
+  private static Node keys(int n) {
+    List<Node> steps = new ArrayList<>(n);
+    for (int i = 0; i < n; i++) {
+      steps.add(key());
+    }
+    return balanced(steps, 0, n);
   }
 
   /** {@code n} iterate steps, piped as a balanced tree. */
@@ -181,6 +228,20 @@ class ShapeAnalysisTest {
             TRACKED),
         Arguments.argumentSet(
             "a Binds of keys over no chain is TRACKED", (Supplier<Node>) () -> new Binds(AT, List.of(c(), c()), List.of(0, 1), new Comma(AT, id(), id())), TRACKED),
+        // Guards.
+        Arguments.argumentSet("a guard of a chain and a NONE operation is WALK", (Supplier<Node>) () -> guard(key(), id(), op(PathRule.NONE)), WALK),
+        Arguments.argumentSet("a guard of FIXED chains is WALK", (Supplier<Node>) () -> guard(c(), key(), op(PathRule.INDEX, c())), WALK),
+        Arguments.argumentSet("a guard in a chain is WALK", (Supplier<Node>) () -> pipe(all(), pipe(guard(key(), id(), op(PathRule.NONE)), key())), WALK),
+        Arguments.argumentSet("a guard of many results is TRACKED", (Supplier<Node>) () -> guard(c(), all(), op(PathRule.NONE)), TRACKED),
+        Arguments.argumentSet("a guard whose condition has many results is TRACKED", (Supplier<Node>) () -> guard(all(), never(), never()), TRACKED),
+        Arguments.argumentSet("a guard with a then branch that is no chain is TRACKED", (Supplier<Node>) () -> guard(c(), c(), id()), TRACKED),
+        Arguments.argumentSet("a guard with an else branch that is no chain is TRACKED", (Supplier<Node>) () -> guard(c(), id(), op(PathRule.SAME)), TRACKED),
+        // Reading input: the left side of `.[input] |= f`, and a guard whose condition reads.
+        Arguments.argumentSet("a Bind of a key that reads input is TRACKED", (Supplier<Node>) () -> new Bind(AT, pipe(c(), reads()), 0, op(PathRule.DYNAMIC, v(0))), TRACKED),
+        Arguments.argumentSet("a guard whose condition reads input is TRACKED", (Supplier<Node>) () -> guard(pipe(c(), reads()), id(), op(PathRule.NONE)), TRACKED),
+        // Fused steps.
+        Arguments.argumentSet("a step that stands for one is FIXED", (Supplier<Node>) () -> fused(1), FIXED),
+        Arguments.argumentSet("a step that stands for 513 is TRACKED", (Supplier<Node>) () -> fused(513), TRACKED),
         // Nested Updates and PathOfs are no steps.
         Arguments.argumentSet("an Update is TRACKED", (Supplier<Node>) () -> update(key()), TRACKED),
         Arguments.argumentSet("a PathOf is TRACKED", (Supplier<Node>) () -> new PathOf(AT, key(), PATHS), TRACKED));
@@ -216,6 +277,28 @@ class ShapeAnalysisTest {
     Analysed a = Analysed.of(true, new Comma(AT, under, new Comma(AT, at, over)));
 
     assertThat(List.of(a.of(-1, under), a.of(-1, at), a.of(-1, over))).containsExactly(WALK, TRACKED, TRACKED);
+  }
+
+  /** A guard has the steps of its longer branch, so a branch of 10 000 steps makes it TRACKED. */
+  @Test
+  void aGuardHasTheStepsOfItsLongerBranch() {
+    Node under = update(guard(c(), keys(9_999), id()));
+    Node at = update(guard(c(), id(), keys(10_000)));
+    Analysed a = Analysed.of(true, new Comma(AT, under, at));
+
+    assertThat(List.of(a.of(-1, under), a.of(-1, at))).containsExactly(WALK, TRACKED);
+  }
+
+  /** A key that reads input through a function it calls makes its Update TRACKED, in the main tree and in a function. */
+  @Test
+  void aKeyThatCallsAReadIsTracked() {
+    Node inMain = update(new Bind(AT, pipe(c(), new Call(AT, 0, List.of(), List.of())), 0, op(PathRule.DYNAMIC, v(0))));
+    Node inFunction = update(new Bind(AT, pipe(c(), new Call(AT, 0, List.of(), List.of())), 0, op(PathRule.DYNAMIC, v(0))));
+    Node clean = update(new Bind(AT, pipe(c(), new Call(AT, 1, List.of(), List.of())), 0, op(PathRule.DYNAMIC, v(0))));
+    Analysed a =
+        Analysed.of(true, new Comma(AT, inMain, clean), new Function(AT, 0, 0, pipe(c(), reads())), new Function(AT, 0, 0, key()), new Function(AT, 0, 0, inFunction));
+
+    assertThat(List.of(a.of(-1, inMain), a.of(2, inFunction), a.of(-1, clean))).containsExactly(TRACKED, TRACKED, WALK);
   }
 
   /** Each function's Updates are shaped in its own body. */
