@@ -420,57 +420,59 @@ final class Parser {
                 if (parts == 0) throw syntax("an empty character group");
                 break;
             }
-            if (c == '-' && parts > 0) {
-                if (next == '[') break;
-                if (next == ']') {
-                    pos++;
-                    wide.add('-', '-');
-                    parts++;
-                    continue;
-                }
-                throw syntax("'-' inside a character group, not at its start or end");
+            if (c == '-' && next == '[') {
+                if (parts == 0) throw syntax("a subtraction from an empty character group");
+                break;
             }
-            if (c == '-' && next == '[') throw syntax("a subtraction from an empty character group");
             if (c == '[') throw syntax("'[' inside a character group");
             int single;
-            int[] set = null;
+            boolean bareHyphen = false;
             if (c == '\\') {
                 pos++;
                 if (!more()) throw syntax("the pattern ends after '\\'");
                 int e = peek();
                 single = singleEscape(e);
-                if (single >= 0) pos += Character.charCount(e);
-                else set = classEscape(e, false);
+                if (single < 0) {
+                    // A class escape is a part of its own: a '-' after it starts the next part.
+                    asIs = CharSet.union(asIs, classEscape(e, false), ctx);
+                    parts++;
+                    continue;
+                }
+                pos += Character.charCount(e);
             } else {
                 single = c;
+                bareHyphen = c == '-';
                 pos += Character.charCount(c);
             }
-            boolean range = more() && p.charAt(pos) == '-' && peekAt(pos + 1) != ']' && peekAt(pos + 1) != '['
-                    && peekAt(pos + 1) != -1;
-            if (set != null) {
-                if (range) throw syntax("a range that starts with a class escape");
-                asIs = CharSet.union(asIs, set, ctx);
-            } else if (range) {
-                pos++;
-                int last;
-                int e = peek();
-                if (e == '\\') {
+            int last = single;
+            if (more() && p.charAt(pos) == '-') {
+                int after = peekAt(pos + 1);
+                boolean hyphenAlone = after == '[' || after == ']' || after == '-' && peekAt(pos + 2) == '[';
+                if (!hyphenAlone) {
+                    // The hyphen makes a range with the characters on both sides of it.
+                    if (after == '-' || after == -1) {
+                        throw syntax("'-' after a character of a group, followed by neither a character other than"
+                                + " '-', nor ']', nor '-['");
+                    }
+                    if (bareHyphen) throw syntax("a range that starts with an unescaped '-'");
                     pos++;
-                    if (!more()) throw syntax("the pattern ends after '\\'");
-                    last = singleEscape(peek());
-                    if (last < 0) throw syntax("a range that ends with a class escape");
-                    pos += Character.charCount(peek());
-                } else if (e == '[') {
-                    throw syntax("'[' inside a character group");
-                } else {
-                    last = e;
-                    pos += Character.charCount(e);
+                    int e = peek();
+                    if (e == '\\') {
+                        pos++;
+                        if (!more()) throw syntax("the pattern ends after '\\'");
+                        last = singleEscape(peek());
+                        if (last < 0) throw syntax("a range that ends with a class escape");
+                        pos += Character.charCount(peek());
+                    } else if (e == '[') {
+                        throw syntax("'[' inside a character group");
+                    } else {
+                        last = e;
+                        pos += Character.charCount(e);
+                    }
+                    if (last < single) throw syntax("a range whose end is below its start");
                 }
-                if (last < single) throw syntax("a range whose end is below its start");
-                wide.add(single, last);
-            } else {
-                wide.add(single, single);
             }
+            wide.add(single, last);
             parts++;
         }
         int[] set = CharSet.normalize(wide.a, wide.n, ctx);
