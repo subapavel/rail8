@@ -51,6 +51,7 @@ change touches. Everything in the repository is in English, except the UI's tran
    | `docs/QUICKSTART.md`, `docs/ADAPTERS.md`, `HANDOVER.md`, a compose file, `deploy/`, `bin/`, `examples/`, `platform/cli/`, how the node starts (`platform/node/`, `platform/runtime/**/Main.java`) | `ci/check quickstart adapter-kit stack` | `ci` |
    | `mapping/` | `ci/check mapping` | `mapping-ci` |
    | `jq/` | `ci/check jq` | `jq-ci` |
+   | `xslt/`, `platform/steps/xslt/` | `ci/check xslt` | `xslt-ci` |
    | a file a test or script reads (`git grep -l <its name>`) | the area of that test | its workflow |
    | `ci/check`, `.github/workflows/` | every area the change alters | their workflows |
 3. It opens a pull request. Every commit is signed off (`git commit -s`, checked by DCO).

@@ -1,0 +1,252 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The XSLT 3.0 / XPath 3.1 engine: parent and aggregator, not published. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>dev.rail8.xslt</groupId>
+  <artifactId>rail8-xslt-parent</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>Rail8 XSLT</name>
+  <description>An XSLT 3.0 and XPath 3.1 engine on Java 25: parent and aggregator.</description>
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+    </license>
+  </licenses>
+
+  <modules>
+    <module>engine</module>
+    <module>w3c</module>
+  </modules>
+
+  <properties>
+    <!-- With -Drail8.engines.skipTests a build that names this engine builds it without running its tests, which run in
+         this engine's own build; -DskipTests still skips them, and by default they run. -->
+    <rail8.engines.skipTests>false</rail8.engines.skipTests>
+    <skipTests>${rail8.engines.skipTests}</skipTests>
+    <maven.compiler.release>25</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
+    <!-- The engine's root: the repository holds it as xslt/ and keeps the one .mvn/ at its own root. -->
+    <xslt.root>${maven.multiModuleProjectDirectory}/xslt</xslt.root>
+
+    <!-- Plugins -->
+    <maven-clean-plugin.version>3.5.0</maven-clean-plugin.version>
+    <maven-resources-plugin.version>3.5.0</maven-resources-plugin.version>
+    <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
+    <!-- Apache-2.0: Error Prone, the static analysis javac runs; a tool on the processor path, not a dependency -->
+    <errorprone.version>2.52.0</errorprone.version>
+    <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
+    <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
+    <maven-install-plugin.version>3.2.0</maven-install-plugin.version>
+    <maven-enforcer-plugin.version>3.7.0</maven-enforcer-plugin.version>
+    <license-maven-plugin.version>2.9.0</license-maven-plugin.version>
+    <exec-maven-plugin.version>3.7.0</exec-maven-plugin.version>
+
+    <!-- Libraries, all of test scope or of the bench -->
+    <junit.version>6.1.3</junit.version>
+    <assertj.version>3.27.7</assertj.version>
+    <jmh.version>1.37</jmh.version>
+    <!-- MPL-2.0: the baseline the W3C runners measure the engine against, in test scope only -->
+    <saxon.version>12.5</saxon.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.junit</groupId>
+        <artifactId>junit-bom</artifactId>
+        <version>${junit.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.assertj</groupId>
+        <artifactId>assertj-core</artifactId>
+        <version>${assertj.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>net.sf.saxon</groupId>
+        <artifactId>Saxon-HE</artifactId>
+        <version>${saxon.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.rail8.xslt</groupId>
+        <artifactId>rail8-xslt</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <artifactId>maven-clean-plugin</artifactId>
+          <version>${maven-clean-plugin.version}</version>
+        </plugin>
+        <plugin>
+          <artifactId>maven-resources-plugin</artifactId>
+          <version>${maven-resources-plugin.version}</version>
+        </plugin>
+        <plugin>
+          <artifactId>maven-install-plugin</artifactId>
+          <version>${maven-install-plugin.version}</version>
+        </plugin>
+        <plugin>
+          <artifactId>maven-jar-plugin</artifactId>
+          <version>${maven-jar-plugin.version}</version>
+        </plugin>
+        <plugin>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>${maven-compiler-plugin.version}</version>
+          <configuration>
+            <release>${maven.compiler.release}</release>
+            <proc>full</proc>
+            <showWarnings>true</showWarnings>
+            <!-- Error Prone runs inside javac on main and test sources and fails the build on a check of severity
+                 ERROR. Its warning checks are off here: -Werror would turn each of them into a failure. It needs the
+                 javac internals opened in the repository's .mvn/jvm.config. -->
+            <compilerArgs>
+              <arg>-Xlint:all,-processing</arg>
+              <arg>-Werror</arg>
+              <arg>-XDcompilePolicy=simple</arg>
+              <arg>--should-stop=ifError=FLOW</arg>
+              <arg>-XDaddTypeAnnotationsToSymbol=true</arg>
+              <arg>-Xplugin:ErrorProne -XepDisableAllWarnings</arg>
+            </compilerArgs>
+            <annotationProcessorPaths>
+              <path>
+                <groupId>com.google.errorprone</groupId>
+                <artifactId>error_prone_core</artifactId>
+                <version>${errorprone.version}</version>
+              </path>
+            </annotationProcessorPaths>
+          </configuration>
+        </plugin>
+        <plugin>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>${maven-surefire-plugin.version}</version>
+          <configuration>
+            <!-- Unit tests run on the class path: white-box access stays simple. -->
+            <useModulePath>false</useModulePath>
+            <systemPropertyVariables>
+              <xslt.root>${xslt.root}</xslt.root>
+            </systemPropertyVariables>
+          </configuration>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-enforcer-plugin</artifactId>
+          <version>${maven-enforcer-plugin.version}</version>
+        </plugin>
+        <plugin>
+          <groupId>org.codehaus.mojo</groupId>
+          <artifactId>license-maven-plugin</artifactId>
+          <version>${license-maven-plugin.version}</version>
+          <configuration>
+            <!-- AGENTS.md, Dependency licences: Apache 2.0, MIT, BSD, MPL 2.0, EPL. -->
+            <failOnMissing>true</failOnMissing>
+            <failOnBlacklist>true</failOnBlacklist>
+            <includedLicenses>
+              <includedLicense>Apache-2.0</includedLicense>
+              <includedLicense>MIT</includedLicense>
+              <includedLicense>BSD</includedLicense>
+              <includedLicense>MPL-2.0</includedLicense>
+              <includedLicense>EPL</includedLicense>
+            </includedLicenses>
+            <licenseMerges>
+              <licenseMerge>Apache-2.0|Apache License, Version 2.0|The Apache License, Version 2.0|The Apache Software License, Version 2.0|Apache 2.0|Apache License 2.0|Apache License v2.0|Apache Software License - Version 2.0|Apache License version 2.0</licenseMerge>
+              <licenseMerge>MIT|MIT License|The MIT License|MIT license</licenseMerge>
+              <licenseMerge>BSD|BSD License|BSD-2-Clause|BSD-3-Clause|The BSD License|The BSD 3-Clause License|BSD 3-Clause</licenseMerge>
+              <licenseMerge>EPL|Eclipse Public License v2.0|Eclipse Public License - v 2.0|Eclipse Public License 2.0|EPL-2.0|Eclipse Public License v1.0|EPL-1.0</licenseMerge>
+              <licenseMerge>MPL-2.0|Mozilla Public License 2.0|Mozilla Public License, Version 2.0|Mozilla Public License version 2.0|Mozilla Public License Version 2.0</licenseMerge>
+            </licenseMerges>
+            <outputDirectory>${project.build.directory}/licenses</outputDirectory>
+            <thirdPartyFilename>THIRD-PARTY.txt</thirdPartyFilename>
+          </configuration>
+        </plugin>
+        <plugin>
+          <groupId>org.codehaus.mojo</groupId>
+          <artifactId>exec-maven-plugin</artifactId>
+          <version>${exec-maven-plugin.version}</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+
+    <plugins>
+      <!-- Every module: Java and Maven versions, convergence, the JMH ban (bench skips this execution). -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce-common</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <requireJavaVersion>
+                  <version>[25,)</version>
+                </requireJavaVersion>
+                <requireMavenVersion>
+                  <version>[3.9.11,4)</version>
+                </requireMavenVersion>
+                <dependencyConvergence/>
+                <bannedDependencies>
+                  <excludes>
+                    <exclude>org.openjdk.jmh</exclude>
+                  </excludes>
+                  <message>JMH is allowed in bench only.</message>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <!-- Licences of every dependency, test scope included, against AGENTS.md's list. -->
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>license-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>license-check</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>add-third-party</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+  <profiles>
+    <!-- The benchmarks of today's step on Saxon-HE: they need the platform's rail8-step-xslt and rail8-testkit installed
+         (ci/check xslt installs them first). -->
+    <profile>
+      <id>bench</id>
+      <modules>
+        <module>bench</module>
+      </modules>
+    </profile>
+  </profiles>
+</project>

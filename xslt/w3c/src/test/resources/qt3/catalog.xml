@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<catalog xmlns="http://www.w3.org/2010/09/qt-fots-catalog">
+  <environment name="doc">
+    <source role="." file="set/doc.xml"/>
+  </environment>
+  <test-set name="fixture" file="set/fixture.xml"/>
+</catalog>

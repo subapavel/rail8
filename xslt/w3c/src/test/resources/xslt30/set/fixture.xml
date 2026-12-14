@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<test-set xmlns="http://www.w3.org/2012/10/xslt-test-catalog" name="fixture">
+  <environment name="doc">
+    <source role=".">
+      <content><![CDATA[<doc><a/><a/></doc>]]></content>
+    </source>
+  </environment>
+  <dependencies>
+    <spec value="XSLT20+"/>
+  </dependencies>
+  <test-case name="apply">
+    <environment ref="doc"/>
+    <test>
+      <stylesheet file="copy.xsl"/>
+      <param name="p" select="'x'"/>
+    </test>
+    <result><assert-xml><![CDATA[<out p="x">2</out>]]></assert-xml></result>
+  </test-case>
+  <test-case name="main">
+    <test>
+      <stylesheet file="copy.xsl"/>
+      <initial-template name="main"/>
+    </test>
+    <result>
+      <all-of>
+        <assert>/out = 'main'</assert>
+        <assert-message><assert>. = 'said'</assert></assert-message>
+        <assert-result-document uri="two.xml"><assert>exists(/two)</assert></assert-result-document>
+        <serialization-matches>&lt;out&gt;main&lt;/out&gt;</serialization-matches>
+      </all-of>
+    </result>
+  </test-case>
+  <test-case name="error">
+    <test>
+      <stylesheet file="copy.xsl"/>
+      <initial-template name="fail"/>
+    </test>
+    <result><error code="XTDE9999"/></result>
+  </test-case>
+  <test-case name="schema-aware">
+    <dependencies><feature value="schema_aware"/></dependencies>
+    <test>
+      <stylesheet file="copy.xsl"/>
+    </test>
+    <result><assert-posture-and-sweep posture="grounded" sweep="motionless"/></result>
+  </test-case>
+  <test-case name="xslt20-only">
+    <dependencies><spec value="XSLT20"/></dependencies>
+    <test><stylesheet file="copy.xsl"/></test>
+    <result><assert>true()</assert></result>
+  </test-case>
+</test-set>
