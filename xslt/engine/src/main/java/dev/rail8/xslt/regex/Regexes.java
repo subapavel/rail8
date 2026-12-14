@@ -1,0 +1,129 @@
+package dev.rail8.xslt.regex;
+
+import java.util.ArrayDeque;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * The regexes of one program. Thread-safe. Literal patterns are compiled and prepared, automata included, when the
+ * program is built; computed patterns are served from a bounded cache keyed by dialect, flags and pattern text.
+ */
+public final class Regexes {
+
+    /** The bytes counted for one cache entry besides its pattern. */
+    private static final long ENTRY_BYTES = 96;
+
+    /** The key of a computed pattern; comparable, so a bucket of colliding keys is kept as a tree. */
+    record Key(Dialect dialect, String flags, String pattern) implements Comparable<Key> {
+        @Override
+        public int compareTo(Key o) {
+            int c = dialect.compareTo(o.dialect);
+            if (c == 0) c = flags.compareTo(o.flags);
+            return c != 0 ? c : pattern.compareTo(o.pattern);
+        }
+    }
+
+    /** The bytes of tables the literal patterns may still take. */
+    static final class Room {
+        private long left;
+
+        Room(long bytes) { left = bytes; }
+
+        /** Takes {@code bytes} if they fit. */
+        synchronized boolean take(long bytes) {
+            if (bytes > left) return false;
+            left -= bytes;
+            return true;
+        }
+    }
+
+    private final RegexLimits limits;
+    private final Room room;
+    private final ConcurrentHashMap<Key, Regex> cache = new ConcurrentHashMap<>();
+    /** The cached patterns, oldest first; guarded by this. */
+    private final ArrayDeque<Regex> order = new ArrayDeque<>();
+    /** The bytes of the cached patterns; guarded by this. */
+    private long cachedBytes;
+    /** The bytes of the literal patterns; guarded by this. */
+    private long literalBytes;
+
+    public Regexes(RegexLimits limits) {
+        this.limits = limits;
+        this.room = new Room(limits.literalDfaBytes());
+    }
+
+    /**
+     * A pattern written in the stylesheet or the schema. Compiled and prepared now, its automata included; the caller
+     * keeps it for the program's life.
+     */
+    public Regex literal(String pattern, String flags, Dialect dialect, Meter meter) throws RegexError {
+        Ctx ctx = new Ctx(meter, limits);
+        try {
+            Regex r = Regex.compile(pattern, flags, dialect, this, true, ctx);
+            r.prepareLiteral(ctx.work, room);
+            synchronized (this) {
+                literalBytes += r.bytes();
+            }
+            return r;
+        } finally {
+            ctx.work.settle();
+        }
+    }
+
+    /** A pattern computed at a run. Served from the cache, compiled on a miss. */
+    public Regex computed(String pattern, String flags, Dialect dialect, Meter meter) throws RegexError {
+        Key key = new Key(dialect, flags, pattern);
+        Regex hit = cache.get(key);
+        if (hit != null) {
+            meter.charge(1);
+            return hit;
+        }
+        Ctx ctx = new Ctx(meter, limits);
+        Regex r;
+        try {
+            r = Regex.compile(pattern, flags, dialect, this, false, ctx);
+        } finally {
+            ctx.work.settle();
+        }
+        synchronized (this) {
+            Regex prev = cache.putIfAbsent(key, r);
+            if (prev != null) return prev;
+            r.key = key;
+            r.counted = entryBytes(r);
+            cachedBytes += r.counted;
+            order.addLast(r);
+            evict();
+        }
+        return r;
+    }
+
+    /** Everything this object retains, for the engine's cache bound. Grows while a program runs, up to its bounds. */
+    public synchronized long bytes() {
+        return 128 + literalBytes + cachedBytes;
+    }
+
+    /** The patterns in the cache, for the tests. */
+    synchronized int cached() { return order.size(); }
+
+    /** Counts the automata a computed pattern built, once, unless the cache has dropped it. */
+    synchronized void grew(Regex r, long bytes) {
+        if (r.key == null || r.dropped) return;
+        r.counted += bytes;
+        cachedBytes += bytes;
+        evict();
+    }
+
+    private static long entryBytes(Regex r) {
+        Key k = r.key;
+        return ENTRY_BYTES + 2L * (k.pattern().length() + k.flags().length()) + r.bytes();
+    }
+
+    /** Drops the oldest entries until both bounds of the cache hold. */
+    private void evict() {
+        while (!order.isEmpty() && (order.size() > limits.cacheEntries() || cachedBytes > limits.cacheBytes())) {
+            Regex old = order.removeFirst();
+            cache.remove(old.key, old);
+            old.dropped = true;
+            cachedBytes -= old.counted;
+        }
+    }
+}

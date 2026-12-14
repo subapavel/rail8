@@ -1,0 +1,115 @@
+package dev.rail8.xslt.regex;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import org.junit.jupiter.api.Test;
+
+/**
+ * The deadline and an interrupt, as a meter that throws: with each matcher forced in turn, during a compile and during
+ * the building of an automaton, the work ends at the call that throws, charges come at most a chunk of work apart, and
+ * the run works afterwards.
+ */
+class InterruptTest {
+
+    private static final long MAX_CHARGE = Work.CHUNK / 8;
+    /** A pattern whose automata take several chunks of work to build. */
+    private static final String BUILD = "[a-z]*a(?:[a-z]|[a-z]|[a-z]|[a-z]){8}";
+
+    private static void chargesAreChunked(Probe.Counting meter) {
+        for (long c : meter.charges) assertThat(c).isBetween(1L, MAX_CHARGE);
+    }
+
+    @Test
+    void eachMatcherEndsAtTheCallThatThrows() throws RegexError {
+        int n = 1_000_000;
+        String subject = "x".repeat(n);
+        byte[] bytes = Probe.framed(subject);
+        for (String pattern : new String[] {"(a|b)+c", "(?:a*)*c", "(x)\\1y"}) {
+            Regex r = Probe.literal(pattern, "", Dialect.XPATH);
+            for (int force : Probe.forces(r)) {
+                for (int form = 0; form < 2; form++) {
+                    String where = pattern + " matcher " + force + " form " + form;
+                    Probe.Counting meter = new Probe.Counting();
+                    meter.throwAt = 3;
+                    RegexRun run = new RegexRun(RegexLimits.defaults(), meter);
+                    run.force = force;
+                    boolean bytesForm = form == 1;
+                    assertThatThrownBy(() -> {
+                        if (bytesForm) r.matches(bytes, 3, n, true, run);
+                        else r.matches(subject, run);
+                    }).as(where).isInstanceOf(Probe.Stop.class);
+                    assertThat(meter.calls).as(where).isEqualTo(3);
+                    chargesAreChunked(meter);
+                    // the run works afterwards, and the subject is charged in chunks as it is read, at least a unit of work per eight
+                    meter.throwAt = -1;
+                    long before = meter.calls;
+                    boolean m = bytesForm ? r.matches(bytes, 3, n, true, run) : r.matches(subject, run);
+                    assertThat(m).as(where).isFalse();
+                    assertThat(meter.calls - before).as(where).isGreaterThanOrEqualTo(n / (8 * Work.CHUNK));
+                    chargesAreChunked(meter);
+                }
+            }
+        }
+    }
+
+    @Test
+    void aScanEndsAtTheCallThatThrowsAndTheRunWorksAfterwards() throws RegexError {
+        Regex r = Probe.literal("a+", "", Dialect.XPATH);
+        String subject = "b".repeat(1_000_000) + "a";
+        for (int force : Probe.forces(r)) {
+            Probe.Counting meter = new Probe.Counting();
+            meter.throwAt = 2;
+            RegexRun run = new RegexRun(RegexLimits.defaults(), meter);
+            run.force = force;
+            Scan s = r.scan(subject, true, run);
+            assertThatThrownBy(s::next).isInstanceOf(Probe.Stop.class);
+            assertThat(meter.calls).isEqualTo(2);
+            meter.throwAt = -1;
+            Scan again = r.scan(subject, true, run);
+            assertThat(again.next()).isTrue();
+            assertThat(again.start()).isEqualTo(1_000_000);
+            chargesAreChunked(meter);
+        }
+    }
+
+    @Test
+    void aCompileEndsAtTheCallThatThrows() {
+        String pattern = "[a-z]b".repeat(10_000);
+        Probe.Counting meter = new Probe.Counting();
+        meter.throwAt = 2;
+        assertThatThrownBy(() -> new Regexes(RegexLimits.defaults()).literal(pattern, "", Dialect.XPATH, meter))
+                .isInstanceOf(Probe.Stop.class);
+        assertThat(meter.calls).isEqualTo(2);
+        Probe.Counting computed = new Probe.Counting();
+        computed.throwAt = 2;
+        assertThatThrownBy(() -> new Regexes(RegexLimits.defaults()).computed(pattern, "", Dialect.XPATH, computed))
+                .isInstanceOf(Probe.Stop.class);
+        assertThat(computed.calls).isEqualTo(2);
+        chargesAreChunked(meter);
+    }
+
+    @Test
+    void anEndedBuildPublishesNothingAndCanBeTakenAgain() throws RegexError {
+        Regex r = Probe.computed(BUILD, "", Dialect.XPATH);
+        String subject = "b".repeat(100) + "a" + "c".repeat(8);
+        Probe.Counting meter = new Probe.Counting();
+        meter.throwAt = 1;
+        RegexRun run = new RegexRun(RegexLimits.defaults(), meter);
+        run.force = RegexRun.FORCE_DFA;
+        Regex whole = Probe.computed(BUILD, "", Dialect.XPATH);
+        RegexRun measure = Probe.run();
+        measure.force = RegexRun.FORCE_DFA;
+        assertThat(whole.matches(subject, measure)).isTrue();
+        assertThat(measure.work.total).isGreaterThan(2 * Work.CHUNK);
+        assertThatThrownBy(() -> r.matches(subject, run)).isInstanceOf(Probe.Stop.class);
+        assertThat(r.automata).isNull();
+        assertThat(r.builds.get()).isZero();
+        meter.throwAt = -1;
+        assertThat(r.matches(subject, run)).isTrue();
+        assertThat(r.automata).isNotNull();
+        assertThat(r.automata.forward()).isNotNull();
+        assertThat(r.builds.get()).isEqualTo(1);
+        chargesAreChunked(meter);
+    }
+}
