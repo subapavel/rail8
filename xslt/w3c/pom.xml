@@ -115,6 +115,19 @@
                 </configuration>
               </execution>
               <execution>
+                <id>run-xmlconf</id>
+                <phase>integration-test</phase>
+                <goals><goal>exec</goal></goals>
+                <configuration>
+                  <executable>java</executable>
+                  <arguments>
+                    <argument>-classpath</argument><classpath/>
+                    <argument>dev.rail8.xslt.w3c.XmlConf</argument>
+                    <argument>${w3c.suites}/xmlconf</argument><argument>${w3c.reports}/xmlconf.tsv</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+              <execution>
                 <id>ratchet-check</id>
                 <phase>verify</phase>
                 <goals><goal>exec</goal></goals>
