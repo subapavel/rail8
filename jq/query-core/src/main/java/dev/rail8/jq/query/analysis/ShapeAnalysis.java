@@ -305,7 +305,7 @@ final class ShapeAnalysis {
       int id = dots[top - 1];
       boolean pushed = false;
       if (dot[id] == UNKNOWN) {
-        // One arm per kind, as Numbering.parts has.
+        // One arm per kind: javac compiles a case of two patterns to a second dispatch no node can take.
         switch (nodes.get(id)) {
           case Identity _ -> dot[id] = YES;
           case Intrinsic _ -> dot[id] = YES;
