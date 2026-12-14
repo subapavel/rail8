@@ -489,6 +489,15 @@ public final class TreeWriter {
     /** A piece of text; pieces up to and including the first without {@code more} make one node. */
     public void text(byte[] b, int off, int len, int flags, boolean more) {
         int t = textNode;
+        if (t < 0 && !more) {
+            // the whole node in one piece, as most text is
+            if (len == 0) return;
+            lastElement = -1;
+            int at0 = putText(b, off, len);
+            node(Tree.TEXT | ((flags & XmlScanner.F_WS) != 0 ? Tree.WS : 0) | ((flags & XmlScanner.F_ASCII) != 0 ? Tree.ASCII : 0),
+                    len, at0);
+            return;
+        }
         if (t < 0) {
             if (len == 0 && !more) return;
             lastElement = -1;
