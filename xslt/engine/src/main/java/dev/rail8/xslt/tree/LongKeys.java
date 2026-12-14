@@ -138,14 +138,33 @@ public final class LongKeys {
     public LongKeys frozen(Budget owner) {
         LongKeys c = new LongKeys(k0, k1, 0, maxEntries, owner);
         c.keys = Arrays.copyOf(keys, count);
-        c.slotOf = Arrays.copyOf(slotOf, count);
-        c.table = Arrays.copyOf(table, table.length);
-        c.mask = mask;
         c.count = count;
         c.sip = sip;
         c.readOnly = true;
+        int slots = frozenSlots();
+        if (slots == table.length) {
+            c.slotOf = Arrays.copyOf(slotOf, count);
+            c.table = Arrays.copyOf(table, slots);
+        } else {
+            // a table grown by earlier documents: the copy is rebuilt at the size its entries need
+            int m = slots - 1;
+            c.table = new int[slots];
+            c.slotOf = new int[count];
+            for (int i = 0; i < count; i++) {
+                int s = Hashing.slot(h(keys[i]), m);
+                while (c.table[s] != 0) s = (s + 1) & m;
+                c.table[s] = i + 1;
+                c.slotOf[i] = s;
+            }
+        }
+        c.mask = slots - 1;
         return c;
     }
 
-    public long frozenBytes() { return 12L * count + 4L * table.length + 48; }
+    /** The slots of a {@link #frozen} copy: as many as this table has, or fewer when its entries need fewer. */
+    private int frozenSlots() {
+        return Math.min(table.length, Integer.highestOneBit(Math.max(16, count * 2 - 1)) << 1);
+    }
+
+    public long frozenBytes() { return 12L * count + 4L * frozenSlots() + 48; }
 }

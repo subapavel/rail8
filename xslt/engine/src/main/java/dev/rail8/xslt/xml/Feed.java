@@ -66,6 +66,7 @@ abstract class Feed {
     static Feed open(XmlScanner s, InputStream in, long maxBytes, long treeBytes, boolean tree, int headLimit)
             throws IOException {
         Head h = new Head(s, in, maxBytes, treeBytes, tree);
+        h.charges = true;
         h.need(4);
         byte[] b = h.buf;
         int n = h.len;
@@ -188,6 +189,8 @@ abstract class Feed {
             if (at - skip > headLimit) throw s.limit(ParseError.Reason.TOKEN, 0);
         }
         int end = at + 2 * unit;
+        // the declaration decoded whole, at most two bytes a unit, charged before
+        if (h.charges && end - skip > 512) s.charge(2L * (end - skip));
         String decl = decodeLenient(h.buf, skip, end, cs);
         int e = decl.indexOf("encoding");
         if (e < 0) return new Declared(null, end);
@@ -216,6 +219,8 @@ abstract class Feed {
         byte[] buf = new byte[512];
         int len;
         boolean end;
+        /** Whether growth beyond the first 512 bytes is charged to the scanner; a feed that only counts lines reads less. */
+        boolean charges;
 
         Head(XmlScanner s, InputStream in, long maxBytes, long treeBytes, boolean tree) {
             this.s = s;
@@ -228,7 +233,11 @@ abstract class Feed {
         /** Reads until {@code n} bytes are here; false when the stream ends first. */
         boolean need(int n) throws IOException {
             while (len < n && !end) {
-                if (n > buf.length) buf = Arrays.copyOf(buf, Math.max(n, buf.length * 2));
+                if (n > buf.length) {
+                    int want = Math.max(n, buf.length * 2);
+                    if (charges) s.charge(want - buf.length);
+                    buf = Arrays.copyOf(buf, want);
+                }
                 int r = in.read(buf, len, buf.length - len);
                 if (r < 0) {
                     end = true;
@@ -372,7 +381,8 @@ abstract class Feed {
             super(s, maxBytes, treeBytes, tree);
             in = h.in;
             this.be = be;
-            raw16 = Arrays.copyOf(h.buf, Math.max(h.buf.length, 8192));
+            // the head's bytes are read on in place when its buffer is already the larger: it is charged
+            raw16 = h.buf.length >= 8192 ? h.buf : Arrays.copyOf(h.buf, 8192);
             at = skip;
             len = h.len;
             raw = h.len;
@@ -437,7 +447,8 @@ abstract class Feed {
             super(s, maxBytes, treeBytes, tree);
             in = h.in;
             dec = cs.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
-            byte[] arr = Arrays.copyOf(h.buf, Math.max(h.buf.length, 8192));
+            // the head's bytes are read on in place when its buffer is already the larger: it is charged
+            byte[] arr = h.buf.length >= 8192 ? h.buf : Arrays.copyOf(h.buf, 8192);
             bytes = ByteBuffer.wrap(arr);
             bytes.position(skip).limit(h.len);
             raw = h.len;
