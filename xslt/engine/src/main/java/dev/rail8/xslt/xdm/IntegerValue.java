@@ -1,0 +1,119 @@
+package dev.rail8.xslt.xdm;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+
+/**
+ * An {@code xs:integer} or a value of a type derived from it. A value that fits a {@code long} is held as one; only a
+ * larger one carries a {@link BigInteger}.
+ */
+public final class IntegerValue extends AtomicValue implements Comparable<IntegerValue> {
+
+    private static final int CACHE_LOW = -128;
+    private static final int CACHE_HIGH = 1024;
+    private static final IntegerValue[] CACHE = new IntegerValue[CACHE_HIGH - CACHE_LOW + 1];
+
+    static {
+        for (int i = 0; i < CACHE.length; i++) CACHE[i] = new IntegerValue(CACHE_LOW + i, null, BuiltInType.INTEGER);
+    }
+
+    public static final IntegerValue ZERO = of(0);
+    public static final IntegerValue ONE = of(1);
+
+    private final long value;
+    private final BigInteger big;
+    private final BuiltInType type;
+
+    private IntegerValue(long value, BigInteger big, BuiltInType type) {
+        this.value = value;
+        this.big = big;
+        this.type = type;
+    }
+
+    /** An {@code xs:integer}. */
+    public static IntegerValue of(long value) {
+        return value >= CACHE_LOW && value <= CACHE_HIGH ? CACHE[(int) value - CACHE_LOW] : new IntegerValue(value, null, BuiltInType.INTEGER);
+    }
+
+    /** An {@code xs:integer}. */
+    public static IntegerValue of(BigInteger value) {
+        return value.bitLength() < 64 ? of(value.longValue()) : new IntegerValue(0, value, BuiltInType.INTEGER);
+    }
+
+    /** A value of {@code type}, an integer type: FORG0001 when it is outside the type's range. */
+    public static IntegerValue of(BigInteger value, BuiltInType type) {
+        BigInteger min = type.min();
+        BigInteger max = type.max();
+        if (min != null && value.compareTo(min) < 0 || max != null && value.compareTo(max) > 0) {
+            throw XdmError.of("FORG0001", value + " is outside the range of " + type);
+        }
+        if (type == BuiltInType.INTEGER) return of(value);
+        return value.bitLength() < 64 ? new IntegerValue(value.longValue(), null, type) : new IntegerValue(0, value, type);
+    }
+
+    /** A value of {@code type}, an integer type: FORG0001 when it is outside the type's range. */
+    public static IntegerValue of(long value, BuiltInType type) {
+        if (type == BuiltInType.INTEGER) return of(value);
+        boolean inRange = switch (type) {
+            case LONG -> true;
+            case INT -> value == (int) value;
+            case SHORT -> value == (short) value;
+            case BYTE -> value == (byte) value;
+            case NON_POSITIVE_INTEGER -> value <= 0;
+            case NEGATIVE_INTEGER -> value < 0;
+            case NON_NEGATIVE_INTEGER, UNSIGNED_LONG -> value >= 0;
+            case POSITIVE_INTEGER -> value > 0;
+            case UNSIGNED_INT -> value >= 0 && value <= 0xFFFF_FFFFL;
+            case UNSIGNED_SHORT -> value >= 0 && value <= 0xFFFF;
+            case UNSIGNED_BYTE -> value >= 0 && value <= 0xFF;
+            default -> throw new IllegalArgumentException("not an integer type: " + type);
+        };
+        if (!inRange) throw XdmError.of("FORG0001", value + " is outside the range of " + type);
+        return new IntegerValue(value, null, type);
+    }
+
+    /** An optional sign and digits, around whitespace; FORG0001 otherwise or outside the type's range. */
+    static IntegerValue parse(BuiltInType type, String lexical) {
+        String s = XmlChars.trim(lexical);
+        int i = s.startsWith("+") || s.startsWith("-") ? 1 : 0;
+        if (!Numbers.digits(s, i, s.length())) throw invalid(type, lexical);
+        if (s.length() - i <= 18) {
+            long v = Long.parseLong(s.charAt(0) == '+' ? s.substring(1) : s);
+            return of(v, type);
+        }
+        return of(new BigInteger(s), type);
+    }
+
+    /** Whether the value fits a {@code long}. */
+    public boolean isLong() { return big == null; }
+
+    /** The value; only when {@link #isLong()}. */
+    public long longValue() { return value; }
+
+    public BigInteger bigValue() { return big != null ? big : BigInteger.valueOf(value); }
+
+    public BigDecimal decimalValue() { return big != null ? new BigDecimal(big) : BigDecimal.valueOf(value); }
+
+    public int signum() { return big != null ? big.signum() : Long.signum(value); }
+
+    @Override
+    public int compareTo(IntegerValue o) {
+        if (big == null && o.big == null) return Long.compare(value, o.value);
+        return bigValue().compareTo(o.bigValue());
+    }
+
+    @Override
+    public BuiltInType type() { return type; }
+
+    @Override
+    public String stringValue() { return big != null ? big.toString() : Long.toString(value); }
+
+    @Override
+    public boolean sameKey(AtomicValue other) {
+        if (other instanceof IntegerValue o) return compareTo(o) == 0;
+        return Numbers.sameKey(this, other);
+    }
+
+    @Override
+    public int keyHash() { return big == null ? Long.hashCode(value) : Numbers.keyHash(new BigDecimal(big)); }
+}

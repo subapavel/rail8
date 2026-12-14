@@ -34,7 +34,8 @@
   </dependencies>
 
   <profiles>
-    <!-- -Pw3c: the suites fetched at their pinned commits, the engine run over each, the ratchet checked. -->
+    <!-- -Pw3c: the suites fetched at their pinned commits, the QT3 parse round-trip, the engine run over each suite, the
+         ratchet checked. -->
     <profile>
       <id>w3c</id>
       <build>
@@ -52,6 +53,19 @@
                   <arguments>
                     <argument>${xslt.root}/scripts/fetch-w3c.sh</argument>
                     <argument>${w3c.suites}</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+              <execution>
+                <id>parse-round-trip-qt3</id>
+                <phase>integration-test</phase>
+                <goals><goal>exec</goal></goals>
+                <configuration>
+                  <executable>java</executable>
+                  <arguments>
+                    <argument>-classpath</argument><classpath/>
+                    <argument>dev.rail8.xslt.w3c.ParseRoundTrip</argument>
+                    <argument>${w3c.suites}/qt3</argument>
                   </arguments>
                 </configuration>
               </execution>
