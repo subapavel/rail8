@@ -116,6 +116,115 @@ final class Vm {
         return FAIL;
     }
 
+    /**
+     * What {@link #find} answers from {@code start} alone, for a program that makes no choice ({@link Code#straight}):
+     * it follows the one path without a stack, and counts the same work and steps as the VM, a pop for each save when
+     * the path fails.
+     */
+    static int straight(Code c, RegexRun run, int start, long budget, int[] caps) {
+        Arrays.fill(caps, 0, 2 * (c.groups + 1), -1);
+        caps[0] = start;
+        final int[] code = c.code;
+        final CharSet[] sets = c.sets;
+        final int end = run.end;
+        final int base = run.base;
+        int pc = 0;
+        int pos = start;
+        int saves = 0;
+        long w = 0;
+        main:
+        while (true) {
+            if (++w >= FLUSH) {
+                run.work.add(w);
+                run.used += w;
+                w = 0;
+                if (run.used > budget) return ABORT;
+            }
+            int cell = code[pc];
+            switch (cell & 0xFF) {
+                case Code.CHAR -> {
+                    if (pos < end && run.cp(pos) == code[pc + 1]) {
+                        pos += run.n;
+                        pc += 4;
+                        continue main;
+                    }
+                }
+                case Code.SET -> {
+                    if (pos < end && sets[code[pc + 1]].contains(run.cp(pos))) {
+                        pos += run.n;
+                        pc += 4;
+                        continue main;
+                    }
+                }
+                case Code.SPAN -> {
+                    CharSet set = sets[code[pc + 1]];
+                    int min = code[pc + 2];
+                    int max = code[pc + 3];
+                    int mark = pos;
+                    int count = 0;
+                    while ((max == Node.UNBOUNDED || count < max) && pos < end && set.contains(run.cp(pos))) {
+                        pos += run.n;
+                        count++;
+                        if (pos - mark >= SLICE) {
+                            flush(run, w + ((pos - mark) >> 3));
+                            w = 0;
+                            mark = pos;
+                            if (run.used > budget) return ABORT;
+                        }
+                    }
+                    w += (pos - mark) >> 3;
+                    if (count >= min) {
+                        pc += 4;
+                        continue main;
+                    }
+                }
+                case Code.SAVE -> {
+                    caps[code[pc + 1]] = pos;
+                    saves++;
+                    pc += 4;
+                    continue main;
+                }
+                case Code.BOL -> {
+                    if (pos == base) {
+                        pc += 4;
+                        continue main;
+                    }
+                }
+                case Code.EOL -> {
+                    if (pos == end) {
+                        pc += 4;
+                        continue main;
+                    }
+                }
+                case Code.MBOL -> {
+                    if (pos == base || pos != end && run.unit(pos - 1) == '\n') {
+                        pc += 4;
+                        continue main;
+                    }
+                }
+                case Code.MEOL -> {
+                    if (pos < end ? run.unit(pos) == '\n' : pos == base || run.unit(pos - 1) != '\n') {
+                        pc += 4;
+                        continue main;
+                    }
+                }
+                case Code.MATCH -> {
+                    if (!c.xsd || pos == end) {
+                        caps[1] = pos;
+                        flush(run, w);
+                        return pos;
+                    }
+                }
+                default -> throw new IllegalStateException("not a straight program");
+            }
+            // the VM would pop a frame for each save before it fails
+            run.steps += saves;
+            flush(run, w + saves);
+            Arrays.fill(caps, 0, 2 * (c.groups + 1), -1);
+            return FAIL;
+        }
+    }
+
     private static int attempt(Code c, RegexRun run, int start, int[] caps, int[] slots, long budget, boolean bounded) {
         final int[] code = c.code;
         final CharSet[] sets = c.sets;

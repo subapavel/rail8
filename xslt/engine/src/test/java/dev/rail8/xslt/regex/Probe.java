@@ -9,7 +9,8 @@ import java.util.List;
 
 /**
  * Runs one pattern on one subject through every matcher the pattern may use, in every form of the subject, and holds
- * them to the same answer, with and without the search for the literal every match contains. Offsets are given in {@code char}s of the subject string.
+ * them to the same answer, with and without the search for the literal every match contains and the pass without a
+ * stack for groups. Offsets are given in {@code char}s of the subject string.
  */
 final class Probe {
 
@@ -130,10 +131,12 @@ final class Probe {
         for (Regex r : List.of(literal(pattern, flags, Dialect.XPATH), computed(pattern, flags, Dialect.XPATH))) {
             for (int force : forces(r)) {
                 for (int form = 0; form < 3; form++) {
-                    for (int variant = 0; variant < 3; variant++) {
+                    for (int variant = 0; variant < 4; variant++) {
                         boolean groups = variant != 2;
                         boolean prefilter = variant != 1;
+                        boolean onePass = variant != 3;
                         RegexRun run = run(force, prefilter);
+                        run.noOnePass = !onePass;
                         List<List<Integer>> got;
                         try {
                             got = scanIn(r, subject, form, groups, run);
@@ -147,7 +150,7 @@ final class Probe {
                             continue;
                         }
                         if (answer == null) answer = got;
-                        else assertThat(got).as("matcher " + force + " form " + form + " literal " + r.literal + " prefilter " + prefilter).isEqualTo(answer);
+                        else assertThat(got).as("matcher " + force + " form " + form + " literal " + r.literal + " prefilter " + prefilter + " one pass " + onePass).isEqualTo(answer);
                     }
                 }
             }
