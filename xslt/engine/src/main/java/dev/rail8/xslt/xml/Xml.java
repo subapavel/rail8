@@ -140,7 +140,10 @@ public final class Xml {
             }
         }
 
-        /** {@code src}'s fresh stream, its failures remembered. */
+        /**
+         * {@code src}'s fresh stream, its failures remembered. A read that reports more bytes than it was asked for fails as
+         * the stream's own error; a read that returns none calls the checkpoint, so a stream that never delivers can be cancelled.
+         */
         InputStream wrap(ByteSource src) {
             InputStream in;
             try {
@@ -152,12 +155,19 @@ public final class Xml {
             return new FilterInputStream(in) {
                 @Override
                 public int read(byte[] b, int off, int len) throws IOException {
+                    int r;
                     try {
-                        return super.read(b, off, len);
+                        r = super.read(b, off, len);
                     } catch (IOException | RuntimeException | Error e) {
                         thrown = true;
                         throw e;
                     }
+                    if (r > len || r < -1) {
+                        thrown = true;
+                        throw new IOException("the stream reported more bytes than it was asked for, or a negative count");
+                    }
+                    if (r == 0 && len > 0) check();
+                    return r;
                 }
 
                 @Override

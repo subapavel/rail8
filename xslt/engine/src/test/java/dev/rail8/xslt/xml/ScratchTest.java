@@ -1,0 +1,282 @@
+package dev.rail8.xslt.xml;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import dev.rail8.xslt.tree.Names;
+import dev.rail8.xslt.tree.Tree;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.util.function.Supplier;
+
+import org.junit.jupiter.api.Test;
+
+/** The scratch sets that tree parses borrow: what a set keeps between parses, what a tree takes, and what a failure leaves. */
+class ScratchTest {
+
+    private static final long K0 = 0x3333L, K1 = 0x4444L;
+    private static final InputLimits D = InputLimits.defaults(1L << 30, 1L << 30);
+
+    private static XmlRuntime runtime(Names names, ScratchPool pool) {
+        return new XmlRuntime(K0, K1, names, pool, XmlRuntime.Bounds.FIXED);
+    }
+
+    private static Tree parse(XmlRuntime rt, byte[] b, Docs.Counting m) {
+        return Xml.parse(Docs.source(b), Shape.DOCUMENT, Docs.env(rt, D, m));
+    }
+
+    private static Tree parse(XmlRuntime rt, byte[] b) { return parse(rt, b, new Docs.Counting()); }
+
+    /** A document of {@code n} elements with attributes, namespaces, text, comments and PIs. */
+    private static byte[] doc(int n, String tag) {
+        StringBuilder d = new StringBuilder("<r xmlns='urn:d' xmlns:p='urn:p'>");
+        for (int i = 0; i < n; i++) {
+            d.append('<').append(tag).append(i % 97).append(" a='").append(i).append("' p:b='x'>text ").append(i)
+                    .append("<!--c").append(i % 5).append("--><?pi d?></").append(tag).append(i % 97).append('>');
+        }
+        return Docs.utf8(d.append("</r>").toString());
+    }
+
+    /** Equal array by array, each to its length. */
+    private static void sameArrays(Tree a, Tree b) {
+        assertThat(a.nodes).isEqualTo(b.nodes);
+        assertThat(a.kind).isEqualTo(b.kind);
+        assertThat(a.name).isEqualTo(b.name);
+        assertThat(a.parent).isEqualTo(b.parent);
+        assertThat(a.end).isEqualTo(b.end);
+        assertThat(a.data).isEqualTo(b.data);
+        assertThat(a.attributes).isEqualTo(b.attributes);
+        assertThat(a.attrOwner).isEqualTo(b.attrOwner);
+        assertThat(a.attrName).isEqualTo(b.attrName);
+        assertThat(a.attrStart).isEqualTo(b.attrStart);
+        assertThat(a.attrLength).isEqualTo(b.attrLength);
+        assertThat(a.attrFlags).isEqualTo(b.attrFlags);
+        assertThat(a.namespaces).isEqualTo(b.namespaces);
+        assertThat(a.nsOwner).isEqualTo(b.nsOwner);
+        assertThat(a.nsPrefix).isEqualTo(b.nsPrefix);
+        assertThat(a.nsUri).isEqualTo(b.nsUri);
+        assertThat(a.text).isEqualTo(b.text);
+        assertThat(Docs.dump(a)).isEqualTo(Docs.dump(b));
+    }
+
+    /** Every array of the tree at its exact length. */
+    private static void exact(Tree t) {
+        assertThat(t.kind.length).isEqualTo(t.nodes);
+        assertThat(t.name.length).isEqualTo(t.nodes);
+        assertThat(t.attrOwner.length).isEqualTo(t.attributes);
+        assertThat(t.nsOwner.length).isEqualTo(t.namespaces);
+    }
+
+    /** Every array of the tree with slack of at most one eighth of what it holds. */
+    private static void slackAtMostAnEighth(Tree t) {
+        assertThat(t.kind.length - t.nodes).isLessThanOrEqualTo(t.nodes / 8);
+        assertThat(t.name.length - t.nodes).isLessThanOrEqualTo(t.nodes / 8);
+        assertThat(t.data.length - t.nodes).isLessThanOrEqualTo(t.nodes / 8);
+        assertThat(t.attrOwner.length - t.attributes).isLessThanOrEqualTo(t.attributes / 8);
+        assertThat(t.nsOwner.length - t.namespaces).isLessThanOrEqualTo(t.namespaces / 8);
+    }
+
+    @Test
+    void a_document_after_a_larger_one_equals_the_same_document_on_fresh_scratch() {
+        Names names = new Names(K0, K1);
+        ScratchPool one = new ScratchPool(1, 64L << 20, 4L << 20);
+        XmlRuntime rt = runtime(names, one);
+        byte[] a = doc(3000, "big");
+        byte[] b = doc(40, "small");
+        parse(rt, a);
+        Tree afterA = parse(rt, b);
+        Tree fresh = parse(runtime(names, new ScratchPool(1, 64L << 20, 4L << 20)), b);
+        sameArrays(afterA, fresh);
+        assertThat(one.sets()).isEqualTo(1);
+        assertThat(one.free()).isEqualTo(1);
+    }
+
+    @Test
+    void a_set_that_grew_within_the_pools_bounds_comes_back_grown_and_the_tree_holds_exact_copies() {
+        ScratchPool one = new ScratchPool(1, 64L << 20, 4L << 20);
+        XmlRuntime rt = runtime(new Names(K0, K1), one);
+        parse(rt, Docs.utf8("<r/>"));
+        long before = one.total();
+        Tree t = parse(rt, doc(3000, "e"));
+        exact(t);
+        assertThat(one.total()).isGreaterThan(before);
+        assertThat(one.total()).isLessThanOrEqualTo(4L << 20);
+        // the grown set serves the next parse without growing again
+        long grown = one.total();
+        Docs.Counting m = new Docs.Counting();
+        Tree u = parse(rt, doc(3000, "e"), m);
+        exact(u);
+        assertThat(one.total()).isEqualTo(grown);
+        assertThat(m.held.get()).isEqualTo(u.bytes());
+    }
+
+    @Test
+    void a_set_above_four_mebibytes_is_not_kept_and_the_tree_keeps_arrays_with_slack_of_at_most_an_eighth() {
+        ScratchPool one = new ScratchPool(1, 64L << 20, 4L << 20);
+        XmlRuntime rt = runtime(new Names(K0, K1), one);
+        parse(rt, Docs.utf8("<r/>"));
+        long before = one.total();
+        Docs.Counting m = new Docs.Counting();
+        Tree t = parse(rt, doc(60_000, "e"), m);
+        slackAtMostAnEighth(t);
+        // the writer's arrays go back as lent; a scanner that grew is replaced by a new one, which holds less
+        assertThat(one.total()).isLessThanOrEqualTo(before);
+        assertThat(one.sets()).isEqualTo(1);
+        assertThat(m.held.get()).isEqualTo(t.bytes());
+        // the set came back as it was lent: the next small parse equals one on fresh scratch
+        byte[] b = doc(10, "s");
+        sameArrays(parse(rt, b), parse(runtime(rt.names(), new ScratchPool(1, 64L << 20, 4L << 20)), b));
+    }
+
+    @Test
+    void a_set_that_would_take_the_pool_over_its_total_is_not_kept() {
+        ScratchPool tight = new ScratchPool(2, ScratchPool.SET_BYTES + (64 << 10), 4L << 20);
+        XmlRuntime rt = runtime(new Names(K0, K1), tight);
+        parse(rt, Docs.utf8("<r/>"));
+        long before = tight.total();
+        Tree t = parse(rt, doc(3000, "e"));
+        slackAtMostAnEighth(t);
+        assertThat(tight.total()).isLessThanOrEqualTo(before);
+        assertThat(tight.total()).isLessThanOrEqualTo(ScratchPool.SET_BYTES + (64 << 10));
+    }
+
+    @Test
+    void a_reset_clears_no_more_slots_than_the_parse_used() {
+        ScratchPool one = new ScratchPool(1, 64L << 20, 4L << 20);
+        XmlRuntime rt = runtime(new Names(K0, K1), one);
+        StringBuilder many = new StringBuilder("<r>");
+        for (int i = 0; i < 5000; i++) many.append("<n").append(i).append("/>");
+        parse(rt, Docs.utf8(many.append("</r>").toString()));
+        ScratchPool.Set s = one.take();
+        long qn = s.scanner.qnames().cleared();
+        long locals = s.scanner.docNames().localTable().cleared();
+        long pairs = s.scanner.docNames().nameTable().cleared();
+        one.give(s, true);
+        parse(rt, Docs.utf8("<r><a/><b/></r>"));
+        s = one.take();
+        // three names were used, and each table cleared those and no more
+        assertThat(s.scanner.qnames().cleared() - qn).isEqualTo(3);
+        assertThat(s.scanner.docNames().localTable().cleared() - locals).isEqualTo(3);
+        assertThat(s.scanner.docNames().nameTable().cleared() - pairs).isEqualTo(3);
+        one.give(s, true);
+    }
+
+    @Test
+    void with_no_set_free_a_parse_gives_the_same_tree_from_a_temporary_set() {
+        Names names = new Names(K0, K1);
+        byte[] b = doc(500, "e");
+        ScratchPool none = new ScratchPool(0, 0, 0);
+        Docs.Counting m = new Docs.Counting();
+        Tree temporary = parse(runtime(names, none), b, m);
+        Tree pooled = parse(runtime(names, new ScratchPool(1, 64L << 20, 4L << 20)), b);
+        assertThat(Docs.dump(temporary)).isEqualTo(Docs.dump(pooled));
+        assertThat(temporary.nodes).isEqualTo(pooled.nodes);
+        assertThat(m.held.get()).isEqualTo(temporary.bytes());
+        assertThat(m.peak.get()).isGreaterThan(ScratchPool.SET_BYTES / 2);
+        assertThat(none.sets()).isZero();
+        slackAtMostAnEighth(temporary);
+        // a pool whose sets are all lent out
+        ScratchPool one = new ScratchPool(1, 64L << 20, 4L << 20);
+        XmlRuntime rt = runtime(names, one);
+        ScratchPool.Set lent = one.take();
+        assertThat(Docs.dump(parse(rt, b))).isEqualTo(Docs.dump(pooled));
+        assertThat(one.sets()).isEqualTo(1);
+        one.give(lent, true);
+    }
+
+    /** A source whose stream {@code fails} once {@code after} bytes are read. */
+    private static ByteSource failing(byte[] b, int after, Supplier<RuntimeException> fails) {
+        return new ByteSource(() -> new InputStream() {
+            int at;
+
+            @Override
+            public int read() throws IOException {
+                byte[] one = new byte[1];
+                return read(one, 0, 1) < 0 ? -1 : one[0] & 0xFF;
+            }
+
+            @Override
+            public int read(byte[] dst, int off, int len) throws IOException {
+                if (at >= after) {
+                    RuntimeException e = fails.get();
+                    if (e instanceof UncheckedIOException u) throw u.getCause();
+                    throw e;
+                }
+                int n = Math.min(Math.min(len, after - at), 4096);
+                System.arraycopy(b, at, dst, off, n);
+                at += n;
+                return n;
+            }
+        }, -1, "urn:test");
+    }
+
+    @Test
+    void a_parse_that_throws_leaves_the_meter_at_zero_and_the_set_reset_for_each_kind_of_exception() {
+        byte[] big = doc(3000, "e");
+        byte[] small = doc(10, "s");
+        Names names = new Names(K0, K1);
+        Tree reference = parse(runtime(names, new ScratchPool(1, 64L << 20, 4L << 20)), small);
+        record Kind(String what, Class<? extends Throwable> type, java.util.function.Function<XmlRuntime, Runnable> run,
+                    Docs.Counting meter) { }
+        Docs.Counting[] meters = new Docs.Counting[5];
+        for (int i = 0; i < meters.length; i++) meters[i] = new Docs.Counting();
+        meters[1] = new Docs.Counting(60_000);
+        Kind[] kinds = {
+            new Kind("a parse error", ParseError.class, rt -> () -> Xml.parse(Docs.source(Docs.utf8(
+                    new String(big, java.nio.charset.StandardCharsets.UTF_8).replace("</r>", "</q>"))), Shape.DOCUMENT,
+                    Docs.env(rt, D, meters[0])), meters[0]),
+            new Kind("the meter's error", IllegalStateException.class,
+                    rt -> () -> Xml.parse(Docs.source(big), Shape.DOCUMENT, Docs.env(rt, D, meters[1])), meters[1]),
+            new Kind("the checkpoint's", IllegalStateException.class, rt -> () -> {
+                int[] calls = {0};
+                Xml.parse(Docs.source(big), Shape.DOCUMENT, new ParseEnv(rt, D, meters[2], () -> {
+                    if (++calls[0] == 2) throw new IllegalStateException("cancelled");
+                }));
+            }, meters[2]),
+            new Kind("a stream that reports more than it read", IOException.class, rt -> () -> Xml.parse(
+                    new ByteSource(() -> new InputStream() {
+                        @Override
+                        public int read() { return '<'; }
+
+                        @Override
+                        public int read(byte[] dst, int off, int len) { return len + 1; }
+                    }, -1, "urn:test"), Shape.DOCUMENT, Docs.env(rt, D, meters[4])), meters[4]),
+            new Kind("the stream's", IOException.class, rt -> () -> Xml.parse(failing(big, 100_000,
+                    () -> new UncheckedIOException(new IOException("gone"))), Shape.DOCUMENT, Docs.env(rt, D, meters[3])),
+                    meters[3]),
+        };
+        for (Kind k : kinds) {
+            ScratchPool one = new ScratchPool(1, 64L << 20, 4L << 20);
+            XmlRuntime rt = runtime(names, one);
+            parse(rt, Docs.utf8("<r/>"));
+            Throwable t = assertThrows(Throwable.class, () -> k.run.apply(rt).run());
+            assertThat(t).as(k.what).isInstanceOf(k.type);
+            assertThat(k.meter.held.get()).as(k.what).isZero();
+            assertThat(one.sets()).as(k.what).isEqualTo(1);
+            assertThat(one.free()).as(k.what).isEqualTo(1);
+            sameArrays(parse(rt, small), reference);
+            // and a temporary set the same way
+            ScratchPool none = new ScratchPool(0, 0, 0);
+            assertThat(assertThrows(Throwable.class, () -> k.run.apply(runtime(names, none)).run())).as(k.what)
+                    .isInstanceOf(k.type);
+            assertThat(k.meter.held.get()).as(k.what).isZero();
+            assertThat(none.sets()).isZero();
+            assertThat(k.meter.peak.get()).as(k.what).isPositive();
+        }
+        // any other exception drops the set: here an environment without limits
+        ScratchPool one = new ScratchPool(1, 64L << 20, 4L << 20);
+        XmlRuntime rt = runtime(names, one);
+        parse(rt, Docs.utf8("<r/>"));
+        Docs.Counting m = new Docs.Counting();
+        assertThrows(NullPointerException.class,
+                () -> Xml.parse(Docs.source(small), Shape.DOCUMENT, new ParseEnv(rt, null, m, () -> { })));
+        assertThat(m.held.get()).isZero();
+        assertThat(one.sets()).isZero();
+        assertThat(one.total()).isZero();
+        sameArrays(parse(rt, small), reference);
+        assertThat(one.sets()).isEqualTo(1);
+    }
+}
