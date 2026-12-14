@@ -79,6 +79,26 @@ class NamedCasesTest {
         assertThat(xpath("hello world", "hello\\ sworld", "x")).isTrue();
     }
 
+    @Test
+    void theHyphenRulesOfXsd11InEveryDialect() throws RegexError {
+        for (Dialect d : Dialect.values()) {
+            assertThat(Probe.matches("[a-c-1-4x-z-7-9]+", "", d, "b-3y8-")).isTrue();
+            assertThat(Probe.matches("[a-a-x-x]+", "", d, "a-x")).isTrue();
+            assertThat(Probe.matches("[^a-d-b-c]", "", d, "-")).isFalse();
+            assertThat(Probe.matches("[a-z--[b-z]]+", "", d, "a-a")).isTrue();
+            assertThat(Probe.matches("[a-z--[b-z]]", "", d, "b")).isFalse();
+            assertThat(Probe.matches("[\\d-z]+", "", d, "1-z")).isTrue();
+            assertThat(Probe.matches("[-a]+", "", d, "-a")).isTrue();
+            assertThat(Probe.matches("[a-]+", "", d, "-a")).isTrue();
+            assertThat(Probe.matches("[+-\\-]+", "", d, "+,-")).isTrue();
+            for (String bad : new String[] {"[--z]", "[!--]", "[a--]", "[a-c--z]", "[a-\\d]", "[-[a]]", "[a-"}) {
+                assertThatThrownBy(() -> Probe.literal(bad, "", d))
+                        .as(bad)
+                        .isInstanceOfSatisfying(RegexError.class, e -> assertThat(e.kind()).isEqualTo(RegexError.Kind.SYNTAX));
+            }
+        }
+    }
+
     /** fn:replace over the matches of a scan, as the function library will build it. */
     static String replace(String subject, String pattern, String replacement) throws RegexError {
         Regex r = Probe.literal(pattern, "", Dialect.XPATH);

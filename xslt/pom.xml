@@ -37,6 +37,7 @@
     <!-- Apache-2.0: Error Prone, the static analysis javac runs; a tool on the processor path, not a dependency -->
     <errorprone.version>2.52.0</errorprone.version>
     <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
+    <maven-failsafe-plugin.version>3.6.1</maven-failsafe-plugin.version>
     <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
     <maven-install-plugin.version>3.2.0</maven-install-plugin.version>
     <maven-enforcer-plugin.version>3.7.0</maven-enforcer-plugin.version>
@@ -149,6 +150,16 @@
           </configuration>
         </plugin>
         <plugin>
+          <artifactId>maven-failsafe-plugin</artifactId>
+          <version>${maven-failsafe-plugin.version}</version>
+          <configuration>
+            <useModulePath>false</useModulePath>
+            <systemPropertyVariables>
+              <xslt.root>${xslt.root}</xslt.root>
+            </systemPropertyVariables>
+          </configuration>
+        </plugin>
+        <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-enforcer-plugin</artifactId>
           <version>${maven-enforcer-plugin.version}</version>
@@ -158,7 +169,8 @@
           <artifactId>license-maven-plugin</artifactId>
           <version>${license-maven-plugin.version}</version>
           <configuration>
-            <!-- The licences allowed: Apache 2.0, MIT, BSD, MPL 2.0, EPL. -->
+            <!-- The licences allowed: Apache 2.0, MIT, BSD, MPL 2.0, EPL; and Unicode-3.0 for Unicode data only,
+                 such as the table of block names the engine keeps with its notice. -->
             <failOnMissing>true</failOnMissing>
             <failOnBlacklist>true</failOnBlacklist>
             <includedLicenses>
@@ -167,12 +179,14 @@
               <includedLicense>BSD</includedLicense>
               <includedLicense>MPL-2.0</includedLicense>
               <includedLicense>EPL</includedLicense>
+              <includedLicense>Unicode-3.0</includedLicense>
             </includedLicenses>
             <licenseMerges>
               <licenseMerge>Apache-2.0|Apache License, Version 2.0|The Apache License, Version 2.0|The Apache Software License, Version 2.0|Apache 2.0|Apache License 2.0|Apache License v2.0|Apache Software License - Version 2.0|Apache License version 2.0</licenseMerge>
               <licenseMerge>MIT|MIT License|The MIT License|MIT license</licenseMerge>
               <licenseMerge>BSD|BSD License|BSD-2-Clause|BSD-3-Clause|The BSD License|The BSD 3-Clause License|BSD 3-Clause</licenseMerge>
               <licenseMerge>EPL|Eclipse Public License v2.0|Eclipse Public License - v 2.0|Eclipse Public License 2.0|EPL-2.0|Eclipse Public License v1.0|EPL-1.0</licenseMerge>
+              <licenseMerge>Unicode-3.0|Unicode License v3|UNICODE LICENSE V3</licenseMerge>
               <licenseMerge>MPL-2.0|Mozilla Public License 2.0|Mozilla Public License, Version 2.0|Mozilla Public License version 2.0|Mozilla Public License Version 2.0</licenseMerge>
             </licenseMerges>
             <outputDirectory>${project.build.directory}/licenses</outputDirectory>

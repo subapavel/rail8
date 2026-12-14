@@ -43,4 +43,45 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!-- -Pw3c: the regex set of the XSD suite, fetched at its pinned commit, read by the regex package's own reader
+         (XsdRegexSuiteIT), with a ratchet list for each XSD dialect. -->
+    <profile>
+      <id>w3c</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>exec-maven-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>fetch-suites</id>
+                <phase>pre-integration-test</phase>
+                <goals><goal>exec</goal></goals>
+                <configuration>
+                  <executable>bash</executable>
+                  <arguments>
+                    <argument>${xslt.root}/scripts/fetch-w3c.sh</argument>
+                    <argument>${xslt.root}/w3c/target/w3c</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <artifactId>maven-failsafe-plugin</artifactId>
+            <executions>
+              <execution>
+                <goals>
+                  <goal>integration-test</goal>
+                  <goal>verify</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>
