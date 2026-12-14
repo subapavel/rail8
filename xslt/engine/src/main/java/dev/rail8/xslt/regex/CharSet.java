@@ -25,10 +25,9 @@ final class CharSet {
         long a = 0;
         long b = 0;
         int h = 0;
-        for (int i = 0; i < ranges.length; i += 2) {
-            int first = ranges[i];
+        for (int i = 0; i < ranges.length && ranges[i] < 128; i += 2) {
             int last = Math.min(ranges[i + 1], 127);
-            for (int c = first; c <= last; c++) {
+            for (int c = ranges[i]; c <= last; c++) {
                 if (c < 64) a |= 1L << c;
                 else b |= 1L << (c - 64);
             }
@@ -73,8 +72,15 @@ final class CharSet {
     @Override
     public boolean equals(Object o) { return o instanceof CharSet s && Arrays.equals(ranges, s.ranges); }
 
+    /** The length and the first and last ranges: cheap for the large sets of categories, and equal sets hash alike. */
     @Override
-    public int hashCode() { return Arrays.hashCode(ranges); }
+    public int hashCode() {
+        int n = ranges.length;
+        int h = n;
+        for (int i = 0; i < Math.min(n, 4); i++) h = 31 * h + ranges[i];
+        for (int i = Math.max(4, n - 4); i < n; i++) h = 31 * h + ranges[i];
+        return h;
+    }
 
     /** {@code pairs[0..n)} sorted and merged. */
     static int[] normalize(int[] pairs, int n, Ctx ctx) throws RegexError {

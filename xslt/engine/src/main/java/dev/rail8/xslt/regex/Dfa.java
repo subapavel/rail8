@@ -339,6 +339,32 @@ final class Dfa {
                 r.work.add(i - begin);
                 if (early && s >= af) return i;
             }
+        } else if (r.text != null) {
+            String text = r.text;
+            byte[] cls = alphabet.ascii;
+            int[] t = table;
+            while (i < end && s != 0) {
+                int stop = (int) Math.min(end, i + Work.CHUNK);
+                int begin = i;
+                while (i < stop) {
+                    char c = text.charAt(i);
+                    if (c < 128) {
+                        s = t[s + cls[c]];
+                        i++;
+                    } else {
+                        s = next(s, r, i);
+                        i += r.n;
+                    }
+                    if (s >= af) {
+                        last = i;
+                        if (early) break;
+                    } else if (s == 0) {
+                        break;
+                    }
+                }
+                r.work.add(i - begin);
+                if (early && s >= af) return i;
+            }
         } else {
             long w = 0;
             while (i < end && s != 0) {
