@@ -8,13 +8,9 @@ import dev.rail8.mapping.api.CompileOptions;
 import dev.rail8.mapping.api.CompileResult;
 import dev.rail8.mapping.api.CompiledMapping;
 import dev.rail8.mapping.api.EngineFacade;
-import dev.rail8.mapping.api.ExportResult;
 import dev.rail8.mapping.runtime.MappingRunException;
 import dev.rail8.mapping.structure.importer.ReferenceResolver;
-import java.nio.file.Path;
 import java.util.stream.Stream;
-import net.sf.saxon.s9api.SaxonApiException;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -23,13 +19,12 @@ import org.junit.jupiter.params.provider.MethodSource;
  * Every input of a single-value call is evaluated before the call, as PO computes every input queue
  * of a box before the box runs (F-22, ADR-0006): {@code if} evaluates both branches, and {@code
  * and} and {@code or} both operands, so a data error in the one the result does not need is raised
- * at its box, in the runtime and in Saxon-HE. On tgt-list's All, {@code if(Sku, Qty, divide(1, 0))}
- * with every Sku {@code true}, {@code and(Sku, divide(1, 0))} with every Sku {@code false} and
- * {@code or(Sku, divide(1, 0))} with every Sku {@code true} raise err:FOAR0001 at the divide box
- * D1. Witness: with {@code divide(1, 1)} both back ends run and agree; its 1 casts to true, as
- * every boolean input does since F-44 (0.5 would raise the cast error). The model is no corpus case
- * and needs no observation row; this class is no corpus or differential class, so the ratchet does
- * not read its test as a case id (scripts/ratchet.java).
+ * at its box. On tgt-list's All, {@code if(Sku, Qty, divide(1, 0))} with every Sku {@code true},
+ * {@code and(Sku, divide(1, 0))} with every Sku {@code false} and {@code or(Sku, divide(1, 0))}
+ * with every Sku {@code true} raise err:FOAR0001 at the divide box D1. Witness: with {@code
+ * divide(1, 1)} the run writes All; its 1 casts to true, as every boolean input does (0.5 would
+ * raise the cast error). The model is no corpus case and needs no observation row; this class is no
+ * corpus class, so the ratchet does not read its test as a case id (scripts/ratchet.java).
  */
 class UntakenBranchDataErrorTest {
 
@@ -42,8 +37,6 @@ class UntakenBranchDataErrorTest {
 
   private static final String TARGET_FINGERPRINT =
       "sha256:626cbacff639a86b480bb3c20cc032d8aa47ad341d9111e31882ad30ca6eca70";
-
-  @TempDir Path dir;
 
   private final EngineFacade facade = new EngineFacade();
 
@@ -109,11 +102,10 @@ class UntakenBranchDataErrorTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("calls")
-  void theUnneededInputsDataErrorIsRaisedAtItsBoxOnBothBackEnds(
+  void theUnneededInputsDataErrorIsRaisedAtItsBox(
       String fn, String inputs, String unneeded, String first, String second) throws Exception {
     String fine = fn + " over divide(1, 1) on All";
     byte[] runs = model(fn, inputs, "1");
-    ExportResult.Exported witness = SaxonRunner.exported(facade.export(runs, structures()), fine);
     byte[] mixed = input("true", "false");
     for (CompileOptions options :
         new CompileOptions[] {CompileOptions.DEPLOY, CompileOptions.TEST_RUN}) {
@@ -121,14 +113,10 @@ class UntakenBranchDataErrorTest {
       assertThat(new String(ours, UTF_8))
           .as("%s: ours, %s", fine, options)
           .contains("<All>" + first + "</All><All>" + second + "</All>");
-      byte[] saxon =
-          SaxonRunner.run(witness.stylesheet(), witness.helperModule(), mixed, dir.resolve("fine"));
-      SaxonRunner.assertAgree(saxon, ours, fine + ", " + options);
     }
 
     String what = fn + " over divide(1, 0) on All, every Sku " + unneeded;
     byte[] fails = model(fn, inputs, "0");
-    ExportResult.Exported exported = SaxonRunner.exported(facade.export(fails, structures()), what);
     byte[] untaken = input(unneeded, unneeded);
     for (CompileOptions options :
         new CompileOptions[] {CompileOptions.DEPLOY, CompileOptions.TEST_RUN}) {
@@ -138,11 +126,6 @@ class UntakenBranchDataErrorTest {
       assertThat(run.code()).as("%s: ours", what).isEqualTo("err:FOAR0001");
       assertThat(run.authoringId().value()).as("%s: ours", what).isEqualTo("D1");
     }
-    SaxonApiException raised =
-        SaxonRunner.raised(
-            exported.stylesheet(), exported.helperModule(), untaken, dir.resolve("fails"), what);
-    SaxonRunner.assertSameError(raised, "err:FOAR0001", what);
-    SaxonRunner.assertNamesItsPlace(raised.getMessage(), "err:FOAR0001", "D1", what);
   }
 
   /**
@@ -213,9 +196,8 @@ class UntakenBranchDataErrorTest {
   /**
    * replaceValue is a context function since #216 (F-45): its result needs none of its input's
    * values, yet the input is computed before the box runs, as PO computes every input queue of a
-   * box (F-22, ADR-0006). A data error of the input is raised at the input's box, in the runtime
-   * and in Saxon-HE. Witness: on an input that meets no error both back ends write the replacement
-   * at every slot and agree.
+   * box. A data error of the input is raised at the input's box. Witness: on an input that meets no
+   * error the run writes the replacement at every slot.
    */
   @ParameterizedTest(name = "{0}")
   @MethodSource("replaceValueInputs")
@@ -230,23 +212,15 @@ class UntakenBranchDataErrorTest {
       String box)
       throws Exception {
     String witness = "replaceValue of " + what + " on All";
-    ExportResult.Exported runsExported =
-        SaxonRunner.exported(facade.export(runs, structures()), witness);
     for (CompileOptions options :
         new CompileOptions[] {CompileOptions.DEPLOY, CompileOptions.TEST_RUN}) {
       byte[] ours = facade.run(compiled(runs, options, witness), fine);
       assertThat(new String(ours, UTF_8))
           .as("%s: ours, %s", witness, options)
           .contains("<Out>" + all + "</Out>");
-      byte[] saxon =
-          SaxonRunner.run(
-              runsExported.stylesheet(), runsExported.helperModule(), fine, dir.resolve("runs"));
-      SaxonRunner.assertAgree(saxon, ours, witness + ", " + options);
     }
 
     String raising = witness + ", its input raising " + code;
-    ExportResult.Exported exported =
-        SaxonRunner.exported(facade.export(fails, structures()), raising);
     for (CompileOptions options :
         new CompileOptions[] {CompileOptions.DEPLOY, CompileOptions.TEST_RUN}) {
       Throwable error =
@@ -258,14 +232,5 @@ class UntakenBranchDataErrorTest {
       assertThat(run.code()).as("%s: ours", raising).isEqualTo(code);
       assertThat(run.authoringId().value()).as("%s: ours", raising).isEqualTo(box);
     }
-    SaxonApiException raised =
-        SaxonRunner.raised(
-            exported.stylesheet(),
-            exported.helperModule(),
-            failing,
-            dir.resolve("raises"),
-            raising);
-    SaxonRunner.assertSameError(raised, code, raising);
-    SaxonRunner.assertNamesItsPlace(raised.getMessage(), code, box, raising);
   }
 }

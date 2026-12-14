@@ -22,7 +22,7 @@ report() {
 }
 run() { (cd "$tmp" && java "$java_src" "$@" 2>&1); }
 mkdir -p "$tmp/ratchet/oracle" "$tmp/engine"
-: > "$tmp/ratchet/oracle/corpus.txt"; : > "$tmp/ratchet/oracle/differential.txt"; : > "$tmp/ratchet/coverage.tsv"
+: > "$tmp/ratchet/oracle/corpus.txt"; : > "$tmp/ratchet/coverage.tsv"
 
 # new format: 10 survivors listed
 printf 'engine/mapping\t10\t454\n' > "$tmp/ratchet/mutation.tsv"

@@ -8,23 +8,18 @@ import dev.rail8.mapping.api.CompileOptions;
 import dev.rail8.mapping.api.CompileResult;
 import dev.rail8.mapping.api.CompiledMapping;
 import dev.rail8.mapping.api.EngineFacade;
-import dev.rail8.mapping.api.ExportResult;
 import dev.rail8.mapping.api.StructureResult;
 import dev.rail8.mapping.api.Structures;
 import dev.rail8.mapping.runtime.MappingRunException;
 import dev.rail8.mapping.structure.ElementRoot;
 import dev.rail8.mapping.structure.SchemaBundle;
 import dev.rail8.mapping.structure.importer.ReferenceResolver;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
-import net.sf.saxon.s9api.SaxonApiException;
-import net.sf.saxon.s9api.XsltExecutable;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -33,11 +28,10 @@ import org.junit.jupiter.params.provider.MethodSource;
  * Every input of a box is evaluated before the box runs, as PO computes every input queue of a box
  * first (F-22, ADR-0006), for every function at once (#86): for each portable function of the
  * merged catalogue and each of its inputs, the box D1, {@code divide(1, 0)}, at that input raises
- * err:FOAR0001 at D1 in the runtime (deploy and test-run compiles) and in the export under
- * Saxon-HE. It generalises {@link UntakenBranchDataErrorTest}; the cases come from the catalogue,
- * so a new family is covered without a new test. No input is left out: one that reads only the
- * context boundaries of its queue (useOneAsMany's contexts, formatByExample's example) raises D1's
- * error too, in both back ends.
+ * err:FOAR0001 at D1 in the runtime, from deploy and test-run compiles. It generalises {@link
+ * UntakenBranchDataErrorTest}; the cases come from the catalogue, so a new family is covered
+ * without a new test. No input is left out: one that reads only the context boundaries of its queue
+ * (useOneAsMany's contexts, formatByExample's example) raises D1's error too.
  *
  * <p>Every other input is a source box on {@code /Orders/Order/Id}, whose one value the input
  * document sets to a filler. Each filler of {@link #FILLERS} under which the function runs, with
@@ -45,8 +39,8 @@ import org.junit.jupiter.params.provider.MethodSource;
  * the values on which a function could short-circuit past the erroring input (as {@code and} over
  * {@code false}, {@code or} over {@code true} and {@code if} either way did), and a filler the
  * function refuses would raise its own data error instead. The fillers come from the input, so each
- * case compiles and exports once. The models are no corpus cases and need no observation row; this
- * class is no corpus or differential class, so the ratchet does not read its tests as case ids
+ * case compiles once per compile option. The models are no corpus cases and need no observation
+ * row; this class is no corpus class, so the ratchet does not read its tests as case ids
  * (scripts/ratchet.java).
  */
 class EveryInputDataErrorTest {
@@ -62,8 +56,6 @@ class EveryInputDataErrorTest {
 
   /** Per function, the fillers under which it runs; the same for every input position. */
   private static final Map<String, List<String>> RUNS_UNDER = new ConcurrentHashMap<>();
-
-  @TempDir Path dir;
 
   private final EngineFacade facade = new EngineFacade();
 
@@ -170,17 +162,13 @@ class EveryInputDataErrorTest {
 
   @ParameterizedTest(name = "{argumentSetName}")
   @MethodSource("inputs")
-  void aDataErrorAtTheInputIsRaisedAtItsBoxOnBothBackEnds(String fn, int arity, int position)
-      throws Exception {
+  void aDataErrorAtTheInputIsRaisedAtItsBox(String fn, int arity, int position) throws Exception {
     List<String> fillers = runsUnder(fn, arity);
     assertThat(fillers).as("the fillers of %s that %s runs under", FILLERS, fn).isNotEmpty();
     String erroring = "%s with divide(1, 0) at input %d".formatted(fn, position);
     byte[] fails = model(fn, arity, position);
     CompiledMapping deploy = compiled(fails, CompileOptions.DEPLOY, erroring);
     CompiledMapping testRun = compiled(fails, CompileOptions.TEST_RUN, erroring);
-    ExportResult.Exported exported =
-        SaxonRunner.exported(facade.export(fails, structures()), erroring);
-    XsltExecutable saxon = SaxonRunner.compile(exported.stylesheet(), exported.helperModule(), dir);
     for (String filler : fillers) {
       String what = erroring + ", " + filler + " elsewhere";
       for (CompiledMapping mapping : List.of(deploy, testRun)) {
@@ -191,9 +179,6 @@ class EveryInputDataErrorTest {
         assertThat(run.code()).as(ours).isEqualTo(CODE);
         assertThat(run.authoringId().value()).as(ours).isEqualTo("D1");
       }
-      SaxonApiException raised = SaxonRunner.raised(saxon, input(filler), what);
-      SaxonRunner.assertSameError(raised, CODE, what);
-      SaxonRunner.assertNamesItsPlace(raised.getMessage(), CODE, "D1", what);
     }
   }
 }

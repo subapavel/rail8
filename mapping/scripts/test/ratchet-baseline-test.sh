@@ -15,10 +15,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fails=0
 cases=0
-expected_cases=47
+expected_cases=48
 M=claude-cloud-4vcpu
 CORPUS=dev.rail8.mapping.oracle.CorpusTest
-DIFFERENTIAL=dev.rail8.mapping.oracle.DifferentialTest
 BELOW="FAIL coverage engine/structure lines: 92 % is below the ratchet's 95 %"
 
 # ---- the case harness ----
@@ -130,9 +129,7 @@ files_of_both() { (cd "$tmp/$name" && find t/ratchet b -type f -exec sha256sum {
 # commit_tree: every report present and at its row, so plain `check` prints only its verdict
 commit_tree() {
   surefire "$CORPUS" c/001 c/002
-  surefire "$DIFFERENTIAL" d/001
   tsv oracle/corpus.txt c/001 c/002
-  tsv oracle/differential.txt d/001
   code engine/structure
   csv engine/structure 168 12 60 15 200 20 100 25 # lines 368/400 = 92 %, branches 160/200 = 80 %
   tsv coverage.tsv 'engine/structure 92 80'
@@ -153,7 +150,6 @@ tree_a() {
 # difference of each kind: an oracle case, a coverage row, a mutation row and a bench row
 tree_o() {
   tsv oracle/corpus.txt c/001                       # no surefire reports at all
-  tsv oracle/differential.txt d/001
   code engine/api; csv engine/api 19 1 4 0          # 95 % / 100 % against the row's 90 / 100
   code engine/structure                             # a row, no csv
   csv engine/xdm 7 0 2 0                            # no row
@@ -307,13 +303,16 @@ line 'FAIL baseline oracle/corpus.txt c/003 removed'
 line 'RATCHET FAIL: 1 problem(s)'
 end
 
-begin c4-differential-case-removed-fails
+# the engine's removed module and oracle file: a baseline that still lists them is no drop
+begin c4-a-removed-module-and-oracle-file-in-the-baseline-pass
 commit_tree; snapshot
 btsv oracle/differential.txt d/001 d/002
+btsv coverage.tsv 'engine/structure 92 80' 'engine/xslt-export 98 100'
+btsv mutation.tsv 'engine/mapping 2 10' 'engine/xslt-export 0 95'
 plain_passes
-mode; exit_is 1
-line 'FAIL baseline oracle/differential.txt d/002 removed'
-line 'RATCHET FAIL: 1 problem(s)'
+mode; exit_is 0
+no_line_with 'xslt-export'; no_line_with 'differential'
+line 'RATCHET CHECK OK'
 end
 
 begin c5-oracle-file-removed-fails-once-per-case
@@ -404,15 +403,14 @@ commit_tree; rm -rf "$root/engine/oracle"; snapshot
 plain_passes; line 'NOT_RUN oracle/corpus.txt (2 cases)'
 mode; exit_is 1
 line 'FAIL baseline report oracle/corpus.txt: no surefire reports'
-line 'FAIL baseline report oracle/differential.txt: no surefire reports'
 no_line_with 'NOT_RUN oracle/'
-line 'RATCHET FAIL: 2 problem(s)'
+line 'RATCHET FAIL: 1 problem(s)'
 end
 
 # packet :62 "wherever plain `check` prints that line": an empty list has no NOT_RUN line, so no report failure
 begin f1-empty-oracle-lists-without-surefire-reports-pass-silently
 commit_tree; rm -rf "$root/engine/oracle"
-tsv oracle/corpus.txt; tsv oracle/differential.txt
+tsv oracle/corpus.txt
 snapshot
 plain_passes; no_line_with 'oracle/'
 mode; exit_is 0; line 'RATCHET CHECK OK'; no_line_with 'oracle/'
@@ -522,10 +520,9 @@ plain_passes
 before=$(files_of_both)
 mode; exit_is 1
 same "the commit's ratchet/ and the baseline, unwritten" "$(files_of_both)" "$before"
-# the first 11 lines in this order, ending with the tree's last plain line (the mutation block's NOT_RUN)
-same "stdout up to the last plain line" "$(printf '%s\n' "$out" | head -n 11)" "$(printf '%s\n' \
+# the first 10 lines in this order, ending with the tree's last plain line (the mutation block's NOT_RUN)
+same "stdout up to the last plain line" "$(printf '%s\n' "$out" | head -n 10)" "$(printf '%s\n' \
   'FAIL baseline report oracle/corpus.txt: no surefire reports' \
-  'FAIL baseline report oracle/differential.txt: no surefire reports' \
   'RISE coverage engine/api lines: 90 % -> 95 %' \
   'FAIL baseline report coverage engine/structure: no JaCoCo report' \
   'NOT_RUN coverage ../ui/src/mapping/model' \
@@ -537,12 +534,12 @@ same "stdout up to the last plain line" "$(printf '%s\n' "$out" | head -n 11)" "
   'NOT_RUN mutation engine/xdm')"
 # then the four baseline lines as a set (their own order is not fixed, packet :35-36), then the verdict, last
 same "the lines between the last plain line and the verdict, in any order" \
-  "$(printf '%s\n' "$out" | sed '1,11d;$d' | LC_ALL=C sort)" "$(printf '%s\n' \
+  "$(printf '%s\n' "$out" | sed '1,10d;$d' | LC_ALL=C sort)" "$(printf '%s\n' \
   'FAIL baseline oracle/corpus.txt c/002 removed' \
   'FAIL baseline coverage engine/api lines 91 -> 90' \
   'FAIL baseline mutation engine/mapping survivors 2 -> 3' \
   "FAIL baseline bench ui/tree-20128/scroll $M removed" | LC_ALL=C sort)"
-same "the last line" "$(printf '%s\n' "$out" | tail -n 1)" 'RATCHET FAIL: 8 problem(s)'
+same "the last line" "$(printf '%s\n' "$out" | tail -n 1)" 'RATCHET FAIL: 7 problem(s)'
 stderr_is ''
 end
 
@@ -553,7 +550,6 @@ tree_o
 run check; exit_is 0
 stdout_is "$(printf '%s\n' \
   'NOT_RUN oracle/corpus.txt (1 cases)' \
-  'NOT_RUN oracle/differential.txt (1 cases)' \
   'RISE coverage engine/api lines: 90 % -> 95 %' \
   'NOT_RUN coverage engine/structure' \
   'NOT_RUN coverage ../ui/src/mapping/model' \
@@ -639,7 +635,7 @@ end
 # ---- (i) regen --all: a code module whose csv holds only its header ----
 
 regen_tree() {
-  tsv oracle/corpus.txt; tsv oracle/differential.txt; tsv coverage.tsv; tsv mutation.tsv
+  tsv oracle/corpus.txt; tsv coverage.tsv; tsv mutation.tsv
   code engine/structure; csv engine/structure 168 12 60 15 200 20 100 25 # 92 % / 80 %: regen writes its row
   code engine/udf
 }
@@ -659,6 +655,19 @@ run regen --all; exit_is 1
 line 'FAIL regen: no JaCoCo report for engine/udf (it has production code)'
 line 'RATCHET FAIL: 1 problem(s)'
 same "ratchet/coverage.tsv" "$(cat "$root/ratchet/coverage.tsv")" ""
+end
+
+# regen drops the removed module's rows and the removed oracle file
+begin i3-regen-drops-the-removed-module-and-oracle-file
+regen_tree; csv engine/udf
+tsv oracle/differential.txt d/001
+tsv coverage.tsv 'engine/structure 92 80' 'engine/xslt-export 98 100'
+tsv mutation.tsv 'engine/xslt-export 0 95'
+run regen --all; exit_is 0
+line 'RATCHET REGEN OK'
+same "ratchet/oracle/differential.txt" "$(test -e "$root/ratchet/oracle/differential.txt" && echo kept || echo removed)" removed
+same "ratchet/coverage.tsv" "$(cat "$root/ratchet/coverage.tsv")" $'engine/structure\t92\t80'
+same "ratchet/mutation.tsv" "$(cat "$root/ratchet/mutation.tsv")" ""
 end
 
 if [ "$cases" != "$expected_cases" ]; then

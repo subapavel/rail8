@@ -28,7 +28,7 @@ tree() { printf '{"scenario":"ui/tree-20128/scroll","score":%s,"unit":"ms"}\n' "
 rows() { printf '%s\n' "$@" > "$tmp/ratchet/bench.tsv"; }
 
 mkdir -p "$tmp/ratchet/oracle" "$tmp/engine"
-: > "$tmp/ratchet/oracle/corpus.txt"; : > "$tmp/ratchet/oracle/differential.txt"
+: > "$tmp/ratchet/oracle/corpus.txt"
 : > "$tmp/ratchet/mutation.tsv"; : > "$tmp/ratchet/coverage.tsv"
 
 ten_mib='{"inputBytes":"10485760"}'

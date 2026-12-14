@@ -14,9 +14,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The engine ignores a mapping's description and layout (ADR-0029, #153): the corpus mapping {@code
- * gate-po-invoice} with both added gives the same diagnostics, test output, trace, deployed output
- * and portable export as the file without them. One layout holds the position of a box the mapping
- * does not have, which stages 2 and 3 do not read either.
+ * gate-po-invoice} with both added gives the same diagnostics, test output, trace and deployed
+ * output as the file without them. One layout holds the position of a box the mapping does not
+ * have, which stages 2 and 3 do not read either.
  */
 class EngineFacadeIgnoresLayoutTest {
 
@@ -125,17 +125,6 @@ class EngineFacadeIgnoresLayoutTest {
     byte[] laidOut = facade.run(compiled(laidOut(), CompileOptions.DEPLOY), input());
 
     assertThat(new String(plain, UTF_8)).contains(">PO-100<");
-    assertThat(laidOut).isEqualTo(plain);
-  }
-
-  @Test
-  void thePortableExportIsTheSameWithTheDescriptionAndLayout() throws Exception {
-    EngineFacade facade = new EngineFacade();
-    ExportResult plain = facade.export(plain(), resolver());
-
-    ExportResult laidOut = facade.export(laidOut(), resolver());
-
-    assertThat(plain).isInstanceOf(ExportResult.Exported.class);
     assertThat(laidOut).isEqualTo(plain);
   }
 }

@@ -29,11 +29,6 @@
     </dependency>
     <dependency>
       <groupId>${project.groupId}</groupId>
-      <artifactId>rail8-mapping-xslt-export</artifactId>
-      <version>${project.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>${project.groupId}</groupId>
       <artifactId>rail8-mapping-udf</artifactId>
       <version>${project.version}</version>
     </dependency>

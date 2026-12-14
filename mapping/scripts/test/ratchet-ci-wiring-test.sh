@@ -123,7 +123,7 @@ java_list=$(awk '/MUTATION_MODULES =/ {m = 1} m {print} m && /\);/ {exit}' "$jav
   | sort)
 check "nightly: env PIT_MODULES names MUTATION_MODULES of scripts/ratchet.java, each once" \
   "$(grep -cE '^ *PIT_MODULES: ' "$nightly") definition, $(printf '%s\n' "$pit_list" | grep -c .) modules: $pit_list" \
-  "1 definition, 9 modules: $java_list"
+  "1 definition, 8 modules: $java_list"
 check "nightly: the PIT step reads PIT_MODULES and the modules are named once in the file" \
   "PIT step reads it $(printf '%s\n' "$nsteps" | step_text "$pit" | yes_no names 'PIT_MODULES'), lines naming \
 engine/xdm $(count 'engine/xdm' < "$nightly")" "PIT step reads it yes, lines naming engine/xdm 1"

@@ -21,33 +21,28 @@ import dev.rail8.mapping.ir.VarRef;
 import dev.rail8.mapping.runtime.Interpreter;
 import dev.rail8.mapping.runtime.MappingRunException;
 import dev.rail8.mapping.runtime.Tracer;
-import dev.rail8.mapping.xslt.export.XsltExporter;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeSet;
 import java.util.random.RandomGenerator;
 import java.util.stream.LongStream;
-import net.sf.saxon.s9api.SaxonApiException;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * {@code TargetSlots} ≡ {@code po:slots} + {@code po:at-least} at depth four (ADR-0006 since #52):
- * a seeded {@code Doc/Grp/Row/Val} target over seeded Orders, each level a source field in one of
- * its contexts or createIf over it, with seeded min and max, runs on our runtime and, exported, on
- * Saxon-HE. Both write the same document, or both raise {@code po:MINOCCURS} with the same QName,
- * and both messages name the target field mapping that fell short. The generator makes SUPPRESS,
- * truncated slots, missing and empty contexts and min shortfalls; the runtime's
- * TargetSlotsInterpreterTest checks the same shape against a reference. This class is no corpus or
- * differential class, so the ratchet does not read its tests as case ids (scripts/ratchet.java).
+ * {@code TargetSlots} at depth four: a seeded {@code Doc/Grp/Row/Val} target over seeded Orders,
+ * each level a source field in one of its contexts or createIf over it, with seeded min and max,
+ * runs on our runtime. It writes a document or raises {@code po:MINOCCURS}, whose message names the
+ * target field mapping that fell short. The generator makes SUPPRESS, truncated slots, missing and
+ * empty contexts and min shortfalls; the runtime's TargetSlotsInterpreterTest checks the same shape
+ * against a reference. This class is no corpus class, so the ratchet does not read its tests as
+ * case ids (scripts/ratchet.java).
  */
-class NestedSlotsAgreementTest {
+class NestedSlotsTest {
 
   private static final String MINOCCURS = "po:MINOCCURS";
   private static final String CREATEIF = "po:CREATEIF";
@@ -61,8 +56,6 @@ class NestedSlotsAgreementTest {
   private static final Name LINE = local("Line");
   private static final Name SKU = local("Sku");
   private static final Name QTY = local("Qty");
-
-  @TempDir Path dir;
 
   private static Name local(String name) {
     return new Name("", name);
@@ -211,7 +204,7 @@ class NestedSlotsAgreementTest {
             "t1",
             new ElementConstructor("", local("Grp"), List.of(row), id("t1")));
     TargetDocument document = new TargetDocument("", local("Doc"), "root", List.of(grp));
-    // the IR is well-formed, so what the test compares is the two back ends
+    // the IR is well-formed, so what the test sees is the run
     IrVerifier.verify(document);
     return new Generated(input, document);
   }
@@ -234,36 +227,27 @@ class NestedSlotsAgreementTest {
 
   @ParameterizedTest(name = "seed {0}")
   @MethodSource("seeds")
-  void generatedNestedTargetsAgreeWithPoSlots(long seed) throws Exception {
+  void generatedNestedTargetsStopOnlyAtAShortfall(long seed) throws Exception {
     Generated generated = generated(seed);
     String what = "seed " + seed + ", input " + generated.input();
-    String stylesheet = XsltExporter.export(generated.document());
-    byte[] input = generated.input().getBytes(UTF_8);
     Throwable thrown = catchThrowable(() -> ours(generated));
 
     if (thrown != null) {
-      // ours stops only with a minOccurs shortfall here: the generator makes no other data error
+      // the run stops only with a minOccurs shortfall here: the generator makes no other data error
       assertThat(thrown)
           .as(what)
           .isInstanceOfSatisfying(
               MappingRunException.class, e -> assertThat(e.code()).isEqualTo(MINOCCURS));
-      SaxonApiException saxon =
-          SaxonRunner.raised(stylesheet, XsltExporter.helperModule(), input, dir, what);
-      SaxonRunner.assertSameError(saxon, MINOCCURS, what);
-      // both name the target field mapping that fell short (CODING_STANDARDS, mapping location)
+      // it names the target field mapping that fell short (CODING_STANDARDS, mapping location)
       String mapping =
           "the target field mapping " + ((MappingRunException) thrown).authoringId().value();
       assertThat(thrown.getMessage()).as(what).contains(mapping + " creates ");
-      assertThat(saxon.getMessage()).as(what).contains(mapping + " creates ");
-    } else {
-      byte[] saxon = SaxonRunner.run(stylesheet, XsltExporter.helperModule(), input, dir);
-      SaxonRunner.assertAgree(saxon, ours(generated), what);
     }
   }
 
   /**
-   * Witness for the agreement: over the seeds, our runtime writes documents with Vals and raises
-   * po:MINOCCURS at more than one level, so the property compares both branches.
+   * Witness for the seeds: our runtime writes documents with Vals and raises po:MINOCCURS at more
+   * than one level, so the property sees both branches.
    */
   @Test
   void theSeedsMakeDocumentsAndShortfallsAtSeveralLevels() throws Exception {
@@ -292,38 +276,29 @@ class NestedSlotsAgreementTest {
   }
 
   /**
-   * F-37 (ADR-0006 as amended with #133): over the inputs as drawn, both back ends stop with the
-   * same error at the same place, {@code po:CREATEIF} at a createIf box or {@code po:MINOCCURS} at
-   * a target field mapping, or write the same document. A queue is read on first use (ADR-0006), so
-   * a createIf under a parent that is never created raises on neither.
+   * Over the inputs as drawn, the run stops with {@code po:CREATEIF} at a createIf box or {@code
+   * po:MINOCCURS} at a target field mapping, its message naming that place, or writes its document.
+   * A queue is read on first use, so a createIf under a parent that is never created does not
+   * raise.
    */
   @ParameterizedTest(name = "seed {0}")
   @MethodSource("seeds")
-  void generatedNestedTargetsAgreeOnTheCastError(long seed) throws Exception {
+  void generatedNestedTargetsStopOnlyAtTheCastErrorOrAShortfall(long seed) throws Exception {
     Generated generated = drawn(seed);
     String what = "seed " + seed + ", input " + generated.input();
-    String stylesheet = XsltExporter.export(generated.document());
-    byte[] input = generated.input().getBytes(UTF_8);
     Throwable thrown = catchThrowable(() -> ours(generated));
 
     if (thrown != null) {
       assertThat(thrown).as(what).isInstanceOf(MappingRunException.class);
       MappingRunException ours = (MappingRunException) thrown;
       assertThat(ours.code()).as(what).isIn(CREATEIF, MINOCCURS);
-      SaxonApiException saxon =
-          SaxonRunner.raised(stylesheet, XsltExporter.helperModule(), input, dir, what);
-      SaxonRunner.assertSameError(saxon, ours.code(), what);
-      String place = ours.authoringId().value();
-      SaxonRunner.assertNamesItsPlace(ours.getMessage(), ours.code(), place, what);
-      SaxonRunner.assertNamesItsPlace(saxon.getMessage(), ours.code(), place, what);
-    } else {
-      byte[] saxon = SaxonRunner.run(stylesheet, XsltExporter.helperModule(), input, dir);
-      SaxonRunner.assertAgree(saxon, ours(generated), what);
+      OracleVerdict.assertNamesItsPlace(
+          ours.getMessage(), ours.code(), ours.authoringId().value(), what);
     }
   }
 
   /**
-   * Witness for the cast agreement: over the seeds, our runtime raises po:CREATEIF at more than one
+   * Witness for the cast error: over the seeds, our runtime raises po:CREATEIF at more than one
    * createIf box, and some seed whose createIf reads a value that is no boolean still writes its
    * document, as that queue is never read.
    */

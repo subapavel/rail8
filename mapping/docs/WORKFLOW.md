@@ -44,7 +44,7 @@ most one gate that builds `service` at a time.
    `../mvnw -B -pl <class-C modules> -am test-compile org.pitest:pitest-maven:mutationCoverage`
    (`pit.skip` skips the modules without a mutation floor, F-5) (floor 80 %,
    ADR-0019) → `.logs/<spec>-pit.log`; `gate-spec.sh` ends with one line per module
-   (`module killed/generated score% floor N% ok|DROP`) and the corpus and differential case counts (#67); above 10 minutes it narrows to the modules class-C tickets
+   (`module killed/generated score% floor N% ok|DROP`) and the corpus case count (#67); above 10 minutes it narrows to the modules class-C tickets
    touched;
 2. in `../ui`: `npm ci`, every step of ticket-gate row 4, `npm run build`;
 3. the stack: `../mvnw -B -f ../pom.xml -pl :rail8-node -am package -DskipTests`, the quickstart's node started from it
@@ -96,7 +96,7 @@ root `ci.yml`'s `dco` job:
 - `mapping-nightly.yml` (`ui · end-to-end`): `npm run test:coverage` and `npm run e2e` in `ui/`;
   (`mapping · stack`): the service's jar, then `npm run e2e:stack` in `ui/`.
 - `mapping-nightly.yml` (`mapping · mutation`): PIT on `main` over the class-C modules `xdm`, `ir`, `runtime`, `serializer`,
-  `mapping`, `xslt-export`, `api`, `udf-api`, `udf`, failing below 80 % (ADR-0019), then `scripts/ratchet-ci.sh nightly`: each module's surviving mutants against `ratchet/mutation.tsv`; it commits nothing. `mapping-bench.yml` (`mapping · jmh`): manual JMH,
+  `mapping`, `api`, `udf-api`, `udf`, failing below 80 % (ADR-0019), then `scripts/ratchet-ci.sh nightly`: each module's surviving mutants against `ratchet/mutation.tsv`; it commits nothing. `mapping-bench.yml` (`mapping · jmh`): manual JMH,
   informative only; benchmark regression is a spec-gate check on the VM, never on CI.
 - Runners use Temurin 25 and Node 22 and fetch Maven artefacts through the Google mirror of
   Central with the Maven cache (ADR-0017).
@@ -108,7 +108,7 @@ touches `mapping/` (ADR-0019, "On GitHub"; the repository's D-164). The old gate
 the integration branch's copy and regenerated at the spec gate (rows 1b and 5 above). A drop is a failure; a rise is recorded at regeneration. Writers never touch it.
 
 **Floors** (fixed in the build, ADR-0019): JaCoCo lines ≥ 90 % and branches ≥ 80 % on `xdm`, `ir`,
-`runtime`, `serializer`, `mapping`, `xslt-export`, `api`, `udf-api`, `udf`; lines ≥ 80 % on `structure`,
-`structure-import`, `service`; PIT ≥ 80 % on the nine class-C modules; Vitest per-glob lines
+`runtime`, `serializer`, `mapping`, `api`, `udf-api`, `udf`; lines ≥ 80 % on `structure`,
+`structure-import`, `service`; PIT ≥ 80 % on the eight class-C modules; Vitest per-glob lines
 ≥ 90 % on `../ui/src/mapping/model/**` and `../ui/src/mapping/studio/store/**` (`npm run test:coverage`
 = `vitest run --coverage`).

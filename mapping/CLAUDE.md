@@ -26,7 +26,7 @@ React + Ant Design.
 - Dependencies: Apache 2.0, MIT, MIT-0, BSD, EDL 1.0, ISC, 0BSD, MPL 2.0, EPL only; a dual licence
   counts under its allowed alternative. The list covers every compile, runtime and test dependency
   and all of the Rail8 UI's `../ui/package.json`. Exceptions are per artifact, listed in the
-  mapping's POM: Saxon-HE at test scope (the oracle), JMH in `bench/jmh` only, the Quarkus test
+  mapping's POM: JMH in `bench/jmh` only, the Quarkus test
   framework's own dependencies; and three dev-only npm build tools, listed in
   `../ui/scripts/licence-exceptions.json`. Maven plugins are tools (any OSI licence).
   A new dependency or licence exception is a question for the owner-proxy; a paid licence stays

@@ -5,6 +5,8 @@ Status: accepted (2026-10-30, grilling #13); `engine/oracle` added by ADR-0018; 
 Amended 2026-11-15 (D-151): the name reads `rail8`; the module names now end in a digit, so javac's `module`
 lint is suppressed (`@SuppressWarnings("module")`) on the eleven engine module declarations
 
+Amended 2026-12-14 (the owner): `engine/xslt-export` is removed, with `EngineFacade.export`; `engine/api` no longer requires it, and the `enforce-no-saxon` rule goes with Saxon-HE, which `mapping/` no longer uses. The table below records the modules as decided then.
+
 FOUNDING §11 sketches modules along the pipeline. ADR-0008 split structure import into two, and
 ADR-0014 took the service off the module path. This ADR fixes the modules milestone 1 builds,
 their names and the direction of their dependencies. Modules for the XPath and XSLT front ends,

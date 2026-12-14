@@ -8,9 +8,9 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
- * The verdicts themselves (ADR-0018 as amended by F-11): the golden corpus's and the differential
- * oracle's. This class is no corpus or differential class, so the ratchet does not read its tests
- * as case ids (scripts/ratchet.java).
+ * The verdicts themselves: the golden corpus's, and the namespace declarations per element. This
+ * class is no corpus class, so the ratchet does not read its tests as case ids
+ * (scripts/ratchet.java).
  */
 class OracleVerdictTest {
 
@@ -50,36 +50,15 @@ class OracleVerdictTest {
     assertThat(differs("<a><b>1</b></a>", "<a/>")).isTrue();
   }
 
-  // --- the differential verdict (ADR-0018 as amended by F-11)
-
-  private static boolean notIdentical(String expected, String actual) {
-    return OracleVerdict.identical(expected.getBytes(UTF_8), actual.getBytes(UTF_8))
-        .hasDifferences();
-  }
+  // --- the namespace declarations
 
   private static List<Set<String>> declarations(String document) {
     return OracleVerdict.declarations(document.getBytes(UTF_8));
   }
 
-  /** The F-11 witness: XMLUnit 2.14.0 drops {@code xmlns} attributes before it compares. */
-  @Test
-  void identicalSeesAPrefixButNotWhereANamespaceIsDeclared() {
-    assertThat(
-            notIdentical(
-                "<p:a xmlns:p=\"urn:x\"><p:b/></p:a>", "<q:a xmlns:q=\"urn:x\"><q:b/></q:a>"))
-        .as("another prefix for the same namespace")
-        .isTrue();
-    assertThat(notIdentical("<a xmlns:p=\"urn:x\"><p:b/></a>", "<a><p:b xmlns:p=\"urn:x\"/></a>"))
-        .as("the same binding declared on the parent or on the child")
-        .isFalse();
-    assertThat(notIdentical("<a xmlns:p=\"urn:x\"><b/></a>", "<a><b/></a>"))
-        .as("a declaration no name uses")
-        .isFalse();
-  }
-
   @Test
   void declarationsSeeWhereANamespaceIsDeclared() {
-    // the pairs identicalSeesAPrefixButNotWhereANamespaceIsDeclared cannot tell apart
+    // XMLUnit 2.14.0 drops xmlns attributes before it compares, so it cannot tell these apart
     assertThat(declarations("<a xmlns:p=\"urn:x\"><p:b/></a>"))
         .containsExactly(Set.of("p=urn:x"), Set.of());
     assertThat(declarations("<a><p:b xmlns:p=\"urn:x\"/></a>"))
@@ -94,24 +73,5 @@ class OracleVerdictTest {
         .containsExactly(Set.of(), Set.of(), Set.of("p=urn:x", "q=urn:y"), Set.of());
     // a default namespace is a declaration too, with no prefix
     assertThat(declarations("<a xmlns=\"urn:x\"/>")).containsExactly(Set.of("=urn:x"));
-  }
-
-  @Test
-  void identicalSeesAMissingXmlDeclaration() {
-    String declaration = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
-
-    assertThat(notIdentical(declaration + "<a><b>1</b></a>", "<a><b>1</b></a>")).isTrue();
-    // witness: the same declaration on both sides is no difference
-    assertThat(notIdentical(declaration + "<a><b>1</b></a>", declaration + "<a><b>1</b></a>"))
-        .isFalse();
-  }
-
-  /** Our serializer writes CR as {@code &#13;} (ADR-0022), Saxon as {@code &#xD;}. */
-  @Test
-  void identicalIgnoresHowACharacterReferenceIsSpelled() {
-    assertThat(notIdentical("<a><b>x&#13;&amp;&gt;</b></a>", "<a><b>x&#xD;&#38;></b></a>"))
-        .isFalse();
-    // witness: another character is a difference
-    assertThat(notIdentical("<a><b>x&#13;</b></a>", "<a><b>x&#10;</b></a>")).isTrue();
   }
 }

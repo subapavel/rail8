@@ -67,8 +67,8 @@ final class CaseFiles {
     }
 
     /**
-     * The time the case's runs start at, in both back ends (#80): its optional {@code now}, an
-     * xs:dateTime with an offset, or {@link #DEFAULT_NOW}. Its offset is the run's time zone.
+     * The time the case's runs start at: its optional {@code now}, an xs:dateTime with an offset,
+     * or {@link #DEFAULT_NOW}. Its offset is the run's time zone.
      */
     OffsetDateTime now() {
       return json.containsKey("now") ? OffsetDateTime.parse(text("now")) : DEFAULT_NOW;

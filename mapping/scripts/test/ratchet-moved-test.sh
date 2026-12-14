@@ -24,7 +24,7 @@ JSON
 }
 run() { (cd "$root" && java "$java_src" "$@" 2>&1); }
 mkdir -p "$root/ratchet/oracle" "$root/engine" "$ui/src/mapping/studio/store" "$ui/src/mapping/model"
-: > "$root/ratchet/oracle/corpus.txt"; : > "$root/ratchet/oracle/differential.txt"; : > "$root/ratchet/mutation.tsv"
+: > "$root/ratchet/oracle/corpus.txt"; : > "$root/ratchet/mutation.tsv"
 : > "$root/ratchet/bench.tsv"
 echo "export const a = 1;" > "$ui/src/mapping/studio/store/a.ts"
 echo "export const b = 1;" > "$ui/src/mapping/model/b.ts"

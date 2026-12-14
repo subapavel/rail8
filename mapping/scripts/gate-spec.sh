@@ -18,7 +18,7 @@
 # evidence word and its log. Exit 1 if any step failed. The script leaves ratchet/ modified; the verifier
 # commits it. The last lines are the PIT summary, one per module (scripts/pit-summary.sh:
 # `module killed/generated survivors S floor N ok|DROP`, or against a ratchet row of the old format
-# `module killed/generated score% floor N% ok|DROP`), then the corpus and differential case counts.
+# `module killed/generated score% floor N% ok|DROP`), then the corpus case count.
 set -uo pipefail
 
 if [ $# -lt 1 ]; then
@@ -84,8 +84,7 @@ oracle_count() {
   done
   echo "$tests cases, $bad failed or skipped"
 }
-oracle_summary="corpus: $(oracle_count Corpus)
-differential: $(oracle_count Differential)"
+oracle_summary="corpus: $(oracle_count Corpus)"
 
 # 2: ../ui, its logs in ../ui/.logs; test:coverage writes the coverage step 4 reads
 if [ -f ../ui/package.json ]; then

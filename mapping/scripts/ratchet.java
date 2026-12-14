@@ -17,9 +17,9 @@
 //   engine/oracle/target/surefire-reports/TEST-*.xml   a test case's name is its case id. With the
 //       surefire phrased reporter a dynamic test is named "cases() <display name>", so the case id is the
 //       text after the first space, or the whole name when there is none. A test class whose simple
-//       name contains "Differential" feeds ratchet/oracle/differential.txt, one that contains "Corpus"
-//       feeds ratchet/oracle/corpus.txt, any other class is ignored. A case passes only when all
-//       its metamorphic variants pass, so the oracle tests report one test case per case id.
+//       name contains "Corpus" feeds ratchet/oracle/corpus.txt, any other class is ignored. A case
+//       passes only when all its metamorphic variants pass, so the oracle tests report one test case
+//       per case id.
 //   <module>/target/site/jacoco/jacoco.csv             lines and branches, rounded down
 //   <module>/target/pit-reports/mutations.xml          surviving mutants (generated - killed, NON_VIABLE excluded)
 //   ../ui/coverage/coverage-summary.json               the repository's UI, beside the root: summed per directory
@@ -71,6 +71,10 @@ public final class Ratchet {
           "ui/src/model", UI_ROOT + "src/mapping/model",
           "ui/src/studio/store", UI_ROOT + "src/mapping/studio/store",
           "ui/src/editor/store", UI_ROOT + "src/mapping/studio/store");
+  // Modules and oracle files the engine no longer has: regen drops their rows and files, and a baseline that still
+  // lists them passes. The export to XSLT and the oracle that ran it against Saxon-HE went on 14 December 2026.
+  private static final Set<String> REMOVED_MODULES = Set.of("engine/xslt-export");
+  private static final Set<String> REMOVED_ORACLE_FILES = Set.of("oracle/differential.txt");
   private static final List<String> MUTATION_MODULES =
       List.of(
           "engine/xdm",
@@ -78,7 +82,6 @@ public final class Ratchet {
           "engine/runtime",
           "engine/serializer",
           "engine/mapping",
-          "engine/xslt-export",
           "engine/api",
           "engine/udf-api",
           "engine/udf");
@@ -146,7 +149,7 @@ public final class Ratchet {
 
     Map<String, List<String>> newFiles = new LinkedHashMap<>();
 
-    for (String file : List.of("corpus", "differential")) {
+    for (String file : List.of("corpus")) {
       String name = "oracle/" + file + ".txt";
       List<String> listed = readLines(RATCHET.resolve(name));
       List<String> passing = oracle == null ? null : oracle.get(file);
@@ -164,6 +167,10 @@ public final class Ratchet {
     for (String row : readLines(RATCHET.resolve("coverage.tsv"))) {
       String[] c = row.split("\t");
       String module = c[0];
+      if (REMOVED_MODULES.contains(module)) {
+        System.out.println("REMOVED coverage " + module);
+        continue;
+      }
       String moved = MOVED_COVERAGE_MODULES.get(module);
       if (moved != null) {
         System.out.println("MOVED coverage " + module + " -> " + moved);
@@ -205,6 +212,10 @@ public final class Ratchet {
     TreeMap<String, String> mutationRows = new TreeMap<>();
     for (String row : readLines(RATCHET.resolve("mutation.tsv"))) {
       String[] c = row.split("\t");
+      if (REMOVED_MODULES.contains(c[0])) {
+        System.out.println("REMOVED mutation " + c[0]);
+        continue;
+      }
       int[] now = mutation.get(c[0]);
       if (now == null) {
         // PIT runs only on the modules a spec touched (ADR-0019, step 1b): a missing report is not a drop
@@ -253,7 +264,7 @@ public final class Ratchet {
 
   // ---- oracle ----
 
-  /** Passing case ids per oracle ("corpus", "differential"), or null when no report exists. */
+  /** Passing case ids per oracle ("corpus"), or null when no report exists. */
   private static Map<String, List<String>> readOracle() throws Exception {
     if (!Files.isDirectory(ORACLE_REPORTS)) {
       return null;
@@ -270,7 +281,6 @@ public final class Ratchet {
     }
     Map<String, TreeSet<String>> passing = new LinkedHashMap<>();
     passing.put("corpus", new TreeSet<>());
-    passing.put("differential", new TreeSet<>());
     TreeSet<String> notPassing = new TreeSet<>();
     for (Path report : reports) {
       Element suite = parse(report).getDocumentElement();
@@ -308,9 +318,6 @@ public final class Ratchet {
 
   private static String oracleOf(String classname) {
     String simple = classname.substring(classname.lastIndexOf('.') + 1);
-    if (simple.contains("Differential")) {
-      return "differential";
-    }
     if (simple.contains("Corpus")) {
       return "corpus";
     }
@@ -535,6 +542,11 @@ public final class Ratchet {
   }
 
   private static void write(Map<String, List<String>> newFiles) throws IOException {
+    for (String removed : REMOVED_ORACLE_FILES) {
+      if (Files.deleteIfExists(RATCHET.resolve(removed))) {
+        System.out.println("--- ratchet/" + removed + " removed");
+      }
+    }
     for (Map.Entry<String, List<String>> e : newFiles.entrySet()) {
       Path file = RATCHET.resolve(e.getKey());
       List<String> before = readLines(file);
@@ -608,7 +620,8 @@ public final class Ratchet {
    * Every case and row of the baseline is in the commit's ratchet/, no coverage figure is lower and no survivor
    * count higher; a case or row the commit adds and an equal value are no problem, bench scores are not compared
    * (ADR-0019). Prints the oracle files by name, then the coverage, mutation and bench rows, each in the baseline's
-   * order. Coverage keys of both files are read through MOVED_COVERAGE_MODULES; a subject names the new key.
+   * order. Coverage keys of both files are read through MOVED_COVERAGE_MODULES; a subject names the new key. A row of
+   * a removed module and a removed oracle file are not compared.
    */
   private static void compareWithBaseline(Path baseline) throws IOException {
     List<Path> oracleFiles; // an entry that is no file reads as no lines
@@ -617,6 +630,9 @@ public final class Ratchet {
     }
     for (Path file : oracleFiles) {
       String name = "oracle/" + file.getFileName();
+      if (REMOVED_ORACLE_FILES.contains(name)) {
+        continue;
+      }
       Set<String> kept = new HashSet<>(readLines(RATCHET.resolve(name)));
       for (String id : readLines(file)) {
         if (!kept.contains(id)) {
@@ -635,6 +651,9 @@ public final class Ratchet {
     for (String row : readLines(baseline.resolve("coverage.tsv"))) {
       String[] c = row.split("\t");
       String module = MOVED_COVERAGE_MODULES.getOrDefault(c[0], c[0]);
+      if (REMOVED_MODULES.contains(module)) {
+        continue;
+      }
       int[] now = coverage.get(module);
       if (now == null) {
         fail("baseline coverage " + module + " removed");
@@ -657,6 +676,9 @@ public final class Ratchet {
     }
     for (String row : readLines(baseline.resolve("mutation.tsv"))) {
       String[] c = row.split("\t");
+      if (REMOVED_MODULES.contains(c[0])) {
+        continue;
+      }
       Integer now = survivors.get(c[0]);
       int listed = Integer.parseInt(c[1]);
       if (now == null) {

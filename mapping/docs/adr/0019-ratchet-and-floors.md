@@ -2,6 +2,8 @@
 
 Status: accepted (2026-10-30, grilling #14); floor table extended by ADR-0020 (`udf-api`, `udf`) and ADR-0021 (`bytecode`); `bench.tsv` rules set by ADR-0021; mutation measure amended by #87 (2026-11-05): surviving mutants; paths amended by F-34 (2026-11-10, owner): the UI store moved to `ui/src/studio/store` (#161), so its coverage row and 90 % floor below read `ui/src/studio/store`; the decisions are unchanged; a baseline mode of `check` added by MAP-12a (2026-11-16, D-164 (2), draft); where the check runs on GitHub, its baseline, the reporting week and the nightly comparison added by MAP-12b (2026-11-16, D-164 (2), (3), draft)
 
+Amended 2026-12-14 (the owner): `oracle/differential.txt` and the `engine/xslt-export` rows of `coverage.tsv` and `mutation.tsv` are removed with the export and its oracle. `scripts/ratchet.java` drops them at `regen` and does not hold a baseline to them.
+
 FOUNDING §10 says the ratchet holds committed pass lists, coverage and benchmark baselines, and a
 merge may only keep or raise them. ADR-0017 makes the ratchet check ticket-gate step 5 and the
 regeneration spec-gate step 4, and leaves the format, the commands and the floors to #14. The

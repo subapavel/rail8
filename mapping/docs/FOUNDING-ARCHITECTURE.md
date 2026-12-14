@@ -119,7 +119,7 @@ relational model over row store, column store and index):
   cardinalities, shared by editor and compiler. Details: Phase 0 ticket 7.
 - **Display queue / tracing** in every tier through the IR node ids (§4).
 - **Export to readable XSLT 3.0** — no vendor lock-in, and the export is the differential oracle
-  (§10).
+  (§10). Removed by the owner on 14 December 2026, with the differential oracle.
 - UDFs in Java via the same mechanism as extension functions (annotation + `MethodHandle`) with a
   signature that declares its kind.
   Settled by ADR-0020 (grilling #16): static methods over `engine/udf-api`, compiled in-process
@@ -196,7 +196,8 @@ streamability analysis in the static-analysis stage and IR.
 - **W3C QT3 and XSLT 3.0 test suites** (tens of thousands of cases) — the red tests for XPath/XSLT
   already exist; percentage passing is the progress metric.
 - **Differential oracle**: Saxon-HE (MPL 2.0, test scope only) on the exported XSLT of every
-  mapping, and on generated XPath expressions and documents.
+  mapping, and on generated XPath expressions and documents. Removed by the owner on 14 December
+  2026, with the export.
 - **Golden corpus**: synthetic mappings with inputs and the outputs PO semantics demand.
 - **Ratchet**: committed pass lists, coverage, benchmark baselines; a merge may only keep or raise
   them.
@@ -213,7 +214,7 @@ class path over them, its module rules enforced by ArchUnit.
 
 Settled by ADR-0016 (grilling #13) for milestone 1. The engine has nine JPMS modules under
 `engine/`: `xdm`, `structure`, `structure-import`, `ir`, `serializer`, `runtime`, `mapping`,
-`xslt-export`, and the facade `api` that the service uses. `xpath`, `xslt-compiler` and
+`xslt-export` (removed on 14 December 2026), and the facade `api` that the service uses. `xpath`, `xslt-compiler` and
 `jaxp-adapter` come with their specs. The build, CI and gates are in ADR-0017. ADR-0020 adds `udf-api` and
 `udf` (eleven engine modules).
 

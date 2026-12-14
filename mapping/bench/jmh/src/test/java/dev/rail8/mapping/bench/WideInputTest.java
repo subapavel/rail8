@@ -15,7 +15,7 @@ import wide.WideGenerator;
 
 /**
  * The digest test of the {@code wide} generator (#181, #186): every run of a benchmark measures the
- * same bytes, and the small input is the differential case {@code bench/wide/001}. A change of the
+ * same bytes, and the small input is the golden-corpus case {@code bench/wide/001}. A change of the
  * generator or of {@code bench.json} changes the pin, and is a finding that resets the mapping's
  * baselines (#181, user story 21).
  */
@@ -77,7 +77,7 @@ class WideInputTest {
   }
 
   @Test
-  void theSmallInputIsTheDifferentialCase() throws Exception {
+  void theSmallInputIsTheCorpusCase() throws Exception {
     Path committed =
         Path.of(System.getProperty("rail8.corpus")).resolve("cases/bench/wide/001/input.xml");
 

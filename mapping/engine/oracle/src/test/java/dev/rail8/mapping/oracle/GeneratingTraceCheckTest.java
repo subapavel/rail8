@@ -13,8 +13,7 @@ import org.junit.jupiter.api.Test;
  * Witness of the corpus trace check's result entry (#83, F-21): a field whose graph has no
  * source-field box may have an atomic entry, a generating function's value, or a queue, as {@code
  * count} of a constant gives; a field read from a source field may not have an atomic entry. Not a
- * corpus or differential class, so the ratchet does not read its test as a case id
- * (scripts/ratchet.java).
+ * corpus class, so the ratchet does not read its test as a case id (scripts/ratchet.java).
  */
 class GeneratingTraceCheckTest {
 
