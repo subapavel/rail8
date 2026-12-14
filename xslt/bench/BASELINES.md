@@ -13,7 +13,7 @@ anywhere else. `baselines.tsv` holds the same numbers for tools.
 - JVM options from the environment: `-XX:+UnlockDiagnosticVMOptions -XX:DisableIntrinsic=_base64_encodeBlock,_base64_decodeBlock`
 - Saxon: 12.4, the version the platform's `xslt` step pins
 - JMH: 1.37
-- Run started: 2026-12-14T13:13:41.538104811Z
+- Run started: 2026-12-14T13:41:43.010906369Z
 
 ## Scenarios
 
@@ -23,27 +23,27 @@ profiler.
 
 | Scenario | Benchmark | Params | Score | Allocation per op | Runs |
 | --- | --- | --- | --- | --- | --- |
-| S1 | `StepBench.ingressOnly` | bodyBytes=100000 | 94.665 ± 3.746 us/op | 196.1 KiB | 2 × (3 + 5) |
-| S1 | `StepBench.s1Invoice` | bodyBytes=100000 | 3412.662 ± 126.851 us/op | 4.6 MiB | 2 × (3 + 5) |
-| S2 | `FirstMessageBench.s2FirstMessageAfterDeploy` | bodyBytes=100000 | 164.375 ± 28.650 ms/op | 51.2 MiB | 10 × (0 + 1) |
-| S2 | `FirstMessageBench.s2FirstMessageAfterDeploy` | bodyBytes=2000 | 79.908 ± 15.732 ms/op | 44.9 MiB | 10 × (0 + 1) |
-| S2 | `StepBench.s2FiveConditionsThenStep` | bodyBytes=100000 | 3720.832 ± 36.412 us/op; p50 3588.1, p99 6645.8 us/op | 5.2 MiB | 2 × (3 + 5) |
-| S2 | `StepBench.s2FiveConditionsThenStep` | bodyBytes=2000 | 111.819 ± 0.798 us/op; p50 100.0, p99 236.4 us/op | 285.2 KiB | 2 × (3 + 5) |
-| S2 | `StepBench.s2OneCondition` | bodyBytes=100000 | 2027.721 ± 13.993 us/op; p50 1972.2, p99 3319.9 us/op | 1.1 MiB | 2 × (3 + 5) |
-| S2 | `StepBench.s2OneCondition` | bodyBytes=2000 | 56.474 ± 0.314 us/op; p50 51.3, p99 115.3 us/op | 88.3 KiB | 2 × (3 + 5) |
-| S3 | `ProcessorBench.s3GroupSort` |  | 508.882 ± 59.073 ms/op | 253.1 MiB | 2 × (3 + 5) |
-| S3 | `ProcessorBench.s3GroupSort200MB` |  | 5502.649 ± 10541.081 ms/op | 2500.7 MiB | 1 × (1 + 3) |
-| S3 | `ProcessorBench.s3IdentityModify` |  | 848.473 ± 519.908 ms/op | 413.9 MiB | 2 × (3 + 5) |
-| S3 | `ProcessorBench.s3IdentityModify200MB` |  | 9183.639 ± 38478.967 ms/op | 4100.4 MiB | 1 × (1 + 3) |
+| S1 | `StepBench.ingressOnly` | bodyBytes=100000 | 97.477 ± 7.861 us/op | 196.2 KiB | 2 × (3 + 5) |
+| S1 | `StepBench.s1Invoice` | bodyBytes=100000 | 3528.447 ± 213.851 us/op | 4.7 MiB | 2 × (3 + 5) |
+| S2 | `FirstMessageBench.s2FirstMessageAfterDeploy` | bodyBytes=100000 | 154.571 ± 23.828 ms/op | 52.2 MiB | 10 × (0 + 1) |
+| S2 | `FirstMessageBench.s2FirstMessageAfterDeploy` | bodyBytes=2000 | 75.713 ± 25.320 ms/op | 45.9 MiB | 10 × (0 + 1) |
+| S2 | `StepBench.s2FiveConditionsThenStep` | bodyBytes=100000 | 3663.486 ± 30.197 us/op; p50 3547.1, p99 5595.1 us/op | 5.2 MiB | 2 × (3 + 5) |
+| S2 | `StepBench.s2FiveConditionsThenStep` | bodyBytes=2000 | 137.588 ± 1.326 us/op; p50 123.1, p99 327.2 us/op | 284.8 KiB | 2 × (3 + 5) |
+| S2 | `StepBench.s2OneCondition` | bodyBytes=100000 | 2024.368 ± 16.881 us/op; p50 1953.8, p99 3498.8 us/op | 1.1 MiB | 2 × (3 + 5) |
+| S2 | `StepBench.s2OneCondition` | bodyBytes=2000 | 54.477 ± 0.370 us/op; p50 50.2, p99 106.9 us/op | 87.4 KiB | 2 × (3 + 5) |
+| S3 | `ProcessorBench.s3GroupSort` |  | 586.187 ± 91.562 ms/op | 253.1 MiB | 2 × (3 + 5) |
+| S3 | `ProcessorBench.s3GroupSort200MB` |  | 5529.839 ± 3149.645 ms/op | 2500.6 MiB | 1 × (1 + 3) |
+| S3 | `ProcessorBench.s3IdentityModify` |  | 868.522 ± 439.514 ms/op | 412.7 MiB | 2 × (3 + 5) |
+| S3 | `ProcessorBench.s3IdentityModify200MB` |  | 9926.188 ± 96878.783 ms/op | 4144.4 MiB | 1 × (1 + 3) |
 | S4 | not measured: see below | | | | |
-| S5 | `ProcessorBench.s5AnalyzeStringFormatDateTime` |  | 187.119 ± 8.269 ms/op | 263.5 MiB | 2 × (3 + 5) |
-| S6 | `ProcessorBench.s6ParseJson` |  | 50.558 ± 3.204 ms/op | 72.9 MiB | 2 × (3 + 5) |
-| S6 | `ProcessorBench.s6XmlToJson` |  | 31.199 ± 4.689 ms/op | 35.0 MiB | 2 × (3 + 5) |
-| S7 | `ProcessorBench.s7CompileFiftyModules` |  | 1054.071 ± 943.619 ms/op | 370.3 MiB | 2 × (3 + 5) |
-| S7 | `ProcessorBench.s7CompileTodaysStylesheet` |  | 0.550 ± 0.479 ms/op | 204.2 KiB | 2 × (3 + 5) |
-| S8 | `StepBench.s8Aggregate` | bodyBytes=100000 | 1361.130 ± 393.011 ops/s | 1.4 MiB | 2 × (3 + 5), 8 threads |
-| S8 | `StepBench.s8Filter` | bodyBytes=100000 | 1139.672 ± 173.333 ops/s | 1.6 MiB | 2 × (3 + 5), 8 threads |
-| S8 | `StepBench.s8Split` | bodyBytes=100000 | 813.957 ± 111.608 ops/s | 2.8 MiB | 2 × (3 + 5), 8 threads |
+| S5 | `ProcessorBench.s5AnalyzeStringFormatDateTime` |  | 182.948 ± 16.711 ms/op | 263.3 MiB | 2 × (3 + 5) |
+| S6 | `ProcessorBench.s6ParseJson` |  | 51.185 ± 3.962 ms/op | 72.9 MiB | 2 × (3 + 5) |
+| S6 | `ProcessorBench.s6XmlToJson` |  | 33.746 ± 10.665 ms/op | 34.3 MiB | 2 × (3 + 5) |
+| S7 | `ProcessorBench.s7CompileFiftyModules` |  | 1139.068 ± 723.160 ms/op | 369.9 MiB | 2 × (3 + 5) |
+| S7 | `ProcessorBench.s7CompileTodaysStylesheet` |  | 0.968 ± 0.194 ms/op | 205.5 KiB | 2 × (3 + 5) |
+| S8 | `StepBench.s8Accumulator` | bodyBytes=100000 | 480.043 ± 42.145 ops/s | 6.0 MiB | 2 × (3 + 5), 8 threads |
+| S8 | `StepBench.s8Fork` | bodyBytes=100000 | 1298.519 ± 283.378 ops/s | 1.3 MiB | 2 × (3 + 5), 8 threads |
+| S8 | `StepBench.s8Iterate` | bodyBytes=100000 | 1142.249 ± 167.032 ops/s | 1.7 MiB | 2 × (3 + 5), 8 threads |
 | S9 | not measured: see below | | | | |
 | S10 | not measured: see below | | | | |
 
@@ -56,32 +56,39 @@ profiler.
 - S5: analyze-string and format-dateTime over 10 000 rows.
 - S6: parse-json and xml-to-json of 1 MB.
 - S7: Compiling fifty modules of 2 MB in all, and today's invoice stylesheet, each through a fresh step factory.
-- S8: Three streamable shapes (filter, aggregate, split) at 100 KB, eight threads.
+- S8: Three streamable shapes at 100 KB, eight threads: identity-modify with an accumulator, xsl:iterate totals, and xsl:fork of two groupings.
 - S9: Streaming over 2 GB.
 - S10: Strict validation against a schema.
 
-### Peak heap of S3
+### Throughput and peak heap of S3 and S8
 
-The sum of the heap pools' peaks in each fork, an upper bound of the fork's peak heap; it includes the input's
-bytes, which the benchmark holds for the whole fork.
+MB/s is the input's bytes over the mean time per operation, or times the operations per second of all
+threads. Peak heap is the sum of the heap pools' peaks in each fork, an upper bound of the fork's peak heap:
+it is set mostly by the heap the fork was given in its `@Fork`, and includes the inputs the benchmark holds
+for the whole fork. It is not the live set.
 
-| Benchmark | Input | Peak heap |
-| --- | --- | --- |
-| `ProcessorBench.s3GroupSort` | 19.1 MiB | 3271.1 MiB |
-| `ProcessorBench.s3IdentityModify` | 19.1 MiB | 2721.9 MiB |
-| `ProcessorBench.s3GroupSort200MB` | 190.7 MiB | 3787.1 MiB |
-| `ProcessorBench.s3IdentityModify200MB` | 190.7 MiB | 6206.4 MiB |
+| Benchmark | Input | MB/s | Peak heap |
+| --- | --- | --- | --- |
+| `StepBench.s8Accumulator` | 97.7 KiB | 48.0 | 2319.6 MiB |
+| `StepBench.s8Fork` | 97.7 KiB | 129.9 | 1451.3 MiB |
+| `StepBench.s8Iterate` | 97.7 KiB | 114.2 | 1461.8 MiB |
+| `ProcessorBench.s3GroupSort` | 19.1 MiB | 34.1 | 3053.1 MiB |
+| `ProcessorBench.s3IdentityModify` | 19.1 MiB | 23.0 | 2717.8 MiB |
+| `ProcessorBench.s3GroupSort200MB` | 190.7 MiB | 36.2 | 3851.1 MiB |
+| `ProcessorBench.s3IdentityModify200MB` | 190.7 MiB | 20.1 | 6211.1 MiB |
 
 ## Not measured
 
 - S4: Saxon-HE does not stream: it builds the whole tree, and a 1 GB input does not fit the scenario's point. Streaming is a Saxon-EE feature, which this bench does not use.
-- S9: Saxon-HE does not stream (see S4); a 2 GB tree is past what this machine's 15 GB holds comfortably.
+- S9: Saxon-HE does not stream (see S4); its tree of a 2 GB input needs a heap several times that size, which this bench does not attempt.
 - S10: Saxon-HE has no schema validator; validation is a Saxon-EE feature, which this bench does not use.
 - S1 here is the step in one process, the body written to the test kit's in-memory blob store; the node's
   end-to-end S1 (HTTP in, journal, Postgres, HTTP out) is the node bench's, and is not repeated here.
 - S3, S5 and S6 run on the step's processor without the step around it: their inputs are past the step's body
   limit (S3), or the scenario measures the functions, not the envelope (S5, S6).
-- S8 runs today's step, which builds a tree; no shape streams on Saxon-HE.
+- S8 runs today's step, which builds a tree; no shape streams on Saxon-HE. S8 above 100 KB is not measured
+  here: Saxon is the comparison at 100 KB, and the larger sizes are measured on the engine's own paths.
+- The live set of S3 and S8, as against the peak heap above.
 - Saxon-EE and Saxon-PE: not measured; they are commercial, and this bench runs only open-source code.
 - Other machines, other JDKs, other garbage collectors than the JVM's default: not measured.
 

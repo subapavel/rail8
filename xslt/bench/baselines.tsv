@@ -1,25 +1,25 @@
 scenario	benchmark	params	mode	score	error	unit	p50	p99	alloc_bytes_per_op	forks	warmup	measurement	threads
-S1	PhaseBench.parse		avgt	1806.328	181.112	us/op			443521.402	2	3	5	1
-S1	PhaseBench.serialize		avgt	387.207	15.735	us/op			841909.363	2	3	5	1
-S1	PhaseBench.transform		avgt	1230.813	128.465	us/op			3666390.071	2	3	5	1
-S1	PhaseBench.transformSerialize		avgt	1275.765	92.373	us/op			3893666.514	2	3	5	1
-S1	StepBench.ingressOnly	bodyBytes=100000	avgt	94.665	3.746	us/op			200855.246	2	3	5	1
-S1	StepBench.s1Invoice	bodyBytes=100000	avgt	3412.662	126.851	us/op			4831691.977	2	3	5	1
-S2	FirstMessageBench.s2FirstMessageAfterDeploy	bodyBytes=100000	ss	164.375	28.650	ms/op			53697517.600	10	0	1	1
-S2	FirstMessageBench.s2FirstMessageAfterDeploy	bodyBytes=2000	ss	79.908	15.732	ms/op			47072220.000	10	0	1	1
-S2	StepBench.s2FiveConditionsThenStep	bodyBytes=100000	sample	3720.832	36.412	us/op	3588.096	6645.842	5482742.427	2	3	5	1
-S2	StepBench.s2FiveConditionsThenStep	bodyBytes=2000	sample	111.819	0.798	us/op	99.968	236.444	292013.006	2	3	5	1
-S2	StepBench.s2OneCondition	bodyBytes=100000	sample	2027.721	13.993	us/op	1972.224	3319.890	1130098.133	2	3	5	1
-S2	StepBench.s2OneCondition	bodyBytes=2000	sample	56.474	0.314	us/op	51.264	115.328	90397.636	2	3	5	1
-S3	ProcessorBench.s3GroupSort		avgt	508.882	59.073	ms/op			265423875.440	2	3	5	1
-S3	ProcessorBench.s3GroupSort200MB		ss	5502.649	10541.081	ms/op			2622133760.000	1	1	3	1
-S3	ProcessorBench.s3IdentityModify		avgt	848.473	519.908	ms/op			434019036.533	2	3	5	1
-S3	ProcessorBench.s3IdentityModify200MB		ss	9183.639	38478.967	ms/op			4299536568.000	1	1	3	1
-S5	ProcessorBench.s5AnalyzeStringFormatDateTime		avgt	187.119	8.269	ms/op			276333134.442	2	3	5	1
-S6	ProcessorBench.s6ParseJson		avgt	50.558	3.204	ms/op			76463121.063	2	3	5	1
-S6	ProcessorBench.s6XmlToJson		avgt	31.199	4.689	ms/op			36660913.692	2	3	5	1
-S7	ProcessorBench.s7CompileFiftyModules		avgt	1054.071	943.619	ms/op			388325849.533	2	3	5	1
-S7	ProcessorBench.s7CompileTodaysStylesheet		avgt	0.550	0.479	ms/op			209059.649	2	3	5	1
-S8	StepBench.s8Aggregate	bodyBytes=100000	thrpt	1361.130	393.011	ops/s			1452295.690	2	3	5	8
-S8	StepBench.s8Filter	bodyBytes=100000	thrpt	1139.672	173.333	ops/s			1652028.706	2	3	5	8
-S8	StepBench.s8Split	bodyBytes=100000	thrpt	813.957	111.608	ops/s			2967702.822	2	3	5	8
+S1	PhaseBench.parse		avgt	2022.938	327.047	us/op			443645.378	2	3	5	1
+S1	PhaseBench.serialize		avgt	393.171	13.205	us/op			841893.386	2	3	5	1
+S1	PhaseBench.transform		avgt	1196.401	132.697	us/op			3704285.359	2	3	5	1
+S1	PhaseBench.transformSerialize		avgt	1395.115	87.699	us/op			3874801.007	2	3	5	1
+S1	StepBench.ingressOnly	bodyBytes=100000	avgt	97.477	7.861	us/op			200882.201	2	3	5	1
+S1	StepBench.s1Invoice	bodyBytes=100000	avgt	3528.447	213.851	us/op			4945842.493	2	3	5	1
+S2	FirstMessageBench.s2FirstMessageAfterDeploy	bodyBytes=100000	ss	154.571	23.828	ms/op			54756692.800	10	0	1	1
+S2	FirstMessageBench.s2FirstMessageAfterDeploy	bodyBytes=2000	ss	75.713	25.320	ms/op			48131496.800	10	0	1	1
+S2	StepBench.s2FiveConditionsThenStep	bodyBytes=100000	sample	3663.486	30.197	us/op	3547.136	5595.136	5482826.262	2	3	5	1
+S2	StepBench.s2FiveConditionsThenStep	bodyBytes=2000	sample	137.588	1.326	us/op	123.136	327.168	291622.425	2	3	5	1
+S2	StepBench.s2OneCondition	bodyBytes=100000	sample	2024.368	16.881	us/op	1953.792	3498.803	1130002.959	2	3	5	1
+S2	StepBench.s2OneCondition	bodyBytes=2000	sample	54.477	0.370	us/op	50.240	106.880	89525.612	2	3	5	1
+S3	ProcessorBench.s3GroupSort		avgt	586.187	91.562	ms/op			265423399.667	2	3	5	1
+S3	ProcessorBench.s3GroupSort200MB		ss	5529.839	3149.645	ms/op			2622112754.667	1	1	3	1
+S3	ProcessorBench.s3IdentityModify		avgt	868.522	439.514	ms/op			432795948.400	2	3	5	1
+S3	ProcessorBench.s3IdentityModify200MB		ss	9926.188	96878.783	ms/op			4345744109.333	1	1	3	1
+S5	ProcessorBench.s5AnalyzeStringFormatDateTime		avgt	182.948	16.711	ms/op			276093103.216	2	3	5	1
+S6	ProcessorBench.s6ParseJson		avgt	51.185	3.962	ms/op			76462943.031	2	3	5	1
+S6	ProcessorBench.s6XmlToJson		avgt	33.746	10.665	ms/op			35987395.430	2	3	5	1
+S7	ProcessorBench.s7CompileFiftyModules		avgt	1139.068	723.160	ms/op			387839154.733	2	3	5	1
+S7	ProcessorBench.s7CompileTodaysStylesheet		avgt	0.968	0.194	ms/op			210398.622	2	3	5	1
+S8	StepBench.s8Accumulator	bodyBytes=100000	thrpt	480.043	42.145	ops/s			6268729.578	2	3	5	8
+S8	StepBench.s8Fork	bodyBytes=100000	thrpt	1298.519	283.378	ops/s			1339273.830	2	3	5	8
+S8	StepBench.s8Iterate	bodyBytes=100000	thrpt	1142.249	167.032	ops/s			1730713.563	2	3	5	8
