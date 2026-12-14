@@ -7,7 +7,9 @@ public enum Suite {
     /** The XSLT 3.0 suite. */
     XSLT30("xslt30"),
     /** The XSD 1.0 and 1.1 suite: its schema and instance tests. */
-    XSD("xsd");
+    XSD("xsd"),
+    /** The XML Conformance Test Suite, read by its own runner, {@link XmlConf}. */
+    XMLCONF("xmlconf");
 
     private final String id;
 
@@ -17,6 +19,6 @@ public enum Suite {
 
     public static Suite of(String id) {
         for (Suite s : values()) if (s.id.equals(id)) return s;
-        throw new IllegalArgumentException("no suite " + id + ": qt3, xslt30 or xsd");
+        throw new IllegalArgumentException("no suite " + id + ": qt3, xslt30, xsd or xmlconf");
     }
 }
