@@ -21,6 +21,8 @@ public final class Scan {
     long vmUsed;
     /** Whether the VM passed its allowance, so the rest of the scan runs on another matcher. */
     boolean vmOff;
+    /** Whether the walk has searched the literal every match contains. */
+    boolean literalSought;
     /** The walk's position, absolute. */
     int pos;
     private boolean done;

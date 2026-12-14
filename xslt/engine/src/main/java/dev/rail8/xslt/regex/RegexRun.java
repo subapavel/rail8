@@ -26,6 +26,8 @@ public final class RegexRun {
     int force = AUTO;
     /** Whether the VM ignores the possessive mode of its spans, for the tests. */
     boolean noPossessive;
+    /** The shortest span on which a call searches the literal every match contains; tests set 0 or never. */
+    int prefilterFrom = Literal.FROM;
 
     // the subject of the call in progress
     byte[] bytes;
