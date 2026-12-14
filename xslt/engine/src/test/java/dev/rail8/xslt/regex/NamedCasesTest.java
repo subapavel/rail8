@@ -87,6 +87,8 @@ class NamedCasesTest {
             assertThat(Probe.matches("[^a-d-b-c]", "", d, "-")).isFalse();
             assertThat(Probe.matches("[a-z--[b-z]]+", "", d, "a-a")).isTrue();
             assertThat(Probe.matches("[a-z--[b-z]]", "", d, "b")).isFalse();
+            assertThat(Probe.matches("[a--[b]]+", "", d, "a-a")).isTrue();
+            assertThat(Probe.matches("[a--[a]]", "", d, "a")).isFalse();
             assertThat(Probe.matches("[\\d-z]+", "", d, "1-z")).isTrue();
             assertThat(Probe.matches("[-a]+", "", d, "-a")).isTrue();
             assertThat(Probe.matches("[a-]+", "", d, "-a")).isTrue();
