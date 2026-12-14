@@ -46,6 +46,8 @@ public final class Regex {
     private final long baseBytes;
     /** The work counted by the compile: the parse and the program, never an automaton. */
     private final long compileWork;
+    /** The literal every match contains; null when the pattern has none. */
+    private final Literal required;
 
     private volatile Expanded expanded;
     volatile Automata automata;
@@ -65,7 +67,7 @@ public final class Regex {
 
     private Regex(Dialect dialect, int groupCount, List<String> warnings, int kind, Node tree, Node dfaTree,
                   boolean startAnchored, boolean endAnchored, Code code, Expanded expanded, RegexLimits limits,
-                  Regexes owner, boolean literal, long compileWork) {
+                  Regexes owner, boolean literal, Literal required, long compileWork) {
         this.dialect = dialect;
         this.xsd = dialect != Dialect.XPATH;
         this.groupCount = groupCount;
@@ -82,7 +84,8 @@ public final class Regex {
         this.owner = owner;
         this.literal = literal;
         this.compileWork = compileWork;
-        this.baseBytes = 128 + treeBytes(tree) + (code == null ? 0 : code.bytes()) + (expanded == null ? 0 : expanded.bytes());
+        this.required = required;
+        this.baseBytes = 128 + treeBytes(tree) + (required == null ? 0 : required.bytes()) + (code == null ? 0 : code.bytes()) + (expanded == null ? 0 : expanded.bytes());
     }
 
     static Regex compile(String pattern, String flags, Dialect dialect, Regexes owner, boolean literal, Ctx ctx)
@@ -124,8 +127,9 @@ public final class Regex {
             }
         }
         boolean eligible = linear && (f & Parser.M) == 0 && !Code.hasAssertion(stripped);
+        Literal required = Literal.of(tree);
         return new Regex(dialect, groups[0], dialect == Dialect.XSD11 ? List.copyOf(warnings) : List.of(), kind, tree,
-                eligible ? stripped : null, sa, ea, code, expanded, ctx.limits, owner, literal, ctx.work.total);
+                eligible ? stripped : null, sa, ea, code, expanded, ctx.limits, owner, literal, required, ctx.work.total);
     }
 
     private static long treeBytes(Node n) {
@@ -209,6 +213,7 @@ public final class Regex {
     private boolean matchesNow(RegexRun run) {
         int units = run.end - run.base;
         noteUse(run, units);
+        if (absent(run, run.base)) return false;
         int force = run.force;
         int[] caps = caps(run);
         if (kind == NONLINEAR) {
@@ -243,6 +248,10 @@ public final class Regex {
         int force = run.force;
         int[] caps = caps(run);
         int nslots = s.groups ? 2 * (groupCount + 1) : 2;
+        if (!s.literalSought) {
+            s.literalSought = true;
+            if (absent(run, p)) return s.found(-1, -1, caps);
+        }
         int e;
         if (kind == NONLINEAR) {
             run.used = 0;
@@ -275,6 +284,14 @@ public final class Regex {
         }
         e = Pike.run(expanded(run), run, p, true, false, -1, false, nslots, caps);
         return s.found(e < 0 ? -1 : caps[0], e, caps);
+    }
+
+    /**
+     * Whether the subject lacks the literal every match contains at or after {@code from}, so has no match there. Asked
+     * once a call or a walk, and only of a span long enough for the search to gain.
+     */
+    private boolean absent(RegexRun run, int from) {
+        return required != null && run.end - from >= run.prefilterFrom && required.find(run, from) < 0;
     }
 
     /** The groups of the match from {@code start} to {@code end}, which the automata located. */

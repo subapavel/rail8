@@ -21,6 +21,8 @@ class LinearTimeTest {
                 Regex r = prepared ? regexes.literal(pattern, "", Dialect.XPATH, meter)
                         : regexes.computed(pattern, "", Dialect.XPATH, meter);
                 RegexRun run = new RegexRun(RegexLimits.defaults(), meter);
+                // the matchers' fuel is under test, not the search for the literal that would answer first
+                run.prefilterFrom = Integer.MAX_VALUE;
                 assertThat(r.matches(subject, run)).isFalse();
                 assertThat(r.matches(bytes, 3, n, true, run)).isFalse();
                 assertThat(r.scan(subject, true, run).next()).isFalse();

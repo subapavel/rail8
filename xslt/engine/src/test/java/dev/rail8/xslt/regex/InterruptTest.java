@@ -10,7 +10,8 @@ import org.junit.jupiter.api.Test;
 /**
  * The deadline and an interrupt, as a meter that throws: with each matcher forced in turn, during a compile and during
  * the building of an automaton, the work ends at the call that throws, charges come at most a chunk of work apart, and
- * the run works afterwards.
+ * the run works afterwards. The search for a pattern's literal is off where a matcher is under test, as it would answer
+ * first.
  */
 class InterruptTest {
 
@@ -36,6 +37,7 @@ class InterruptTest {
                     meter.throwAt = 3;
                     RegexRun run = new RegexRun(RegexLimits.defaults(), meter);
                     run.force = force;
+                    run.prefilterFrom = Integer.MAX_VALUE;
                     boolean bytesForm = form == 1;
                     assertThatThrownBy(() -> {
                         if (bytesForm) r.matches(bytes, 3, n, true, run);
@@ -75,6 +77,7 @@ class InterruptTest {
         List<Long> steps = new ArrayList<>();
         RegexRun[] run = new RegexRun[1];
         run[0] = new RegexRun(RegexLimits.defaults(), units -> steps.add(run[0].steps));
+        run[0].prefilterFrom = Integer.MAX_VALUE;
         assertThat(r.matches(subject, run[0])).isFalse();
         // each step counts a unit of work at least, so no two charges are more than a chunk of steps apart
         steps.add(run[0].steps);
@@ -90,7 +93,9 @@ class InterruptTest {
         int n = 100_000;
         Regex r = Probe.literal("a".repeat(m) + "(b)\\1", "", Dialect.XPATH);
         Probe.Counting meter = new Probe.Counting();
-        assertThat(r.matches("a".repeat(n), new RegexRun(RegexLimits.defaults(), meter))).isFalse();
+        RegexRun run = new RegexRun(RegexLimits.defaults(), meter);
+        run.prefilterFrom = Integer.MAX_VALUE;
+        assertThat(r.matches("a".repeat(n), run)).isFalse();
         // close to m units compared at each of the first n - m positions, an eighth of a unit of work each
         assertThat(meter.fuel).isGreaterThanOrEqualTo((long) (n - m) * m / 64);
     }
@@ -115,6 +120,7 @@ class InterruptTest {
             meter.throwAt = 2;
             RegexRun run = new RegexRun(RegexLimits.defaults(), meter);
             run.force = force;
+            run.prefilterFrom = Integer.MAX_VALUE;
             Scan s = r.scan(subject, true, run);
             assertThatThrownBy(s::next).isInstanceOf(Probe.Stop.class);
             assertThat(meter.calls).isEqualTo(2);

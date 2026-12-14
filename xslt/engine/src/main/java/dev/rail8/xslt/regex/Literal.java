@@ -1,0 +1,118 @@
+package dev.rail8.xslt.regex;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A run of characters that every match of a pattern contains, taken from its tree, and the search for it in a subject.
+ * A subject that does not contain it has no match, which one search finds out much faster than any matcher. The search
+ * counts a unit of work per eight units it reads, in reads of at most {@link #WINDOW} units, so it is charged as it goes
+ * and can be interrupted. Immutable.
+ */
+final class Literal {
+
+    /** The shortest span the literal is searched in: on a shorter one a matcher answers about as fast as the search. */
+    static final int FROM = 256;
+    /** The units one read covers at most, besides the literal's length. */
+    static final int WINDOW = 32_768;
+    /** Characters from the most common to the least, roughly as they occur in text; any other is rarer than all. */
+    private static final String COMMON = " etaoinsrhldcumfpgwybvk0123456789.,-'\"/:;()_\n\tETAOINSRHLDCUMFPGWYBVKxjqzXJQZ";
+
+    /** The literal as {@code char}s and as UTF-8 bytes. */
+    final String text;
+    private final byte[] utf8;
+
+    private Literal(String text) {
+        this.text = text;
+        this.utf8 = text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * The literal of {@code tree}: of the runs of single characters its top level reads one after another (through
+     * groups), the one whose rarest character is rarest, the longer on a tie; null when there is none. U+FFFD and
+     * surrogates are left out, as a malformed subject reads as U+FFFD without containing its units.
+     */
+    static Literal of(Node tree) {
+        StringBuilder best = null;
+        int bestRank = -1;
+        StringBuilder run = new StringBuilder();
+        int rank = -1;
+        Node[] items = flat(tree);
+        for (int i = 0; i <= items.length; i++) {
+            Node n = i < items.length ? items[i] : null;
+            if (n != null && n.kind == Node.CHAR && n.value != 0xFFFD && !(n.value >= 0xD800 && n.value <= 0xDFFF)) {
+                run.appendCodePoint(n.value);
+                rank = Math.max(rank, rank(n.value));
+                continue;
+            }
+            if (!run.isEmpty() && (rank > bestRank || rank == bestRank && run.length() > best.length())) {
+                best = run;
+                bestRank = rank;
+                run = new StringBuilder();
+            } else {
+                run.setLength(0);
+            }
+            rank = -1;
+        }
+        return best == null ? null : new Literal(best.toString());
+    }
+
+    /** The nodes {@code tree} reads one after another: the items of its sequences, through groups. */
+    private static Node[] flat(Node tree) {
+        List<Node> out = new ArrayList<>();
+        flat(tree, out);
+        return out.toArray(new Node[0]);
+    }
+
+    private static void flat(Node n, List<Node> out) {
+        if (n.kind == Node.CAT) {
+            for (Node k : n.kids) flat(k, out);
+        } else if (n.kind == Node.GROUP) {
+            flat(n.kids[0], out);
+        } else {
+            out.add(n);
+        }
+    }
+
+    private static int rank(int c) {
+        int i = c < 128 ? COMMON.indexOf(c) : -1;
+        return i < 0 ? COMMON.length() : i;
+    }
+
+    /** The bytes this literal retains. */
+    long bytes() { return 64L + 2L * text.length() + utf8.length; }
+
+    /**
+     * The first position at or after {@code from} where the literal starts in the run's subject and ends before its end;
+     * -1 when there is none. Counts the units it reads.
+     */
+    int find(RegexRun run, int from) {
+        int len = run.text != null ? text.length() : utf8.length;
+        int end = run.end;
+        for (int begin = from; begin <= end - len; ) {
+            int stop = (int) Math.min(end, (long) begin + WINDOW + len - 1);
+            int at = run.text != null ? in(run.text, begin, stop) : in(run.bytes, begin, stop);
+            run.work.add(((at < 0 ? stop : at + len) - begin + 7) >> 3);
+            if (at >= 0) return at;
+            begin = stop - len + 1;
+        }
+        return -1;
+    }
+
+    private int in(String s, int begin, int stop) {
+        return text.length() == 1 ? s.indexOf(text.charAt(0), begin, stop) : s.indexOf(text, begin, stop);
+    }
+
+    private int in(byte[] b, int begin, int stop) {
+        byte first = utf8[0];
+        int n = utf8.length;
+        next:
+        for (int i = begin; i <= stop - n; i++) {
+            if (b[i] != first) continue;
+            for (int k = 1; k < n; k++) if (b[i + k] != utf8[k]) continue next;
+            return i;
+        }
+        return -1;
+    }
+}
