@@ -3,9 +3,12 @@ package dev.rail8.xslt.regex;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /** A pattern with a back-reference inside nested quantifiers ends at the step bound, after exactly that many steps. */
+@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class StepBoundTest {
 
     private static final String PATTERN = "((a*)*\\2)*c";
