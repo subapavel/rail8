@@ -8,7 +8,8 @@ import java.util.List;
  * A run of characters that every match of a pattern contains, taken from its tree, and the search for it in a subject.
  * A subject that does not contain it has no match, which one search finds out much faster than any matcher. The search
  * counts a unit of work per eight units it reads, in reads of at most {@link #WINDOW} units, so it is charged as it goes
- * and can be interrupted. Immutable.
+ * and can be interrupted. The literal is at most {@link #LONGEST} units long in either form, so the search compares at
+ * most that many units at a position. Immutable.
  */
 final class Literal {
 
@@ -16,6 +17,8 @@ final class Literal {
     static final int FROM = 256;
     /** The units one read covers at most, besides the literal's length. */
     static final int WINDOW = 32_768;
+    /** The longest literal kept, in {@code char}s and in UTF-8 bytes alike. */
+    static final int LONGEST = 16;
     /** Characters from the most common to the least, roughly as they occur in text; any other is rarer than all. */
     private static final String COMMON = " etaoinsrhldcumfpgwybvk0123456789.,-'\"/:;()_\n\tETAOINSRHLDCUMFPGWYBVKxjqzXJQZ";
 
@@ -33,8 +36,9 @@ final class Literal {
 
     /**
      * The literal of {@code tree}: of the runs of single characters its top level reads one after another (through
-     * groups), the one whose rarest character is rarest, the longer on a tie; {@link #NONE} when there is none. U+FFFD and
-     * surrogates are left out, as a malformed subject reads as U+FFFD without containing its units.
+     * groups), the one whose rarest character is rarest, the longer on a tie, cut to the {@link #LONGEST} units around
+     * that character; {@link #NONE} when there is none. U+FFFD and surrogates are left out, as a malformed subject reads
+     * as U+FFFD without containing its units.
      */
     static Literal of(Node tree) {
         StringBuilder best = null;
@@ -58,8 +62,36 @@ final class Literal {
             }
             rank = -1;
         }
-        return best == null ? NONE : new Literal(best.toString());
+        return best == null ? NONE : new Literal(around(best.toString(), bestRank));
     }
+
+    /**
+     * The longest part of {@code run} that holds its first character of rank {@code rarest} and is at most
+     * {@link #LONGEST} UTF-8 bytes, so as many {@code char}s at most; grown from that character a character to the
+     * right, then one to the left, in turn.
+     */
+    private static String around(String run, int rarest) {
+        int[] cps = run.codePoints().toArray();
+        int at = 0;
+        while (rank(cps[at]) != rarest) at++;
+        int from = at;
+        int to = at + 1;
+        int bytes = utf8Length(cps[at]);
+        for (boolean grown = true; grown; ) {
+            grown = false;
+            if (to < cps.length && bytes + utf8Length(cps[to]) <= LONGEST) {
+                bytes += utf8Length(cps[to++]);
+                grown = true;
+            }
+            if (from > 0 && bytes + utf8Length(cps[from - 1]) <= LONGEST) {
+                bytes += utf8Length(cps[--from]);
+                grown = true;
+            }
+        }
+        return new String(cps, from, to - from);
+    }
+
+    private static int utf8Length(int c) { return c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4; }
 
     /** The nodes {@code tree} reads one after another: the items of its sequences, through groups. */
     private static Node[] flat(Node tree) {
