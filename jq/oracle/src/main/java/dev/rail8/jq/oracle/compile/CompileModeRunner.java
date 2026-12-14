@@ -10,9 +10,10 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Judges one case's optimised run against its run under another mode: the conservative compile, or the trampoline
- * run, the conservative compile with {@code stackBytes} 0, which runs deep recursion on the heap. Each verdict
- * names the other run by its mode. The rules, in order:
+ * Judges one case's optimised run against its run under another mode: the conservative compile, the copy-only
+ * compile, whose updates copy every level they write, or the trampoline run, the conservative compile with
+ * {@code stackBytes} 0, which runs deep recursion on the heap. Each verdict names the other run by its mode. The rules,
+ * in order:
  *
  * <ol>
  *   <li>an exception out of either run is CRASH, unless its message carries the Stub prefix;
@@ -52,7 +53,7 @@ public final class CompileModeRunner {
 
   /**
    * The verdict of case {@code id} from its run under the optimised compile and {@code other}, its run under
-   * {@code mode}: {@code conservative} or {@code trampoline}, for a case without {@code limit recursion-depth}.
+   * {@code mode}: {@code conservative}, {@code copy-only} or {@code trampoline}, for a case without {@code limit recursion-depth}.
    */
   public static Verdict judge(String id, Run optimised, String mode, Run other) {
     return judge(id, optimised, mode, other, false);
@@ -115,7 +116,7 @@ public final class CompileModeRunner {
    * "same" or both runs' bytes, escaped as in the case format, behind the runs' names in one column.
    */
   private static String diff(String id, String mode, Outcome a, Outcome b) {
-    String other = mode.equals(CONSERVATIVE) ? "the conservative compile" : "the " + mode + " run";
+    String other = mode.equals("trampoline") ? "the trampoline run" : "the " + mode + " compile";
     StringBuilder s = new StringBuilder(id).append(": FAIL, the optimised and ").append(other).append(" disagree\n");
     String[] names = {String.format("%-13s", OPTIMISED), String.format("%-13s", mode)};
     if (a.rc() == b.rc()) s.append("  rc      same\n");

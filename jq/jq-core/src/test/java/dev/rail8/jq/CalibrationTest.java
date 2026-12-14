@@ -172,7 +172,7 @@ class CalibrationTest {
     try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
       Future<String> large = pool.submit(child(XINT.flags(), new CellThread("platform", LARGE), "proof", "CONSERVATIVE"));
       Map<String, Future<String>> column = new LinkedHashMap<>();
-      for (CompileMode mode : CompileMode.values()) {
+      for (CompileMode mode : CalibrationCell.MODES) {
         for (Shape shape : SHAPES) {
           column.put(mode + " " + shape.id(), pool.submit(child(XINT.flags(), new CellThread("platform", SMALL), "check", mode.name(), shape.id())));
         }
@@ -187,7 +187,7 @@ class CalibrationTest {
     List<String> want = new ArrayList<>();
     List<String> tsv = new ArrayList<>();
     tsv.add("# check\ttier\tkind\tthread\tmode\tshape\tD_f\tT\tb\treserve\tU_f\tend\tcontrol\tproof\tproof 1 MiB");
-    for (CompileMode mode : CompileMode.values()) {
+    for (CompileMode mode : CalibrationCell.MODES) {
       for (Shape shape : SHAPES) {
         String out = printed.get(mode + " " + shape.id());
         String cell = "xint platform 512KiB " + mode + " " + shape.id();
@@ -453,7 +453,7 @@ class CalibrationTest {
     List<String> got = new ArrayList<>();
     List<String> want = new ArrayList<>();
     try (ExecutorService pool = Executors.newFixedThreadPool(3)) {
-      for (CompileMode mode : CompileMode.values()) {
+      for (CompileMode mode : CalibrationCell.MODES) {
         for (Shape n : CalibrationCell.NATIVES) {
           runs.put(mode + " " + n.id(), pool.submit(child(XINT.flags(), new CellThread("platform", SMALL), "native", mode.name(), n.id())));
           want.add("xint platform 512KiB " + mode + " " + n.id() + ": " + n.completed());
@@ -833,7 +833,7 @@ class CalibrationTest {
       Map<String, Future<Cold>> coldRuns = new LinkedHashMap<>();
       Map<String, List<Future<String>>> runs = new LinkedHashMap<>();
       for (CellThread thread : MEASURED_THREADS) {
-        for (CompileMode mode : CompileMode.values()) {
+        for (CompileMode mode : CalibrationCell.MODES) {
           for (Shape shape : SHAPES) {
             String cell = key(XINT, thread, mode) + " " + shape.id();
             coldRuns.put(cell, pool.submit(() -> cold(XINT, thread, mode, shape, seed(record, cell, 10))));
@@ -855,7 +855,7 @@ class CalibrationTest {
       }
     }
     for (CellThread thread : WARM_THREADS) {
-      for (CompileMode mode : CompileMode.values()) {
+      for (CompileMode mode : CalibrationCell.MODES) {
         for (Shape shape : SHAPES) {
           String cell = key(WARM, thread, mode) + " " + shape.id();
           for (int rep = 0; rep < WARM_CHILDREN; rep++) {
@@ -885,7 +885,7 @@ class CalibrationTest {
     List<String> recordCells = new ArrayList<>();
     for (Tier tier : TIERS) {
       for (CellThread thread : tier == WARM ? WARM_THREADS : MEASURED_THREADS) {
-        for (CompileMode mode : CompileMode.values()) {
+        for (CompileMode mode : CalibrationCell.MODES) {
           for (Shape shape : SHAPES) {
             String cell = key(tier, thread, mode) + " " + shape.id();
             recordCells.add(cell);
@@ -976,7 +976,7 @@ class CalibrationTest {
     List<String> got = new ArrayList<>();
     List<String> want = new ArrayList<>();
     try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
-      for (CompileMode mode : CompileMode.values()) {
+      for (CompileMode mode : CalibrationCell.MODES) {
         for (Shape shape : SHAPES) {
           lines.put(
               mode + " " + shape.id(),
@@ -992,7 +992,7 @@ class CalibrationTest {
                   }));
         }
       }
-      for (CompileMode mode : CompileMode.values()) {
+      for (CompileMode mode : CalibrationCell.MODES) {
         for (Shape shape : SHAPES) {
           String line = get(lines.get(mode + " " + shape.id()));
           got.add(line);
@@ -1030,7 +1030,7 @@ class CalibrationTest {
       }
     }
     for (String held : CalibrationCell.HELD.keySet()) {
-      for (CompileMode mode : CompileMode.values()) {
+      for (CompileMode mode : CalibrationCell.MODES) {
         for (long stackBytes : new long[] {0, SMALL}) {
           String at = held + " " + mode + " " + stackBytes;
           long bytes = (used.getOrDefault(at + " 200000", 0L) - used.getOrDefault(at + " 100000", 0L)) / 100_000;

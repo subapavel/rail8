@@ -1,0 +1,267 @@
+# jq-1.8.2 sha256 b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
+
+case own-owner/replaced-level-written-again
+def 4df00a9df84e
+rc 0
+stdout {"a":[[[1,9,9]],[[1,9,9]],[[1,9]]]}\n
+stderr
+end
+
+case own-owner/slice-of-own-level
+def 3bbdb8a09376
+rc 0
+stdout [[21],[11],[2]]\n
+stderr
+end
+
+case own-owner/each-run-of-foreach
+def cf04ab5e02de
+rc 0
+stdout [[1],[3],[6]]\n
+stderr
+end
+
+case own-owner/bound-input-kept
+def 02675649cffe
+rc 0
+stdout [2,3]\n[1,2]\n
+stderr
+end
+
+case own-owner/delete-from-array
+def db07aeebf074
+rc 0
+stdout [10,30]\n
+stderr
+end
+
+case own-owner/delete-from-object
+def fe3a2ac75222
+rc 0
+stdout {"a":2,"c":4}\n
+stderr
+end
+
+case own-owner/delete-at-two-levels
+def c7ffce5d2a45
+rc 0
+stdout {"a":[1,3],"b":{"c":1}}\n
+stderr
+end
+
+case own-owner/error-after-a-write
+def 2b45b998310d
+rc 0
+stdout "x"\n[[1]]\n
+stderr
+end
+
+case own-owner/wrong-key-after-a-write
+def 08b4aeef5e88
+rc 0
+stdout "Cannot index array with string (\\"x\\")"\n
+stderr
+end
+
+case own-owner/recursive-function-holds-the-update
+def 2d8f1fe49167
+rc 0
+stdout [1,1,1]\n
+stderr
+end
+
+case own-owner/closure-in-a-collect
+def a1322e2e7094
+rc 0
+stdout [1,1,1]\n
+stderr
+end
+
+case own-owner/slice-after-element
+def 9256a4facfa6
+rc 0
+stdout [201,2,3,2,3]\n
+stderr
+end
+
+case own-owner/assign-grows-past-the-end
+def 73b9d0b2e275
+rc 0
+stdout [1,0,null,0]\n
+stderr
+end
+
+case own-owner/object-grows-and-rewrites
+def c347b57253b1
+rc 0
+stdout 2\n20\n
+stderr
+end
+
+case own-owner/object-every-key-twice
+def 215d264415f3
+rc 0
+stdout 80\n
+stderr
+end
+
+case own-owner/level-replaced-by-object
+def 5bb1ebc57a85
+rc 0
+stdout "Cannot index object with number (0)"\n
+stderr
+end
+
+case own-owner/shared-copy-written-once
+def 4153254cf781
+rc 0
+stdout {"a":{"x":{"b":[3]},"y":{"b":[2]}}}\n
+stderr
+end
+
+case own-owner/limit-stops-the-update
+def d0ad30737fd2
+rc 0
+stdout [[2]]\n
+stderr
+end
+
+case own-owner/second-update-on-the-result
+def 6571fb42eadd
+rc 0
+stdout {"a":[10,2,3,4]}\n
+stderr
+end
+
+case own-owner/every-number
+def 1d2db95ad9eb
+rc 0
+stdout [[2,4],[6]]\n
+stderr
+end
+
+case own-owner/foreach-extracts-each-state
+def 31abe6a84aed
+rc 0
+stdout [{"a":[1]},{"a":[3]}]\n
+stderr
+end
+
+case own-owner/reduce-over-updates
+def 2e4740c178f9
+rc 0
+stdout [[6],[6]]\n
+stderr
+end
+
+case own-owner/element-of-replaced-slice
+def 14bda89e0011
+rc 0
+stdout [1,9]\n
+stderr
+end
+
+case own-owner/element-after-level
+def a30a974f08c3
+rc 0
+stdout {"a":[5,1]}\n
+stderr
+end
+
+case own-owner/slice-between-elements
+def cd338216288b
+rc 0
+stdout [3,2,2,3]\n
+stderr
+end
+
+case own-owner/every-element-of-a-large-array
+def 953fc0e0c559
+rc 0
+stdout 1000\n500500\n1\n1000\n
+stderr
+end
+
+case own-owner/every-index-of-null
+def 46dfa1307182
+rc 0
+stdout 1000\n
+stderr
+end
+
+case own-owner/delete-every-element
+def 22c857ac0365
+rc 0
+stdout 0\n
+stderr
+end
+
+case own-owner/emitted-results-kept
+def f3da9d9840a3
+rc 0
+stdout [[1,2,3],[2,2,3],[3,2,3]]\n
+stderr
+end
+
+case own-owner/update-inside-update
+def e88b0beb791a
+rc 0
+stdout [[2,3],[4]]\n
+stderr
+end
+
+case own-owner/update-of-the-own-input-inside
+def 0b0909334f4d
+rc 0
+stdout [[[1],[9]],[[2],[9]]]\n
+stderr
+end
+
+case own-owner/foreach-emits-each-state
+def d4f1f565e97c
+rc 0
+stdout [1]\n[3]\n[6]\n
+stderr
+end
+
+case own-owner/delete-through-negative-and-positive-index
+def 3344f63a876d
+rc 0
+stdout [11,2,[5]]\n
+stderr
+end
+
+case own-owner/delete-through-negative-index-then-from-the-end
+def a5aa68e8212b
+rc 0
+stdout [11,2,[14]]\n
+stderr
+end
+
+case own-owner/delete-through-whole-and-fractional-index
+def c62b49992d16
+rc 0
+stdout [11,[5]]\n
+stderr
+end
+
+case own-owner/delete-through-a-level-reached-twice-below
+def bff988fd5839
+rc 0
+stdout [11,2,[6,7,[5]]]\n
+stderr
+end
+
+case own-owner/delete-from-a-copied-level-under-an-own-one
+def 415a2c6e6f1a
+rc 0
+stdout [10,[3]]\n
+stderr
+end
+
+case own-owner/delete-at-two-levels-of-an-object
+def c624b23cbae0
+rc 0
+stdout {"a":10,"b":{}}\n
+stderr
+end

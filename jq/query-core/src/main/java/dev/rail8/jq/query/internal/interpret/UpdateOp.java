@@ -3,6 +3,8 @@ package dev.rail8.jq.query.internal.interpret;
 import dev.rail8.jq.query.run.CallForm;
 import dev.rail8.jq.query.run.Edit;
 import dev.rail8.jq.query.run.FilterException;
+import dev.rail8.jq.query.run.Owned;
+import dev.rail8.jq.query.run.Owner;
 import dev.rail8.jq.query.run.Path;
 import dev.rail8.jq.query.run.PathFormat;
 import dev.rail8.jq.query.run.PathSink;
@@ -18,6 +20,12 @@ import dev.rail8.jq.query.run.Sink;
  * raises {@code paths}' invalid-path error when it comes. A break passes on with no result; a break or an error that
  * leaves the op abandons the edit, which lives in a local or a field of the heap form, never in a frame slot. Its own
  * path variants are the defaults: what it emits is untracked.
+ *
+ * <p>The owner of the edit's writes lives in a hidden cell of the running frame: written null as a run starts, made at
+ * the run's first set, and written null again at its end, so no run carries the owner of another; a run that set
+ * nothing ends under {@link Owner#NONE}. A modify that gets an old value carrying that owner takes a fresh owner before its rhs runs: the rhs
+ * may keep the old value, so nothing made so far is written again. Under the copy-only compile there is no cell, and
+ * every write carries {@link Owner#NONE}.
  */
 public final class UpdateOp extends Op {
   private final Op lhs;
@@ -30,22 +38,26 @@ public final class UpdateOp extends Op {
 
   private final PathFormat paths;
 
-  private UpdateOp(boolean valueForm, Op lhs, Op rhs, Argument value, PathFormat paths) {
+  /** The hidden cell of the owner of the edit's writes; -1 under the copy-only compile, which keeps none. */
+  private final int owner;
+
+  private UpdateOp(boolean valueForm, Op lhs, Op rhs, Argument value, PathFormat paths, int owner) {
     super(valueForm);
     this.lhs = lhs;
     this.rhs = rhs;
     this.value = value;
     this.paths = paths;
+    this.owner = owner;
   }
 
-  /** {@code lhs |= rhs}. */
-  public static UpdateOp modify(boolean valueForm, Op lhs, Op rhs, PathFormat paths) {
-    return new UpdateOp(valueForm, lhs, rhs, null, paths);
+  /** {@code lhs |= rhs}, its owner in the cell {@code owner}, or none for -1. */
+  public static UpdateOp modify(boolean valueForm, Op lhs, Op rhs, PathFormat paths, int owner) {
+    return new UpdateOp(valueForm, lhs, rhs, null, paths, owner);
   }
 
-  /** {@code lhs = value}, {@code value} atomic. */
-  public static UpdateOp assign(boolean valueForm, Op lhs, Argument value, PathFormat paths) {
-    return new UpdateOp(valueForm, lhs, null, value, paths);
+  /** {@code lhs = value}, {@code value} atomic, its owner in the cell {@code owner}, or none for -1. */
+  public static UpdateOp assign(boolean valueForm, Op lhs, Argument value, PathFormat paths, int owner) {
+    return new UpdateOp(valueForm, lhs, null, value, paths, owner);
   }
 
   @Override
@@ -54,7 +66,7 @@ public final class UpdateOp extends Op {
     if (!lhs.runPath(state, slots, in, Path.ROOT, edits)) {
       return false;
     }
-    return out.emit(edits.edit.end(state));
+    return out.emit(end(state, slots, edits.edit));
   }
 
   /** The edit's end after the lhs ran out: a value-form Update may not break out, so the lhs's run ends with true. */
@@ -62,11 +74,54 @@ public final class UpdateOp extends Op {
   public Object eval(RunState state, Object[] slots, Object in) {
     Edits edits = edits(state, slots, in);
     lhs.runPath(state, slots, in, Path.ROOT, edits);
-    return edits.edit.end(state);
+    return end(state, slots, edits.edit);
   }
 
-  /** The lhs's sink in push form, over a new edit of {@code in} and, for an assign, its value read on {@code in}. */
+  /** The owner of this run's writes: the cell's, made there when it holds none; {@link Owner#NONE} without a cell. */
+  private Owner owner(Object[] slots) {
+    if (owner < 0) {
+      return Owner.NONE;
+    }
+    Object o = slots[owner];
+    if (o == null) {
+      o = new Owner();
+      slots[owner] = o;
+    }
+    return (Owner) o;
+  }
+
+  /** Takes a fresh owner when {@code old}, the value the rhs runs on, carries the cell's owner. */
+  private void retire(Object[] slots, Object old) {
+    if (owner >= 0) {
+      Object o = slots[owner];
+      if (o != null && old instanceof Owned w && w.carries((Owner) o)) {
+        slots[owner] = new Owner();
+      }
+    }
+  }
+
+  /**
+   * The edit's end under this run's owner, which the cell then drops; a run that set nothing has made no owner, and ends
+   * under {@link Owner#NONE}, since nothing it holds was stamped.
+   */
+  private Object end(RunState state, Object[] slots, Edit edit) {
+    if (owner < 0) {
+      return edit.end(state, Owner.NONE);
+    }
+    Object o = slots[owner];
+    Object result = edit.end(state, o == null ? Owner.NONE : (Owner) o);
+    slots[owner] = null;
+    return result;
+  }
+
+  /**
+   * The lhs's sink in push form, over a new edit of {@code in} and, for an assign, its value read on {@code in}; the run
+   * starts with no owner.
+   */
   private Edits edits(RunState state, Object[] slots, Object in) {
+    if (owner >= 0) {
+      slots[owner] = null;
+    }
     if (rhs == null) {
       Object v = value.read(slots, in);
       return new Edits(state, slots, paths.assign(state, in), v);
@@ -77,6 +132,9 @@ public final class UpdateOp extends Op {
   /** The lhs starts by its path variant under an {@link Editing} form, which holds the edit and is the lhs's sink. */
   @Override
   void start(Trampoline t, HeapForm under, Object[] slots, Object in, HeapSink out) {
+    if (owner >= 0) {
+      slots[owner] = null;
+    }
     Editing editing;
     if (rhs == null) {
       Object v = value.read(slots, in);
@@ -121,10 +179,11 @@ public final class UpdateOp extends Op {
         throw invalid(state, v);
       }
       if (rhs == null) {
-        edit.set(state, p, assigned);
+        edit.set(state, owner(slots), p, assigned);
         return true;
       }
       Object old = edit.get(state, p);
+      retire(slots, old);
       Object r;
       if (rhs.valueForm) {
         r = rhs.eval(state, slots, old);
@@ -140,7 +199,7 @@ public final class UpdateOp extends Op {
       if (r == CallForm.NONE) {
         edit.delete(state, p);
       } else {
-        edit.set(state, p, r);
+        edit.set(state, owner(slots), p, r);
       }
       return true;
     }
@@ -178,12 +237,13 @@ public final class UpdateOp extends Op {
         throw invalid(t.state, v);
       }
       if (rhs == null) {
-        edit.set(t.state, p, assigned);
+        edit.set(t.state, owner(slots), p, assigned);
         t.answer(producer, true);
         return;
       }
       Object old = edit.get(t.state, p);
-      Replacing replacing = new Replacing(producer, edit, p);
+      retire(slots, old);
+      Replacing replacing = new Replacing(producer, slots, edit, p);
       t.start(rhs, replacing, slots, old, replacing);
     }
 
@@ -193,7 +253,7 @@ public final class UpdateOp extends Op {
         t.answer(under, false);
         return;
       }
-      t.emit(out, under, edit.end(t.state));
+      t.emit(out, under, end(t.state, slots, edit));
     }
   }
 
@@ -202,13 +262,15 @@ public final class UpdateOp extends Op {
    * answered with a stop. When the rhs's run answers, the path is set to that result, or deleted when none came, and
    * the lhs result's producer is answered to go on; a false with no result is a break, which passes there as a stop.
    */
-  private static final class Replacing extends HeapForm implements HeapSink {
+  private final class Replacing extends HeapForm implements HeapSink {
+    private final Object[] slots;
     private final Edit edit;
     private final Path path;
     private Object first = CallForm.NONE;
 
-    Replacing(HeapForm producer, Edit edit, Path path) {
+    Replacing(HeapForm producer, Object[] slots, Edit edit, Path path) {
       super(producer);
+      this.slots = slots;
       this.edit = edit;
       this.path = path;
     }
@@ -228,7 +290,7 @@ public final class UpdateOp extends Op {
         }
         edit.delete(t.state, path);
       } else {
-        edit.set(t.state, path, first);
+        edit.set(t.state, owner(slots), path, first);
       }
       t.answer(under, true);
     }
