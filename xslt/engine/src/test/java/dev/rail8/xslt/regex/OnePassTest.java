@@ -56,6 +56,59 @@ class OnePassTest {
         }
     }
 
+    /**
+     * The pass and the VM from one start, on runs that are equal before it: the same end, groups, work, steps and
+     * allowance used. {@code fill} takes the run's kept scratch near its bound first, so a stack that grows is charged.
+     */
+    private static void sameAsTheVm(Code c, String subject, int start, RegexLimits limits, int fill) {
+        int[] ends = new int[2];
+        int[][] caps = new int[2][2 * (c.groups + 1)];
+        long[][] counted = new long[2][];
+        for (int i = 0; i < 2; i++) {
+            RegexRun run = new RegexRun(limits, Probe.FREE);
+            run.subject(subject);
+            if (fill > 0) run.scratch(RegexRun.MARKS, fill);
+            long before = run.work.total;
+            ends[i] = i == 0
+                    ? Vm.straight(c, run, start, Long.MAX_VALUE, caps[i])
+                    : Vm.find(c, run, start, false, Long.MAX_VALUE, false, caps[i]);
+            counted[i] = new long[] {run.work.total - before, run.steps, run.used};
+        }
+        String what = subject + " from " + start;
+        assertThat(ends[0]).as(what).isEqualTo(ends[1]);
+        if (ends[1] >= 0) assertThat(caps[0]).as(what).containsExactly(caps[1]);
+        assertThat(counted[0]).as(what).containsExactly(counted[1]);
+    }
+
+    @Test
+    void aPathThatFailsCountsWhatTheVmCountsWhenItPopsItsFrames() throws RegexError {
+        Code c = code("([A-Z]+)-([0-9]+)", "");
+        RegexLimits d = RegexLimits.defaults();
+        sameAsTheVm(c, "AB-x", 0, d, 0);
+        sameAsTheVm(c, "ABx", 0, d, 0);
+        sameAsTheVm(c, "AB-", 0, d, 0);
+        sameAsTheVm(c, "xAB-1", 0, d, 0);
+        sameAsTheVm(c, "xAB-12", 1, d, 0);
+    }
+
+    @Test
+    void aStackTheVmWouldGrowIsChargedAndBoundedAsTheVms() throws RegexError {
+        Code c = code("(a)".repeat(60), "");
+        assertThat(c.straight).isTrue();
+        String subject = "a".repeat(60);
+        RegexLimits d = RegexLimits.defaults();
+        // the stack the VM grows within its kept scratch, then beyond it, where a growth is charged
+        sameAsTheVm(c, subject, 0, d, 0);
+        sameAsTheVm(c, subject, 0, d, RegexRun.KEPT_INTS - 200);
+        // a stack bound the VM's frames pass: both stop there
+        RegexLimits small = new RegexLimits(d.patternBytes(), d.nesting(), d.programBytes(), d.dfaStates(),
+                d.dfaBuildWork(), d.backtrackSteps(), 512, d.cacheEntries(), d.cacheBytes(), d.literalDfaBytes());
+        sameAsTheVm(c, subject, 0, small, 0);
+        RegexRun run = new RegexRun(small, Probe.FREE);
+        run.subject(subject);
+        assertThat(Vm.straight(c, run, 0, Long.MAX_VALUE, new int[2 * (c.groups + 1)])).isEqualTo(Vm.ABORT_STACK);
+    }
+
     @Test
     void aLongSpanIsChargedAsItIsReadAndCanBeInterrupted() throws RegexError {
         Regex r = Probe.literal("([a-z]+)-([0-9]+)", "", Dialect.XPATH);
@@ -66,6 +119,7 @@ class OnePassTest {
         run[0] = new RegexRun(RegexLimits.defaults(), units -> seen.add(run[0].used));
         run[0].force = RegexRun.FORCE_DFA;
         assertThat(r.scan(subject, true, run[0]).next()).isTrue();
+        assertThat(run[0].straightPasses).isEqualTo(1);
         assertThat(seen.stream().filter(u -> u > 0).distinct().count()).isGreaterThan(3);
         // a meter that throws during the pass ends it
         RegexRun[] stopped = new RegexRun[1];

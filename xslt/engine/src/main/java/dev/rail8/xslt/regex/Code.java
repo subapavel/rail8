@@ -56,8 +56,8 @@ final class Code {
     /** Prefilter: the fewest code points a match consumes. */
     final int minLen;
     /**
-     * Whether the program makes no choice: only characters, sets, possessive spans, saves and anchors. Such a program
-     * follows one path, so it runs without a stack ({@link Vm#straight}).
+     * Whether the program makes no choice: only characters, sets, possessive spans, saves and the anchors of the
+     * subject's start and end. Such a program follows one path, so it runs without frames ({@link Vm#straight}).
      */
     final boolean straight;
 
@@ -78,7 +78,7 @@ final class Code {
     private static boolean straight(int[] code) {
         for (int pc = 0; pc < code.length; pc += width(code[pc])) {
             switch (op(code[pc])) {
-                case CHAR, SET, SAVE, BOL, EOL, MBOL, MEOL, MATCH -> { }
+                case CHAR, SET, SAVE, BOL, EOL, MATCH -> { }
                 case SPAN -> {
                     if (mode(code[pc]) != POSSESSIVE) return false;
                 }

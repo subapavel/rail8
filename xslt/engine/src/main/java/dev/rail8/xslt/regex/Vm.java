@@ -118,8 +118,9 @@ final class Vm {
 
     /**
      * What {@link #find} answers from {@code start} alone, for a program that makes no choice ({@link Code#straight}):
-     * it follows the one path without a stack, and counts the same work and steps as the VM, a pop for each save when
-     * the path fails.
+     * it follows the one path without pushing frames, and counts the same work and steps as the VM, a pop for each save
+     * when the path fails. It grows the run's stack where the VM's frames would, so that growth is charged and bounded
+     * as the VM's is.
      */
     static int straight(Code c, RegexRun run, int start, long budget, int[] caps) {
         Arrays.fill(caps, 0, 2 * (c.groups + 1), -1);
@@ -128,6 +129,10 @@ final class Vm {
         final CharSet[] sets = c.sets;
         final int end = run.end;
         final int base = run.base;
+        final long stackInts = run.limits.stackBytes() / 4;
+        // the VM's stack: its size, and the ints its frames would hold, three for each save
+        int room = run.scratch(RegexRun.STACK, 64).length;
+        int sp = 0;
         int pc = 0;
         int pos = start;
         int saves = 0;
@@ -139,6 +144,18 @@ final class Vm {
                 run.used += w;
                 w = 0;
                 if (run.used > budget) return ABORT;
+            }
+            // grow the stack where the VM would, so its growth is charged and bounded alike
+            if (sp + 8 > room) {
+                if (room >= stackInts) {
+                    flush(run, w);
+                    return ABORT_STACK;
+                }
+                room = run.scratch(RegexRun.STACK, (int) Math.min(stackInts, 2L * room)).length;
+                if (sp + 8 > room) {
+                    flush(run, w);
+                    return ABORT_STACK;
+                }
             }
             int cell = code[pc];
             switch (cell & 0xFF) {
@@ -181,6 +198,7 @@ final class Vm {
                 case Code.SAVE -> {
                     caps[code[pc + 1]] = pos;
                     saves++;
+                    sp += 3;
                     pc += 4;
                     continue main;
                 }
@@ -192,18 +210,6 @@ final class Vm {
                 }
                 case Code.EOL -> {
                     if (pos == end) {
-                        pc += 4;
-                        continue main;
-                    }
-                }
-                case Code.MBOL -> {
-                    if (pos == base || pos != end && run.unit(pos - 1) == '\n') {
-                        pc += 4;
-                        continue main;
-                    }
-                }
-                case Code.MEOL -> {
-                    if (pos < end ? run.unit(pos) == '\n' : pos == base || run.unit(pos - 1) != '\n') {
                         pc += 4;
                         continue main;
                     }
