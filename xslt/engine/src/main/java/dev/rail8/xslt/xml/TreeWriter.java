@@ -105,12 +105,16 @@ public final class TreeWriter {
         return new TreeWriter(POOLED_NODES, POOLED_ATTRS, POOLED_NS, POOLED_TEXT);
     }
 
-    /** The node, attribute and text capacities of a temporary set's writer for a body of {@code size} bytes. */
+    /**
+     * The node, attribute and text capacities of a temporary set's writer for a body of {@code size} bytes: what a body of
+     * that size needs at a typical density, but no more than the first eighth of a large body would. Past that the growth
+     * sizes each array from the density the body has shown, so a tree keeps its arrays and is not copied.
+     */
     private static int[] sizes(long size) {
         if (size <= 0) return new int[] {POOLED_NODES, POOLED_ATTRS, POOLED_TEXT};
-        long nodes = Math.min(1 << 26, size / 10 * 17 / 16 + 16);
-        long attrs = Math.min(1 << 26, size / 64 + 16);
-        long text = Math.min(1 << 28, size * 2 / 5 * 17 / 16 + 64);
+        long nodes = Math.min(1024, size / 10 * 17 / 16 + 16);
+        long attrs = Math.min(256, size / 64 + 16);
+        long text = Math.min(8192, size * 2 / 5 * 17 / 16 + 64);
         return new int[] {(int) nodes, (int) attrs, (int) text};
     }
 

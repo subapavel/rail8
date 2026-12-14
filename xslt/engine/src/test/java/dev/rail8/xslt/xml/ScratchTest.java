@@ -10,6 +10,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.util.List;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
@@ -205,6 +206,22 @@ class ScratchTest {
         Tree wide = parse(runtime(names, none), utf16, m16);
         assertThat(Docs.dump(wide)).isEqualTo(Docs.dump(parse(runtime(names, none), Docs.utf8(d))));
         assertThat(m16.held.get()).isEqualTo(wide.bytes());
+    }
+
+    @Test
+    void a_temporary_set_grows_from_the_density_of_its_body_and_its_arrays_stay_near_the_tree() {
+        Names names = new Names(K0, K1);
+        ScratchPool none = new ScratchPool(0, 0, 0);
+        // denser in nodes than a typical body, and sparser: each grows from what the body has shown
+        for (byte[] b : List.of(Docs.utf8("<r>" + "<e/>".repeat(40_000) + "</r>"), doc(1500, "e"),
+                Docs.utf8("<r>" + ("<e a='" + "x".repeat(200) + "'>" + "y".repeat(400) + "</e>").repeat(300) + "</r>"))) {
+            Docs.Counting m = new Docs.Counting();
+            Tree t = parse(runtime(names, none), b, m);
+            assertThat(Docs.dump(t)).isEqualTo(Docs.dump(parse(runtime(names, new ScratchPool(1, 64L << 20, 4L << 20)), b)));
+            // the scanner, a window, the writer's arrays at most an eighth over the tree, and the tree charged at finish
+            assertThat(m.peak.get()).isLessThanOrEqualTo(XmlScanner.BASE_BYTES + (64 << 10) + 2 * t.bytes() + t.bytes() / 8);
+            slackAtMostAnEighth(t);
+        }
     }
 
     /** A source whose stream {@code fails} once {@code after} bytes are read. */
