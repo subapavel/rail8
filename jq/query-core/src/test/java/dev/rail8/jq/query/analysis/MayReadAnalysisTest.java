@@ -21,9 +21,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * May read input (ADR-0007, "May read input" in its amendments) over hand-built programs: a read spreads from the
- * Intrinsic whose operation reads to the nodes around it, to the Calls of a function whose body reads, and to the
- * ParamCalls of a closure parameter some call site passes a closure that reads; a Call does not run its closures.
+ * May read input over hand-built programs: a read spreads from the Intrinsic whose operation reads to the nodes around
+ * it, to the Calls of a function whose body reads, and to the ParamCalls of a closure parameter some call site passes a
+ * closure that reads; a Call does not run its closures.
  */
 class MayReadAnalysisTest {
   private static final Source AT = new Source(0, 1);

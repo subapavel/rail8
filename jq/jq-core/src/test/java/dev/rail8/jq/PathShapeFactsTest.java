@@ -13,9 +13,9 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The path-shape facts at the explain seam (ADR-0007 "Path shape" with its amendments, ADR-0022's WALK key steps):
- * {@link JqFilter#explain()} shows {@code shape=<FIXED|WALK|TRACKED>} on each Update and PathOf line, and on no other.
- * A case names the shape of every Update and PathOf of its filter, in the order of their lines.
+ * The path-shape facts at the explain seam: {@link JqFilter#explain()} shows {@code shape=<FIXED|WALK|TRACKED>} on each
+ * Update and PathOf line, and on no other. A case names the shape of every Update and PathOf of its filter, in the
+ * order of their lines.
  *
  * <ul>
  *   <li>FIXED: a chain of steps by constant keys and indexes, the empty chain {@code .} among them.

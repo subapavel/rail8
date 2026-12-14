@@ -44,10 +44,10 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The path-shape analysis at query-core's own seam (ADR-0007 "Path shape" with its amendments), over hand-built
- * programs: one case per rule of a step, a chain, a key and a guard, the rules of reading input and of fused steps, the
- * 10 000-step rule, the conservative facts, and a body that holds no Update or PathOf. The analysis reads node kinds, path rules and the cardinality fact only, so the
- * operations here never run.
+ * The path-shape analysis at query-core's own seam, over hand-built programs: one case per rule of a step, a chain, a
+ * key and a guard, the rules of reading input and of fused steps, the 10 000-step rule, the conservative facts, and a
+ * body that holds no Update or PathOf. The analysis reads node kinds, operation facts, the steps a fused step stands
+ * for and the cardinality and may-read facts only, so the operations here never run.
  */
 class ShapeAnalysisTest {
   private static final Source AT = new Source(0, 1);
