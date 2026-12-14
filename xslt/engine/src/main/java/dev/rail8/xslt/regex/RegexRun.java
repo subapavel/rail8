@@ -28,6 +28,8 @@ public final class RegexRun {
     boolean noPossessive;
     /** Whether a match's groups are taken by the VM even where the pass without a stack could, for the tests. */
     boolean noOnePass;
+    /** The matches whose groups the pass without a stack took, for the tests. */
+    long straightPasses;
     /** The shortest span on which a call searches the literal every match contains; tests set 0 or never. */
     int prefilterFrom = Literal.FROM;
 
