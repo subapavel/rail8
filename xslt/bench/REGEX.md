@@ -49,4 +49,4 @@ A row slower than the reference fails the run; a row that beats the reference bu
 | R14 | R1 under the flag i |  | 61.2 ns ± 4.4 ns | 0.000 | 1.11 µs | 18.1 | 3.0 × | met |
 | R14 | R4 under the flag i |  | 184.0 ns ± 27.7 ns | 0.001 | 8.73 µs | 47.4 | 3.0 × | met |
 | R15 | matches (\w+) \1, 80-character lines |  | 1.49 µs ± 107.7 ns | 0.010 | 25.02 µs | 16.8 | 2.0 × | met |
-| R17 | slowest of the first 10 000 calls of R4, computed from cold |  | 2.04 ms ± 0.0 ns | 266304.000 |  |  | under 1.00 ms | miss |
+| R17 | the first 10 000 calls of R4 computed from cold: the slowest call of 20 single shots (the bound is judged on the median of 60 shots interleaved with the previous code) |  | 2.04 ms ± 0.0 ns | 266304.000 |  |  | under 1.00 ms | miss |
