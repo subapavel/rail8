@@ -192,6 +192,8 @@ class ShapeAnalysisTest {
         Arguments.argumentSet("a KEY step is FIXED", (Supplier<Node>) () -> key(), FIXED),
         Arguments.argumentSet("an INDEX step by a Const is FIXED", (Supplier<Node>) () -> op(PathRule.INDEX, c()), FIXED),
         Arguments.argumentSet("an INDEX step by a Var is WALK", (Supplier<Node>) () -> new Bind(AT, c(), 0, op(PathRule.INDEX, v(0))), WALK),
+        Arguments.argumentSet("an INDEX step by a Var bound outside the chain is WALK", (Supplier<Node>) () -> op(PathRule.INDEX, v(9)), WALK),
+        Arguments.argumentSet("a KEY step by a Var bound outside the chain is WALK", (Supplier<Node>) () -> op(PathRule.KEY, v(9)), WALK),
         Arguments.argumentSet("an INDEX step by its input is TRACKED", (Supplier<Node>) () -> op(PathRule.INDEX, id()), TRACKED),
         Arguments.argumentSet("a DYNAMIC step by a Const is WALK", (Supplier<Node>) () -> op(PathRule.DYNAMIC, c()), WALK),
         Arguments.argumentSet("a DYNAMIC step by a Var is WALK", (Supplier<Node>) () -> new Bind(AT, c(), 0, op(PathRule.DYNAMIC, v(0))), WALK),
