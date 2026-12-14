@@ -10,6 +10,7 @@ import dev.rail8.jq.oracle.diff.Outcome;
 import dev.rail8.jq.oracle.diff.Recording;
 import dev.rail8.jq.oracle.gen.BuiltinsMathV1;
 import dev.rail8.jq.oracle.gen.CoreV1;
+import dev.rail8.jq.oracle.gen.PathsV1;
 import dev.rail8.jq.oracle.gen.ValuesV1;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -153,6 +154,26 @@ class RecorderTest {
     assertThat(Recording.read(diff.resolve("gen/builtins-math-v1.rec"))).containsOnlyKeys("gen/builtins-math-v1/50", "gen/builtins-math-v1/52");
   }
 
+  /** {@code --generate paths-v1} records paths-v1's own blocks into its own family. */
+  @Test
+  void generatePathsV1WritesItsOwnFamily(@TempDir Path tmp) throws Exception {
+    Path diff = tmp.resolve("diff");
+    PrintStream out = System.out;
+    ByteArrayOutputStream captured = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(captured, true, UTF_8));
+    int rc;
+    try {
+      rc = Recorder.generate(List.of(PathsV1.NAME, "7", "10", diff.toString()), new Fake(c -> c.id().endsWith("/8") ? null : OK));
+    } finally {
+      System.setOut(out);
+    }
+
+    assertThat(rc).isZero();
+    assertThat(captured.toString(UTF_8)).isEqualTo("recorded 2 seeds of paths-v1, dropped 1\n");
+    assertThat(Files.readString(diff.resolve("gen/paths-v1.cases"))).isEqualTo(PathsV1.file(7, 10, Map.of(8L, "timeout")));
+    assertThat(Recording.read(diff.resolve("gen/paths-v1.rec"))).containsOnlyKeys("gen/paths-v1/7", "gen/paths-v1/9");
+  }
+
   @Test
   void aMalformedGenerateIsAUsageError(@TempDir Path diff) throws Exception {
     String dir = diff.toString();
@@ -169,7 +190,7 @@ class RecorderTest {
     } finally {
       System.setErr(err);
     }
-    assertThat(captured.toString(UTF_8).lines()).hasSize(6).allMatch(l -> l.contains("--generate values-v1|core-v1|builtins-math-v1 <from> <to>"));
+    assertThat(captured.toString(UTF_8).lines()).hasSize(6).allMatch(l -> l.contains("--generate values-v1|core-v1|builtins-math-v1|paths-v1 <from> <to>"));
     try (var left = Files.list(diff)) {
       assertThat(left).isEmpty();
     }
