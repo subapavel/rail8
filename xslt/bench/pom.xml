@@ -23,6 +23,11 @@
 
   <dependencies>
     <dependency>
+      <!-- the engine, measured against today's reader -->
+      <groupId>dev.rail8.xslt</groupId>
+      <artifactId>rail8-xslt</artifactId>
+    </dependency>
+    <dependency>
       <!-- today's step and language, exactly as the node runs them -->
       <groupId>dev.rail8</groupId>
       <artifactId>rail8-step-xslt</artifactId>
