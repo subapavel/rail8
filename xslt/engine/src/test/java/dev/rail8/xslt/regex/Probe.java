@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * Runs one pattern on one subject through every matcher the pattern may use, in every form of the subject, and holds
- * them to the same answer. Offsets are given in {@code char}s of the subject string.
+ * them to the same answer, with and without the search for the literal every match contains. Offsets are given in {@code char}s of the subject string.
  */
 final class Probe {
 
@@ -59,6 +59,16 @@ final class Probe {
     /** The runs of the VM alone that met their step bound, so had no answer to compare. */
     static long vmAloneBounded;
 
+    /**
+     * A run for {@code force} that searches the required literal on every span, however short, or never: the VM forced
+     * alone gets a lower step bound.
+     */
+    static RegexRun run(int force, boolean prefilter) {
+        RegexRun run = run(force);
+        run.prefilterFrom = prefilter ? 0 : Integer.MAX_VALUE;
+        return run;
+    }
+
     /** A run for {@code force}: the VM forced alone gets a lower step bound. */
     static RegexRun run(int force) {
         RegexLimits d = RegexLimits.defaults();
@@ -83,8 +93,10 @@ final class Probe {
         for (Regex r : List.of(literal(pattern, flags, dialect), computed(pattern, flags, dialect))) {
             for (int force : forces(r)) {
                 for (int form = 0; form < 3; form++) {
-                    for (boolean possessive : new boolean[] {true, false}) {
-                        RegexRun run = run(force);
+                    for (int variant = 0; variant < 3; variant++) {
+                        boolean possessive = variant != 1;
+                        boolean prefilter = variant != 2;
+                        RegexRun run = run(force, prefilter);
                         run.noPossessive = !possessive;
                         boolean m;
                         try {
@@ -94,7 +106,7 @@ final class Probe {
                             vmAloneBounded++;
                             continue;
                         }
-                        String where = "matcher " + force + " form " + form + " possessive " + possessive;
+                        String where = "matcher " + force + " form " + form + " possessive " + possessive + " prefilter " + prefilter;
                         if (answer == null) answer = m;
                         else assertThat(m).as(where).isEqualTo(answer);
                     }
@@ -118,8 +130,10 @@ final class Probe {
         for (Regex r : List.of(literal(pattern, flags, Dialect.XPATH), computed(pattern, flags, Dialect.XPATH))) {
             for (int force : forces(r)) {
                 for (int form = 0; form < 3; form++) {
-                    for (boolean groups : new boolean[] {true, false}) {
-                        RegexRun run = run(force);
+                    for (int variant = 0; variant < 3; variant++) {
+                        boolean groups = variant != 2;
+                        boolean prefilter = variant != 1;
+                        RegexRun run = run(force, prefilter);
                         List<List<Integer>> got;
                         try {
                             got = scanIn(r, subject, form, groups, run);
@@ -133,7 +147,7 @@ final class Probe {
                             continue;
                         }
                         if (answer == null) answer = got;
-                        else assertThat(got).as("matcher " + force + " form " + form + " literal " + r.literal).isEqualTo(answer);
+                        else assertThat(got).as("matcher " + force + " form " + form + " literal " + r.literal + " prefilter " + prefilter).isEqualTo(answer);
                     }
                 }
             }
