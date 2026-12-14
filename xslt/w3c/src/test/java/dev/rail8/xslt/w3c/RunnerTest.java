@@ -66,6 +66,7 @@ class RunnerTest {
         assertThat(lines.get("fixture/order/schema").verdict()).as(lines.get("fixture/order/schema").detail()).isEqualTo(Verdict.PASS);
         assertThat(lines.get("fixture/order/good").verdict()).as("an instance against its group's schema").isEqualTo(Verdict.PASS);
         assertThat(lines.get("fixture/order/bad").verdict()).isEqualTo(Verdict.PASS);
+        assertThat(lines.get("fixture/order/either").verdict()).as("either answer passes an indeterminate case").isEqualTo(Verdict.PASS);
         assertThat(lines.get("fixture/order/wrong").verdict()).isEqualTo(Verdict.FAIL);
         assertThat(lines.get("fixture/order/wrong").detail()).contains("invalid");
         assertThat(lines.get("fixture/broken/schema").verdict()).isEqualTo(Verdict.PASS);

@@ -27,7 +27,7 @@ expectation for 1.1 is the one checked, and a case for XSD 1.0 alone is reported
 ## The ratchet
 
 `ratchet/<suite>.txt` lists the cases the engine passes; its first line names the suite and the commit the list was made
-against. `-Pw3c` runs the engine over both suites and fails when a listed case no longer passes, or when the list was made
+against. `-Pw3c` runs the engine over the three suites and fails when a listed case no longer passes, or when the list was made
 against another commit than the pinned one. When the engine passes more, `Ratchet regen` rewrites the lists from the
 reports; it refuses while the check fails, so a list only grows.
 
@@ -35,3 +35,14 @@ reports; it refuses while the check fails, so a list only grows.
 ones Saxon-HE passes, from `-Pw3c-saxon`; `ratchet/baseline-jdk-xsd.tsv` counts the same for the XSD suite and the JDK's
 XSD 1.0 validator, the one the platform's `xsd` step uses today, as Saxon-HE has no validator. A case Saxon-HE cannot run (a schema, a validated source) is a failure there: the engine's bar is
 the specifications, not what Saxon-HE implements.
+
+The run that wrote them, on 4 virtual CPUs with JDK 25.0.5, counted:
+
+| Suite | Candidate | Pass | Fail | Not run | Not applicable |
+| --- | --- | --- | --- | --- | --- |
+| QT3 | Saxon-HE 12.5 | 21 871 | 276 | 120 | 9 554 |
+| XSLT 3.0 | Saxon-HE 12.5 | 10 338 | 1 394 | 90 | 2 779 |
+| XSD | the JDK's XSD 1.0 validator | 39 767 | 1 908 | 59 | 1 |
+
+Among the JDK validator's failures are the XSD 1.1 schemas it cannot read, and the 92 cases of the `introspection` set, whose schema
+imports `xlink.xsd` from www.w3.org: the runner reads files only, never the network.
