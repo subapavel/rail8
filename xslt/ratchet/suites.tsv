@@ -1,4 +1,5 @@
-# The W3C suites the runners read, each pinned by commit: name, repository, commit. Fetched into target/, never copied here.
+# The W3C suites the runners read: name, git repository and commit, or archive and its SHA-256. Fetched into target/, never copied here.
 qt3	https://github.com/w3c/qt3tests	201a6e466940cdfc727f4babfedcde5332b9f578
 xslt30	https://github.com/w3c/xslt30-test	fddf1cf920087e791f13315d68dfbe874d97dc56
 xsd	https://github.com/w3c/xsdtests	7bc3365c652a322f3d762021b3879eb92dae7e30
+xmlconf	https://www.w3.org/XML/Test/xmlts20130923.tar.gz	9b61db9f5dbffa545f4b8d78422167083a8568c59bd1129f94138f936cf6fc1f
