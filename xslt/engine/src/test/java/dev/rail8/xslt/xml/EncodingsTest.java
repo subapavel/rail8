@@ -225,7 +225,9 @@ class EncodingsTest {
                     Docs.env(Docs.RT, InputLimits.defaults(1L << 30, 1L << 30), m))) {
                 while (s.next() != XmlScanner.EOF) { }
             }
-            assertThat(m.peak.get()).as(cs.name()).isGreaterThanOrEqualTo(b.length - 32);
+            // the head's buffer, which holds the whole declaration, and the declaration decoded, two bytes a unit
+            long declaration = b.length - 32;
+            assertThat(m.peak.get()).as(cs.name()).isGreaterThanOrEqualTo(declaration - 512 + 2 * declaration);
             assertThat(m.held.get()).as(cs.name()).isZero();
         }
     }
