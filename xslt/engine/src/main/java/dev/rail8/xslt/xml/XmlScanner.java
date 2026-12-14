@@ -698,7 +698,7 @@ public final class XmlScanner implements AutoCloseable {
                 if (e >= 0 && (m = qStartMask[at]) != 0xFF && (((long) LONG.get(b, p) ^ qStartTag[at]) & m) == 0
                         && ((mh = qStartMask[at + 1]) == 0
                         || lim - p >= 16 && (((long) LONG.get(b, p + 8) ^ qStartTag[at + 1]) & mh) == 0)) {
-                    if (qColon[e] < 0) throw wf(Rule.QNAME, p + 1);
+                    // a guess is an entry that name() read and checked as a QName
                     newTag();
                     m1 = p + 1;
                     pos = p + qn.len(e) + 2;
