@@ -9,6 +9,7 @@ import dev.rail8.xslt.tree.Names;
 import dev.rail8.xslt.tree.Tree;
 
 import java.io.ByteArrayInputStream;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
@@ -56,6 +57,15 @@ class LimitsTest {
                 .isInstanceOfSatisfying(ParseError.class, e -> assertThat(e.reason()).isEqualTo(ParseError.Reason.BYTES));
         assertThat(scanned(doc, at)).isNull();
         assertThat(scanned(doc, below)).isEqualTo(ParseError.Reason.BYTES);
+        // a body longer than the bytes read to detect its encoding: counted as the feed reads on
+        byte[] longer = Docs.utf8("<a>" + "0123456789".repeat(500) + "</a>");
+        InputLimits atLonger = with(longer.length, 1L << 30, 1000, 10, 100, 100, 4, 1L << 20);
+        InputLimits belowLonger = with(longer.length - 1, 1L << 30, 1000, 10, 100, 100, 4, 1L << 20);
+        for (ByteSource src : List.of(Docs.source(longer), Docs.chunked(longer, 7))) {
+            assertThat(Xml.parse(src, Shape.DOCUMENT, Docs.env(Docs.RT, atLonger, new Docs.Counting())).nodes).isEqualTo(3);
+            assertThatThrownBy(() -> Xml.parse(src, Shape.DOCUMENT, Docs.env(Docs.RT, belowLonger, new Docs.Counting())))
+                    .isInstanceOfSatisfying(ParseError.class, e -> assertThat(e.reason()).isEqualTo(ParseError.Reason.BYTES));
+        }
     }
 
     @Test
@@ -65,6 +75,15 @@ class LimitsTest {
         assertThat(parse(doc, with(1L << 30, n, 1000, 10, 100, 100, 4, 1L << 20)).nodes).isEqualTo(3);
         assertThat(reason(doc, with(1L << 30, n - 1, 1000, 10, 100, 100, 4, 1L << 20))).isEqualTo(ParseError.Reason.TREE);
         assertThat(scanned(doc, with(1L << 30, n - 1, 1000, 10, 100, 100, 4, 1L << 20))).isNull();
+        // a body longer than the bytes read to detect its encoding: counted as the feed reads on
+        byte[] longer = Docs.utf8("<a>" + "x".repeat(5000) + "</a>");
+        InputLimits atLonger = with(1L << 30, longer.length, 1000, 10, 100, 100, 4, 1L << 20);
+        InputLimits belowLonger = with(1L << 30, longer.length - 1, 1000, 10, 100, 100, 4, 1L << 20);
+        for (ByteSource src : List.of(Docs.source(longer), Docs.chunked(longer, 7))) {
+            assertThat(Xml.parse(src, Shape.DOCUMENT, Docs.env(Docs.RT, atLonger, new Docs.Counting())).nodes).isEqualTo(3);
+            assertThatThrownBy(() -> Xml.parse(src, Shape.DOCUMENT, Docs.env(Docs.RT, belowLonger, new Docs.Counting())))
+                    .isInstanceOfSatisfying(ParseError.class, e -> assertThat(e.reason()).isEqualTo(ParseError.Reason.TREE));
+        }
     }
 
     @Test
@@ -146,6 +165,8 @@ class LimitsTest {
         assertThat(scanned(text, with(1L << 30, 1L << 30, 100, 10, 100, 100, 4, 64))).isNull();
         // on the tree path the token bound is treeBytes
         assertThat(parse(doc, with(1L << 30, 1L << 30, 100, 10, 100, 100, 4, 16)).nodes).isEqualTo(3);
+        // the largest window, whatever the limits say
+        assertThat(InputLimits.MAX_TOKEN).isEqualTo((1L << 31) - 64);
     }
 
     @Test
@@ -182,6 +203,9 @@ class LimitsTest {
         XmlRuntime two = lowered(100, 3, 1 << 30, 1 << 30, 1L << 30, 65_536, 4);
         assertThat(parse(two, "<a xmlns:p='urn:1' xmlns:q='urn:2'/>").namespaces).isEqualTo(2);
         assertThat(reason(two, "<a xmlns:p='urn:1' xmlns:q='urn:2' xmlns:r='urn:3'/>")).isEqualTo(ParseError.Reason.NAMES);
+        // the engine's own bounds, which the lowered ones stand in for
+        assertThat(XmlRuntime.Bounds.FIXED.docNames()).isEqualTo((1 << 24) - (1 << 20));
+        assertThat(XmlRuntime.Bounds.FIXED.prefixes()).isEqualTo((1 << 20) - 1);
     }
 
     /** The tree bounds are checked as the arrays grow past their pooled sizes, so the lowered ones lie above those. */
@@ -199,6 +223,10 @@ class LimitsTest {
         XmlRuntime t = lowered(DocNames.MAX_NAMES, DocNames.MAX_PREFIXES, 1 << 30, 1 << 30, text, 65_536, 4);
         assertThat(parse(t, "<r>" + "x".repeat(text) + "</r>").nodes).isEqualTo(3);
         assertThat(reason(t, "<r>" + "x".repeat(text + 1) + "</r>")).isEqualTo(ParseError.Reason.TREE);
+        // the engine's own bounds, which the lowered ones stand in for
+        assertThat(XmlRuntime.Bounds.FIXED.nodes()).isEqualTo(1 << 30);
+        assertThat(XmlRuntime.Bounds.FIXED.attributes()).isEqualTo(1 << 30);
+        assertThat(XmlRuntime.Bounds.FIXED.text()).isEqualTo((1L << 31) - 64);
     }
 
     @Test
@@ -217,5 +245,8 @@ class LimitsTest {
                 .attributes).isEqualTo(8000);
         assertThat(reason(lowered(DocNames.MAX_NAMES, DocNames.MAX_PREFIXES, 1 << 30, 1 << 30, 1L << 30, 0, 1), many.toString()))
                 .isEqualTo(ParseError.Reason.DEFAULTS);
+        // the engine's own bound, which the lowered ones stand in for
+        assertThat(XmlRuntime.Bounds.FIXED.defaultsBase()).isEqualTo(65_536);
+        assertThat(XmlRuntime.Bounds.FIXED.defaultsPerByte()).isEqualTo(4);
     }
 }

@@ -17,7 +17,7 @@ public record InputLimits(long maxBytes, long treeBytes, int depth, int attribut
                           long entityBytes, int entityDepth, long tokenBytes) {
 
     /** The largest window: one token is at most this many bytes, whatever the limits say. */
-    public static final long MAX_TOKEN = Integer.MAX_VALUE - 64L;
+    public static final long MAX_TOKEN = (1L << 31) - 64;
 
     public InputLimits {
         if (maxBytes < 0 || treeBytes < 0 || depth < 1 || attributes < 0 || nameBytes < 1 || entityBytes < 0
