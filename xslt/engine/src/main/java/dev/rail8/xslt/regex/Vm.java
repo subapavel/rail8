@@ -119,8 +119,7 @@ final class Vm {
     /**
      * What {@link #find} answers from {@code start} alone, for a program that makes no choice ({@link Code#straight}):
      * it follows the one path without pushing frames, and counts the same work and steps as the VM, a pop for each save
-     * when the path fails. It grows the run's stack where the VM's frames would, so that growth is charged and bounded
-     * as the VM's is.
+     * when the path fails. It stops where the VM's frames would pass the stack bound.
      */
     static int straight(Code c, RegexRun run, int start, long budget, int[] caps) {
         Arrays.fill(caps, 0, 2 * (c.groups + 1), -1);
@@ -130,8 +129,7 @@ final class Vm {
         final int end = run.end;
         final int base = run.base;
         final long stackInts = run.limits.stackBytes() / 4;
-        // the VM's stack: its size, and the ints its frames would hold, three for each save
-        int room = run.scratch(RegexRun.STACK, 64).length;
+        // the ints the VM's frames would hold, three for each save
         int sp = 0;
         int pc = 0;
         int pos = start;
@@ -145,17 +143,10 @@ final class Vm {
                 w = 0;
                 if (run.used > budget) return ABORT;
             }
-            // grow the stack where the VM would, so its growth is charged and bounded alike
-            if (sp + 8 > room) {
-                if (room >= stackInts) {
-                    flush(run, w);
-                    return ABORT_STACK;
-                }
-                room = run.scratch(RegexRun.STACK, (int) Math.min(stackInts, 2L * room)).length;
-                if (sp + 8 > room) {
-                    flush(run, w);
-                    return ABORT_STACK;
-                }
+            // the VM's stack bound, read from the frames it would hold
+            if (sp + 8 > stackInts) {
+                flush(run, w);
+                return ABORT_STACK;
             }
             int cell = code[pc];
             switch (cell & 0xFF) {
@@ -239,7 +230,9 @@ final class Vm {
         final boolean possessiveOff = run.noPossessive;
         final long stepLimit = bounded ? run.limits.backtrackSteps() : Long.MAX_VALUE;
         final long stackInts = run.limits.stackBytes() / 4;
-        int[] st = run.scratch(RegexRun.STACK, 64);
+        int[] st = run.scratch(RegexRun.STACK, (int) Math.min(stackInts, 64));
+        // the ints frames may take before the stack grows: never more than the bound, whatever an earlier call kept
+        int room = (int) Math.min(st.length, stackInts);
         int sp = 0;
         int pc = 0;
         int pos = start;
@@ -253,23 +246,19 @@ final class Vm {
                 if (run.used > budget) return ABORT;
             }
             int cell = code[pc];
-            // make room for the largest frame an instruction pushes
-            if (sp + 8 > st.length) {
-                if (st.length >= stackInts) {
+            // make room for the largest frame an instruction pushes; the bound is read from the frames
+            if (sp + 8 > room) {
+                if (sp + 8 > stackInts) {
                     flush(run, w);
                     if (bounded) throw new RegexLimit("stack");
                     return ABORT_STACK;
                 }
-                int[] bigger = run.scratch(RegexRun.STACK, (int) Math.min(stackInts, 2L * st.length));
+                int[] bigger = run.scratch(RegexRun.STACK, (int) Math.min(stackInts, Math.max(2L * st.length, sp + 8)));
                 if (bigger != st) {
                     System.arraycopy(st, 0, bigger, 0, sp);
                     st = bigger;
                 }
-                if (sp + 8 > st.length) {
-                    flush(run, w);
-                    if (bounded) throw new RegexLimit("stack");
-                    return ABORT_STACK;
-                }
+                room = (int) Math.min(st.length, stackInts);
             }
             switch (cell & 0xFF) {
                 case Code.CHAR -> {

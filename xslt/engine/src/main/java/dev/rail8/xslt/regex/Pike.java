@@ -27,6 +27,9 @@ final class Pike {
                    int[] out) {
         int size = x.size;
         int listInts = size + size * nslots;
+        long need = 2L * listInts + 4 * size + 4 + nslots + size;
+        // lists larger than 64 KiB are charged a unit of work per 16 bytes, by what this call needs
+        if (need * 4 > 65_536) r.work.add(need * 4 / 16);
         int[] ints = r.scratch(RegexRun.PIKE, 2 * listInts + 4 * size + 4 + nslots);
         int[] marks = r.scratch(RegexRun.MARKS, size);
         // two lists of up to size threads: pcs at [list, list + size), captures at [list + size, list + listInts)

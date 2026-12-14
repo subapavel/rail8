@@ -61,6 +61,12 @@ class RequiredLiteralTest {
             assertThat(run.steps).isZero();
             // a charge comes after a bounded amount of work: far less than a second on any machine
             assertThat(untilCharged[0]).as(bytes ? "bytes" : "chars").isLessThan(1_000_000_000L);
+            // the meter is called by what the search compares: 16 units at each position
+            Probe.Counting meter = new Probe.Counting();
+            RegexRun counted = new RegexRun(RegexLimits.defaults(), meter);
+            assertThat(bytes ? r.matches(utf8, 0, utf8.length, true, counted)
+                    : r.matches(new String(utf8, java.nio.charset.StandardCharsets.US_ASCII), counted)).isFalse();
+            assertThat(meter.calls).as(bytes ? "bytes" : "chars").isGreaterThanOrEqualTo(16L * utf8.length / Literal.WINDOW);
         }
     }
 
@@ -110,7 +116,9 @@ class RequiredLiteralTest {
             assertThat(m).isFalse();
             assertThat(run.steps).isZero();
             assertThat(meter.fuel).as("form " + form).isGreaterThanOrEqualTo(subject.length() / 64);
-            for (long c : meter.charges) assertThat(c).isBetween(1L, Work.CHUNK / 8);
+            for (long c : meter.charges) assertThat(c).isBetween(0L, Work.CHUNK / 8);
+            // the meter is called at least once every WINDOW units compared, here one at each position
+            assertThat(meter.calls).as("form " + form).isGreaterThanOrEqualTo(subject.length() / Literal.WINDOW);
             Probe.Counting stop = new Probe.Counting();
             stop.throwAt = 2;
             RegexRun stopped = new RegexRun(RegexLimits.defaults(), stop);
@@ -118,13 +126,16 @@ class RequiredLiteralTest {
                 if (bytesForm) r.matches(bytes, 3, bytes.length - 6, true, stopped);
                 else r.matches(subject, stopped);
             }).as("form " + form).isInstanceOf(Probe.Stop.class);
-            assertThat(stop.calls).isEqualTo(2);
+            // the search stopped at the meter's second call: two reads, far from the subject's end
+            assertThat(stopped.work.total).as("form " + form).isLessThan(2L * Literal.WINDOW / 8 + 2);
         }
     }
 
     @Test
     void aLiteralAcrossTheEdgeOfTwoReadsIsFound() throws RegexError {
-        for (int at = 32_768 - 4; at <= 32_768 + 1; at++) {
+        // a read covers WINDOW / 3 positions of this literal of three units
+        int edge = Literal.WINDOW / 3;
+        for (int at = edge - 4; at <= edge + 1; at++) {
             String subject = "b".repeat(at) + "XYZ" + "b".repeat(300);
             assertThat(Probe.matches("b{2}XYZ", "", Dialect.XPATH, subject)).as("at " + at).isTrue();
             assertThat(Probe.scan("b{2}XYZ", "", subject)).as("at " + at).hasSize(1);
@@ -168,5 +179,10 @@ class RequiredLiteralTest {
         assertThat(r.matches(subject, run)).isFalse();
         assertThat(r.scan(subject, true, run).next()).isFalse();
         assertThat(regexes.bytes()).isEqualTo(after);
+        // a literal pattern found it when it was prepared: a long call adds nothing
+        Regex l = regexes.literal("[0-9]{3}-[0-9]{4}X", "", Dialect.XPATH, Probe.FREE);
+        long prepared = regexes.bytes();
+        assertThat(l.matches(subject, run)).isFalse();
+        assertThat(regexes.bytes()).isEqualTo(prepared);
     }
 }
