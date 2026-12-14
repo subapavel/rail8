@@ -11,10 +11,14 @@ Rail8's XSLT 3.0 and XPath 3.1 engine, and what measures it. It is built on its 
 
 ## The W3C suites
 
-The suites are never copied into the repository. `ratchet/suites.tsv` pins each one to a commit, and
-`scripts/fetch-w3c.sh` fetches them into `w3c/target/w3c` (profile `w3c`, or `w3c-saxon`). Both are under the W3C's test
-suite licence, which offers the 3-clause BSD licence for development. The XSD suite is not used: its licence allows no
-modified copy, and it is not one of the licences this repository takes.
+The suites are never copied into the repository or modified. `ratchet/suites.tsv` pins each one to a commit, and
+`scripts/fetch-w3c.sh` fetches them into `w3c/target/w3c` (profile `w3c`, or `w3c-saxon`) to run tests only.
+
+| Suite | Repository | Commit | Licence |
+| --- | --- | --- | --- |
+| QT3 | `w3c/qt3tests` | `201a6e466940cdfc727f4babfedcde5332b9f578` | The W3C's test suite licences, as its `guide/running.html` says: the W3C Test Suite Licence or the 3-clause BSD licence, BSD for development. |
+| XSLT 3.0 | `w3c/xslt30-test` | `fddf1cf920087e791f13315d68dfbe874d97dc56` | No statement of its own; the W3C's policy for its test suites applies, the same dual licence. It also holds a copy of docbook-xsl (MIT-style) and a Saxon-JS report viewer under `report/`, which the runner never reads or runs. |
+| XSD | `w3c/xsdtests` | `7bc3365c652a322f3d762021b3879eb92dae7e30` | The W3C Document Notice and Licence of 1999 (`00COPYRIGHT`): no right to make modified copies. Not used yet: no runner reads it and the build does not fetch it. |
 
 ## The ratchet
 
