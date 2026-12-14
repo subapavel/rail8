@@ -13,6 +13,10 @@
       <instanceDocument xlink:href="../data/bad.xml"/>
       <expected validity="invalid"/>
     </instanceTest>
+    <instanceTest name="either">
+      <instanceDocument xlink:href="../data/bad.xml"/>
+      <expected validity="indeterminate"/>
+    </instanceTest>
     <instanceTest name="wrong">
       <instanceDocument xlink:href="../data/good.xml"/>
       <expected validity="invalid"/>
