@@ -1,42 +1,42 @@
 row	work	params	engine_ns	engine_error_ns	engine_bytes_per_op	reference_ns	ratio	target	verdict
-R1	whole match, 22 characters, prepared		79.736	3.385	0.001	475.212	5.960	5.0 ×; 0 B	met
-R2	whole match, 10 characters, prepared		40.061	4.823	0.000	468.101	11.685	5.0 ×; 0 B	met
-R3	matches ERROR|WARN|FATAL, 120-character lines		266.672	41.865	0.002	15015.503	56.307	10.0 ×; 0 B	met
-R4	matches the e-mail pattern, 80-character lines		189.864	25.219	0.001	6084.389	32.046	5.0 ×; 0 B	met
-R5	every match and both groups, 40-character rows		627.385	109.311	104.004	3953.877	6.302	8.0 ×	miss
-R6	every match of ,\s* in 1 MB		11157358.893	1366995.033	165.386	41138109.558	3.687	3.0 ×	met
-R7	matches without a match in 1 MB		2310590.864	239933.438	16.116	6783294.333	2.936	20.0 ×	miss
-R8	every match of the e-mail pattern in 80 KB		291118.230	57600.597	90.037	30067104.516	103.281	8.0 ×	met
-R8	the same with three groups		399715.702	53350.651	114.794	29570610.509	73.979	6.0 ×	met
-R9	R1 on subjects not ASCII		80.132	5.625	0.001	349.968	4.367	2.0 ×	met
-R9	R4 on subjects not ASCII		309.360	23.467	0.002	6238.509	20.166	2.0 ×	met
-R9	R5 on subjects not ASCII		675.050	122.527	104.005	3946.381	5.846	2.0 ×	met
-R10	Regexes.computed, cold	R1	796.619	28.533	2944.006	2963.132	3.720	1.0 ×	met
-R10	Regexes.computed, cold	R15	601.688	72.539	2448.004	1094.319	1.819	1.0 ×	met
-R10	Regexes.computed, cold	R2	609.898	109.671	2488.004	1988.446	3.260	1.0 ×	met
-R10	Regexes.computed, cold	R3	1055.819	200.136	4072.007	2193.364	2.077	1.0 ×	met
-R10	Regexes.computed, cold	R4	950.183	54.227	3360.007	3733.134	3.929	1.0 ×	met
-R10	Regexes.computed, cold	R5	750.412	123.509	3144.005	2290.410	3.052	1.0 ×	met
-R10	Regexes.computed, cold	R6	424.086	45.097	2304.003	717.281	1.691	1.0 ×	met
-R10	Regexes.computed, cold	R7	625.245	75.045	2744.004	2349.753	3.758	1.0 ×	met
-R10	Regexes.computed, cold	R8	1160.584	110.754	4016.008	4405.331	3.796	1.0 ×	met
-R11	R1 on the VM alone		98.338	13.623	0.001	475.212	4.832	2.0 ×	met
-R11	R4 on the VM alone		1748.597	255.784	0.012	6084.389	3.480	2.0 ×	met
-R11	R5 on the VM alone		438.955	49.510	104.003	3953.877	9.007	2.0 ×	met
-R12	test 4 at 1 MB, prepared	((a*)*)*c	3818122.248	231538.722	130.612			under 100.00 ms	met
-R12	test 4 at 1 MB, prepared	([A-Z]+)-([0-9]+)	3749748.067	404858.669	130.123			under 100.00 ms	met
-R12	test 4 at 1 MB, cold	((a*)*)*c	3835013.807	487382.157	11156.891			under 100.00 ms	met
-R12	test 4 at 1 MB, cold	([A-Z]+)-([0-9]+)	3829251.424	362113.704	13415.541			under 100.00 ms	met
-R13	Regexes.literal, automata included	R1	7736.473	536.325	15512.054	2963.132	0.383	under 200.00 µs	met
-R13	Regexes.literal, automata included	R15	570.404	72.314	2344.004	1094.319	1.918	under 200.00 µs	met
-R13	Regexes.literal, automata included	R2	9798.060	894.279	21296.069	1988.446	0.203	under 200.00 µs	met
-R13	Regexes.literal, automata included	R3	18168.502	1904.483	29632.128	2193.364	0.121	under 200.00 µs	met
-R13	Regexes.literal, automata included	R4	9572.180	1536.269	18248.067	3733.134	0.390	under 200.00 µs	met
-R13	Regexes.literal, automata included	R5	4349.509	499.135	12528.031	2290.410	0.527	under 200.00 µs	met
-R13	Regexes.literal, automata included	R6	3241.637	158.245	9912.023	717.281	0.221	under 200.00 µs	met
-R13	Regexes.literal, automata included	R7	6406.457	1324.758	14984.045	2349.753	0.367	under 200.00 µs	met
-R13	Regexes.literal, automata included	R8	10042.803	1087.163	18904.071	4405.331	0.439	under 200.00 µs	met
-R14	R1 under the flag i		68.799	21.858	0.000	1285.164	18.680	3.0 ×	met
-R14	R4 under the flag i		194.486	25.152	0.001	9510.747	48.902	3.0 ×	met
-R15	matches (\w+) \1, 80-character lines		1489.087	161.893	0.010	26532.398	17.818	2.0 ×	met
-R17	slowest of the first 10 000 calls of R4, computed from cold		20979619.000	0.000	266295.600			under 1.00 ms	miss
+R1	whole match, 22 characters, prepared		64.547	20.411	0.000	330.867	5.126	5.0 ×; 0 B	met
+R2	whole match, 10 characters, prepared		33.219	9.481	0.000	472.234	14.216	5.0 ×; 0 B	met
+R3	matches ERROR|WARN|FATAL, 120-character lines		269.348	56.820	0.002	15186.392	56.382	10.0 ×; 0 B	met
+R4	matches the e-mail pattern, 80-character lines		187.896	61.773	0.001	5863.173	31.204	5.0 ×; 0 B	met
+R5	every match and both groups, 40-character rows		649.438	89.003	112.005	3886.960	5.985	8.0 ×	miss
+R6	every match of ,\s* in 1 MB		9494813.960	2953800.019	161.870	41016010.385	4.320	3.0 ×	met
+R7	matches without a match in 1 MB		22272.495	2946.714	0.156	7917589.876	355.487	20.0 ×	met
+R8	every match of the e-mail pattern in 80 KB		262298.467	43912.702	97.830	33452743.094	127.537	8.0 ×	met
+R8	the same with three groups		426267.588	84356.532	122.976	11195533.884	26.264	6.0 ×	met
+R9	R1 on subjects not ASCII		79.005	42.609	0.001	770.014	9.746	2.0 ×	met
+R9	R4 on subjects not ASCII		272.485	187.289	0.002	6770.731	24.848	2.0 ×	met
+R9	R5 on subjects not ASCII		745.450	293.022	112.005	4427.143	5.939	2.0 ×	met
+R10	Regexes.computed, cold	R1	827.632	183.163	2976.006	3334.525	4.029	1.0 ×	met
+R10	Regexes.computed, cold	R15	569.848	81.577	2456.004	1138.964	1.999	1.0 ×	met
+R10	Regexes.computed, cold	R2	647.166	115.747	2496.005	2067.482	3.195	1.0 ×	met
+R10	Regexes.computed, cold	R3	1051.761	133.238	4080.007	2180.121	2.073	1.0 ×	met
+R10	Regexes.computed, cold	R4	904.644	121.706	3368.006	3927.903	4.342	1.0 ×	met
+R10	Regexes.computed, cold	R5	921.787	328.696	3152.006	2144.806	2.327	1.0 ×	met
+R10	Regexes.computed, cold	R6	480.145	201.905	2344.003	752.931	1.568	1.0 ×	met
+R10	Regexes.computed, cold	R7	745.297	370.902	2752.005	2617.146	3.512	1.0 ×	met
+R10	Regexes.computed, cold	R8	1244.311	532.939	4024.009	4760.755	3.826	1.0 ×	met
+R11	R1 on the VM alone		72.430	29.126	0.001	330.867	4.568	2.0 ×	met
+R11	R4 on the VM alone		1829.425	234.406	0.013	5863.173	3.205	2.0 ×	met
+R11	R5 on the VM alone		505.516	260.349	112.004	3886.960	7.689	2.0 ×	met
+R12	test 4 at 1 MB, prepared	((a*)*)*c	51949.019	17983.873	112.364			under 100.00 ms	met
+R12	test 4 at 1 MB, prepared	([A-Z]+)-([0-9]+)	48391.332	29356.293	112.340			under 100.00 ms	met
+R12	test 4 at 1 MB, cold	((a*)*)*c	63204.285	34206.868	11216.443			under 100.00 ms	met
+R12	test 4 at 1 MB, cold	([A-Z]+)-([0-9]+)	70180.130	38465.606	13104.493			under 100.00 ms	met
+R13	Regexes.literal, automata included	R1	8282.147	1741.148	15544.058	3334.525	0.403	under 200.00 µs	met
+R13	Regexes.literal, automata included	R15	556.977	200.424	2320.004	1138.964	2.045	under 200.00 µs	met
+R13	Regexes.literal, automata included	R2	11674.423	4274.538	21304.082	2067.482	0.177	under 200.00 µs	met
+R13	Regexes.literal, automata included	R3	30822.823	25599.975	29640.217	2180.121	0.071	under 200.00 µs	met
+R13	Regexes.literal, automata included	R4	11044.743	4549.863	18256.078	3927.903	0.356	under 200.00 µs	met
+R13	Regexes.literal, automata included	R5	4520.947	837.897	12536.032	2144.806	0.474	under 200.00 µs	met
+R13	Regexes.literal, automata included	R6	3589.117	1168.527	9920.025	752.931	0.210	under 200.00 µs	met
+R13	Regexes.literal, automata included	R7	6961.630	3047.640	14928.049	2617.146	0.376	under 200.00 µs	met
+R13	Regexes.literal, automata included	R8	10746.304	3032.452	18912.076	4760.755	0.443	under 200.00 µs	met
+R14	R1 under the flag i		87.128	19.888	0.001	1184.881	13.599	3.0 ×	met
+R14	R4 under the flag i		155.478	22.027	0.001	9670.919	62.201	3.0 ×	met
+R15	matches (\w+) \1, 80-character lines		1497.769	215.401	0.010	26669.817	17.806	2.0 ×	met
+R17	slowest of the first 10 000 calls of R4, computed from cold		697738.000	0.000	266291.200			under 1.00 ms	met
