@@ -9,7 +9,7 @@ public final class ParseError extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
 
-    /** The reason, which step 4 maps to the engine's public errors. */
+    /** The reason, which the engine maps to its public errors. */
     public enum Reason {
         NOT_WELL_FORMED("the input is not well-formed XML"),
         ENCODING("the input's encoding is unknown, contradicts what was detected, or is malformed"),

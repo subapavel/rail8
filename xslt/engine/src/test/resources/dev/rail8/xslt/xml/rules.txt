@@ -286,8 +286,8 @@ E
 <p:a xmlns:p="urn:p" xmlns="urn:d" p:x="1" y="2"><b><p:c xmlns:p="urn:q"/></b></p:a>
 --- events
 S p:a {urn:p}
-  N p=urn:p
   N =urn:d
+  N p=urn:p
   A p:x{urn:p}="1"
   A y="2"
 S b {urn:d}
@@ -554,8 +554,8 @@ E
 <!DOCTYPE p:a [<!ATTLIST p:a xmlns:p CDATA "urn:p" xmlns CDATA "urn:d">]><p:a><b/></p:a>
 --- events
 S p:a {urn:p}
-  N p=urn:p
   N =urn:d
+  N p=urn:p
 S b {urn:d}
 E
 E

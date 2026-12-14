@@ -16,10 +16,11 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class XmlRuntime {
 
-    /** The fixed bounds of §8 of the step's design; tests lower them. */
-    record Bounds(int docNames, int prefixes, int nodes, int attributes, long text, long defaultsBase, int defaultsPerByte) {
+    /** The fixed bounds that are not settings, and the window a scanner starts with; tests lower them. */
+    record Bounds(int docNames, int prefixes, int nodes, int attributes, long text, long defaultsBase, int defaultsPerByte,
+                  int window) {
         static final Bounds FIXED = new Bounds(DocNames.MAX_NAMES, DocNames.MAX_PREFIXES, 1 << 30, 1 << 30,
-                Integer.MAX_VALUE - 64L, 65_536, 4);
+                Integer.MAX_VALUE - 64L, 65_536, 4, 64 << 10);
     }
 
     final long k0;
@@ -39,6 +40,16 @@ public final class XmlRuntime {
     /** A runtime with a fixed key, for tests. */
     public XmlRuntime(long key0, long key1) {
         this(key0, key1, new Names(key0, key1), ScratchPool.standard(), Bounds.FIXED);
+    }
+
+    /**
+     * A runtime for tests of the refill: a fixed key, no scratch pool, and a window that starts at {@code window} bytes, so
+     * that a short document already crosses refills and window growth.
+     */
+    public XmlRuntime(long key0, long key1, int window) {
+        this(key0, key1, new Names(key0, key1), new ScratchPool(0, 0, 0), new Bounds(Bounds.FIXED.docNames(),
+                Bounds.FIXED.prefixes(), Bounds.FIXED.nodes(), Bounds.FIXED.attributes(), Bounds.FIXED.text(),
+                Bounds.FIXED.defaultsBase(), Bounds.FIXED.defaultsPerByte(), window));
     }
 
     XmlRuntime(long key0, long key1, Names names, ScratchPool scratch, Bounds bounds) {
