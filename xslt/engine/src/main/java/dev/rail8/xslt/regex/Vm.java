@@ -1,0 +1,497 @@
+package dev.rail8.xslt.regex;
+
+import java.util.Arrays;
+
+/**
+ * The backtracking VM. Its stack is an {@code int[]} on the heap, grown by doubling up to {@code stackBytes}; a frame is
+ * a choice to return to or a slot to restore. It never recurses. It counts work, one per instruction and one per eight
+ * units a span consumes or the prefilter skips, and steps, one per frame popped.
+ */
+final class Vm {
+
+    private Vm() {}
+
+    /** No match. */
+    static final int FAIL = -1;
+    /** The work allowance was passed; another matcher finishes the call. */
+    static final int ABORT = -2;
+    /** The stack passed {@code stackBytes} on a pattern that may go on in the linear matcher. */
+    static final int ABORT_STACK = -3;
+
+    private static final int F_ALT = 1;
+    private static final int F_CAP = 2;
+    private static final int F_LOOP = 3;
+    private static final int F_REP = 4;
+    private static final int F_GSPAN = 5;
+    private static final int F_LSPAN = 6;
+    private static final int F_ITER = 7;
+
+    /** Work counted between two looks at the allowance and two hand-overs to the meter. */
+    private static final int FLUSH = 4_096;
+    /** The units a span, a back-reference or the prefilter reads between two hand-overs of their work. */
+    private static final int SLICE = 8 * FLUSH;
+
+    /**
+     * Finds the first match in priority order that starts at {@code from} or, when {@code search}, at a later position.
+     *
+     * @param budget the work {@code run.used} may reach; {@link Long#MAX_VALUE} when unbounded
+     * @param bounded whether the step bound applies and the stack bound ends the call with {@link RegexLimit}
+     * @param caps at least {@code 2 * (c.groups + 1)} ints, which receive the match's start, end and groups as absolute
+     *        positions, -1 for a group that took no part
+     * @return the match's end; or FAIL, ABORT, ABORT_STACK
+     */
+    static int find(Code c, RegexRun run, int from, boolean search, long budget, boolean bounded, int[] caps) {
+        Arrays.fill(caps, 0, 2 * (c.groups + 1), -1);
+        int[] slots = run.scratch(RegexRun.SLOTS, c.loops + 3 * c.reps);
+        int end = run.end;
+        int q = from;
+        while (true) {
+            if (c.anchored && q != run.base) break;
+            if (end - q < c.minLen) break;
+            if (search) {
+                if (c.prefix.length > 0) {
+                    q = indexOf(c, run, q);
+                } else if (c.first != null) {
+                    q = skipTo(c.first, run, q);
+                }
+                if (q < 0) break;
+            }
+            if (run.used > budget) return ABORT;
+            caps[0] = q;
+            int e = attempt(c, run, q, caps, slots, budget, bounded);
+            if (e != FAIL) return e;
+            if (!search || q >= end) break;
+            run.cp(q);
+            q += run.n;
+        }
+        return FAIL;
+    }
+
+    /** The first position at or after {@code from} whose code point is in {@code first}; -1 when there is none. */
+    private static int skipTo(CharSet first, RegexRun run, int from) {
+        int end = run.end;
+        int mark = from;
+        int q = from;
+        while (q < end && !first.contains(run.cp(q))) {
+            q += run.n;
+            if (q - mark >= SLICE) {
+                flush(run, (q - mark) >> 3);
+                mark = q;
+            }
+        }
+        flush(run, (q - mark) >> 3);
+        return q < end ? q : -1;
+    }
+
+    /** The first position at or after {@code from} where the pattern's literal prefix stands; -1 when there is none. */
+    private static int indexOf(Code c, RegexRun run, int from) {
+        int[] prefix = c.prefix;
+        int end = run.end;
+        int mark = from;
+        outer:
+        for (int i = from; i < end; ) {
+            int k = i;
+            for (int p : prefix) {
+                if (k >= end || run.cp(k) != p) {
+                    run.cp(i);
+                    i += run.n;
+                    if (i - mark >= SLICE) {
+                        flush(run, (i - mark) >> 3);
+                        mark = i;
+                    }
+                    continue outer;
+                }
+                k += run.n;
+            }
+            flush(run, (i - mark) >> 3);
+            return i;
+        }
+        flush(run, (end - mark) >> 3);
+        return -1;
+    }
+
+    private static int attempt(Code c, RegexRun run, int start, int[] caps, int[] slots, long budget, boolean bounded) {
+        final int[] code = c.code;
+        final CharSet[] sets = c.sets;
+        final int end = run.end;
+        final int base = run.base;
+        final boolean possessiveOff = run.noPossessive;
+        final long stepLimit = bounded ? run.limits.backtrackSteps() : Long.MAX_VALUE;
+        final long stackInts = run.limits.stackBytes() / 4;
+        int[] st = run.scratch(RegexRun.STACK, 64);
+        int sp = 0;
+        int pc = 0;
+        int pos = start;
+        long w = 0;
+        main:
+        while (true) {
+            if (++w >= FLUSH) {
+                run.work.add(w);
+                run.used += w;
+                w = 0;
+                if (run.used > budget) return ABORT;
+            }
+            int cell = code[pc];
+            // make room for the largest frame an instruction pushes
+            if (sp + 8 > st.length) {
+                if (st.length >= stackInts) {
+                    flush(run, w);
+                    if (bounded) throw new RegexLimit("stack");
+                    return ABORT_STACK;
+                }
+                int[] bigger = run.scratch(RegexRun.STACK, (int) Math.min(stackInts, 2L * st.length));
+                if (bigger != st) {
+                    System.arraycopy(st, 0, bigger, 0, sp);
+                    st = bigger;
+                }
+                if (sp + 8 > st.length) {
+                    flush(run, w);
+                    if (bounded) throw new RegexLimit("stack");
+                    return ABORT_STACK;
+                }
+            }
+            switch (cell & 0xFF) {
+                case Code.CHAR -> {
+                    if (pos < end && run.cp(pos) == code[pc + 1]) {
+                        pos += run.n;
+                        pc += 4;
+                        continue main;
+                    }
+                }
+                case Code.SET -> {
+                    if (pos < end && sets[code[pc + 1]].contains(run.cp(pos))) {
+                        pos += run.n;
+                        pc += 4;
+                        continue main;
+                    }
+                }
+                case Code.SPAN -> {
+                    CharSet set = sets[code[pc + 1]];
+                    int min = code[pc + 2];
+                    int max = code[pc + 3];
+                    int mark = pos;
+                    int count = 0;
+                    while (count < min && pos < end && set.contains(run.cp(pos))) {
+                        pos += run.n;
+                        count++;
+                        if (pos - mark >= SLICE) {
+                            flush(run, w + ((pos - mark) >> 3));
+                            w = 0;
+                            mark = pos;
+                            if (run.used > budget) return ABORT;
+                        }
+                    }
+                    if (count < min) {
+                        w += (pos - mark) >> 3;
+                        break;
+                    }
+                    int mode = cell >>> 8;
+                    if (mode == Code.LAZY) {
+                        w += (pos - mark) >> 3;
+                        if (max == Node.UNBOUNDED || count < max) {
+                            st[sp++] = pc;
+                            st[sp++] = pos;
+                            st[sp++] = count;
+                            st[sp++] = F_LSPAN;
+                        }
+                        pc += 4;
+                        continue main;
+                    }
+                    int low = pos;
+                    while ((max == Node.UNBOUNDED || count < max) && pos < end && set.contains(run.cp(pos))) {
+                        pos += run.n;
+                        count++;
+                        if (pos - mark >= SLICE) {
+                            flush(run, w + ((pos - mark) >> 3));
+                            w = 0;
+                            mark = pos;
+                            if (run.used > budget) return ABORT;
+                        }
+                    }
+                    w += (pos - mark) >> 3;
+                    if (pos > low && (mode == Code.GREEDY || possessiveOff)) {
+                        st[sp++] = pc + 4;
+                        st[sp++] = low;
+                        st[sp++] = pos;
+                        st[sp++] = F_GSPAN;
+                    }
+                    pc += 4;
+                    continue main;
+                }
+                case Code.SPLIT -> {
+                    st[sp++] = code[pc + 2];
+                    st[sp++] = pos;
+                    st[sp++] = F_ALT;
+                    pc = code[pc + 1];
+                    continue main;
+                }
+                case Code.JMP -> {
+                    pc = code[pc + 1];
+                    continue main;
+                }
+                case Code.LOOPINIT -> {
+                    int n = code[pc + 1];
+                    st[sp++] = n;
+                    st[sp++] = slots[n];
+                    st[sp++] = F_LOOP;
+                    slots[n] = -1;
+                    pc += 4;
+                    continue main;
+                }
+                case Code.LOOP -> {
+                    int n = code[pc + 1];
+                    if (slots[n] != pos) {
+                        st[sp++] = n;
+                        st[sp++] = slots[n];
+                        st[sp++] = F_LOOP;
+                        slots[n] = pos;
+                        pc += 4;
+                        continue main;
+                    }
+                }
+                case Code.SAVE -> {
+                    int n = code[pc + 1];
+                    st[sp++] = n;
+                    st[sp++] = caps[n];
+                    st[sp++] = F_CAP;
+                    caps[n] = pos;
+                    pc += 4;
+                    continue main;
+                }
+                case Code.BACKREF -> {
+                    int g = code[pc + 1];
+                    int gs = caps[2 * g];
+                    int ge = caps[2 * g + 1];
+                    if (gs < 0 || ge < 0) {
+                        pc += 4;
+                        continue main;
+                    }
+                    int len = ge - gs;
+                    if ((cell >>> 8) == 0) {
+                        if (end - pos >= len && sameUnits(run, gs, pos, len)) {
+                            pos += len;
+                            pc += 4;
+                            continue main;
+                        }
+                    } else {
+                        int i = gs;
+                        int j = pos;
+                        boolean same = true;
+                        while (i < ge) {
+                            int a = run.cp(i);
+                            i += run.n;
+                            if (j >= end) {
+                                same = false;
+                                break;
+                            }
+                            int b = run.cp(j);
+                            j += run.n;
+                            if (++w >= FLUSH) {
+                                flush(run, w);
+                                w = 0;
+                            }
+                            if (!Unicode.sameIgnoringCase(a, b)) {
+                                same = false;
+                                break;
+                            }
+                        }
+                        if (same) {
+                            pos = j;
+                            pc += 4;
+                            continue main;
+                        }
+                    }
+                }
+                case Code.BOL -> {
+                    if (pos == base) {
+                        pc += 4;
+                        continue main;
+                    }
+                }
+                case Code.EOL -> {
+                    if (pos == end) {
+                        pc += 4;
+                        continue main;
+                    }
+                }
+                case Code.MBOL -> {
+                    if (pos == base || pos != end && run.unit(pos - 1) == '\n') {
+                        pc += 4;
+                        continue main;
+                    }
+                }
+                case Code.MEOL -> {
+                    if (pos < end ? run.unit(pos) == '\n' : pos == base || run.unit(pos - 1) != '\n') {
+                        pc += 4;
+                        continue main;
+                    }
+                }
+                case Code.REPINIT -> {
+                    int r = c.loops + 3 * code[pc + 1];
+                    sp = pushRep(st, sp, r, slots);
+                    slots[r] = 0;
+                    slots[r + 1] = 0;
+                    pc += 4;
+                    continue main;
+                }
+                case Code.REPTEST -> {
+                    int r = c.loops + 3 * code[pc + 1];
+                    int min = code[pc + 2];
+                    int max = code[pc + 3];
+                    boolean leave = slots[r] >= min || slots[r + 1] != 0;
+                    boolean iterate = max == Node.UNBOUNDED || slots[r] < max;
+                    if (iterate && leave && (cell >>> 8) == Code.LAZY) {
+                        st[sp++] = pc;
+                        st[sp++] = pos;
+                        st[sp++] = F_ITER;
+                        pc = code[pc + 4];
+                        continue main;
+                    }
+                    if (iterate) {
+                        if (leave) {
+                            st[sp++] = code[pc + 4];
+                            st[sp++] = pos;
+                            st[sp++] = F_ALT;
+                        }
+                        sp = pushRep(st, sp, r, slots);
+                        slots[r + 2] = pos;
+                        pc += 8;
+                        continue main;
+                    }
+                    if (leave) {
+                        pc = code[pc + 4];
+                        continue main;
+                    }
+                }
+                case Code.REPNEXT -> {
+                    int test = code[pc + 2];
+                    int r = c.loops + 3 * code[pc + 1];
+                    int min = code[test + 2];
+                    if (pos == slots[r + 2] && (slots[r] >= min || slots[r + 1] != 0)) break;
+                    sp = pushRep(st, sp, r, slots);
+                    if (pos == slots[r + 2]) slots[r + 1] = 1;
+                    slots[r]++;
+                    pc = test;
+                    continue main;
+                }
+                case Code.MATCH -> {
+                    if (!c.xsd || pos == end) {
+                        caps[1] = pos;
+                        flush(run, w);
+                        return pos;
+                    }
+                }
+                default -> throw new IllegalStateException("bad instruction");
+            }
+            // backtrack
+            while (true) {
+                if (sp == 0) {
+                    flush(run, w);
+                    return FAIL;
+                }
+                if (run.steps >= stepLimit) {
+                    flush(run, w);
+                    throw new RegexLimit("backtrack steps");
+                }
+                run.steps++;
+                w++;
+                switch (st[--sp]) {
+                    case F_ALT -> {
+                        pos = st[--sp];
+                        pc = st[--sp];
+                        continue main;
+                    }
+                    case F_CAP -> {
+                        int old = st[--sp];
+                        caps[st[--sp]] = old;
+                    }
+                    case F_LOOP -> {
+                        int old = st[--sp];
+                        slots[st[--sp]] = old;
+                    }
+                    case F_REP -> {
+                        int r = st[--sp];
+                        slots[r + 2] = st[--sp];
+                        slots[r + 1] = st[--sp];
+                        slots[r] = st[--sp];
+                    }
+                    case F_GSPAN -> {
+                        int cur = st[sp - 1];
+                        int low = st[sp - 2];
+                        int next = st[sp - 3];
+                        run.cpBefore(cur);
+                        cur = Math.max(low, cur - run.n);
+                        if (cur > low) {
+                            st[sp - 1] = cur;
+                            sp++;
+                        } else {
+                            sp -= 3;
+                        }
+                        pc = next;
+                        pos = cur;
+                        continue main;
+                    }
+                    case F_LSPAN -> {
+                        int count = st[sp - 1];
+                        int cur = st[sp - 2];
+                        int span = st[sp - 3];
+                        int max = code[span + 3];
+                        if (cur < end && sets[code[span + 1]].contains(run.cp(cur))) {
+                            cur += run.n;
+                            count++;
+                            if (max == Node.UNBOUNDED || count < max) {
+                                st[sp - 1] = count;
+                                st[sp - 2] = cur;
+                                sp++;
+                            } else {
+                                sp -= 3;
+                            }
+                            pc = span + 4;
+                            pos = cur;
+                            continue main;
+                        }
+                        sp -= 3;
+                    }
+                    case F_ITER -> {
+                        int at = st[--sp];
+                        int test = st[--sp];
+                        int r = c.loops + 3 * code[test + 1];
+                        sp = pushRep(st, sp, r, slots);
+                        slots[r + 2] = at;
+                        pos = at;
+                        pc = test + 8;
+                        continue main;
+                    }
+                    default -> throw new IllegalStateException("bad frame");
+                }
+            }
+        }
+    }
+
+    private static int pushRep(int[] st, int sp, int r, int[] slots) {
+        st[sp++] = slots[r];
+        st[sp++] = slots[r + 1];
+        st[sp++] = slots[r + 2];
+        st[sp++] = r;
+        st[sp++] = F_REP;
+        return sp;
+    }
+
+    private static void flush(RegexRun run, long w) {
+        run.work.add(w);
+        run.used += w;
+    }
+
+    /** Compares two ranges of units in slices, counting one unit of work per eight units compared. */
+    private static boolean sameUnits(RegexRun run, int a, int b, int len) {
+        for (int done = 0; done < len; ) {
+            int k = Math.min(SLICE, len - done);
+            boolean same = run.text != null ? run.text.regionMatches(a + done, run.text, b + done, k)
+                    : Arrays.equals(run.bytes, a + done, a + done + k, run.bytes, b + done, b + done + k);
+            flush(run, k >> 3);
+            if (!same) return false;
+            done += k;
+        }
+        return true;
+    }
+}
