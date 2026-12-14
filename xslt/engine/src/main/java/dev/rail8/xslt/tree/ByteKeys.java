@@ -58,13 +58,16 @@ public final class ByteKeys {
 
     public byte[] store() { return store; }
 
+    /** The bytes of {@link #store} in use: those after are left from earlier documents and never read. */
+    public int used() { return used; }
+
     public int off(int i) { return off[i]; }
 
     public int len(int i) { return len[i]; }
 
     /** Whether entry {@code i} holds the same bytes as {@code len} bytes of {@code b} from {@code o}. */
     public boolean same(int i, byte[] b, int o, int l) {
-        return len[i] == l && Hashing.same(store, off[i], b, o, l);
+        return len[i] == l && Hashing.same(store, off[i], used, b, o, o + l, l);
     }
 
     private int h(byte[] b, int o, int l) {
@@ -80,7 +83,7 @@ public final class ByteKeys {
         int[] t = table;
         for (int e; (e = t[s]) != 0; s = (s + 1) & mask, n++) {
             int i = e - 1;
-            if (hash[i] == hi && len[i] == l && Hashing.same(store, off[i], b, o, l)) {
+            if (hash[i] == hi && len[i] == l && Hashing.same(store, off[i], used, b, o, o + l, l)) {
                 count(n);
                 return i;
             }
@@ -97,7 +100,7 @@ public final class ByteKeys {
         int[] t = table;
         for (int e; (e = t[s]) != 0; s = (s + 1) & mask, n++) {
             int i = e - 1;
-            if (hash[i] == hi && len[i] == l && Hashing.same(store, off[i], b, o, l)) {
+            if (hash[i] == hi && len[i] == l && Hashing.same(store, off[i], used, b, o, o + l, l)) {
                 count(n);
                 return i;
             }
@@ -213,17 +216,36 @@ public final class ByteKeys {
         c.off = Arrays.copyOf(off, count);
         c.len = Arrays.copyOf(len, count);
         c.hash = Arrays.copyOf(hash, count);
-        c.slotOf = Arrays.copyOf(slotOf, count);
         c.count = count;
         c.sip = sip;
         c.readOnly = true;
-        c.table = Arrays.copyOf(table, table.length);
-        c.mask = mask;
+        int slots = frozenSlots();
+        if (slots == table.length) {
+            c.slotOf = Arrays.copyOf(slotOf, count);
+            c.table = Arrays.copyOf(table, slots);
+        } else {
+            // a table grown by earlier documents: the copy is rebuilt at the size its entries need
+            int m = slots - 1;
+            c.table = new int[slots];
+            c.slotOf = new int[count];
+            for (int i = 0; i < count; i++) {
+                int s = hash[i] & m;
+                while (c.table[s] != 0) s = (s + 1) & m;
+                c.table[s] = i + 1;
+                c.slotOf[i] = s;
+            }
+        }
+        c.mask = slots - 1;
         return c;
+    }
+
+    /** The slots of a {@link #frozen} copy: as many as this table has, or fewer when its entries need fewer. */
+    private int frozenSlots() {
+        return Math.min(table.length, Integer.highestOneBit(Math.max(16, count * 2 - 1)) << 1);
     }
 
     /** The bytes a {@link #frozen} copy of this table holds. */
     public long frozenBytes() {
-        return used + 16L * count + 4L * table.length + 64;
+        return used + 16L * count + 4L * frozenSlots() + 64;
     }
 }

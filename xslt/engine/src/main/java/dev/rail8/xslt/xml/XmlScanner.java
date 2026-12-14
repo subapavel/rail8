@@ -330,7 +330,8 @@ public final class XmlScanner implements AutoCloseable {
 
     // ================================================================== reading the window
 
-    private void charge(long n) {
+    /** Charges {@code n} bytes to the parse's meter, released when the scanner ends. */
+    void charge(long n) {
         if (n <= 0) return;
         meter.charge(n);
         charged += n;
@@ -991,8 +992,8 @@ public final class XmlScanner implements AutoCloseable {
         }
         clearDup(slots);
         if (attacked) {
-            int[] codes = new int[prefixed];
             charge(4L * prefixed);
+            int[] codes = new int[prefixed];
             int n = 0;
             for (int i = 0; i < attrCount; i++) if (attrPrefix[i] != 0) codes[n++] = attrName[i] & 0xFFFFFF;
             Arrays.sort(codes);
@@ -1131,7 +1132,7 @@ public final class XmlScanner implements AutoCloseable {
         int p = pos;
         int len = e < 0 ? 0 : qn.len(e);
         int c;
-        if (e >= 0 && lim - p > len && Hashing.same(b, p, qn.store(), qn.off(e), len)
+        if (e >= 0 && lim - p > len && Hashing.same(b, p, lim, qn.store(), qn.off(e), qn.used(), len)
                 && (c = b[p + len] & 0xFF) < 0x80 && (NAMEC[c] & N_CHAR) == 0) {
             // the name that came next last time, whole: no scan, no hash
             m1 = p;
@@ -1280,7 +1281,7 @@ public final class XmlScanner implements AutoCloseable {
         int len = qn.len(e);
         pos += 2;
         if (!need(len + 1)) throw wf(Rule.ELEMENT_TYPE_MATCH, tokStart);
-        if (!Hashing.same(b, pos, qn.store(), qn.off(e), len)) throw wf(Rule.ELEMENT_TYPE_MATCH, tokStart);
+        if (!Hashing.same(b, pos, lim, qn.store(), qn.off(e), qn.used(), len)) throw wf(Rule.ELEMENT_TYPE_MATCH, tokStart);
         int c = b[pos + len] & 0xFF;
         if (c < 0x80 ? (NAMEC[c] & N_CHAR) != 0 : continuesName(pos + len)) throw wf(Rule.ELEMENT_TYPE_MATCH, tokStart);
         pos += len;
@@ -1637,8 +1638,11 @@ public final class XmlScanner implements AutoCloseable {
      */
     private int reference(boolean ws, boolean ascii) {
         int semi = -1;
+        // the bytes after pos already searched, kept as a distance: a refill moves the window, and each byte is read once
+        int searched = 1;
         for (;;) {
-            for (int q = pos + 1; q < lim; q++) {
+            int q = pos + searched;
+            for (; q < lim; q++) {
                 if (b[q] == ';') {
                     semi = q;
                     break;
@@ -1646,6 +1650,7 @@ public final class XmlScanner implements AutoCloseable {
                 if (q - pos > limits.nameBytes() + 16 && b[pos + 1] != '#') break;
             }
             if (semi >= 0) break;
+            searched = q - pos;
             if (lim - pos > limits.nameBytes() + 16 && b[pos + 1] != '#') break;
             if (lim - pos >= tokenMax) throw fail(ParseError.Reason.TOKEN, Rule.NONE, pos);
             int r = textNeed(lim - pos + 1);
@@ -1722,6 +1727,11 @@ public final class XmlScanner implements AutoCloseable {
             if (a[from] == 'q' && a[from + 1] == 'u' && a[from + 2] == 'o' && a[from + 3] == 't') return '"';
         }
         return 0;
+    }
+
+    /** Whether {@code c} can stand in a character reference between {@code &#} and {@code ;}: a hex digit or {@code x}. */
+    private static boolean refDigit(byte c) {
+        return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' || c == 'x';
     }
 
     /** The character a reference's digits [from, to) of {@link #b} name; checked against the version. */
@@ -1941,7 +1951,7 @@ public final class XmlScanner implements AutoCloseable {
                     q = pos + off;
                 }
                 if (b[q] == ';') break;
-                if (q - pos > 32) throw wf(Rule.CHAR_REF);
+                if (!refDigit(b[q])) throw wf(Rule.CHAR_REF);
                 q++;
             }
             int cp = charRef(pos + 2, q);
@@ -2162,7 +2172,6 @@ public final class XmlScanner implements AutoCloseable {
         valueStart = m1;
         valueLength = wr - m1;
         flags = ascii ? F_ASCII : 0;
-        if (dtdMode) return PI;
         return PI;
     }
 
@@ -2435,9 +2444,6 @@ public final class XmlScanner implements AutoCloseable {
                 literal(r, 0, false);
             } else if (!publicOnly) {
                 throw wf(Rule.EXTERNAL_ID);
-            } else if (sp) {
-                pos--;
-                while (pos > 0 && !isS(b[pos] & 0xFF)) pos++;
             }
         } else {
             throw wf(peek() == '%' ? Rule.PE_IN_INTERNAL_SUBSET : Rule.EXTERNAL_ID);
@@ -2513,7 +2519,7 @@ public final class XmlScanner implements AutoCloseable {
                             k = pos + off;
                         }
                         if (b[k] == ';') break;
-                        if (k - pos > 32) throw wf(Rule.CHAR_REF);
+                        if (!refDigit(b[k])) throw wf(Rule.CHAR_REF);
                         k++;
                     }
                     int cp = charRef(pos + 2, k);

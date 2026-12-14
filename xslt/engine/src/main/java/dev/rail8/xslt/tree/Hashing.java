@@ -50,11 +50,20 @@ public final class Hashing {
     }
 
     /**
-     * Whether {@code len} bytes of {@code a} from {@code ao} equal those of {@code b} from {@code bo}: eight at a time, then
-     * the rest as one number; fewer than eight, when both arrays hold eight bytes from there, as one masked read each. Faster than a range compare of the JDK on the short keys of a names table.
+     * Whether {@code len} bytes of {@code a} from {@code ao} equal those of {@code b} from {@code bo}, reading no byte outside
+     * either range: eight at a time, then the rest as one number.
      */
     public static boolean same(byte[] a, int ao, byte[] b, int bo, int len) {
-        if (len < 8 && ao <= a.length - 8 && bo <= b.length - 8) {
+        return same(a, ao, ao + len, b, bo, bo + len, len);
+    }
+
+    /**
+     * The same compare where the bytes of {@code a} may be read up to {@code aEnd} and those of {@code b} up to {@code bEnd},
+     * each at most its array's length: fewer than eight bytes are then compared in one masked read of eight from each, when
+     * both ends allow it. Faster than a range compare of the JDK on the short keys of a names table.
+     */
+    public static boolean same(byte[] a, int ao, int aEnd, byte[] b, int bo, int bEnd, int len) {
+        if (wide(ao, aEnd, bo, bEnd, len)) {
             // one read of eight bytes each, the bytes past len masked off
             long m = (1L << (len << 3)) - 1;
             return (((long) LONG.get(a, ao) ^ (long) LONG.get(b, bo)) & m) == 0;
@@ -65,6 +74,11 @@ public final class Hashing {
         }
         int n = len - i;
         return n == 0 || tail(a, ao + i, n) == tail(b, bo + i, n);
+    }
+
+    /** Whether {@link #same} compares in one masked read: fewer than eight bytes, and eight readable before each end. */
+    static boolean wide(int ao, int aEnd, int bo, int bEnd, int len) {
+        return len < 8 && ao <= aEnd - 8 && bo <= bEnd - 8;
     }
 
     /** The fast keyed hash of one {@code long}. */

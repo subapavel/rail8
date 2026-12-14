@@ -2,7 +2,10 @@ package dev.rail8.xslt.xml;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+
 import dev.rail8.xslt.tree.Tree;
+import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -69,6 +72,26 @@ class LongRunsTest {
             assertThat(t.value(Tree.ATTRIBUTE)).as("attribute, chunk " + chunk).isEqualTo(expected);
             assertThat(t.value(2)).as("text, chunk " + chunk).isEqualTo(expected + text);
         }
+    }
+
+    @Test
+    void a_character_reference_with_many_leading_zeros_names_its_character_in_text_attributes_and_entity_values() {
+        String ref = "&#" + "0".repeat(40) + "65;&#x" + "0".repeat(40) + "42;";
+        String doc = "<!DOCTYPE r [<!ENTITY e '" + ref + "'>]><r v='" + ref + "'>" + ref + "&e;</r>";
+        for (int chunk : new int[] {1, 7, 1 << 20}) {
+            Tree t = Xml.parse(Docs.chunked(Docs.utf8(doc), chunk), Shape.DOCUMENT, Docs.env());
+            assertThat(t.value(Tree.ATTRIBUTE)).as("attribute, chunk " + chunk).isEqualTo("AB");
+            assertThat(t.value(2)).as("text and entity, chunk " + chunk).isEqualTo("ABAB");
+        }
+    }
+
+    @Test
+    void a_reference_read_a_few_bytes_at_a_time_is_read_once_whatever_its_length() {
+        // a mebibyte of digits in reads of seven bytes: read once, it takes milliseconds; read again after each read, hours
+        String doc = "<r>&#" + "0".repeat(1 << 20) + "65;</r>";
+        Tree t = assertTimeoutPreemptively(Duration.ofSeconds(60),
+                () -> Xml.parse(Docs.chunked(Docs.utf8(doc), 7), Shape.DOCUMENT, Docs.env()));
+        assertThat(t.value(2)).isEqualTo("A");
     }
 
     private interface Doc {

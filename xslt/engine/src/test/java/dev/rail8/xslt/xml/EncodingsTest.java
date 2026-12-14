@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
@@ -210,6 +211,23 @@ class EncodingsTest {
         assertThat(error(sjis).reason()).isEqualTo(ParseError.Reason.ENCODING);
         byte[] ascii = cat(Docs.utf8("<?xml version='1.0' encoding='US-ASCII'?><r>"), hex("E9"), Docs.utf8("</r>"));
         assertThat(error(ascii).reason()).isEqualTo(ParseError.Reason.ENCODING);
+    }
+
+    @Test
+    void the_bytes_read_to_find_a_long_declaration_are_charged_and_released_in_every_encoding() {
+        String decl = "<?xml version='1.0' encoding='%s'" + " ".repeat(1 << 20) + "?><r>é</r>";
+        for (Charset cs : List.of(StandardCharsets.UTF_8, StandardCharsets.UTF_16BE, StandardCharsets.UTF_16LE,
+                StandardCharsets.ISO_8859_1)) {
+            String doc = String.format(decl, cs.name());
+            byte[] b = doc.getBytes(cs);
+            Docs.Counting m = new Docs.Counting();
+            try (XmlScanner s = Xml.scan(Docs.chunked(b, 4096), Shape.DOCUMENT,
+                    Docs.env(Docs.RT, InputLimits.defaults(1L << 30, 1L << 30), m))) {
+                while (s.next() != XmlScanner.EOF) { }
+            }
+            assertThat(m.peak.get()).as(cs.name()).isGreaterThanOrEqualTo(b.length - 32);
+            assertThat(m.held.get()).as(cs.name()).isZero();
+        }
     }
 
     @Test

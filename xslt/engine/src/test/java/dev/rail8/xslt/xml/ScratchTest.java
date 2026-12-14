@@ -96,6 +96,26 @@ class ScratchTest {
     }
 
     @Test
+    void a_document_after_one_with_many_more_names_holds_names_tables_of_its_own_size() {
+        Names names = new Names(K0, K1);
+        ScratchPool one = new ScratchPool(1, 64L << 20, 4L << 20);
+        XmlRuntime rt = runtime(names, one);
+        StringBuilder many = new StringBuilder("<r>");
+        for (int i = 0; i < 4000; i++) many.append("<n").append(i).append(" a").append(i).append("='x'/>");
+        long before = one.total();
+        parse(rt, Docs.utf8(many.append("</r>").toString()));
+        // the set grew for the many names and was kept
+        assertThat(one.total()).isGreaterThan(before);
+        byte[] b = doc(40, "small");
+        Tree afterMany = parse(rt, b);
+        Tree fresh = parse(runtime(names, new ScratchPool(1, 64L << 20, 4L << 20)), b);
+        sameArrays(afterMany, fresh);
+        assertThat(afterMany.docNames.bytes()).isEqualTo(fresh.docNames.bytes());
+        assertThat(afterMany.bytes()).isEqualTo(fresh.bytes());
+        assertThat(one.sets()).isEqualTo(1);
+    }
+
+    @Test
     void a_set_that_grew_within_the_pools_bounds_comes_back_grown_and_the_tree_holds_exact_copies() {
         ScratchPool one = new ScratchPool(1, 64L << 20, 4L << 20);
         XmlRuntime rt = runtime(new Names(K0, K1), one);

@@ -589,8 +589,8 @@ public final class TreeWriter {
         if (root) {
             int n = s.scopeCount();
             int slots = s.prefixSlots();
-            boolean[] seen = new boolean[slots];
             charge(slots);
+            boolean[] seen = new boolean[slots];
             for (int i = n - 1; i >= 0; i--) {
                 int slot = s.scopeSlot(i);
                 if (seen[slot]) continue;
@@ -616,9 +616,9 @@ public final class TreeWriter {
         DocNames from = source.docNames;
         int last = source.end[node];
         int base = depth;
+        charge(64);
         int[] open = new int[16];
         int top = 0;
-        charge(64);
         for (int n = node; n < last; n++) {
             while (top > 0 && source.end[open[top - 1]] <= n) {
                 endElement();
@@ -675,8 +675,8 @@ public final class TreeWriter {
      */
     private void copyScope(Tree source, DocNames from, int e) {
         int slots = from.prefixSlots();
-        boolean[] seen = new boolean[slots];
         charge(slots);
+        boolean[] seen = new boolean[slots];
         for (int n = e; n >= 0; n = source.parent[n]) {
             if ((source.kind[n] & 7) != Tree.ELEMENT || (source.kind[n] & Tree.NS) == 0) continue;
             int first = source.firstNamespace(n);

@@ -38,4 +38,20 @@ class HashingTest {
             }
         }
     }
+
+    @Test
+    void same_reads_no_byte_past_either_end_it_is_given() {
+        byte[] a = {'a', 'b', 'c', 9, 9, 9, 9, 9, 9, 9, 9, 9};
+        byte[] b = {'a', 'b', 'c', 7, 7, 7, 7, 7, 7, 7, 7, 7};
+        // eight bytes readable before both ends: one masked read of each
+        assertThat(Hashing.wide(0, 8, 0, 8, 3)).isTrue();
+        assertThat(Hashing.same(a, 0, 8, b, 0, 8, 3)).isTrue();
+        // fewer before either end: the bytes past it are never read, though the array goes on
+        assertThat(Hashing.wide(0, 3, 0, 12, 3)).isFalse();
+        assertThat(Hashing.wide(0, 12, 0, 3, 3)).isFalse();
+        assertThat(Hashing.wide(4, 11, 0, 12, 3)).isFalse();
+        assertThat(Hashing.same(a, 0, 3, b, 0, 3, 3)).isTrue();
+        assertThat(Hashing.same(a, 0, b, 0, 3)).isTrue();
+        assertThat(Hashing.same(a, 0, 3, b, 1, 4, 3)).isFalse();
+    }
 }
