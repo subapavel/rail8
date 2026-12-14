@@ -59,7 +59,8 @@ public final class Reports {
         SCENARIOS.put("S5", "analyze-string and format-dateTime over 10 000 rows");
         SCENARIOS.put("S6", "parse-json and xml-to-json of 1 MB");
         SCENARIOS.put("S7", "Compiling fifty modules of 2 MB in all, and today's invoice stylesheet, each through a fresh step factory");
-        SCENARIOS.put("S8", "Three streamable shapes (filter, aggregate, split) at 100 KB, eight threads");
+        SCENARIOS.put("S8", "Three streamable shapes at 100 KB, eight threads: identity-modify with an accumulator,"
+                + " xsl:iterate totals, and xsl:fork of two groupings");
         SCENARIOS.put("S9", "Streaming over 2 GB");
         SCENARIOS.put("S10", "Strict validation against a schema");
     }
@@ -68,7 +69,8 @@ public final class Reports {
     private static final Map<String, String> NOT_MEASURED = Map.of(
             "S4", "Saxon-HE does not stream: it builds the whole tree, and a 1 GB input does not fit the scenario's point."
                     + " Streaming is a Saxon-EE feature, which this bench does not use.",
-            "S9", "Saxon-HE does not stream (see S4); a 2 GB tree is past what this machine's 15 GB holds comfortably.",
+            "S9", "Saxon-HE does not stream (see S4); its tree of a 2 GB input needs a heap several times that"
+                    + " size, which this bench does not attempt.",
             "S10", "Saxon-HE has no schema validator; validation is a Saxon-EE feature, which this bench does not use.");
 
     private Reports() { }
@@ -159,6 +161,18 @@ public final class Reports {
         return s;
     }
 
+    /** The input's megabytes per second at the row's score, from its time per operation or its operations per second. */
+    private static String megabytesPerSecond(Row r, double inputBytes) {
+        double seconds = switch (r.unit()) {
+            case "ops/s" -> 1 / r.score();
+            case "s/op" -> r.score();
+            case "ms/op" -> r.score() / 1e3;
+            case "us/op" -> r.score() / 1e6;
+            default -> Double.NaN;
+        };
+        return Double.isNaN(seconds) ? "" : String.format(Locale.ROOT, "%.1f", inputBytes / 1e6 / seconds);
+    }
+
     private static String runs(Row r) {
         return r.forks() + " × (" + r.warmup() + " + " + r.measurement() + ")" + (r.threads() > 1 ? ", " + r.threads() + " threads" : "");
     }
@@ -199,18 +213,24 @@ public final class Reports {
         SCENARIOS.forEach((s, what) -> b.append("- ").append(s).append(": ").append(what).append(".\n"));
         b.append("""
 
-                ### Peak heap of S3
+                ### Throughput and peak heap of S3 and S8
 
-                The sum of the heap pools' peaks in each fork, an upper bound of the fork's peak heap; it includes the input's
-                bytes, which the benchmark holds for the whole fork.
+                MB/s is the input's bytes over the mean time per operation, or times the operations per second of all
+                threads. Peak heap is the sum of the heap pools' peaks in each fork, an upper bound of the fork's peak heap:
+                it is set mostly by the heap the fork was given in its `@Fork`, and includes the inputs the benchmark holds
+                for the whole fork. It is not the live set.
 
-                | Benchmark | Input | Peak heap |
-                | --- | --- | --- |
+                | Benchmark | Input | MB/s | Peak heap |
+                | --- | --- | --- | --- |
                 """);
         peaks.forEach((k, v) -> {
             String[] f = k.split("\t");
-            b.append("| `").append(f[0].substring(f[0].lastIndexOf('.', f[0].lastIndexOf('.') - 1) + 1)).append("` | ")
-                    .append(bytes(Double.parseDouble(f[1]))).append(" | ").append(bytes(v)).append(" |\n");
+            String name = f[0].substring(f[0].lastIndexOf('.', f[0].lastIndexOf('.') - 1) + 1);
+            double input = Double.parseDouble(f[1]);
+            String mbs = rows.stream().filter(r -> r.benchmark().equals(name)).findFirst().map(r -> megabytesPerSecond(r, input))
+                    .orElse("");
+            b.append("| `").append(name).append("` | ").append(bytes(input)).append(" | ").append(mbs).append(" | ")
+                    .append(bytes(v)).append(" |\n");
         });
         b.append("""
 
@@ -225,7 +245,9 @@ public final class Reports {
                   end-to-end S1 (HTTP in, journal, Postgres, HTTP out) is the node bench's, and is not repeated here.
                 - S3, S5 and S6 run on the step's processor without the step around it: their inputs are past the step's body
                   limit (S3), or the scenario measures the functions, not the envelope (S5, S6).
-                - S8 runs today's step, which builds a tree; no shape streams on Saxon-HE.
+                - S8 runs today's step, which builds a tree; no shape streams on Saxon-HE. S8 above 100 KB is not measured
+                  here: Saxon is the comparison at 100 KB, and the larger sizes are measured on the engine's own paths.
+                - The live set of S3 and S8, as against the peak heap above.
                 - Saxon-EE and Saxon-PE: not measured; they are commercial, and this bench runs only open-source code.
                 - Other machines, other JDKs, other garbage collectors than the JVM's default: not measured.
 

@@ -72,20 +72,27 @@ public class ProcessorBench {
             body = Inputs.invoice(bodyBytes);
         }
 
-        /** Appends the sum of the heap pools' peaks of this fork, an upper bound of its peak heap, to the runner's file. */
         void peak(String benchmark) {
-            String file = System.getProperty(PEAKS);
-            if (file == null) return;
-            long peak = 0;
-            for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
-                if (pool.getType() == MemoryType.HEAP) peak += pool.getPeakUsage().getUsed();
-            }
-            try {
-                Files.writeString(Path.of(file), benchmark + "\t" + body.length + "\t" + peak + "\n", StandardCharsets.UTF_8,
-                        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
+            ProcessorBench.peak(benchmark, body.length);
+        }
+    }
+
+    /**
+     * Appends the sum of the heap pools' peaks of this fork, an upper bound of its peak heap, and the input's size to the
+     * runner's file.
+     */
+    static void peak(String benchmark, long inputBytes) {
+        String file = System.getProperty(PEAKS);
+        if (file == null) return;
+        long peak = 0;
+        for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
+            if (pool.getType() == MemoryType.HEAP) peak += pool.getPeakUsage().getUsed();
+        }
+        try {
+            Files.writeString(Path.of(file), benchmark + "\t" + inputBytes + "\t" + peak + "\n", StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 

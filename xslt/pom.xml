@@ -24,10 +24,6 @@
   </modules>
 
   <properties>
-    <!-- With -Drail8.engines.skipTests a build that names this engine builds it without running its tests, which run in
-         this engine's own build; -DskipTests still skips them, and by default they run. -->
-    <rail8.engines.skipTests>false</rail8.engines.skipTests>
-    <skipTests>${rail8.engines.skipTests}</skipTests>
     <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
@@ -162,7 +158,7 @@
           <artifactId>license-maven-plugin</artifactId>
           <version>${license-maven-plugin.version}</version>
           <configuration>
-            <!-- AGENTS.md, Dependency licences: Apache 2.0, MIT, BSD, MPL 2.0, EPL. -->
+            <!-- The licences allowed: Apache 2.0, MIT, BSD, MPL 2.0, EPL. -->
             <failOnMissing>true</failOnMissing>
             <failOnBlacklist>true</failOnBlacklist>
             <includedLicenses>
@@ -222,7 +218,7 @@
           </execution>
         </executions>
       </plugin>
-      <!-- Licences of every dependency, test scope included, against AGENTS.md's list. -->
+      <!-- Licences of every dependency, test scope included: Apache 2.0, MIT, BSD, MPL 2.0 or EPL. -->
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>license-maven-plugin</artifactId>

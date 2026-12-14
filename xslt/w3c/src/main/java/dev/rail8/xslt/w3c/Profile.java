@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 
 /**
  * Which cases apply to the engine: its answer to each dependency a case or its test set declares. The answers are those
- * of the engine when done, an XPath 3.1 and XSLT 3.0 processor with the features the design puts on its bar (schema
+ * of the engine when done, an XPath 3.1 and XSLT 3.0 processor with the features it is built to have (schema
  * awareness, streaming and its fallback, dynamic evaluation, higher-order functions, 1.0 behaviour, the namespace axis,
  * serialization, full UCA and localized formats), so the set of applicable cases does not move while the engine grows.
  * A dependency this profile has no answer for leaves its case not run, named in the report, rather than guessed.

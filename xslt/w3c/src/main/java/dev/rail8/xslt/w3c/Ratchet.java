@@ -25,7 +25,8 @@ import java.util.TreeSet;
  *
  * The reports are {@code <report dir>/<suite>.tsv}, as {@link Runner} writes them. A suite whose pass list is empty needs
  * no report; one whose list holds a case does. The suites and their commits are {@code ratchet/suites.tsv}'s; a list
- * written at another commit fails until it is regenerated.
+ * written at another commit fails the check until regen rewrites it. Regen at a new commit still refuses a listed case
+ * that the report holds and does not pass; a listed case the new commit no longer has is let go.
  */
 public final class Ratchet {
 
@@ -51,6 +52,11 @@ public final class Ratchet {
 
     /** The problems of every pass list against its report, each printed; empty when every listed case passes. */
     public static List<String> check(Path ratchet, Path reports, PrintStream out) {
+        return problems(ratchet, reports, out, false);
+    }
+
+    /** The check; with {@code repin}, a list of another commit of its suite is checked against the report, not refused. */
+    private static List<String> problems(Path ratchet, Path reports, PrintStream out, boolean repin) {
         List<String> problems = new ArrayList<>();
         for (Map.Entry<String, String> suite : suites(ratchet).entrySet()) {
             String id = suite.getKey();
@@ -61,7 +67,8 @@ public final class Ratchet {
             }
             List<String> lines = lines(list);
             String header = header(id, suite.getValue());
-            if (lines.isEmpty() || !lines.getFirst().equals(header)) {
+            boolean repinned = !lines.isEmpty() && !lines.getFirst().equals(header);
+            if (lines.isEmpty() || repinned && !(repin && lines.getFirst().startsWith("# suite " + id + " "))) {
                 problems.add(id + ": the pass list's first line is not \"" + header + "\": regenerate it at the pinned commit");
                 continue;
             }
@@ -73,9 +80,11 @@ public final class Ratchet {
                 continue;
             }
             Set<String> passed = passed(report);
+            Set<String> present = new TreeSet<>();
+            for (Runner.Line l : Runner.read(report)) present.add(l.id());
             int dropped = 0;
             for (String c : listed) {
-                if (!passed.contains(c)) {
+                if (!passed.contains(c) && !(repinned && !present.contains(c))) {
                     problems.add(id + ": dropped pass " + c);
                     dropped++;
                 }
@@ -86,9 +95,12 @@ public final class Ratchet {
         return problems;
     }
 
-    /** {@link #check}, then, when it found nothing, each pass list rewritten from its report. */
+    /**
+     * {@link #check}, then, when it found nothing, each pass list rewritten from its report under the pinned commit's
+     * header. A list of another commit is checked only for the cases its report still holds.
+     */
     public static boolean regen(Path ratchet, Path reports, PrintStream out) {
-        if (!check(ratchet, reports, out).isEmpty()) {
+        if (!problems(ratchet, reports, out, true).isEmpty()) {
             out.println("regen refused: a dropped pass is never written");
             return false;
         }

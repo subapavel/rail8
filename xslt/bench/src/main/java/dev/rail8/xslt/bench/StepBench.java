@@ -16,8 +16,10 @@ import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
+import org.openjdk.jmh.annotations.TearDown;
 import org.openjdk.jmh.annotations.Threads;
 import org.openjdk.jmh.annotations.Warmup;
+import org.openjdk.jmh.infra.BenchmarkParams;
 
 import java.util.Arrays;
 import java.util.List;
@@ -52,9 +54,9 @@ public class StepBench {
         Deployed deployed;
         Buffer body;
         Stage invoice;
-        Stage filter;
-        Stage aggregate;
-        Stage split;
+        Stage accumulator;
+        Stage iterate;
+        Stage fork;
         List<Predicate<Envelope>> conditions;
 
         @Setup(Level.Trial)
@@ -62,9 +64,9 @@ public class StepBench {
             deployed = new Deployed();
             body = Buffer.buffer(Inputs.invoice(bodyBytes));
             invoice = deployed.step(node.factory, "invoice.xsl", Inputs.INVOICE_TO_PARTNER);
-            filter = deployed.step(node.factory, "filter.xsl", Inputs.SHAPE_FILTER);
-            aggregate = deployed.step(node.factory, "aggregate.xsl", Inputs.SHAPE_AGGREGATE);
-            split = deployed.step(node.factory, "split.xsl", Inputs.SHAPE_SPLIT);
+            accumulator = deployed.step(node.factory, "accumulator.xsl", Inputs.SHAPE_ACCUMULATOR);
+            iterate = deployed.step(node.factory, "iterate.xsl", Inputs.SHAPE_ITERATE);
+            fork = deployed.step(node.factory, "fork.xsl", Inputs.SHAPE_FORK);
             conditions = Arrays.stream(Inputs.CONDITIONS).map(c -> deployed.condition(node.xml, c)).toList();
         }
     }
@@ -83,29 +85,38 @@ public class StepBench {
         return f.invoice.apply(f.deployed.message(f.body), e -> e);
     }
 
+    /** S8's fork: records its peak heap when the trial ends, with the size of one body, as S3 does. */
+    @State(Scope.Benchmark)
+    public static class Shapes {
+        @TearDown(Level.Trial)
+        public void peak(BenchmarkParams params) {
+            ProcessorBench.peak(params.getBenchmark(), Inputs.invoice(Long.parseLong(params.getParam("bodyBytes"))).length);
+        }
+    }
+
     /** S8: three shapes a streaming processor runs in one pass, eight messages at a time: messages per second of all eight. */
     @Benchmark
     @BenchmarkMode(Mode.Throughput)
     @OutputTimeUnit(TimeUnit.SECONDS)
     @Threads(8)
-    public Envelope s8Filter(Flow f) {
-        return f.filter.apply(f.deployed.message(f.body), e -> e);
+    public Envelope s8Accumulator(Flow f, Shapes s) {
+        return f.accumulator.apply(f.deployed.message(f.body), e -> e);
     }
 
     @Benchmark
     @BenchmarkMode(Mode.Throughput)
     @OutputTimeUnit(TimeUnit.SECONDS)
     @Threads(8)
-    public Envelope s8Aggregate(Flow f) {
-        return f.aggregate.apply(f.deployed.message(f.body), e -> e);
+    public Envelope s8Iterate(Flow f, Shapes s) {
+        return f.iterate.apply(f.deployed.message(f.body), e -> e);
     }
 
     @Benchmark
     @BenchmarkMode(Mode.Throughput)
     @OutputTimeUnit(TimeUnit.SECONDS)
     @Threads(8)
-    public Envelope s8Split(Flow f) {
-        return f.split.apply(f.deployed.message(f.body), e -> e);
+    public Envelope s8Fork(Flow f, Shapes s) {
+        return f.fork.apply(f.deployed.message(f.body), e -> e);
     }
 
     /** S2: the conditions a route evaluates, at a small and a large body, with their latency percentiles. */
