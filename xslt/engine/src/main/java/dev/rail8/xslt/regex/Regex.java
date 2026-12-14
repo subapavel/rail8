@@ -44,6 +44,8 @@ public final class Regex {
     final boolean startAnchored;
     final boolean endAnchored;
     private final long baseBytes;
+    /** The work counted by the compile: the parse and the program, never an automaton. */
+    private final long compileWork;
 
     private volatile Expanded expanded;
     volatile Automata automata;
@@ -63,7 +65,7 @@ public final class Regex {
 
     private Regex(Dialect dialect, int groupCount, List<String> warnings, int kind, Node tree, Node dfaTree,
                   boolean startAnchored, boolean endAnchored, Code code, Expanded expanded, RegexLimits limits,
-                  Regexes owner, boolean literal) {
+                  Regexes owner, boolean literal, long compileWork) {
         this.dialect = dialect;
         this.xsd = dialect != Dialect.XPATH;
         this.groupCount = groupCount;
@@ -79,6 +81,7 @@ public final class Regex {
         this.limits = limits;
         this.owner = owner;
         this.literal = literal;
+        this.compileWork = compileWork;
         this.baseBytes = 128 + treeBytes(tree) + (code == null ? 0 : code.bytes()) + (expanded == null ? 0 : expanded.bytes());
     }
 
@@ -122,7 +125,7 @@ public final class Regex {
         }
         boolean eligible = linear && (f & Parser.M) == 0 && !Code.hasAssertion(stripped);
         return new Regex(dialect, groups[0], dialect == Dialect.XSD11 ? List.copyOf(warnings) : List.of(), kind, tree,
-                eligible ? stripped : null, sa, ea, code, expanded, ctx.limits, owner, literal);
+                eligible ? stripped : null, sa, ea, code, expanded, ctx.limits, owner, literal, ctx.work.total);
     }
 
     private static long treeBytes(Node n) {
@@ -146,6 +149,12 @@ public final class Regex {
 
     /** XSD11 only: the block names that were not recognized. */
     public List<String> warnings() { return warnings; }
+
+    /**
+     * The fuel the compile of this pattern charged its meter: its parse and its program, not the automata built for it
+     * ahead or later. The same for an equal pattern, flags, dialect and limits, whether or not a cache served it.
+     */
+    public long compileFuel() { return (compileWork + 7) / 8; }
 
     /** XPATH: true when some substring matches. XSD10, XSD11: true when the whole subject matches. */
     public boolean matches(byte[] utf8, int off, int len, boolean ascii, RegexRun run) {
