@@ -238,7 +238,7 @@ check_jq() {
 check_xslt() {
   need_java
   # the bench measures today's xslt step, so the step and the test kit come from this checkout's platform
-  mvnw -q install -DskipTests -Djacoco.skip=true -Drail8.engines.skipTests -pl :rail8-step-xslt,:rail8-testkit -am
+  mvnw -q install -DskipTests -Djacoco.skip=true -pl :rail8-step-xslt,:rail8-testkit -am
   cd xslt
   # w3c: fetches the suites into w3c/target and fails on a case of the ratchet that no longer passes
   ../mvnw -B -ntp -Djacoco.skip=true verify -Pw3c,bench

@@ -90,23 +90,60 @@ final class Inputs {
             </xsl:stylesheet>
             """;
 
-    /** S8: three shapes a streaming processor runs in one pass: a filter, an aggregate and a split. */
-    static final String SHAPE_FILTER = """
-            <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="3.0">
-              <xsl:template match="/Invoice"><Big><xsl:copy-of select="Lines/Line[Qty &gt;= 4]"/></Big></xsl:template>
-            </xsl:stylesheet>
-            """;
-    static final String SHAPE_AGGREGATE = """
-            <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="3.0">
-              <xsl:template match="/Invoice">
-                <Sum lines="{count(Lines/Line)}" qty="{sum(Lines/Line/Qty)}" max="{max(Lines/Line/Price)}"/>
+    /** S8a: identity-modify with an accumulator: every line copied with the running total of the quantities so far. */
+    static final String SHAPE_ACCUMULATOR = """
+            <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                            version="3.0">
+              <xsl:accumulator name="qty" as="xs:integer" initial-value="0">
+                <xsl:accumulator-rule match="Line/Qty/text()" select="$value + xs:integer(.)"/>
+              </xsl:accumulator>
+              <xsl:mode on-no-match="shallow-copy" use-accumulators="qty"/>
+              <xsl:template match="Line">
+                <Line running="{accumulator-after('qty')}"><xsl:apply-templates/></Line>
               </xsl:template>
             </xsl:stylesheet>
             """;
-    static final String SHAPE_SPLIT = """
+
+    /** S8b: totals of every line, carried through {@code xsl:iterate}. */
+    static final String SHAPE_ITERATE = """
+            <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                            version="3.0">
+              <xsl:template match="/Invoice">
+                <xsl:iterate select="Lines/Line">
+                  <xsl:param name="lines" as="xs:integer" select="0"/>
+                  <xsl:param name="qty" as="xs:integer" select="0"/>
+                  <xsl:param name="amount" as="xs:double" select="0"/>
+                  <xsl:on-completion>
+                    <Totals lines="{$lines}" qty="{$qty}" amount="{$amount}"/>
+                  </xsl:on-completion>
+                  <xsl:next-iteration>
+                    <xsl:with-param name="lines" select="$lines + 1"/>
+                    <xsl:with-param name="qty" select="$qty + xs:integer(Qty)"/>
+                    <xsl:with-param name="amount" select="$amount + xs:integer(Qty) * xs:double(Price)"/>
+                  </xsl:next-iteration>
+                </xsl:iterate>
+              </xsl:template>
+            </xsl:stylesheet>
+            """;
+
+    /** S8c: two groupings of the same lines, by quantity and by price, in one {@code xsl:fork}. */
+    static final String SHAPE_FORK = """
             <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="3.0">
               <xsl:template match="/Invoice">
-                <Parts><xsl:for-each select="Lines/Line"><Part n="{position()}"><xsl:copy-of select="."/></Part></xsl:for-each></Parts>
+                <Groups>
+                  <xsl:fork>
+                    <xsl:sequence>
+                      <xsl:for-each-group select="Lines/Line" group-by="Qty">
+                        <ByQty qty="{current-grouping-key()}" lines="{count(current-group())}"/>
+                      </xsl:for-each-group>
+                    </xsl:sequence>
+                    <xsl:sequence>
+                      <xsl:for-each-group select="Lines/Line" group-by="Price">
+                        <ByPrice price="{current-grouping-key()}" lines="{count(current-group())}"/>
+                      </xsl:for-each-group>
+                    </xsl:sequence>
+                  </xsl:fork>
+                </Groups>
               </xsl:template>
             </xsl:stylesheet>
             """;

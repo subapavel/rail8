@@ -37,7 +37,7 @@ public final class Runner {
 
     public static void main(String[] args) throws Exception {
         if (args.length < 4) {
-            System.err.println("usage: Runner <qt3|xslt30> <suite root> <candidate class> <report.tsv> [timeout seconds] [threads]");
+            System.err.println("usage: Runner <qt3|xslt30|xsd> <suite root> <candidate class> <report.tsv> [timeout seconds] [threads]");
             System.exit(2);
         }
         Suite suite = Suite.of(args[0]);

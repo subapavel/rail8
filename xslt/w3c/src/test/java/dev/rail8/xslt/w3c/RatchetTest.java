@@ -86,6 +86,19 @@ class RatchetTest {
     }
 
     @Test
+    void regenRewritesAListOfAnotherCommitAndStillRefusesADrop() throws IOException {
+        Files.writeString(ratchet.resolve("qt3.txt"), "# suite qt3 c0\nset/a\nset/gone\n");
+        report("set/a\tPASS\t", "set/b\tPASS\t");
+        assertThat(Ratchet.regen(ratchet, reports, out)).as("a case the new commit no longer has is let go").isTrue();
+        assertThat(Files.readAllLines(ratchet.resolve("qt3.txt"))).containsExactly("# suite qt3 c1", "set/a", "set/b");
+
+        Files.writeString(ratchet.resolve("qt3.txt"), "# suite qt3 c0\nset/a\n");
+        report("set/a\tFAIL\t", "set/b\tPASS\t");
+        assertThat(Ratchet.regen(ratchet, reports, out)).isFalse();
+        assertThat(Files.readAllLines(ratchet.resolve("qt3.txt"))).containsExactly("# suite qt3 c0", "set/a");
+    }
+
+    @Test
     void theBaselineCountsApplicableAndPassedCasesPerSet() throws IOException {
         Runner.write(reports.resolve("qt3.tsv"), "Saxon-HE", Suite.QT3, List.of(
                 new Runner.Line("s1/a", Verdict.PASS, ""), new Runner.Line("s1/b", Verdict.FAIL, "x"),

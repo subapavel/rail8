@@ -35,6 +35,8 @@ class ReportsTest {
         for (int s = 1; s <= 10; s++) {
             assertThat(text).as("S%d", s).containsPattern(Pattern.compile("^\\| S" + s + "\\b", Pattern.MULTILINE));
         }
+        assertThat(text).as("S8's three shapes, with their throughput and peak heap").contains("### Throughput and peak heap of S3 and S8",
+                "| `StepBench.s8Accumulator` |", "| `StepBench.s8Iterate` |", "| `StepBench.s8Fork` |");
         List<String> rows = Files.readAllLines(BENCH.resolve("baselines.tsv"));
         assertThat(rows.getFirst()).isEqualTo(String.join("\t", Reports.COLUMNS));
         assertThat(rows).hasSizeGreaterThan(1);
