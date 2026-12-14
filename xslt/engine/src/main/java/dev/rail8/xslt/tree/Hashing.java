@@ -12,6 +12,8 @@ import java.nio.ByteOrder;
 public final class Hashing {
 
     private static final VarHandle LONG = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
+    private static final VarHandle INT = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
+    private static final VarHandle SHORT = MethodHandles.byteArrayViewVarHandle(short[].class, ByteOrder.LITTLE_ENDIAN);
     private static final long M = 0x9E3779B97F4A7C15L;
 
     private Hashing() { }
@@ -26,9 +28,38 @@ public final class Hashing {
             h ^= h >>> 29;
             i += 8;
         }
+        return finish(h ^ tail(b, i, end - i), k1);
+    }
+
+    /** The {@code n < 8} bytes of {@code b} from {@code i} as one little-endian number: four, two, then one at a time. */
+    private static long tail(byte[] b, int i, int n) {
         long t = 0;
-        for (int s = 0; i < end; i++, s += 8) t |= (b[i] & 0xFFL) << s;
-        return finish(h ^ t, k1);
+        int s = 0;
+        if ((n & 4) != 0) {
+            t = (int) INT.get(b, i) & 0xFFFFFFFFL;
+            i += 4;
+            s = 32;
+        }
+        if ((n & 2) != 0) {
+            t |= ((short) SHORT.get(b, i) & 0xFFFFL) << s;
+            i += 2;
+            s += 16;
+        }
+        if ((n & 1) != 0) t |= (b[i] & 0xFFL) << s;
+        return t;
+    }
+
+    /**
+     * Whether {@code len} bytes of {@code a} from {@code ao} equal those of {@code b} from {@code bo}: eight at a time, then
+     * the rest as one number. Faster than a range compare of the JDK on the short keys of a names table.
+     */
+    public static boolean same(byte[] a, int ao, byte[] b, int bo, int len) {
+        int i = 0;
+        for (; len - i >= 8; i += 8) {
+            if ((long) LONG.get(a, ao + i) != (long) LONG.get(b, bo + i)) return false;
+        }
+        int n = len - i;
+        return n == 0 || tail(a, ao + i, n) == tail(b, bo + i, n);
     }
 
     /** The fast keyed hash of one {@code long}. */

@@ -140,7 +140,7 @@ public final class Names {
         int found = -1;
         for (int slot = hi & s.mask, e; (e = s.table[slot]) != 0; slot = (slot + 1) & s.mask, n++) {
             int c = e - 1;
-            if (c < below && s.hash[c] == hi && Arrays.equals(s.bytes[c], 0, s.bytes[c].length, b, o, o + len)) {
+            if (c < below && s.hash[c] == hi && s.bytes[c].length == len && Hashing.same(s.bytes[c], 0, b, o, len)) {
                 found = c;
                 break;
             }
@@ -289,7 +289,7 @@ public final class Names {
         int hi = hash(s.sip, b, off, len);
         for (int slot = hi & s.mask, e; (e = s.table[slot]) != 0; slot = (slot + 1) & s.mask) {
             int c = e - 1;
-            if (c < below && s.hash[c] == hi && Arrays.equals(s.bytes[c], 0, s.bytes[c].length, b, off, off + len)) return c;
+            if (c < below && s.hash[c] == hi && s.bytes[c].length == len && Hashing.same(s.bytes[c], 0, b, off, len)) return c;
         }
         return -1;
     }

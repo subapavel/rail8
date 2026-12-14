@@ -155,6 +155,10 @@ public final class XmlScanner implements AutoCloseable {
     private int[] qStamp = new int[64];
     private int[] qElem = new int[64];
     private int[] qAtt = new int[64];
+    /** Per entry, the entry of the name that came next the last time: tried first, before the name is hashed. */
+    private int[] qNext = new int[64];
+    /** The entry of the last name looked up, or −1. */
+    private int lastName;
     private int stamp;
     private int xmlSlot;
     private int[] bound = new int[16];
@@ -242,6 +246,7 @@ public final class XmlScanner implements AutoCloseable {
             doc.reset(at);
         }
         Arrays.fill(bound, -1);
+        lastName = -1;
         xmlSlot = doc.prefix(new byte[] {'x', 'm', 'l'}, 0, 3);
         room(xmlSlot);
         bound[xmlSlot] = Names.XML;
@@ -308,7 +313,7 @@ public final class XmlScanner implements AutoCloseable {
     /** The bytes the scanner's own arrays hold, as allocated. */
     long bytes() {
         long n = (win == null ? 0 : win.length) + ebuf.length + side.length + hold.length
-                + 4L * (fEnt.length * 5 + xEnt.length * 3 + stEntry.length * 3 + qColon.length * 12 + bound.length
+                + 4L * (fEnt.length * 5 + xEnt.length * 3 + stEntry.length * 3 + qColon.length * 13 + bound.length
                 + undoSlot.length * 2 + attrEntry.length * 6 + nsEntry.length * 5 + dup.length) + attrArr.length + nsVArr.length
                 + attrFlags.length;
         if (qn != null) n += qn.bytes() + doc.bytes();
@@ -1116,8 +1121,25 @@ public final class XmlScanner implements AutoCloseable {
 
     /** A name at {@link #pos}: its entry in the name cache. A document's element or attribute name must be a QName. */
     private int name(Rule rule, boolean qname) {
-        scanName(rule);
-        int e = entry(b, m1, pos - m1);
+        int last = lastName;
+        int e = last < 0 ? -1 : qNext[last];
+        int p = pos;
+        int len = e < 0 ? 0 : qn.len(e);
+        int c;
+        if (e >= 0 && lim - p > len && Hashing.same(b, p, qn.store(), qn.off(e), len)
+                && (c = b[p + len] & 0xFF) < 0x80 && (NAMEC[c] & N_CHAR) == 0) {
+            // the name that came next last time, whole: no scan, no hash
+            m1 = p;
+            pos = p + len;
+        } else {
+            scanName(rule);
+            len = pos - m1;
+            if (e < 0 || !qn.same(e, b, m1, len)) {
+                e = entry(b, m1, len);
+                if (last >= 0) qNext[last] = e;
+            }
+        }
+        lastName = e;
         if (qname && qColon[e] < 0) throw wf(Rule.QNAME, m1);
         return e;
     }
@@ -1147,6 +1169,7 @@ public final class XmlScanner implements AutoCloseable {
         qStamp[e] = 0;
         qElem[e] = 0;
         qAtt[e] = -1;
+        qNext[e] = -1;
         return e;
     }
 
@@ -1162,7 +1185,7 @@ public final class XmlScanner implements AutoCloseable {
 
     private void growQ() {
         int cap = qColon.length * 2;
-        charge(48L * (cap - qColon.length));
+        charge(52L * (cap - qColon.length));
         qColon = Arrays.copyOf(qColon, cap);
         qNs = Arrays.copyOf(qNs, cap);
         qSpecial = Arrays.copyOf(qSpecial, cap);
@@ -1175,6 +1198,7 @@ public final class XmlScanner implements AutoCloseable {
         qStamp = Arrays.copyOf(qStamp, cap);
         qElem = Arrays.copyOf(qElem, cap);
         qAtt = Arrays.copyOf(qAtt, cap);
+        qNext = Arrays.copyOf(qNext, cap);
     }
 
     /** Makes room in {@link #bound} for {@code slot}. */
@@ -1251,7 +1275,7 @@ public final class XmlScanner implements AutoCloseable {
         int len = qn.len(e);
         pos += 2;
         if (!need(len + 1)) throw wf(Rule.ELEMENT_TYPE_MATCH, tokStart);
-        if (!Arrays.equals(b, pos, pos + len, qn.store(), qn.off(e), qn.off(e) + len)) throw wf(Rule.ELEMENT_TYPE_MATCH, tokStart);
+        if (!Hashing.same(b, pos, qn.store(), qn.off(e), len)) throw wf(Rule.ELEMENT_TYPE_MATCH, tokStart);
         int c = b[pos + len] & 0xFF;
         if (c < 0x80 ? (NAMEC[c] & N_CHAR) != 0 : continuesName(pos + len)) throw wf(Rule.ELEMENT_TYPE_MATCH, tokStart);
         pos += len;
