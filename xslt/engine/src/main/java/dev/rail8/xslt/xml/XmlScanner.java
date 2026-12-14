@@ -433,7 +433,7 @@ public final class XmlScanner implements AutoCloseable {
 
     /** The error with its line and column, counted now; −1 for both when they cannot be counted. */
     ParseError located(ParseError e) {
-        if (e.line() != -1 || e.column() == -2) return e;
+        if (e.line() != -1 || e.placed) return e;
         long off = e.offset();
         int[] lc = null;
         try {
@@ -448,7 +448,7 @@ public final class XmlScanner implements AutoCloseable {
         } catch (RuntimeException | IOException x) {
             lc = null;
         }
-        return lc == null ? e.at(-1, -2) : e.at(lc[0], lc[1]);
+        return lc == null ? e.at(-1, -1) : e.at(lc[0], lc[1]);
     }
 
     private int[] recount(long off) throws IOException {

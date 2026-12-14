@@ -35,9 +35,16 @@ public final class ParseError extends RuntimeException {
     private final int line;
     private final int column;
     private final String detail;
+    /** Whether a line and column were looked for: then −1 means they could not be counted. */
+    final boolean placed;
 
     ParseError(Reason reason, Rule rule, long offset, int line, int column, String detail) {
+        this(reason, rule, offset, line, column, detail, false);
+    }
+
+    private ParseError(Reason reason, Rule rule, long offset, int line, int column, String detail, boolean placed) {
         super(null, null, false, false);
+        this.placed = placed;
         this.reason = reason;
         this.rule = rule;
         this.offset = offset;
@@ -47,7 +54,7 @@ public final class ParseError extends RuntimeException {
     }
 
     /** The same error at a line and column. */
-    ParseError at(int l, int c) { return new ParseError(reason, rule, offset, l, c, detail); }
+    ParseError at(int l, int c) { return new ParseError(reason, rule, offset, l, c, detail, true); }
 
     public Reason reason() { return reason; }
 

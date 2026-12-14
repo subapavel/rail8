@@ -90,6 +90,9 @@ abstract class Feed {
             bom = false;
             if (b0 == 0 && b1 == 0 && b2 == 0 && b3 == '<') { family = Kind.DECODER; cs = Charset.forName("UTF-32BE"); }
             else if (b0 == '<' && b1 == 0 && b2 == 0 && b3 == 0) { family = Kind.DECODER; cs = Charset.forName("UTF-32LE"); }
+            else if (b0 == 0 && b1 == 0 && b2 == '<' && b3 == 0 || b0 == 0 && b1 == '<' && b2 == 0 && b3 == 0) {
+                throw s.encoding(0, "an octet order of UCS-4 that is not supported");
+            }
             else if (b0 == 0 && b1 == '<' && b2 == 0 && b3 == '?') family = Kind.UTF16BE;
             else if (b0 == '<' && b1 == 0 && b2 == '?' && b3 == 0) family = Kind.UTF16LE;
             else if (b0 == 0x4C && b1 == 0x6F && b2 == 0xA7 && b3 == 0x94) { family = Kind.DECODER; cs = Charset.forName("IBM037"); }
