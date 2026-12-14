@@ -144,6 +144,11 @@ class LimitsTest {
         assertThat(reason("<!DOCTYPE a [<!ENTITY % p '<!ENTITY e \"x\">'>%p;%p;]><a/>",
                 with(1L << 30, 1L << 30, 100, 10, 100, 20, 4, 1L << 20))).isEqualTo(ParseError.Reason.ENTITY);
         assertThat(scanned(ten + "<a>&e;&e;</a>", l)).isEqualTo(ParseError.Reason.ENTITY);
+        // one byte over, in content and in an attribute value
+        String tenAndOne = "<!DOCTYPE a [<!ENTITY e '0123456789'><!ENTITY o 'x'>]>";
+        assertThat(parse(tenAndOne + "<a x='&e;'/>", l).attributes).isEqualTo(1);
+        assertThat(reason(tenAndOne + "<a>&e;&o;</a>", l)).isEqualTo(ParseError.Reason.ENTITY);
+        assertThat(reason(tenAndOne + "<a x='&e;&o;'/>", l)).isEqualTo(ParseError.Reason.ENTITY);
 
         String nest = "<!DOCTYPE a [<!ENTITY e1 'x'><!ENTITY e2 '&e1;'><!ENTITY e3 '&e2;'><!ENTITY e4 '&e3;'>]>";
         InputLimits three = with(1L << 30, 1L << 30, 100, 10, 100, 100, 3, 1L << 20);
