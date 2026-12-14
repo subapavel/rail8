@@ -171,4 +171,24 @@ class InterruptTest {
         assertThat(r.builds.get()).isEqualTo(1);
         chargesAreChunked(meter);
     }
+
+    /**
+     * The linear matcher's lists for a call that asks for many groups pass 64 KiB: they are charged a unit of work per
+     * 16 bytes, by what the call needs, the same on a fresh run and on one that ran the pattern before.
+     */
+    @Test
+    void theLinearMatchersListsAreChargedByWhatTheCallNeeds() throws RegexError {
+        Regex r = Probe.literal("(a)".repeat(200), "", Dialect.XPATH);
+        RegexRun reused = Probe.run(RegexRun.FORCE_LINEAR);
+        long[] work = new long[3];
+        for (int i = 0; i < 3; i++) {
+            RegexRun run = i == 0 ? Probe.run(RegexRun.FORCE_LINEAR) : reused;
+            long before = run.work.total;
+            assertThat(Probe.scanIn(r, "a".repeat(200), 0, true, run)).hasSize(1);
+            work[i] = run.work.total - before;
+        }
+        assertThat(work[0]).isGreaterThan(100_000);
+        assertThat(work[1]).isEqualTo(work[0]);
+        assertThat(work[2]).isEqualTo(work[0]);
+    }
 }

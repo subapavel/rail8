@@ -15,7 +15,7 @@ final class Literal {
 
     /** The shortest span the literal is searched in: on a shorter one a matcher answers about as fast as the search. */
     static final int FROM = 256;
-    /** The units one read covers at most, besides the literal's length. */
+    /** The units one read compares at most, besides the literal's length: its positions times the literal's length. */
     static final int WINDOW = 32_768;
     /** The longest literal kept, in {@code char}s and in UTF-8 bytes alike. */
     static final int LONGEST = 16;
@@ -120,15 +120,18 @@ final class Literal {
 
     /**
      * The first position at or after {@code from} where the literal starts in the run's subject and ends before its end;
-     * -1 when there is none. Counts the units it reads.
+     * -1 when there is none. Counts the units it reads, and calls the meter after each read, so at least every
+     * {@link #WINDOW} units it compares.
      */
     int find(RegexRun run, int from) {
         int len = run.text != null ? text.length() : utf8.length;
+        int positions = WINDOW / len;
         int end = run.end;
         for (int begin = from; begin <= end - len; ) {
-            int stop = (int) Math.min(end, (long) begin + WINDOW + len - 1);
+            int stop = (int) Math.min(end, (long) begin + positions + len - 1);
             int at = run.text != null ? in(run.text, begin, stop) : in(run.bytes, begin, stop);
             run.work.add(((at < 0 ? stop : at + len) - begin + 7) >> 3);
+            run.work.meter.charge(0);
             if (at >= 0) return at;
             begin = stop - len + 1;
         }
