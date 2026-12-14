@@ -1,0 +1,9801 @@
+# jq-1.8.2 sha256 b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
+
+case gen/paths-v1/0
+def c88ddcae7f01
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1
+def 10d1663d592f
+rc 0
+stdout {"c":{"a":{"a":{"b":["x","",10,3],"a":3}}}}\n
+stderr
+end
+
+case gen/paths-v1/2
+def ad1205189395
+rc 0
+stdout [1]\n
+stderr
+end
+
+case gen/paths-v1/3
+def f05d835150d1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): null (null) and string ("a") cannot be subtracted\n
+end
+
+case gen/paths-v1/4
+def 7d598f15fb23
+rc 0
+stdout [{},["a",{"c":"a","b":null,"a":-1},[],0],1.5,[null,["x","a","",true],[1],[""]]]\n
+stderr
+end
+
+case gen/paths-v1/5
+def f095051df160
+rc 0
+stdout [["c"],["b"],["a"]]\n
+stderr
+end
+
+case gen/paths-v1/6
+def 402a57e195fa
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/7
+def c41f76912bb7
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/8
+def cb77090704c0
+rc 0
+stdout {"c":1.5}\n
+stderr
+end
+
+case gen/paths-v1/9
+def 57e7cc1f82aa
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/10
+def b4586538562c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): string ("") and number (1) cannot be added\n
+end
+
+case gen/paths-v1/11
+def 4cb3fc15f0ca
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (1)\n
+end
+
+case gen/paths-v1/12
+def 4fb81d7b514e
+rc 0
+stdout [[true],"x",[[-1,null,-1,0,false]],[["a",3],"x",{"c":false,"b":false,"a":1.5},1.5],{"a":["",2,null],"c":{"c":0,"b":10}}]\n
+stderr
+end
+
+case gen/paths-v1/13
+def e267dfecca0f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (3)\n
+end
+
+case gen/paths-v1/14
+def b3a077281062
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (1)\n
+end
+
+case gen/paths-v1/15
+def d82e900e116f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over string ("")\n
+end
+
+case gen/paths-v1/16
+def 5bee8304cb81
+rc 0
+stdout {"c":"","b":[false,10],"a":{"b":""}}\n
+stderr
+end
+
+case gen/paths-v1/17
+def cbd43add7502
+rc 0
+stdout [1,1.5,"a",9]\n
+stderr
+end
+
+case gen/paths-v1/18
+def a964a11283f2
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/19
+def ec3c2ed9581b
+rc 0
+stdout "x"\n
+stderr
+end
+
+case gen/paths-v1/20
+def 1cc68f947873
+rc 5
+stdout {"c":2}\n
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/21
+def e3213de1f8e0
+rc 0
+stdout [[1,"c"]]\n
+stderr
+end
+
+case gen/paths-v1/22
+def 6f2c9f704f57
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (2)\n
+end
+
+case gen/paths-v1/23
+def b1e7146bdd14
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/24
+def 40900985c2b9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/25
+def 810d4c202e26
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/26
+def d47ad2c968ab
+rc 0
+stdout [3,false]\n
+stderr
+end
+
+case gen/paths-v1/27
+def 4c32fe60ab45
+rc 0
+stdout [{"a":1.5,"b":2,"c":0},{"a":1.5,"b":2,"c":0}]\n
+stderr
+end
+
+case gen/paths-v1/28
+def 68ad102a3d13
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/29
+def 40dc2307454d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/30
+def 399900cacecc
+rc 0
+stdout [{"c":0},1.5,"x",{"c":3}]\n[{"c":[]},1.5,"x",{"c":3}]\n
+stderr
+end
+
+case gen/paths-v1/31
+def ccc204bdfe58
+rc 0
+stdout [null,{"b":[]}]\n
+stderr
+end
+
+case gen/paths-v1/32
+def e3b4cf195b30
+rc 0
+stdout {"b":null,"a":"x","c":{"a":{"c":true,"a":1},"c":[3,2,false,1,false],"b":[3,null]}}\n
+stderr
+end
+
+case gen/paths-v1/33
+def 2b8a7e07fc28
+rc 0
+stdout [2]\n
+stderr
+end
+
+case gen/paths-v1/34
+def c77f6997396c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("a")\n
+end
+
+case gen/paths-v1/35
+def 6908f9de342e
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/36
+def a38ee82bbc4e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([]) and number (1) cannot be added\n
+end
+
+case gen/paths-v1/37
+def ef0f8039e17a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/38
+def f63bf1a30719
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"c":2,"a":null}) and array ([[{"c":2,"a":null},{"a":"...]) cannot be added\n
+end
+
+case gen/paths-v1/39
+def 8e5789539db4
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/40
+def 5bf8a1f1649b
+rc 0
+stdout [["a"]]\n
+stderr
+end
+
+case gen/paths-v1/41
+def 11f40ff16920
+rc 0
+stdout [[],[null,null,null,null]]\n
+stderr
+end
+
+case gen/paths-v1/42
+def 4ca81c2261b0
+rc 0
+stdout [["b",{"start":1,"end":4.5}],["b",{"start":1,"end":2}]]\n
+stderr
+end
+
+case gen/paths-v1/43
+def 4622bcd27bdd
+rc 0
+stdout [1.5,{"a":{"a":-1}},true,true]\n
+stderr
+end
+
+case gen/paths-v1/44
+def bd1318c27eb4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (1.5)\n
+end
+
+case gen/paths-v1/45
+def 60ae34d39190
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("a")\n
+end
+
+case gen/paths-v1/46
+def f9a39bfc51c6
+rc 0
+stdout [[null],0]\n
+stderr
+end
+
+case gen/paths-v1/47
+def aaf812a96fca
+rc 0
+stdout [[1.5,{"a":true,"b":10},[1.5,1.5,1,true],[3,"a","x",true,-1]],1,[[],1.5,""],null,[[],1.5,""]]\n
+stderr
+end
+
+case gen/paths-v1/48
+def b81be61755f8
+rc 0
+stdout {"a":"x","b":true,"c":""}\n{"a":"x","b":true,"c":""}\n
+stderr
+end
+
+case gen/paths-v1/49
+def 94b42f34e530
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/50
+def 549f4d3e33db
+rc 0
+stdout ["",[]]\n
+stderr
+end
+
+case gen/paths-v1/51
+def 171cd4de3774
+rc 0
+stdout {"a":2}\n{"a":false}\n
+stderr
+end
+
+case gen/paths-v1/52
+def 38a6d4694333
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"a":1.5,"c":2}) and number (2) cannot be subtracted\n
+end
+
+case gen/paths-v1/53
+def d748d6c6b1e7
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/54
+def 3890b21a5457
+rc 0
+stdout [{"key":"a","value":[[-1],false,null,-1,3]},{"key":"b","value":"a"}]\n
+stderr
+end
+
+case gen/paths-v1/55
+def d7a078fb5c92
+rc 0
+stdout [[],[null,null,null,{"b":{}}]]\n
+stderr
+end
+
+case gen/paths-v1/56
+def ab5f38415842
+rc 0
+stdout [[0],[1],[2]]\n
+stderr
+end
+
+case gen/paths-v1/57
+def dfb7095be6cc
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/58
+def 5d7b291fdf6e
+rc 0
+stdout [false,{"b":"x"}]\n
+stderr
+end
+
+case gen/paths-v1/59
+def 46e677a3bbcd
+rc 0
+stdout {"a":-1}\n
+stderr
+end
+
+case gen/paths-v1/60
+def bc41e8e06d73
+rc 0
+stdout {"a":"a","b":{"a":10,"b":["x",true,1.5]}}\n
+stderr
+end
+
+case gen/paths-v1/61
+def 68b029f3e369
+rc 0
+stdout [{"key":"a","value":1}]\n
+stderr
+end
+
+case gen/paths-v1/62
+def d207023ab49a
+rc 0
+stdout [[1.5],[1.5]]\n
+stderr
+end
+
+case gen/paths-v1/63
+def ce1500ead400
+rc 0
+stdout [["b"],["b"]]\n
+stderr
+end
+
+case gen/paths-v1/64
+def c9842e78d7c0
+rc 0
+stdout {"a":null,"b":[1.5,[0,2],false,["a","",10,1.5]]}\n
+stderr
+end
+
+case gen/paths-v1/65
+def 2f41e851a42e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/66
+def 4af3b46cf81d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([["a",null,0,"",-1],"",["...]) and number (1.5) cannot be multiplied\n
+end
+
+case gen/paths-v1/67
+def 11763be63357
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/68
+def 52f195bf08a6
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/paths-v1/69
+def 1df4b0274b7f
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/70
+def 732456208e59
+rc 0
+stdout [["c"]]\n
+stderr
+end
+
+case gen/paths-v1/71
+def 10424dd71933
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/72
+def f653d2526d71
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":0,"end":1})\n
+end
+
+case gen/paths-v1/73
+def 3e34e6e23087
+rc 0
+stdout [false,2,3,false,2,3,false,2,3]\n
+stderr
+end
+
+case gen/paths-v1/74
+def e9374725f645
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/75
+def 4e7ac851397c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot delete fields from number\n
+end
+
+case gen/paths-v1/76
+def 05af42e92d90
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("a")\n
+end
+
+case gen/paths-v1/77
+def 791dccb0645a
+rc 0
+stdout [["a","a"],["a","a",1.5]]\n
+stderr
+end
+
+case gen/paths-v1/78
+def 3a59b2bdb833
+rc 0
+stdout {"b":{"b":{"c":"x","a":true},"a":10,"c":{"c":1.5}}}\n
+stderr
+end
+
+case gen/paths-v1/79
+def 0a189bb371d7
+rc 0
+stdout "x"\n
+stderr
+end
+
+case gen/paths-v1/80
+def ceddcaaa369f
+rc 0
+stdout 2\n
+stderr
+end
+
+case gen/paths-v1/81
+def 978901956520
+rc 0
+stdout [{},[],"","x",true]\n
+stderr
+end
+
+case gen/paths-v1/82
+def 4d8a9172f310
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/83
+def 5485ce1e749e
+rc 0
+stdout {"b":["a"]}\n
+stderr
+end
+
+case gen/paths-v1/84
+def 6492d7176373
+rc 0
+stdout [["a",{"start":2.5,"end":5.5}],["a",{"start":1,"end":3.5}]]\n
+stderr
+end
+
+case gen/paths-v1/85
+def b403d5a22868
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/86
+def f16f973f8887
+rc 0
+stdout [{"b":[{"b":[null,2]},true,{"b":[null,2]},true,[{"b":true,"c":2,"a":""},1.5,true],-1]},true,[{"b":true,"c":2,"a":""},1.5,true],-1]\n
+stderr
+end
+
+case gen/paths-v1/87
+def eb0aa2bed72f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): boolean (false) and number (-1) cannot be added\n
+end
+
+case gen/paths-v1/88
+def 76ce90c1a122
+rc 0
+stdout ""\n
+stderr
+end
+
+case gen/paths-v1/89
+def 6cbe754c2fce
+rc 0
+stdout [[1]]\n
+stderr
+end
+
+case gen/paths-v1/90
+def 611f1c6451bd
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"b":0}) and array ([]) cannot be subtracted\n
+end
+
+case gen/paths-v1/91
+def d2e30dd10e63
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/92
+def 2e75367d072e
+rc 0
+stdout {"c":0}\n
+stderr
+end
+
+case gen/paths-v1/93
+def 2c2a9196f7bf
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("c")\n
+end
+
+case gen/paths-v1/94
+def 6d1b4c8ccf9b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): boolean (false) and number (2) cannot be multiplied\n
+end
+
+case gen/paths-v1/95
+def 2b794775abee
+rc 0
+stdout {"a":{"a":3,"b":{"c":"a","b":3}}}\n
+stderr
+end
+
+case gen/paths-v1/96
+def f13b767f2f65
+rc 0
+stdout [{"key":"c","value":1.5}]\n
+stderr
+end
+
+case gen/paths-v1/97
+def 783fc1805bdb
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("a")\n
+end
+
+case gen/paths-v1/98
+def ff51e7712d81
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/99
+def b1395a7fcf74
+rc 0
+stdout {"c":"a"}\n
+stderr
+end
+
+case gen/paths-v1/100
+def 85cd217d1a55
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/101
+def 4a67fa311682
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/102
+def c63fca964155
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/103
+def dbeb7ee455b5
+rc 0
+stdout [[0]]\n
+stderr
+end
+
+case gen/paths-v1/104
+def fe10dd620446
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (1.2)\n
+end
+
+case gen/paths-v1/105
+def 6d1f3b0f6594
+rc 0
+stdout [[0,"b"],[0,"b"]]\n
+stderr
+end
+
+case gen/paths-v1/106
+def 265da52fd011
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/107
+def 20bd3faf1f2a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("a")\n
+end
+
+case gen/paths-v1/108
+def 06655dbc11a4
+rc 0
+stdout 1\n
+stderr
+end
+
+case gen/paths-v1/109
+def fec88dc2addf
+rc 0
+stdout [null,{},{"a":10,"c":"x"}]\n
+stderr
+end
+
+case gen/paths-v1/110
+def e5779440d0c5
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":null,"end":1.5})\n
+end
+
+case gen/paths-v1/111
+def 1469454b75a7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/112
+def 3e357dc58abf
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/113
+def 9ba8ce9476ab
+rc 0
+stdout {"a":0,"c":3,"b":"{\\"c\\":{\\"a\\":10},\\"a\\":\\"0\\"}"}\n
+stderr
+end
+
+case gen/paths-v1/114
+def 049951707dcf
+rc 0
+stdout {"c":-1}\n{"c":-1}\n
+stderr
+end
+
+case gen/paths-v1/115
+def ee805ee248fb
+rc 0
+stdout [0,2,1,0]\n
+stderr
+end
+
+case gen/paths-v1/116
+def d5eb8f741d90
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/paths-v1/117
+def 21ca14427b27
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot use number (0) as object key\n
+end
+
+case gen/paths-v1/118
+def ac513477110c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with object ({"start":2.7,"end":null})\n
+end
+
+case gen/paths-v1/119
+def 58856402f86f
+rc 0
+stdout [[4,{"start":2.5,"end":5}],[4,{"start":2.5,"end":3}]]\n
+stderr
+end
+
+case gen/paths-v1/120
+def d13984fa6f92
+rc 0
+stdout [null,""]\n
+stderr
+end
+
+case gen/paths-v1/121
+def 0a6371083749
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/122
+def 00eb509bff09
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/123
+def 89789e693179
+rc 0
+stdout {"a":[[],"a","a"],"b":0}\n
+stderr
+end
+
+case gen/paths-v1/124
+def 4389deac6e7e
+rc 0
+stdout {"b":{"a":true}}\n
+stderr
+end
+
+case gen/paths-v1/125
+def 2763d16f8825
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Out of bounds negative array index\n
+end
+
+case gen/paths-v1/126
+def abd8ff7e36a1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/127
+def f2d939be751e
+rc 0
+stdout {"c":{"a":{"c":1.5,"a":1.5,"b":-1},"b":2},"b":{"a":3,"c":2},"a":"x"}\n
+stderr
+end
+
+case gen/paths-v1/128
+def 2d49d024c107
+rc 0
+stdout [[1,""],""]\n
+stderr
+end
+
+case gen/paths-v1/129
+def e5a6681525be
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Out of bounds negative array index\n
+end
+
+case gen/paths-v1/130
+def 264a927ca815
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/131
+def 5c6a8745e728
+rc 0
+stdout [{"key":0,"value":true},{"key":1,"value":{"a":10,"b":2}},{"key":2,"value":[10,[""]]},{"key":3,"value":[[true,"a",null],{"a":1,"b":"","c":false},{"c":true,"b":3,"a":-1}]}]\n
+stderr
+end
+
+case gen/paths-v1/132
+def be43e1e06e89
+rc 5
+stdout {"c":3,"a":{"c":{"a":{"a":3}},"a":{},"b":0}}\n
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":1,"end":0})\n
+end
+
+case gen/paths-v1/133
+def 1905ff34d11b
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/134
+def f79a42360386
+rc 0
+stdout {"a":"a","c":1.5}\n
+stderr
+end
+
+case gen/paths-v1/135
+def b4cde3093d69
+rc 0
+stdout {"c":true,"a":true}\n
+stderr
+end
+
+case gen/paths-v1/136
+def 23bd6952d319
+rc 0
+stdout {"a":{"a":{"b":null}}}\n
+stderr
+end
+
+case gen/paths-v1/137
+def 6c00b432873e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":3.5,"end":4.5})\n
+end
+
+case gen/paths-v1/138
+def 6954a2b9eaaf
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/139
+def 9ba879426f1d
+rc 5
+stdout {"a":2,"c":3}\n
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":3,"end":-0.5})\n
+end
+
+case gen/paths-v1/140
+def 05efa34171e9
+rc 0
+stdout [["a"],["c"],["b"]]\n
+stderr
+end
+
+case gen/paths-v1/141
+def e7fc4d2aa39a
+rc 0
+stdout 1\n
+stderr
+end
+
+case gen/paths-v1/142
+def cf5ec3a17dcd
+rc 0
+stdout {"c":{"c":{}},"b":{},"a":[null,null,null,{}]}\n
+stderr
+end
+
+case gen/paths-v1/143
+def 93889f1cfde5
+rc 0
+stdout {"b":["",false],"a":""}\n
+stderr
+end
+
+case gen/paths-v1/144
+def 561c8b6fcb87
+rc 0
+stdout {"b":10}\n
+stderr
+end
+
+case gen/paths-v1/145
+def e0e7f9b5c06f
+rc 0
+stdout [["b"],["c"],["a"]]\n
+stderr
+end
+
+case gen/paths-v1/146
+def ff49224c5690
+rc 0
+stdout [{"c":true},{"c":{"c":true}}]\n
+stderr
+end
+
+case gen/paths-v1/147
+def 377f196470dd
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/148
+def 1f1ae06801f8
+rc 0
+stdout [[{"b":[3]}]]\n
+stderr
+end
+
+case gen/paths-v1/149
+def b3e345640252
+rc 0
+stdout {"a":{}}\n
+stderr
+end
+
+case gen/paths-v1/150
+def 9e7fffb834f9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/151
+def 3594e75711cd
+rc 0
+stdout {"b":2}\n
+stderr
+end
+
+case gen/paths-v1/152
+def 113bbf499417
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("b")\n
+end
+
+case gen/paths-v1/153
+def 6ea3e08b21f2
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("c")\n
+end
+
+case gen/paths-v1/154
+def f0d660d5b1e4
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/155
+def 562f5d187e95
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/156
+def 825415d529b2
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/157
+def 09560187a3f7
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/158
+def c5340bda8a37
+rc 0
+stdout {"c":{"c":"","a":3},"a":1.5,"b":[3]}\n
+stderr
+end
+
+case gen/paths-v1/159
+def 1a29e0f18d3f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over boolean (false)\n
+end
+
+case gen/paths-v1/160
+def daee4adb76b9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (-0.5)\n
+end
+
+case gen/paths-v1/161
+def 8a4b59272db7
+rc 0
+stdout [["b"]]\n
+stderr
+end
+
+case gen/paths-v1/162
+def fad9ba5fe86f
+rc 0
+stdout {"b":[{"c":null}]}\n
+stderr
+end
+
+case gen/paths-v1/163
+def 14fe0f4876c1
+rc 0
+stdout -1\n
+stderr
+end
+
+case gen/paths-v1/164
+def a120b5c3143c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (2)\n
+end
+
+case gen/paths-v1/165
+def 3693d496c2b2
+rc 0
+stdout [{},10]\n
+stderr
+end
+
+case gen/paths-v1/166
+def 47e3fad77b22
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot delete number field of object\n
+end
+
+case gen/paths-v1/167
+def 1edcdd97b214
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over number (3)\n
+end
+
+case gen/paths-v1/168
+def cc4025393480
+rc 0
+stdout [["a"]]\n
+stderr
+end
+
+case gen/paths-v1/169
+def 8ecd30838bcc
+rc 0
+stdout {"b":{"c":{"c":"","b":null},"b":[null],"a":10}}\n
+stderr
+end
+
+case gen/paths-v1/170
+def 2f3f3b853f48
+rc 0
+stdout [[[[["x",true,"",2]],[["x",true,"",2]]]]]\n
+stderr
+end
+
+case gen/paths-v1/171
+def d1618fde30bb
+rc 0
+stdout {"c":{}}\n
+stderr
+end
+
+case gen/paths-v1/172
+def 7857d7bc79dd
+rc 0
+stdout {"b":"","c":null}\n
+stderr
+end
+
+case gen/paths-v1/173
+def d73c4596eabf
+rc 0
+stdout {"c":true,"a":2,"b":1.5}\n
+stderr
+end
+
+case gen/paths-v1/174
+def 34af0f05ee28
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/175
+def 9898da7906e9
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/176
+def 2562ccaf1e84
+rc 0
+stdout {"b":"x","a":{"a":2,"b":1.5}}\n
+stderr
+end
+
+case gen/paths-v1/177
+def 54af24152dd9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (-1.5)\n
+end
+
+case gen/paths-v1/178
+def 380a1e994299
+rc 0
+stdout {"c":[{"b":""}],"b":{"a":true,"b":10}}\n
+stderr
+end
+
+case gen/paths-v1/179
+def e45d15e814a9
+rc 0
+stdout {"c":false,"a":1,"b":10}\n
+stderr
+end
+
+case gen/paths-v1/180
+def d403a8b8888a
+rc 0
+stdout [[["b"],2],[["c"],0],[["c"]]]\n
+stderr
+end
+
+case gen/paths-v1/181
+def bc182ddf048d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/182
+def 139da40c2b75
+rc 0
+stdout [[],["b"],["b",0],["b",1],["b",1,0],["b",1,1],["b",1,2],["b",1,3],["b",2],["b",3],[],["b"],["b",0],["b",1],["b",1,0],["b",1,1],["b",1,2],["b",1,3],["b",2],["b",3]]\n
+stderr
+end
+
+case gen/paths-v1/183
+def d95fbf5e980f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0.5)\n
+end
+
+case gen/paths-v1/184
+def a5f44f640155
+rc 0
+stdout {"a":{"c":{}},"c":{"b":[null,null,[{}]]}}\n
+stderr
+end
+
+case gen/paths-v1/185
+def 7686082ce4df
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":1.5,"end":3})\n
+end
+
+case gen/paths-v1/186
+def 32547194680d
+rc 0
+stdout {"a":null,"b":-1}\n
+stderr
+end
+
+case gen/paths-v1/187
+def 8c197109a34d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("a")\n
+end
+
+case gen/paths-v1/188
+def 6e7e2398e263
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/189
+def 0d8404e72abc
+rc 0
+stdout [[-0.5,{"start":-0.5,"end":0.5}],[1,"c"]]\n
+stderr
+end
+
+case gen/paths-v1/190
+def 9dea1b650d4d
+rc 0
+stdout {"b":3,"a":1}\n
+stderr
+end
+
+case gen/paths-v1/191
+def 670ee2aa30ad
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/192
+def d74dfb5a01a9
+rc 0
+stdout {"b":1}\n
+stderr
+end
+
+case gen/paths-v1/193
+def 420f081e7cd5
+rc 0
+stdout {"b":{"b":0},"a":[1,{"a":2}],"c":10}\n
+stderr
+end
+
+case gen/paths-v1/194
+def 340ccb9e6763
+rc 0
+stdout {"b":-1,"a":"","c":false}\n
+stderr
+end
+
+case gen/paths-v1/195
+def f7e2e721b4d9
+rc 0
+stdout {"c":"x","b":-1}\n
+stderr
+end
+
+case gen/paths-v1/196
+def d25ab7f8d90f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/197
+def 10a06bea8779
+rc 0
+stdout [{"b":{"a":1,"c":10,"b":"x"},"a":{"b":true,"c":"x","a":3},"c":{"a":1.5}}]\n
+stderr
+end
+
+case gen/paths-v1/198
+def 0507149a760c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (-1.5)\n
+end
+
+case gen/paths-v1/199
+def 807250f1f7cc
+rc 0
+stdout [[{"a":2,"c":"a"},{"b":1.5,"c":1},[false],{"b":1}],[1.5,false,-1,{"c":"x","b":1.5},0],[false,2,[""],{"b":"a","c":2}]]\n
+stderr
+end
+
+case gen/paths-v1/200
+def 0176b242cbcd
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/201
+def c6f6e011d391
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot delete fields from number\n
+end
+
+case gen/paths-v1/202
+def ddeb9d781719
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/203
+def c124c8a8f2cf
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/204
+def 1b6496ddbebe
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/205
+def d5b126aea554
+rc 0
+stdout {"c":{"b":[false,3,10,true]},"a":"x","b":{"c":{"b":[false,3,10,true]},"a":"x","b":{"c":"x","a":[]}}}\n
+stderr
+end
+
+case gen/paths-v1/206
+def 8185c6ae28ed
+rc 0
+stdout ["x",2,1,-1]\n
+stderr
+end
+
+case gen/paths-v1/207
+def 61b20f67418d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (3)\n
+end
+
+case gen/paths-v1/208
+def 6fd2db97f907
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot delete fields from number\n
+end
+
+case gen/paths-v1/209
+def 2dfa731b964e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":2,"end":5.5})\n
+end
+
+case gen/paths-v1/210
+def 69509d3d4f51
+rc 0
+stdout [[{"start":1.5,"end":4},{"start":1,"end":3}],[{"start":1.5,"end":4}]]\n
+stderr
+end
+
+case gen/paths-v1/211
+def faed67389c30
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([2]) and number (1) cannot be added\n
+end
+
+case gen/paths-v1/212
+def bcabb7a0ef70
+rc 0
+stdout {"b":3,"c":3}\n
+stderr
+end
+
+case gen/paths-v1/213
+def 8f7d016159b8
+rc 0
+stdout "a"\n
+stderr
+end
+
+case gen/paths-v1/214
+def d18b10fd90ed
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (1)\n
+end
+
+case gen/paths-v1/215
+def 079e7deffb3a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (1.5)\n
+end
+
+case gen/paths-v1/216
+def 2b81352c50a1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([]) and number (-1) cannot be added\n
+end
+
+case gen/paths-v1/217
+def 7532f60ea951
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/218
+def 9ec4b418254e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/219
+def e9a8a6a6aa0d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("b")\n
+end
+
+case gen/paths-v1/220
+def d69909f93ca7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("b")\n
+end
+
+case gen/paths-v1/221
+def 98fa8bb29f1f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (3)\n
+end
+
+case gen/paths-v1/222
+def 39ba661dea1e
+rc 0
+stdout {"a":{"a":{"a":false,"b":1.5},"b":"a"}}\n
+stderr
+end
+
+case gen/paths-v1/223
+def fb90cfa3ea53
+rc 0
+stdout [{"b":0},{"b":0}]\n
+stderr
+end
+
+case gen/paths-v1/224
+def 779257392bec
+rc 0
+stdout [[-0.5]]\n
+stderr
+end
+
+case gen/paths-v1/225
+def 03464eeea055
+rc 0
+stdout [null,{"a":null}]\n
+stderr
+end
+
+case gen/paths-v1/226
+def 080e98d06288
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("a")\n
+end
+
+case gen/paths-v1/227
+def 1953841761d0
+rc 0
+stdout 2\n
+stderr
+end
+
+case gen/paths-v1/228
+def 825470187e82
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over number (0)\n
+end
+
+case gen/paths-v1/229
+def f218fff7e6fd
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (1.2)\n
+end
+
+case gen/paths-v1/230
+def beab3f4a8dad
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/231
+def 823a4e975ad7
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/232
+def d384bf838d4a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("a")\n
+end
+
+case gen/paths-v1/233
+def fafa6e51ccfe
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/234
+def 48927f98bb47
+rc 0
+stdout [[[3,[3],[true,true],[3],[true,true],{"c":true,"b":"a","a":"x"},{"b":3,"c":3,"a":10},true,{"c":true,"b":"a","a":"x"},{"b":3,"c":3,"a":10},true],[true,true],{"c":true,"b":"a","a":"x"},{"b":3,"c":3,"a":10},true],[true,2]]\n
+stderr
+end
+
+case gen/paths-v1/235
+def 6de6cc76090f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (-2)\n
+end
+
+case gen/paths-v1/236
+def 45e3e9acbe82
+rc 0
+stdout [{"key":"a","value":1.5}]\n
+stderr
+end
+
+case gen/paths-v1/237
+def 00c6fc1f154d
+rc 0
+stdout [{"c":"a"},{"c":"a"}]\n
+stderr
+end
+
+case gen/paths-v1/238
+def 7b95ed7ed2f5
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/239
+def 5e7c861dd04e
+rc 0
+stdout {"b":[[3,null,true]],"a":null,"c":false}\n
+stderr
+end
+
+case gen/paths-v1/240
+def 7f8700b8e4ca
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (-1.5)\n
+end
+
+case gen/paths-v1/241
+def 4a03625f262c
+rc 0
+stdout [{"b":-1,"a":[false,1.5]},[[-1],["a","a",2,-1,true],true,{}],"a"]\n
+stderr
+end
+
+case gen/paths-v1/242
+def ae7328b31758
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/243
+def 28fe37c4260d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot delete fields from number\n
+end
+
+case gen/paths-v1/244
+def abdad9f76fcf
+rc 0
+stdout [-1]\n[-1,false]\n
+stderr
+end
+
+case gen/paths-v1/245
+def a0fe955e9e38
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/246
+def c1a493b11149
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/247
+def f1f9cdd2e2f1
+rc 0
+stdout {"a":true,"b":-1}\n{"a":true,"b":-1}\n
+stderr
+end
+
+case gen/paths-v1/248
+def c7e5c2ad39ca
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/249
+def fcbdc51f47a8
+rc 0
+stdout {"c":[3,false,true,10,[0,-1]],"a":{"b":3,"a":false,"c":1}}\n
+stderr
+end
+
+case gen/paths-v1/250
+def 3f8c91f00548
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/251
+def b819888d6aa5
+rc 0
+stdout [{"c":{"a":{"c":true},"b":true},"a":"a","b":10},{"c":{"a":{"c":true},"b":true},"a":"a","b":10}]\n
+stderr
+end
+
+case gen/paths-v1/252
+def 1bf4f6475b79
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/253
+def 9fe9eda7d400
+rc 0
+stdout {"b":"a","a":2,"c":1}\n
+stderr
+end
+
+case gen/paths-v1/254
+def 39fb90c86770
+rc 0
+stdout [[true,-1,{"b":0,"a":0}],{"a":"","b":[[true,-1,{"b":0,"a":0}],{"a":"","b":{"c":"a"},"c":[-1,0]},[10,0,{"b":"x","c":10}]],"c":[-1,0]},[10,0,{"b":"x","c":10}]]\n
+stderr
+end
+
+case gen/paths-v1/255
+def eb273ee72624
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): null (null) and boolean (true) cannot be subtracted\n
+end
+
+case gen/paths-v1/256
+def 7fe681e1c6bf
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0.5)\n
+end
+
+case gen/paths-v1/257
+def 8ad60ef095f0
+rc 0
+stdout {"a":"10"}\n
+stderr
+end
+
+case gen/paths-v1/258
+def 67f189c6fb5a
+rc 0
+stdout [[2,{"a":[10,"x"]}],[2,{"a":[10,"x"]}]]\n
+stderr
+end
+
+case gen/paths-v1/259
+def 956e66a8d17c
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/260
+def bf21040eec6b
+rc 0
+stdout [["x",[1],3,3]]\n
+stderr
+end
+
+case gen/paths-v1/261
+def 940a7e25211a
+rc 0
+stdout [{"a":["x",0,null,2,-1],"c":[1.5,"a"]},0,[0,""],false,{"c":{"c":"","a":0,"b":null}}]\n
+stderr
+end
+
+case gen/paths-v1/262
+def 7007be3f80e2
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (2.7)\n
+end
+
+case gen/paths-v1/263
+def 1c6de6f3a9b6
+rc 0
+stdout {"b":1.5,"c":[[3,"","a"],{"c":1,"b":"x","a":1.5},10,1.5,{"a":"a"}],"a":null}\n
+stderr
+end
+
+case gen/paths-v1/264
+def 07eb7832eac1
+rc 0
+stdout {"b":[{"a":false},0,3]}\n
+stderr
+end
+
+case gen/paths-v1/265
+def be99d2a142d5
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (1.2)\n
+end
+
+case gen/paths-v1/266
+def 2b41905c3788
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/267
+def bb78ab239131
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":-0.5,"end":null})\n
+end
+
+case gen/paths-v1/268
+def 59cff78db672
+rc 0
+stdout [[false,{"a":1,"c":3,"b":"a"}]]\n
+stderr
+end
+
+case gen/paths-v1/269
+def 57a148957973
+rc 0
+stdout [1.5,null,{"c":[1.5]}]\n
+stderr
+end
+
+case gen/paths-v1/270
+def 35a128b4865d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with object ({"start":1.5,"end":2})\n
+end
+
+case gen/paths-v1/271
+def fad6cc040afa
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/paths-v1/272
+def 62b5b178b555
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":-2,"end":-1})\n
+end
+
+case gen/paths-v1/273
+def e82307d368de
+rc 0
+stdout [["b",{"start":2.5,"end":4}],["b",{"start":2.5,"end":3}]]\n
+stderr
+end
+
+case gen/paths-v1/274
+def ec9045067efb
+rc 0
+stdout 1\n
+stderr
+end
+
+case gen/paths-v1/275
+def 76cf14319d11
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/276
+def 03ab0a45718b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/277
+def e6a2199afbb0
+rc 0
+stdout {"c":2}\n
+stderr
+end
+
+case gen/paths-v1/278
+def a4fe34cac4eb
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot update string slices\n
+end
+
+case gen/paths-v1/279
+def c3af797d7ec0
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array (["",{"b":0,"a":"a","c":1}]) and array (["",{"b":0,"a":"a","c":1}]) cannot be multiplied\n
+end
+
+case gen/paths-v1/280
+def 11935d940065
+rc 0
+stdout [[-1.5]]\n
+stderr
+end
+
+case gen/paths-v1/281
+def 268db68e44bd
+rc 0
+stdout {"c":1.5,"b":1}\n
+stderr
+end
+
+case gen/paths-v1/282
+def baa02cf2f24b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("a")\n
+end
+
+case gen/paths-v1/283
+def 706171a62008
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over string ("")\n
+end
+
+case gen/paths-v1/284
+def b56ef60660d6
+rc 0
+stdout {"a":{"a":[1,null],"b":"a"},"c":1}\n
+stderr
+end
+
+case gen/paths-v1/285
+def 495a89947bc5
+rc 0
+stdout {"c":null}\n
+stderr
+end
+
+case gen/paths-v1/286
+def 25b1d4d648d8
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("c")\n
+end
+
+case gen/paths-v1/287
+def 8640a07ff116
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/288
+def e3e1fb5148eb
+rc 0
+stdout false\n
+stderr
+end
+
+case gen/paths-v1/289
+def 9c3cd1e1ca6b
+rc 0
+stdout [-1,-1,1.5]\n
+stderr
+end
+
+case gen/paths-v1/290
+def b7b9f789babe
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/291
+def c059a0cd107b
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/292
+def 6721edeccfba
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/293
+def 916b97bc405c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (-2)\n
+end
+
+case gen/paths-v1/294
+def fce9501d0c08
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/295
+def 60b9b8c9b278
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0)\n
+end
+
+case gen/paths-v1/296
+def 7d7f12cbd5f5
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/297
+def 0521664800f7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): boolean (false) and boolean (false) cannot be subtracted\n
+end
+
+case gen/paths-v1/298
+def 22e7d9c62639
+rc 0
+stdout {"c":["x",true,-1,[],null]}\n
+stderr
+end
+
+case gen/paths-v1/299
+def 32cf3b4a5158
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("a")\n
+end
+
+case gen/paths-v1/300
+def b4a6cee15e49
+rc 0
+stdout 10\n10\n
+stderr
+end
+
+case gen/paths-v1/301
+def 6cd316559226
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/302
+def e8573aacf655
+rc 0
+stdout {"a":3}\n
+stderr
+end
+
+case gen/paths-v1/303
+def 870da219cca0
+rc 0
+stdout [1.5]\n
+stderr
+end
+
+case gen/paths-v1/304
+def 67f7ef81cea8
+rc 0
+stdout [1.5,[]]\n
+stderr
+end
+
+case gen/paths-v1/305
+def aeec0a7c91c7
+rc 0
+stdout "x"\n
+stderr
+end
+
+case gen/paths-v1/306
+def f1d0261d848b
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/307
+def 294e6c6a001a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): null (null) and object ({"b":null,"a":[null,null,...}) cannot be multiplied\n
+end
+
+case gen/paths-v1/308
+def 8b903b31744b
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/309
+def 16b5bf8fe532
+rc 0
+stdout {"c":{"a":null}}\n
+stderr
+end
+
+case gen/paths-v1/310
+def 9eddbb5258cb
+rc 0
+stdout {"a":false}\n
+stderr
+end
+
+case gen/paths-v1/311
+def f376e69e0130
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (-2)\n
+end
+
+case gen/paths-v1/312
+def 11ef5ce70c65
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (1.5)\n
+end
+
+case gen/paths-v1/313
+def fed0872996b2
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/314
+def 1074d9c057ad
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (2)\n
+end
+
+case gen/paths-v1/315
+def 8cd6ecf0c181
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/316
+def 5682427307cf
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":0.5,"end":null})\n
+end
+
+case gen/paths-v1/317
+def 4ef7437f4580
+rc 0
+stdout {"a":"","b":0,"c":-1}\n
+stderr
+end
+
+case gen/paths-v1/318
+def 993cc613e1fb
+rc 0
+stdout 1\n
+stderr
+end
+
+case gen/paths-v1/319
+def 6b3b75f79eda
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/320
+def 31d76f01f4a1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot delete fields from string\n
+end
+
+case gen/paths-v1/321
+def 8712d48036b6
+rc 0
+stdout [{"c":{"a":{"b":null,"c":10,"a":true},"c":[0,0,null,"",-1]},"b":0,"a":{"b":2,"a":""}},{"c":{"a":{"b":null,"c":10,"a":true},"c":[0,0,null,"",-1]},"b":0,"a":{"b":2,"a":""}}]\n
+stderr
+end
+
+case gen/paths-v1/322
+def 2b0b45178370
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over boolean (false)\n
+end
+
+case gen/paths-v1/323
+def 041d30678975
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (1.2)\n
+end
+
+case gen/paths-v1/324
+def dcfa064e8b25
+rc 0
+stdout 1.5\n1.5\n
+stderr
+end
+
+case gen/paths-v1/325
+def 5e340f5e977b
+rc 0
+stdout -1\n
+stderr
+end
+
+case gen/paths-v1/326
+def 85b25b48ea1c
+rc 0
+stdout {"c":true}\n
+stderr
+end
+
+case gen/paths-v1/327
+def 22755142b103
+rc 0
+stdout {"c":[],"a":3}\n
+stderr
+end
+
+case gen/paths-v1/328
+def 2e7da19df2a4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (-1.5)\n
+end
+
+case gen/paths-v1/329
+def 4ad1547e0028
+rc 0
+stdout [["c","b"]]\n
+stderr
+end
+
+case gen/paths-v1/330
+def 399fc85f766a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/331
+def 81fba2c0dc48
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/332
+def b6388b19cc6c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over number (0)\n
+end
+
+case gen/paths-v1/333
+def cb614649ba8f
+rc 0
+stdout {"b":[{"a":3,"b":10},1]}\n
+stderr
+end
+
+case gen/paths-v1/334
+def 5e49521b6a2c
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/335
+def 7be63168cc30
+rc 5
+stdout [["x",true],{"b":{"a":1},"c":3},true]\n
+stderr jq: error (at <stdin>:1): string ("x") and number (1) cannot be added\n
+end
+
+case gen/paths-v1/336
+def 789f77017b86
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/337
+def ece0ba1bc1f5
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (-2)\n
+end
+
+case gen/paths-v1/338
+def 5403df270ecc
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/339
+def 31a716dbec57
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":null,"end":-1})\n
+end
+
+case gen/paths-v1/340
+def 0b02ef3a20c6
+rc 0
+stdout {"a":[{"b":1,"c":null,"a":-1},true,0,2]}\n
+stderr
+end
+
+case gen/paths-v1/341
+def a1bc0abb693d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (10) has no keys\n
+end
+
+case gen/paths-v1/342
+def 4cc89ae5b571
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/343
+def 87e97392d642
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/344
+def 9a6fb01c1f07
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (1.2)\n
+end
+
+case gen/paths-v1/345
+def 7654633d0361
+rc 0
+stdout {"c":{"a":[]},"b":{"b":[]}}\n{"c":{"a":true},"b":{"b":true}}\n
+stderr
+end
+
+case gen/paths-v1/346
+def 9e65d0ae8b47
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":null,"end":-1})\n
+end
+
+case gen/paths-v1/347
+def c48c70d4205a
+rc 0
+stdout ["x"]\n
+stderr
+end
+
+case gen/paths-v1/348
+def 3497e5f967c6
+rc 0
+stdout {"a":"a","c":{"c":3,"a":"a"},"b":3}\n
+stderr
+end
+
+case gen/paths-v1/349
+def 6d1d8b8fcfdd
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/350
+def 0a8ce8763c99
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/351
+def 846c7f09839f
+rc 0
+stdout "a"\n
+stderr
+end
+
+case gen/paths-v1/352
+def d42c5b4d876d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over string ("x")\n
+end
+
+case gen/paths-v1/353
+def 0b46673185e1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (-1.5)\n
+end
+
+case gen/paths-v1/354
+def bf2fae9bc865
+rc 0
+stdout {"b":-1,"a":{}}\n
+stderr
+end
+
+case gen/paths-v1/355
+def 5210325e7e27
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over number (1.5)\n
+end
+
+case gen/paths-v1/356
+def 39cce942eb72
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/357
+def 1cb37d2e8f55
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/358
+def 8d22d34686af
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":1,"end":2.7})\n
+end
+
+case gen/paths-v1/359
+def fc86880c0b16
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/360
+def 3b4ca7b7b334
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/361
+def 1cb485e0e434
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/362
+def 7327353cb1e8
+rc 0
+stdout 0\n
+stderr
+end
+
+case gen/paths-v1/363
+def 97eb3b54b12a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (-1)\n
+end
+
+case gen/paths-v1/364
+def a2459708f192
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/365
+def 04c7e906337e
+rc 0
+stdout {"c":{"c":{"a":1,"c":"x","b":1}},"b":null,"a":1}\n
+stderr
+end
+
+case gen/paths-v1/366
+def cbccb04e085d
+rc 0
+stdout [{},-1]\n[{},-1]\n
+stderr
+end
+
+case gen/paths-v1/367
+def f22421f0563c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/368
+def 2be0c34a28fc
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0)\n
+end
+
+case gen/paths-v1/369
+def acdb96f26e00
+rc 0
+stdout [{"a":"a","b":1.5}]\n
+stderr
+end
+
+case gen/paths-v1/370
+def 28265ad358ec
+rc 0
+stdout [-1,-1]\n
+stderr
+end
+
+case gen/paths-v1/371
+def 63c6b1f56d21
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/372
+def 7c743d6fe40a
+rc 0
+stdout [{"b":-1}]\n
+stderr
+end
+
+case gen/paths-v1/373
+def d37d5c36474b
+rc 0
+stdout {"c":1.5,"b":null,"a":{"a":false,"c":0,"b":{"a":2,"c":3,"b":true}}}\n{"c":1.5,"b":null,"a":{"a":false,"c":0,"b":{"a":2,"c":3,"b":true}}}\n
+stderr
+end
+
+case gen/paths-v1/374
+def a56d6be22b4c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/375
+def 823f3f5fdd9d
+rc 0
+stdout {"a":"","b":{"b":true,"a":[1,"","x","a",2]}}\n
+stderr
+end
+
+case gen/paths-v1/376
+def 02b37692e6a9
+rc 0
+stdout [[[],"x"]]\n
+stderr
+end
+
+case gen/paths-v1/377
+def 1a6142766b23
+rc 0
+stdout [[0,"a",-1,1.5],[0,"a",-1,1.5]]\n
+stderr
+end
+
+case gen/paths-v1/378
+def 95cf785c6d1f
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/379
+def c72a69b434c4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/380
+def f5eaf9d68ea7
+rc 0
+stdout [[1,0,true,0],[true,false,"",""],[1,0,true,0],[true,false,"",""],[null,[[1,0,true,0],[true,false,"",""]]]]\n
+stderr
+end
+
+case gen/paths-v1/381
+def 4c5c83335d36
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/paths-v1/382
+def 6272d30146cc
+rc 0
+stdout {"c":false,"b":{"a":[2,0]},"a":{"b":"x","c":{"b":0},"a":[true,10,true,3,""]}}\n
+stderr
+end
+
+case gen/paths-v1/383
+def 6edefb55a129
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/paths-v1/384
+def cab2f730c797
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (-1.5)\n
+end
+
+case gen/paths-v1/385
+def 6eb0cc0542b1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":-1,"end":2})\n
+end
+
+case gen/paths-v1/386
+def 6ea568c8a95f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/387
+def 2882e18a4620
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":2.7,"end":3})\n
+end
+
+case gen/paths-v1/388
+def 1f01093812a4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (1)\n
+end
+
+case gen/paths-v1/389
+def 67a74041c7c3
+rc 0
+stdout {"c":1.5}\n
+stderr
+end
+
+case gen/paths-v1/390
+def 077067c5c2c9
+rc 0
+stdout {"a":false,"c":-1,"b":true}\n{"a":false,"c":-1,"b":{"a":1}}\n
+stderr
+end
+
+case gen/paths-v1/391
+def 42397eedab47
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/392
+def 00aebb26404f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("a")\n
+end
+
+case gen/paths-v1/393
+def 401426093ff4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":0,"end":-1})\n
+end
+
+case gen/paths-v1/394
+def 3c814578cfba
+rc 0
+stdout {"c":{"b":{"b":{"a":3,"c":1}}}}\n
+stderr
+end
+
+case gen/paths-v1/395
+def a16393cac691
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/396
+def de99753c2d59
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/397
+def 26d125eb017b
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/paths-v1/398
+def 3d6f883686d8
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/399
+def 8d634f56af85
+rc 0
+stdout [[1,3,"c"]]\n
+stderr
+end
+
+case gen/paths-v1/400
+def dba3d98e1d13
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/401
+def 5acac872a5b0
+rc 0
+stdout {"b":[{"a":true,"b":null,"c":1.5}],"a":{"a":{"b":[{"a":true,"b":null,"c":1.5}],"a":{},"c":{"a":[null,"x",-1,3],"b":1.5,"c":["x",true,null,true,"a"]}}},"c":{"a":[null,"x",-1,3],"b":1.5,"c":["x",true,null,true,"a"]}}\n
+stderr
+end
+
+case gen/paths-v1/402
+def a9546e72330c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([-1]) and number (2) cannot be added\n
+end
+
+case gen/paths-v1/403
+def 15ac1c47d62a
+rc 0
+stdout {"a":true}\n
+stderr
+end
+
+case gen/paths-v1/404
+def 19e7d4c900c4
+rc 0
+stdout [true]\n
+stderr
+end
+
+case gen/paths-v1/405
+def 198ed9c9984c
+rc 0
+stdout {"b":{"b":1.5,"c":{"a":false,"b":"x","c":false},"a":null},"a":{"b":[3],"a":-1,"c":["",1,1]}}\n{"b":{"b":1.5,"c":{"a":false,"b":"x","c":false}},"a":{"b":[3],"a":-1,"c":["",1,1]}}\n
+stderr
+end
+
+case gen/paths-v1/406
+def 27c9351f921c
+rc 0
+stdout [["b"],["b"]]\n
+stderr
+end
+
+case gen/paths-v1/407
+def 0ea6d5d4e9a0
+rc 0
+stdout {"a":false}\n
+stderr
+end
+
+case gen/paths-v1/408
+def a52b11bfd627
+rc 0
+stdout {"a":false,"c":2}\n
+stderr
+end
+
+case gen/paths-v1/409
+def 736128b9f714
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/410
+def aa34ddae395c
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/paths-v1/411
+def 6ba0213d1254
+rc 0
+stdout {"c":[]}\n
+stderr
+end
+
+case gen/paths-v1/412
+def c1922599b018
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/413
+def 0a57c7991d6e
+rc 0
+stdout [[{"start":3,"end":1}]]\n
+stderr
+end
+
+case gen/paths-v1/414
+def c000f11097ab
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over boolean (false)\n
+end
+
+case gen/paths-v1/415
+def 973e788fe405
+rc 0
+stdout [-1]\n
+stderr
+end
+
+case gen/paths-v1/416
+def bc8cb31aa7c7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"a":null,"b":""}) and object ({}) cannot be subtracted\n
+end
+
+case gen/paths-v1/417
+def 7f8c6fbf0bb7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/418
+def be39dc6575d7
+rc 0
+stdout {"a":["",2,1.5,[1,1,2,"x"],[10,false,1,null]],"c":0}\n
+stderr
+end
+
+case gen/paths-v1/419
+def 36058cf72fd7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"a":"","c":1.5}) and number (1.5) cannot be subtracted\n
+end
+
+case gen/paths-v1/420
+def e41f0c3c2089
+rc 0
+stdout [[-2]]\n
+stderr
+end
+
+case gen/paths-v1/421
+def 9827e5e55b70
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("a")\n
+end
+
+case gen/paths-v1/422
+def 7801762d2637
+rc 0
+stdout {"a":{}}\n{"a":"x"}\n
+stderr
+end
+
+case gen/paths-v1/423
+def eb1db7643a97
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array (["","a",[-1]]) and string ("x") cannot be added\n
+end
+
+case gen/paths-v1/424
+def c0a62f9dc1ef
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (2.7)\n
+end
+
+case gen/paths-v1/425
+def 79bf739fd032
+rc 0
+stdout [{"c":"x","b":"a"},{"b":"a"},false,[[],{"b":""}]]\n
+stderr
+end
+
+case gen/paths-v1/426
+def 348b6964615d
+rc 0
+stdout [{"c":3,"b":[3,"a"]},{"c":3,"b":[3,"a"]}]\n
+stderr
+end
+
+case gen/paths-v1/427
+def c48a3405ef6e
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/428
+def 6ff4cb90f4ff
+rc 0
+stdout {"a":true,"c":{"b":"a","c":1}}\n
+stderr
+end
+
+case gen/paths-v1/429
+def 75c841932386
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/430
+def 52c362d5c245
+rc 0
+stdout {"b":[{"a":10},{"a":-1,"b":0,"c":1.5},2],"c":-1}\n
+stderr
+end
+
+case gen/paths-v1/431
+def 7234d1378d9c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/432
+def cccd60e6c641
+rc 0
+stdout [[0],[1],[4]]\n
+stderr
+end
+
+case gen/paths-v1/433
+def ed97700090d0
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([1,"x"]) and number (2) cannot be subtracted\n
+end
+
+case gen/paths-v1/434
+def a8d218b81558
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/435
+def eaa54a0c8335
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/436
+def ddc22f38ec3b
+rc 0
+stdout {"a":[1,[],{"c":-1,"b":"a"},null],"c":false,"b":true}\n
+stderr
+end
+
+case gen/paths-v1/437
+def 1636c62b85f1
+rc 0
+stdout {"b":2,"c":[1.5,{"b":10,"c":"a","a":"a"},[1,"x",1.5]],"a":"x"}\n
+stderr
+end
+
+case gen/paths-v1/438
+def 252e7f7bb755
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/439
+def d62569d91d83
+rc 0
+stdout [-1,null,{"b":[10,true],"a":{"a":10,"c":-1},"c":[false,true]}]\n
+stderr
+end
+
+case gen/paths-v1/440
+def 7d3edc058202
+rc 0
+stdout [{"b":false,"a":3},[true,[],2],[[10,1.5,-1],"",[null]],{"b":"x"},null]\n[{"b":false,"a":3},[true,[],2],[[10,1.5,-1],"",[null]],{"b":"x"},null]\n[{"b":false,"a":3},[true,[],2],[[10,1.5,-1],"",[null]],{"b":"x"},null]\n
+stderr
+end
+
+case gen/paths-v1/441
+def 6eeda3a96aff
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/442
+def 2c6915ad6f85
+rc 0
+stdout [1,true,null,0]\n
+stderr
+end
+
+case gen/paths-v1/443
+def bbcc0421c846
+rc 0
+stdout {"b":{"b":3}}\n
+stderr
+end
+
+case gen/paths-v1/444
+def 87c11c463b56
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([]) and number (2) cannot be added\n
+end
+
+case gen/paths-v1/445
+def a87dacdba53c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over number (2)\n
+end
+
+case gen/paths-v1/446
+def 545fd34a5876
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/447
+def c34c1545815a
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/448
+def 6556b2dd41a8
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/449
+def 0013325208f5
+rc 0
+stdout {"c":[]}\n
+stderr
+end
+
+case gen/paths-v1/450
+def e8422c8f1762
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/451
+def 095c15d07f30
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"c":-1,"b":{"a":1,"c":"x...}) and number (1.5) cannot be multiplied\n
+end
+
+case gen/paths-v1/452
+def 7249f8c6a580
+rc 0
+stdout [{"a":{"a":false,"c":10}}]\n
+stderr
+end
+
+case gen/paths-v1/453
+def d92776bce828
+rc 0
+stdout [{"key":"b","value":1},{"key":"c","value":"x"},{"key":"a","value":{"a":1.5,"b":[null,null,"",-1],"c":[2,2,10,10,false]}}]\n
+stderr
+end
+
+case gen/paths-v1/454
+def 50edc2c15759
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("b")\n
+end
+
+case gen/paths-v1/455
+def 56937c0a95b3
+rc 0
+stdout [[-2]]\n
+stderr
+end
+
+case gen/paths-v1/456
+def ee11ebee9e3b
+rc 0
+stdout [{"b":{"b":3,"a":0},"a":2,"c":{"a":2,"b":null}},{"a":1}]\n
+stderr
+end
+
+case gen/paths-v1/457
+def 0b6c78618c1c
+rc 0
+stdout {"b":[1,2,1,2]}\n
+stderr
+end
+
+case gen/paths-v1/458
+def d54e2edb7754
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (-1.5)\n
+end
+
+case gen/paths-v1/459
+def e75fea22fd9e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (-2)\n
+end
+
+case gen/paths-v1/460
+def 9a3d10c82cd4
+rc 0
+stdout {"c":[1.5,"",{"c":0,"a":-1,"b":"x"}]}\n
+stderr
+end
+
+case gen/paths-v1/461
+def 09caaa2824b0
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([0,null,1.5]) and object ({"c":{"b":[-1,10],"c":[0,...}) cannot be multiplied\n
+end
+
+case gen/paths-v1/462
+def fd71fef7340f
+rc 0
+stdout [["a",2,"a"]]\n
+stderr
+end
+
+case gen/paths-v1/463
+def 8e2fb6e33999
+rc 0
+stdout false\n
+stderr
+end
+
+case gen/paths-v1/464
+def dc5941a588e2
+rc 0
+stdout [{"a":"a","b":false},["x","",0,1,{"c":null}]]\n
+stderr
+end
+
+case gen/paths-v1/465
+def 4c0ad8bf831f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0.5)\n
+end
+
+case gen/paths-v1/466
+def f4bc61d432e4
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/467
+def 30df4142f11c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/468
+def 617cdd4edffd
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): null (null) and number (0) cannot be subtracted\n
+end
+
+case gen/paths-v1/469
+def 4c512cab506a
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/470
+def 0757e42329a7
+rc 0
+stdout false\n
+stderr
+end
+
+case gen/paths-v1/471
+def 6902953d9b84
+rc 0
+stdout {"c":[{},[""]],"a":false}\n{"c":[1.5,[""]],"a":false}\n
+stderr
+end
+
+case gen/paths-v1/472
+def b09a743667cf
+rc 0
+stdout [{"c":3,"b":"x","a":"a"},{"c":3,"b":"x","a":"a"},10,"","a",10,"",{"c":3,"b":"x","a":"a"},10,"","a","a"]\n
+stderr
+end
+
+case gen/paths-v1/473
+def 361b6b15a20b
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/474
+def c81625d90838
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/475
+def 14f95807caf0
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (1.2)\n
+end
+
+case gen/paths-v1/476
+def efb3fbb1ad61
+rc 0
+stdout [["c",-0.5,{"start":-2,"end":-0.5}],["c",0,2.7],["c"]]\n
+stderr
+end
+
+case gen/paths-v1/477
+def bdd9c1dd80aa
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (-1.5)\n
+end
+
+case gen/paths-v1/478
+def 18dc7ff86268
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/479
+def 593711aef816
+rc 0
+stdout [2,10,"a"]\n
+stderr
+end
+
+case gen/paths-v1/480
+def c76f60a40491
+rc 0
+stdout {"a":10,"b":[[10,1,3,-1,3],10,-1,2,0],"c":{"a":false}}\n
+stderr
+end
+
+case gen/paths-v1/481
+def ffbdc2c3e2b4
+rc 0
+stdout [["b"],["a"],["c"]]\n
+stderr
+end
+
+case gen/paths-v1/482
+def c22b0c24226b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (1)\n
+end
+
+case gen/paths-v1/483
+def 98615ef0ff41
+rc 0
+stdout [[2.7,{"start":0.5,"end":4}]]\n
+stderr
+end
+
+case gen/paths-v1/484
+def 87be532b1d00
+rc 0
+stdout {"a":{"a":true},"b":true}\n
+stderr
+end
+
+case gen/paths-v1/485
+def a3d7c33f4870
+rc 0
+stdout {"a":[3,0,{"b":-1}],"b":[[3,""]],"c":2}\n
+stderr
+end
+
+case gen/paths-v1/486
+def c018b54107f2
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/487
+def 84efc11e8539
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/488
+def 63e239c10dd2
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): boolean (false) has no length\n
+end
+
+case gen/paths-v1/489
+def a307657a2f95
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (-2)\n
+end
+
+case gen/paths-v1/490
+def c1a88fbcfb84
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/491
+def a7c1691552c6
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/492
+def c33e5036e66b
+rc 0
+stdout [{"c":"a","b":"a","a":{"c":"a","a":10,"b":3}},{"c":2,"b":{"a":[[{"c":"a","b":"a","a":{"c":"a","a":10,"b":3}},{"c":2},[{"a":1,"c":"","b":3},10,"a",2,10],[3,{"a":1,"c":1.5}],1.5]]}},[{"a":1,"c":"","b":3},10,"a",2,10],[3,{"a":1,"c":1.5}],1.5]\n
+stderr
+end
+
+case gen/paths-v1/493
+def 0538823f83b8
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/494
+def c4c06954030b
+rc 0
+stdout {"a":1,"c":"x","b":"a"}\n
+stderr
+end
+
+case gen/paths-v1/495
+def 5704207177f4
+rc 0
+stdout {"a":[[{"a":1,"c":"x"},true,"x"]]}\n
+stderr
+end
+
+case gen/paths-v1/496
+def 0329e53f6867
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/497
+def 7f9b34a59a16
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/498
+def 6f1bfd738649
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/499
+def 86a21a96cd77
+rc 0
+stdout {"c":null,"a":10,"b":false}\n
+stderr
+end
+
+case gen/paths-v1/500
+def 3d9207eec9aa
+rc 0
+stdout [true,0,false,2]\n
+stderr
+end
+
+case gen/paths-v1/501
+def 48ecf85b0705
+rc 0
+stdout 1.5\n
+stderr
+end
+
+case gen/paths-v1/502
+def b335f38979dc
+rc 0
+stdout [[[0],[]],[[1],0],[[1]]]\n
+stderr
+end
+
+case gen/paths-v1/503
+def 42b60d45669b
+rc 0
+stdout [[1.5],[1.5]]\n
+stderr
+end
+
+case gen/paths-v1/504
+def d5484f1a510c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (1.2)\n
+end
+
+case gen/paths-v1/505
+def 47e916fea0fa
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/506
+def df3207a0e428
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/507
+def ce37b4025b53
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/508
+def 19f1c131b82f
+rc 0
+stdout {"c":"","b":0}\n
+stderr
+end
+
+case gen/paths-v1/509
+def 32a5ef8627be
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over number (10)\n
+end
+
+case gen/paths-v1/510
+def 5ec33836d9ff
+rc 0
+stdout [[1.5,2,0,3],[1.5,2,0,3]]\n[[1.5,2,0,3],[1.5,2,0,3]]\n[[1.5,2,0,3],[1.5,2,0,3]]\n[[1.5,2,0,3],[1.5,2,0,3]]\n
+stderr
+end
+
+case gen/paths-v1/511
+def 5b5e97d15126
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/512
+def 02bd16842313
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/513
+def f8e70b0e86c4
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/514
+def c52337528957
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0)\n
+end
+
+case gen/paths-v1/515
+def cd343209a3bb
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/516
+def cdeb729709e2
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/517
+def 25366d61323b
+rc 0
+stdout [[],[]]\n
+stderr
+end
+
+case gen/paths-v1/518
+def 4cf75cd56401
+rc 0
+stdout [["c"]]\n
+stderr
+end
+
+case gen/paths-v1/519
+def fb70ca0f12e8
+rc 0
+stdout 3\n
+stderr
+end
+
+case gen/paths-v1/520
+def 3bf6614f2dbc
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("a")\n
+end
+
+case gen/paths-v1/521
+def b4525ac0a01b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"a":1,"c":{"a":"","c":2}}) and object ({"a":{"a":1,"c":{"a":"","...}) cannot be subtracted\n
+end
+
+case gen/paths-v1/522
+def e9e69a0694c7
+rc 0
+stdout [10]\n
+stderr
+end
+
+case gen/paths-v1/523
+def cc169b503ba4
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/paths-v1/524
+def c30738ccf990
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (0.5)\n
+end
+
+case gen/paths-v1/525
+def e4d550988c7d
+rc 0
+stdout [["b",{"start":1,"end":2}],["b",{"start":1,"end":2},"a","b"]]\n
+stderr
+end
+
+case gen/paths-v1/526
+def 12924a55e7a2
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("c")\n
+end
+
+case gen/paths-v1/527
+def de397be95b0b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (1.2)\n
+end
+
+case gen/paths-v1/528
+def 3ae786f6c2cb
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/529
+def ead0dbeb9ca2
+rc 0
+stdout [-1,{"a":"","b":-1,"c":[]}]\n
+stderr
+end
+
+case gen/paths-v1/530
+def 39f60febc325
+rc 0
+stdout [[0],[1],[2],[2,0],[2,1],[2,2],[2,2,"a"],[2,3],[3]]\n
+stderr
+end
+
+case gen/paths-v1/531
+def e5b4528a8872
+rc 0
+stdout [{"a":[{"b":null,"a":"a"}],"c":[true,1.5],"b":10},{"a":[{"b":null,"a":"a"}],"c":[true,1.5]}]\n
+stderr
+end
+
+case gen/paths-v1/532
+def 63d3e6ba6d74
+rc 0
+stdout [["c",{"start":2.5,"end":5.5}],["c",{"start":0.5,"end":3}]]\n
+stderr
+end
+
+case gen/paths-v1/533
+def eb9788888980
+rc 0
+stdout {"b":-1}\n
+stderr
+end
+
+case gen/paths-v1/534
+def 74a113d5f06f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/535
+def e85a1b076a14
+rc 0
+stdout [-1,3]\n[-1,3]\n
+stderr
+end
+
+case gen/paths-v1/536
+def 898307e81e80
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/537
+def fc078e1d708d
+rc 0
+stdout [[0],[0,0],[1],[1,0],[2],[2,"c"],[2,"c","a"],[2,"a"],[2,"b"],[3],[4]]\n
+stderr
+end
+
+case gen/paths-v1/538
+def 5d61281fe22b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("a")\n
+end
+
+case gen/paths-v1/539
+def cd03d086b008
+rc 0
+stdout [["c",0]]\n
+stderr
+end
+
+case gen/paths-v1/540
+def f778fc83fdfa
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":4,"end":7})\n
+end
+
+case gen/paths-v1/541
+def 2d669fdb2e8c
+rc 0
+stdout {"a":{},"c":true}\n{"a":{},"c":true}\n
+stderr
+end
+
+case gen/paths-v1/542
+def 5094921c9c8b
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/543
+def 9917b649a603
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("a")\n
+end
+
+case gen/paths-v1/544
+def 3a47293d9550
+rc 0
+stdout [true,null,{"c":3,"a":[],"b":null}]\n
+stderr
+end
+
+case gen/paths-v1/545
+def ab7217c75122
+rc 0
+stdout [[10,"x",1.5,"a",null],[10,"x",1.5,"a",null]]\n
+stderr
+end
+
+case gen/paths-v1/546
+def 9d36c39d681d
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/547
+def fe35110ef580
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/548
+def ad8c51603b83
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (-2)\n
+end
+
+case gen/paths-v1/549
+def b7da83b1aa44
+rc 0
+stdout {"b":{"b":3,"c":""},"a":4}\n
+stderr
+end
+
+case gen/paths-v1/550
+def b0b016e53a3f
+rc 0
+stdout [1.5,-1]\n
+stderr
+end
+
+case gen/paths-v1/551
+def 607ed689859b
+rc 0
+stdout {"c":[{"c":"a","a":3}]}\n
+stderr
+end
+
+case gen/paths-v1/552
+def 5507d5ce0f57
+rc 0
+stdout [[null,true],[null,true]]\n
+stderr
+end
+
+case gen/paths-v1/553
+def 3f1c22c7f4fa
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/554
+def 965b38f905b8
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (2.7)\n
+end
+
+case gen/paths-v1/555
+def 487b4ff4f5cb
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (2)\n
+end
+
+case gen/paths-v1/556
+def 8fd1437c6492
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over string ("a")\n
+end
+
+case gen/paths-v1/557
+def f5010f6fc88d
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/paths-v1/558
+def 3ab3fc3fbb7e
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/559
+def 2ee9d7d3d61f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/560
+def 7dd94edd16f9
+rc 0
+stdout [["a","b"]]\n
+stderr
+end
+
+case gen/paths-v1/561
+def 0a58587db87c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/562
+def e5bbc9fc1ea7
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/563
+def 31180f87827a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array (["x",[1,0,2]]) and number (-1) cannot be subtracted\n
+end
+
+case gen/paths-v1/564
+def bdc39d8b46b5
+rc 0
+stdout [["x","x"],""]\n
+stderr
+end
+
+case gen/paths-v1/565
+def d0587fcf3db6
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (0)\n
+end
+
+case gen/paths-v1/566
+def c84d8563edfb
+rc 0
+stdout [{"b":10,"c":0},{"b":10,"c":0}]\n
+stderr
+end
+
+case gen/paths-v1/567
+def a00290bd5528
+rc 0
+stdout [["c",{"start":0,"end":3}],["c",{"start":0,"end":3},"c"]]\n
+stderr
+end
+
+case gen/paths-v1/568
+def 52fae179c447
+rc 0
+stdout {"b":1.5}\n
+stderr
+end
+
+case gen/paths-v1/569
+def b92bc76ac8f3
+rc 0
+stdout [1.5,null]\n
+stderr
+end
+
+case gen/paths-v1/570
+def 9dcabc452eaf
+rc 0
+stdout {"c":0,"a":0}\n
+stderr
+end
+
+case gen/paths-v1/571
+def e9bced77bb7f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/572
+def 9ba388dc6138
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":1,"end":3})\n
+end
+
+case gen/paths-v1/573
+def 4a6a3104a4d4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (-1.5)\n
+end
+
+case gen/paths-v1/574
+def a05171a66ec0
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/575
+def fd92163580c0
+rc 0
+stdout {"b":[{"a":10,"b":"","c":1},[],[3,3,1,"a",false],1],"c":{"c":["",10,-1]},"a":[1.5,"",-1]}\n
+stderr
+end
+
+case gen/paths-v1/576
+def e825cd2813d0
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/577
+def 4b7ae7addd9e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("c")\n
+end
+
+case gen/paths-v1/578
+def 177c8c5203de
+rc 0
+stdout -1\n
+stderr
+end
+
+case gen/paths-v1/579
+def 0889fec70fb2
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (1)\n
+end
+
+case gen/paths-v1/580
+def 4b8878e57588
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("a")\n
+end
+
+case gen/paths-v1/581
+def 4a7f0262b02e
+rc 0
+stdout [["a",{"start":2.5,"end":5}],["a",{"start":4.5,"end":6}]]\n
+stderr
+end
+
+case gen/paths-v1/582
+def f5ba6c0769ac
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/583
+def 3921ec22f95a
+rc 0
+stdout {"b":[true,3,false,"",[0,0,"",0,true]],"c":[true,3,false,"",[0,0,"",0,true],false,"",[0,0,"",0,true]]}\n
+stderr
+end
+
+case gen/paths-v1/584
+def c12417ceb78e
+rc 0
+stdout false\n
+stderr
+end
+
+case gen/paths-v1/585
+def 9da5a2691b0f
+rc 0
+stdout 2\n
+stderr
+end
+
+case gen/paths-v1/586
+def 6a36c6c441a0
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("c")\n
+end
+
+case gen/paths-v1/587
+def 29ebc63707df
+rc 0
+stdout [[[null,{"a":"a","b":1.5},["",1,false,-1],-1]],[[null,{"a":"a","b":1.5},["",1,false,-1],-1]]]\n
+stderr
+end
+
+case gen/paths-v1/588
+def f03823a0dfdf
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/589
+def ccc38f822649
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/590
+def f04f9d787c7b
+rc 0
+stdout {"a":[true]}\n
+stderr
+end
+
+case gen/paths-v1/591
+def a788b9301853
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): null (null) and number (1.5) cannot be multiplied\n
+end
+
+case gen/paths-v1/592
+def 38f4895a5d3f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/593
+def d794ebcc2688
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/594
+def dba1a95ef3d7
+rc 5
+stdout {"b":{"b":1,"c":-1},"c":-1}\n
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":3.5,"end":4.5})\n
+end
+
+case gen/paths-v1/595
+def 942ec02c22e1
+rc 0
+stdout [[0]]\n
+stderr
+end
+
+case gen/paths-v1/596
+def 30c50802aa41
+rc 0
+stdout [["",false,null,{"c":null}],"x"]\n
+stderr
+end
+
+case gen/paths-v1/597
+def a939eea531ee
+rc 0
+stdout {"c":{"c":null},"b":true,"a":{"a":1}}\n
+stderr
+end
+
+case gen/paths-v1/598
+def 0110f1094a59
+rc 0
+stdout {"c":[2]}\n
+stderr
+end
+
+case gen/paths-v1/599
+def 1ac8d01fb1c4
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/600
+def 77c4377560c9
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/paths-v1/601
+def 919aebba11c5
+rc 0
+stdout [[3,[-1,{"c":false},{"b":false},0,[2]]],[3,[-1,{"c":false},{"b":false},0,[2]]]]\n
+stderr
+end
+
+case gen/paths-v1/602
+def ab174cb4deef
+rc 0
+stdout [[3,0,{"start":1,"end":2.5}],[3,0,{"start":1.5,"end":2}]]\n
+stderr
+end
+
+case gen/paths-v1/603
+def 23dc6456b2b6
+rc 0
+stdout -1\n
+stderr
+end
+
+case gen/paths-v1/604
+def 81d3b2f550ca
+rc 0
+stdout {"a":{"a":1}}\n
+stderr
+end
+
+case gen/paths-v1/605
+def 0dae79fc7f9c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): null (null) and number (2) cannot be subtracted\n
+end
+
+case gen/paths-v1/606
+def bfc9f6ae236e
+rc 0
+stdout {"b":10}\n
+stderr
+end
+
+case gen/paths-v1/607
+def 114127fb4557
+rc 0
+stdout [{"key":0,"value":null}]\n
+stderr
+end
+
+case gen/paths-v1/608
+def 3c0a68428421
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/609
+def 312802a505db
+rc 0
+stdout [[{"start":null,"end":4},{"start":1,"end":null},-0.5]]\n
+stderr
+end
+
+case gen/paths-v1/610
+def 3b6b85206932
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0)\n
+end
+
+case gen/paths-v1/611
+def dc36fd378b28
+rc 0
+stdout {"a":{"b":1.5,"a":[""]}}\n{"a":{"b":1.5,"a":[""]}}\n
+stderr
+end
+
+case gen/paths-v1/612
+def 26f26a7203d4
+rc 0
+stdout {"c":1}\n
+stderr
+end
+
+case gen/paths-v1/613
+def 34878f9a5674
+rc 0
+stdout {"b":3,"a":"","c":2}\n
+stderr
+end
+
+case gen/paths-v1/614
+def 65edb4396e13
+rc 0
+stdout [[{"b":["x",2]}],[1],[[[10,"a"],0,[-1,2,false,-1],"a"]]]\n
+stderr
+end
+
+case gen/paths-v1/615
+def 046b2265bce5
+rc 0
+stdout [{"a":1.5,"c":{"c":1,"a":3}},{"a":1.5,"c":{"c":1,"a":3}}]\n
+stderr
+end
+
+case gen/paths-v1/616
+def fd500369859a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/617
+def e180e80c0fb7
+rc 0
+stdout 0\n
+stderr
+end
+
+case gen/paths-v1/618
+def 35e898a69ccf
+rc 0
+stdout {"c":[],"a":["x",true,{"a":null}],"b":""}\n
+stderr
+end
+
+case gen/paths-v1/619
+def 1472e1c1dab7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (-2)\n
+end
+
+case gen/paths-v1/620
+def c903fe9d540c
+rc 0
+stdout {"c":{"a":[]}}\n
+stderr
+end
+
+case gen/paths-v1/621
+def 1878f2a47738
+rc 0
+stdout {"a":2}\n
+stderr
+end
+
+case gen/paths-v1/622
+def b0ea377972b5
+rc 0
+stdout [{"b":{"a":false,"b":1.5},"a":[null,1.5,1],"c":[3,{"a":1.5,"b":1.5},{"b":2,"c":3},null,1.5]},{"b":{"a":false,"b":1.5},"a":[null,1.5,1],"c":[1,2]}]\n
+stderr
+end
+
+case gen/paths-v1/623
+def a14205da0bcd
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/624
+def 30cf7462ca20
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":null,"end":1})\n
+end
+
+case gen/paths-v1/625
+def fff3bd40ca63
+rc 0
+stdout {"a":true,"c":false}\n
+stderr
+end
+
+case gen/paths-v1/626
+def 3dbc1a47e3fd
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0)\n
+end
+
+case gen/paths-v1/627
+def 69cc72b2f406
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (2)\n
+end
+
+case gen/paths-v1/628
+def 2f7c4717be08
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/629
+def 7f6acab5047c
+rc 0
+stdout [{"c":{"a":"a","c":[],"b":0},"a":-1},{"c":{"a":"a","c":[],"b":0},"a":-1}]\n
+stderr
+end
+
+case gen/paths-v1/630
+def e6078de584fc
+rc 0
+stdout [["a"],["a"]]\n
+stderr
+end
+
+case gen/paths-v1/631
+def fb24f8fd399f
+rc 0
+stdout {"c":true,"a":false,"b":""}\n
+stderr
+end
+
+case gen/paths-v1/632
+def 1cd1b6286ec9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":2,"end":-0.5})\n
+end
+
+case gen/paths-v1/633
+def a41f43225a82
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): string ("x") and array (["x",{"b":3,"a":"a"},{"c"...]) cannot be added\n
+end
+
+case gen/paths-v1/634
+def e1cdabd66b44
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("b")\n
+end
+
+case gen/paths-v1/635
+def 2e1b9517bddc
+rc 0
+stdout [1.5,[{"c":-1},false,2],[[0],[]],"a",[{"c":10,"a":10},"x",0]]\n
+stderr
+end
+
+case gen/paths-v1/636
+def 7fc38084a310
+rc 0
+stdout {"b":2}\n
+stderr
+end
+
+case gen/paths-v1/637
+def 9fddf7a13482
+rc 0
+stdout [[{"start":2.5,"end":5}],[{"start":2,"end":4}]]\n
+stderr
+end
+
+case gen/paths-v1/638
+def a7f0714bf19c
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/639
+def c72866895e58
+rc 0
+stdout 1\n
+stderr
+end
+
+case gen/paths-v1/640
+def baaac190a5e9
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/641
+def 75eed69a2e44
+rc 0
+stdout {"a":10}\n
+stderr
+end
+
+case gen/paths-v1/642
+def 036dc0f77e38
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/643
+def 88796c5dc16c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (-1.5)\n
+end
+
+case gen/paths-v1/644
+def 2eb6120ce1d4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("b")\n
+end
+
+case gen/paths-v1/645
+def 6b88c809f49e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (2)\n
+end
+
+case gen/paths-v1/646
+def 89c8b31229f0
+rc 0
+stdout [[3]]\n
+stderr
+end
+
+case gen/paths-v1/647
+def 2ec024709efa
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/648
+def 5e6d80198d18
+rc 0
+stdout {"b":[[]],"a":3,"c":[]}\n
+stderr
+end
+
+case gen/paths-v1/649
+def aa27b35c247f
+rc 0
+stdout {"b":{"b":[3,1,""]},"a":10,"c":3}\n
+stderr
+end
+
+case gen/paths-v1/650
+def 88bd1366c686
+rc 0
+stdout false\nfalse\n
+stderr
+end
+
+case gen/paths-v1/651
+def 419743e2bab0
+rc 0
+stdout [["a"]]\n
+stderr
+end
+
+case gen/paths-v1/652
+def 3444a11d054f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/653
+def ac97d868a815
+rc 0
+stdout {"b":{"b":["x"],"a":true,"c":true},"a":true,"c":true}\n
+stderr
+end
+
+case gen/paths-v1/654
+def aca9344704a6
+rc 0
+stdout {"c":-1}\n
+stderr
+end
+
+case gen/paths-v1/655
+def 00188f990b72
+rc 0
+stdout [[{"b":"a","a":true},{"c":2},1.5,1.5],{"b":-1},2]\n
+stderr
+end
+
+case gen/paths-v1/656
+def a3035663e90a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":1,"end":null})\n
+end
+
+case gen/paths-v1/657
+def 87ce25bb7650
+rc 0
+stdout [[1.5,3,{"c":1},[{"c":2},"",1],0],[1.5,3,{"c":1},[{"c":2},"",1],0]]\n
+stderr
+end
+
+case gen/paths-v1/658
+def e51bd69b6c3d
+rc 0
+stdout [[{"start":2,"end":null},2.7,"b"]]\n
+stderr
+end
+
+case gen/paths-v1/659
+def 5f51af77ad2f
+rc 0
+stdout {"a":[{"a":1.5,"b":1.5,"c":1},{"b":10,"c":false},false],"c":false}\n
+stderr
+end
+
+case gen/paths-v1/660
+def e5c0e7ce4468
+rc 0
+stdout [{"a":"","b":[{"a":"","b":[10,null,false,false],"c":3}],"c":3}]\n
+stderr
+end
+
+case gen/paths-v1/661
+def e83104ec957f
+rc 0
+stdout [null,null,[null,[null,null,null,{"a":[]}]]]\n
+stderr
+end
+
+case gen/paths-v1/662
+def a9fdd9f3d26d
+rc 0
+stdout [0,[{},{"c":"x"},"a",-1,false],{"b":{"a":-1,"c":2,"b":1}}]\n
+stderr
+end
+
+case gen/paths-v1/663
+def 6dbc87b29f0c
+rc 0
+stdout {"b":{"b":null}}\n
+stderr
+end
+
+case gen/paths-v1/664
+def 1f47ff64f4fb
+rc 0
+stdout 1\n
+stderr
+end
+
+case gen/paths-v1/665
+def fbcfac7ceecc
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/666
+def f87a2bbe3a2e
+rc 0
+stdout {"b":""}\n
+stderr
+end
+
+case gen/paths-v1/667
+def 6e5edbee7605
+rc 0
+stdout {"b":[[1.5,"x"]],"a":{"b":[0],"c":[1,null,false,2],"a":[1.5,"x",null,null,-1]},"c":{"b":null,"a":10,"c":true}}\n{"b":[[1.5,"x"]],"a":{"b":[0],"c":[1,null,false,2],"a":[1.5,"x",null,null,-1]},"c":{"b":null,"a":10,"c":true}}\n
+stderr
+end
+
+case gen/paths-v1/668
+def fa3136d6e877
+rc 5
+stdout [10,{"c":true,"b":"a","a":10},11]\n
+stderr jq: error (at <stdin>:1): number (1) and object ({"c":true,"b":"a","a":10}) cannot be added\n
+end
+
+case gen/paths-v1/669
+def 13822814725f
+rc 0
+stdout {"c":0,"b":{"c":"x","b":"x","a":false}}\n
+stderr
+end
+
+case gen/paths-v1/670
+def 9a81484d2a40
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/paths-v1/671
+def aa99472ca9c2
+rc 0
+stdout [[[true],{"a":"a"},1.5],[[true],{"a":"a"},1.5]]\n
+stderr
+end
+
+case gen/paths-v1/672
+def 57117b1cfc06
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":2,"end":-1})\n
+end
+
+case gen/paths-v1/673
+def d14fcfcd1d65
+rc 0
+stdout {"b":{"c":{"c":10,"b":null},"b":0,"a":1.5},"c":3}\n
+stderr
+end
+
+case gen/paths-v1/674
+def 65a9d247ddfc
+rc 0
+stdout {"b":true}\n
+stderr
+end
+
+case gen/paths-v1/675
+def d502711dc655
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":2,"end":5.5})\n
+end
+
+case gen/paths-v1/676
+def b0514f27fc24
+rc 0
+stdout {"b":1,"c":3}\n
+stderr
+end
+
+case gen/paths-v1/677
+def ef0989851ac7
+rc 0
+stdout [{},{"b":2,"c":false,"a":true},true]\n
+stderr
+end
+
+case gen/paths-v1/678
+def ff97ff2fef3a
+rc 0
+stdout [{"a":[10,10,-1,2],"b":""},true,"",[true,[1,1.5,null,1.5,true],[true,null,true,true,0]]]\n[{"a":[10,10,-1,2],"b":""},true,"",[[10,"x",10,"a"]],[true,[1,1.5,null,1.5,true],[true,null,true,true,0]]]\n
+stderr
+end
+
+case gen/paths-v1/679
+def 4ead93a001dc
+rc 0
+stdout [[0,"b"],[0,"b"]]\n
+stderr
+end
+
+case gen/paths-v1/680
+def 15d1b8580a2c
+rc 0
+stdout [[1,2]]\n
+stderr
+end
+
+case gen/paths-v1/681
+def 104b37446aa7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/682
+def 3a8968000590
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Out of bounds negative array index\n
+end
+
+case gen/paths-v1/683
+def 3da8cd08788a
+rc 0
+stdout false\n
+stderr
+end
+
+case gen/paths-v1/684
+def 3cad60c9aca3
+rc 0
+stdout [[[0,"c"],""],[[0,"a"],"x"],[[0,"b","b"],null],[[0,"b","c"],false],[[0,"b","a"],10],[[0,"b","a"]],[[0,"b"]],[[1,"c"],0],[[1,"b",0],1.5],[[1,"b",1],"x"],[[1,"b",2],"x"],[[1,"b",3],-1],[[1,"b",4],0],[[1,"b",4]],[[1,"a",0],3],[[1,"a",1],2],[[1,"a",2],10],[[1,"a",2]],[[1,"a"]],[[2],3],[[3,0,0],null],[[3,0,1],true],[[3,0,1]],[[3,1,"b"],-1],[[3,1,"c"],true],[[3,1,"a"],1.5],[[3,1,"a"]],[[3,2,0],1],[[3,2,0]],[[3,3,"b"],3],[[3,3,"a"],null],[[3,3,"a"]],[[3,4],0],[[3,4]],[[3]]]\n
+stderr
+end
+
+case gen/paths-v1/685
+def d27037eaf481
+rc 5
+stdout ""\n
+stderr jq: error (at <stdin>:1): Cannot index string with string ("c")\n
+end
+
+case gen/paths-v1/686
+def 65e4ee17d597
+rc 0
+stdout [[2,"b"],[2]]\n
+stderr
+end
+
+case gen/paths-v1/687
+def af3607466b9e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("a")\n
+end
+
+case gen/paths-v1/688
+def f34407f7cca7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (1.2)\n
+end
+
+case gen/paths-v1/689
+def da1b2c5f5d1c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([[0,"a",2],{"a":3,"b":0,"...]) and number (1) cannot be added\n
+end
+
+case gen/paths-v1/690
+def 0131877f8773
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("a")\n
+end
+
+case gen/paths-v1/691
+def 484f35d149c1
+rc 0
+stdout true\n
+stderr
+end
+
+case gen/paths-v1/692
+def b57e1bcdb1c8
+rc 0
+stdout 1.5\n
+stderr
+end
+
+case gen/paths-v1/693
+def 382981494467
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("b")\n
+end
+
+case gen/paths-v1/694
+def 395af94b629a
+rc 0
+stdout {"b":2}\n
+stderr
+end
+
+case gen/paths-v1/695
+def f49aaafbb9b0
+rc 0
+stdout [{"b":10,"c":{"c":true,"a":false,"b":false},"a":{"c":"a","a":null}},{"a":[true,1,null,true,3],"b":[true,{"b":10,"c":{"c":true,"a":false,"b":false},"a":{"c":"a","a":null}},{"a":[true,1,null,true,3],"b":[true],"c":0},false],"c":0},false]\n
+stderr
+end
+
+case gen/paths-v1/696
+def 89c36a3bf124
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/697
+def 106f3ed09336
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/698
+def 3d79f7b0d1fd
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/699
+def 5121750bfda8
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (1.2)\n
+end
+
+case gen/paths-v1/700
+def da70aa7f15e4
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/701
+def 629a0b3612cb
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/702
+def 48d2e6ea4a71
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/703
+def 7b2a16978fd5
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/704
+def 52550c847df7
+rc 0
+stdout {"a":0}\n
+stderr
+end
+
+case gen/paths-v1/705
+def 19d3e74adf39
+rc 0
+stdout [["c"],["c","b"],["c","b",0],["c","b",1],["b"],["a"]]\n
+stderr
+end
+
+case gen/paths-v1/706
+def 3e36a227a2ac
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":null,"end":-2})\n
+end
+
+case gen/paths-v1/707
+def f35f6dce7263
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/708
+def c9d3a6f9b7e9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("b")\n
+end
+
+case gen/paths-v1/709
+def c08176608b69
+rc 0
+stdout {"a":true,"c":{"a":true}}\n
+stderr
+end
+
+case gen/paths-v1/710
+def d1fe54d1c8db
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("c")\n
+end
+
+case gen/paths-v1/711
+def 960eaa48791e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/712
+def 22a816c81a8c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (2)\n
+end
+
+case gen/paths-v1/713
+def 7d103feadb2d
+rc 0
+stdout [1.5,1.5]\n[1.5,1.5]\n
+stderr
+end
+
+case gen/paths-v1/714
+def 180c0e8e049d
+rc 0
+stdout [["a"]]\n
+stderr
+end
+
+case gen/paths-v1/715
+def 78f52b9acd26
+rc 0
+stdout [true,[1,2],1.5]\n
+stderr
+end
+
+case gen/paths-v1/716
+def 87a26b466879
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (2)\n
+end
+
+case gen/paths-v1/717
+def e742c6f5bb61
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): string ("x") and number (2) cannot be subtracted\n
+end
+
+case gen/paths-v1/718
+def 1f927fa0593d
+rc 0
+stdout {"b":true}\n
+stderr
+end
+
+case gen/paths-v1/719
+def 51eb67ece8e7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with object ({"start":1,"end":3})\n
+end
+
+case gen/paths-v1/720
+def d2d37fd3643e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/721
+def 984db7e2fa67
+rc 0
+stdout [["c"],["b",0],["c"]]\n
+stderr
+end
+
+case gen/paths-v1/722
+def 3f9859b24993
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("a")\n
+end
+
+case gen/paths-v1/723
+def 5fad9ae09101
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/724
+def 8191d1134259
+rc 0
+stdout {"b":["a",["x",1,-1,null],null,2],"a":"x"}\n
+stderr
+end
+
+case gen/paths-v1/725
+def ee91d66fa4a8
+rc 0
+stdout [0]\n
+stderr
+end
+
+case gen/paths-v1/726
+def 98a40c289297
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/727
+def ad22cdade9b6
+rc 0
+stdout [{"b":{"b":["",-1,2,"x"],"a":true,"c":null},"c":"x","a":false},{"b":{"b":["",-1,2,"x"],"a":true,"c":null},"c":"x","a":false}]\n
+stderr
+end
+
+case gen/paths-v1/728
+def 828b49a10c10
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":2,"end":4.5})\n
+end
+
+case gen/paths-v1/729
+def eba58852e80f
+rc 0
+stdout {"c":"a"}\n
+stderr
+end
+
+case gen/paths-v1/730
+def 1ca3d45f182b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("c")\n
+end
+
+case gen/paths-v1/731
+def debd38efec47
+rc 0
+stdout {"a":{"a":2}}\n
+stderr
+end
+
+case gen/paths-v1/732
+def 792243b6ad7e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("a")\n
+end
+
+case gen/paths-v1/733
+def 86c119d845d1
+rc 0
+stdout [{"b":1.5,"a":[{"b":1.5,"a":"x"},true,[1.5,{"c":1.5,"a":false,"b":null},0,[-1,10,-1],{"a":null}],{"b":10},3]},true,[1.5,{"c":1.5,"a":false,"b":null},0,[-1,10,-1],{"a":null}],{"b":10},3]\n
+stderr
+end
+
+case gen/paths-v1/734
+def 225ca5a1b771
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/735
+def 49da4b52cdf1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0.5)\n
+end
+
+case gen/paths-v1/736
+def 8a31037089ab
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/737
+def f6ab86751280
+rc 0
+stdout {"c":{},"b":{"c":{},"b":{"c":10}}}\n
+stderr
+end
+
+case gen/paths-v1/738
+def f0937f68fe99
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/739
+def 3c518afcb27c
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/740
+def efc81c17dce7
+rc 0
+stdout [[[],false]]\n
+stderr
+end
+
+case gen/paths-v1/741
+def 3372ed61ba72
+rc 0
+stdout [{"b":{"b":["",1,"x",true],"c":-1},"c":10,"a":{"a":"a","b":1.5,"c":"x"}},{"b":{"b":["",1,"x",true],"c":-1},"c":10,"a":{"a":"a","b":1.5,"c":{}}}]\n
+stderr
+end
+
+case gen/paths-v1/742
+def 954c13c969f9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (1.5)\n
+end
+
+case gen/paths-v1/743
+def 16b340314484
+rc 0
+stdout {"a":[[10,false],{"c":10,"b":10}]}\n
+stderr
+end
+
+case gen/paths-v1/744
+def da161bb6d6b2
+rc 0
+stdout ["x",{"c":"a"},3,[1,[],1.5],""]\n
+stderr
+end
+
+case gen/paths-v1/745
+def 428fb406e41e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (2)\n
+end
+
+case gen/paths-v1/746
+def 417c19f2f6d9
+rc 0
+stdout 3\n
+stderr
+end
+
+case gen/paths-v1/747
+def 0be51bd1f19b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (2)\n
+end
+
+case gen/paths-v1/748
+def 105908dc41e6
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/749
+def 598e1618a741
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/750
+def f9b2ad13aa39
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/751
+def 65866d36f22c
+rc 0
+stdout {"a":0,"c":"","b":10}\n
+stderr
+end
+
+case gen/paths-v1/752
+def da8eb54c93db
+rc 0
+stdout [null,null,null]\n
+stderr
+end
+
+case gen/paths-v1/753
+def 6d8cb7263c83
+rc 0
+stdout ["x",1]\n
+stderr
+end
+
+case gen/paths-v1/754
+def 58bf74386077
+rc 0
+stdout [[1,"c"]]\n
+stderr
+end
+
+case gen/paths-v1/755
+def cadc3f8271d7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/756
+def a7a5955c24e2
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (1.5)\n
+end
+
+case gen/paths-v1/757
+def d42d3dc197d3
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (-1.5)\n
+end
+
+case gen/paths-v1/758
+def 2d6880de2ac0
+rc 0
+stdout {"c":{"a":1.5},"b":1.5,"a":1}\n
+stderr
+end
+
+case gen/paths-v1/759
+def 6e4944e4a566
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/760
+def cd99f65caf40
+rc 0
+stdout 10\n
+stderr
+end
+
+case gen/paths-v1/761
+def a4809fa8b6af
+rc 0
+stdout [["a"],["a","a"],["a","b"],["b"],["b",0],["b",0,"b"],["b",0,"a"],["b",1],["b",2],["b",3]]\n
+stderr
+end
+
+case gen/paths-v1/762
+def c1f49ca937e2
+rc 0
+stdout ["a",false,{"a":"x","c":1.5}]\n["a",false,{"a":"x","c":1.5}]\n
+stderr
+end
+
+case gen/paths-v1/763
+def f2c7cbf10928
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/764
+def b351514a813d
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/765
+def 1cd8b8efe5b8
+rc 0
+stdout [true,2,{"b":10},{},{"b":{"b":0,"c":10},"a":"","c":{}}]\n
+stderr
+end
+
+case gen/paths-v1/766
+def 26dc38ca5a5f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([0,2,3]) and object ({"c":[0,2,3]}) cannot be added\n
+end
+
+case gen/paths-v1/767
+def c5cf897247c6
+rc 0
+stdout {"b":1.5}\n
+stderr
+end
+
+case gen/paths-v1/768
+def d2317f8c760b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (0)\n
+end
+
+case gen/paths-v1/769
+def a52f206ec68c
+rc 0
+stdout [[1.5],[1.5,[1.5]]]\n
+stderr
+end
+
+case gen/paths-v1/770
+def b8f71a1dbd19
+rc 0
+stdout [[{"start":1.5,"end":3}],[{"start":1.5,"end":2.5}]]\n
+stderr
+end
+
+case gen/paths-v1/771
+def 638b0ebd5d59
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over number (2)\n
+end
+
+case gen/paths-v1/772
+def d67fdef8014a
+rc 0
+stdout {"c":null}\n
+stderr
+end
+
+case gen/paths-v1/773
+def 6eb00bb5aaa9
+rc 0
+stdout [["a",[true],[1,"x"],"x"],{"b":{}},{"b":null,"c":[1.5]},3]\n
+stderr
+end
+
+case gen/paths-v1/774
+def 4a1c8199077e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("a")\n
+end
+
+case gen/paths-v1/775
+def 591151d3e8e6
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/776
+def 756e0e7d74d5
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/paths-v1/777
+def 91404e7f0646
+rc 0
+stdout [[{"start":null,"end":3}]]\n
+stderr
+end
+
+case gen/paths-v1/778
+def 07a1a2890f3b
+rc 0
+stdout {"c":{"b":"a"}}\n
+stderr
+end
+
+case gen/paths-v1/779
+def f37a832bff09
+rc 0
+stdout {"c":false}\n
+stderr
+end
+
+case gen/paths-v1/780
+def 7363d74af17b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([1,[null,-1,"x",3],[-1,1....]) and object ({"b":{"b":-1,"a":"x"}}) cannot be added\n
+end
+
+case gen/paths-v1/781
+def cb513189b191
+rc 0
+stdout ["x","a"]\n
+stderr
+end
+
+case gen/paths-v1/782
+def 28af06281e80
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/783
+def cec028c2783c
+rc 0
+stdout 3\n
+stderr
+end
+
+case gen/paths-v1/784
+def da417f06e2da
+rc 0
+stdout [["a","a"],["a","a"]]\n
+stderr
+end
+
+case gen/paths-v1/785
+def e902aca67fad
+rc 0
+stdout [{"a":"","c":2}]\n
+stderr
+end
+
+case gen/paths-v1/786
+def e7c054c00325
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/787
+def a134596c688b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([[false,null,-1,false,2],...]) and number (2) cannot be subtracted\n
+end
+
+case gen/paths-v1/788
+def 730773b30955
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/789
+def 66add6c408e0
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/790
+def cb934a2287a9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/791
+def b6181f92f5aa
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/792
+def 8880440b6cce
+rc 0
+stdout {"c":[3,"",[-1,"x","x"],[false,"",0,-1,2],false]}\n
+stderr
+end
+
+case gen/paths-v1/793
+def d118187d70c3
+rc 0
+stdout {"a":-1}\n
+stderr
+end
+
+case gen/paths-v1/794
+def b621ebbb412f
+rc 0
+stdout [{"b":["x"],"c":"x","a":false},[["","a","x",null,2],3,[true,0,-1]],1,{"b":{"b":"a","c":""},"a":{"a":1,"c":-1,"b":""}},"a"]\n
+stderr
+end
+
+case gen/paths-v1/795
+def c19e43c1ef0d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): boolean (false) has no length\n
+end
+
+case gen/paths-v1/796
+def cc5dc867a119
+rc 0
+stdout [{"b":["a","x"]},1,"x",{"c":0,"b":0},3]\n
+stderr
+end
+
+case gen/paths-v1/797
+def f2f553ae258e
+rc 0
+stdout [{"c":{"a":[false,0,3,null,10]},"b":{"a":null}},{"c":{"a":"a"},"b":{"a":"a"}}]\n
+stderr
+end
+
+case gen/paths-v1/798
+def b4ab0dad85a1
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/799
+def 2402dc3bbcb2
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/800
+def 155b58779443
+rc 0
+stdout {"a":3,"c":[false,"a",{"a":3,"c":[false,"a",10,{"c":null},false],"b":{"b":"","c":[0,true]}},{"c":null},false],"b":{"b":"","c":[0,true]}}\n
+stderr
+end
+
+case gen/paths-v1/801
+def 8b703de44343
+rc 0
+stdout ["x",""]\n
+stderr
+end
+
+case gen/paths-v1/802
+def 189f6769763c
+rc 0
+stdout [[],1.5,"x",false]\n
+stderr
+end
+
+case gen/paths-v1/803
+def 4e4d4be3f3c1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot delete string element of array\n
+end
+
+case gen/paths-v1/804
+def 42d3c4aacf64
+rc 0
+stdout [{},{}]\n
+stderr
+end
+
+case gen/paths-v1/805
+def bb7d9b9981bb
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/806
+def 8c32ef3495b4
+rc 0
+stdout {"b":[null,null,null]}\n
+stderr
+end
+
+case gen/paths-v1/807
+def 90a917e92b30
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/808
+def 88d61bcb53a5
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"a":1,"b":0,"c":null}) and number (1) cannot be added\n
+end
+
+case gen/paths-v1/809
+def 3849c542b687
+rc 0
+stdout {"b":""}\n
+stderr
+end
+
+case gen/paths-v1/810
+def 5d6892eaf50a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (1)\n
+end
+
+case gen/paths-v1/811
+def baa9aed5bd28
+rc 0
+stdout [1,1]\n
+stderr
+end
+
+case gen/paths-v1/812
+def 5ce2bfe4202c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("a")\n
+end
+
+case gen/paths-v1/813
+def 6866ed940005
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([{"b":null,"a":10}]) and number (1) cannot be added\n
+end
+
+case gen/paths-v1/814
+def 22334d7ca7a0
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (3)\n
+end
+
+case gen/paths-v1/815
+def ada63c105175
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/816
+def 65230d475d73
+rc 0
+stdout true\n
+stderr
+end
+
+case gen/paths-v1/817
+def 6556ef6c0513
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("b")\n
+end
+
+case gen/paths-v1/818
+def 984a5d6a790f
+rc 0
+stdout [{"c":{"c":{"c":2,"b":3},"b":[false,1]},"b":null},{"c":{"c":{"c":2,"b":3},"b":[false,1]},"b":{"a":[null,null,{"c":{"c":2,"b":3},"b":[false,1]}]}}]\n
+stderr
+end
+
+case gen/paths-v1/819
+def a7497a72765a
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/820
+def 91ae808506b1
+rc 0
+stdout {"b":-1,"a":true}\n
+stderr
+end
+
+case gen/paths-v1/821
+def 2d0948923fec
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/822
+def 5f0043042cd3
+rc 0
+stdout [true,-1,0,[[1,1.5,1]],"x"]\n
+stderr
+end
+
+case gen/paths-v1/823
+def accc2489e24a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/824
+def d73f5261d846
+rc 0
+stdout [["b"],["b","a"],["b","b"],["b","c"],["a"]]\n
+stderr
+end
+
+case gen/paths-v1/825
+def 191d41baf25a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (-2)\n
+end
+
+case gen/paths-v1/826
+def 51e6c41cf91c
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/827
+def 66333becad89
+rc 0
+stdout [{"a":0,"c":"x"},{"c":true,"b":2,"a":false},1.5,0]\n
+stderr
+end
+
+case gen/paths-v1/828
+def 90c51d460e9e
+rc 0
+stdout [{"b":null,"c":null}]\n
+stderr
+end
+
+case gen/paths-v1/829
+def ab2878c02d8c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"b":[1.5]}) and number (1.5) cannot be added\n
+end
+
+case gen/paths-v1/830
+def 48790aa89121
+rc 0
+stdout {"b":1,"c":"x"}\n
+stderr
+end
+
+case gen/paths-v1/831
+def 3ca332f3588d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (-0.5)\n
+end
+
+case gen/paths-v1/832
+def dc622bfc6da7
+rc 0
+stdout [{"a":{"a":10,"b":2},"c":[1,false,"x",3],"b":"a"},{"c":[1,false,"x",3],"b":"a"}]\n
+stderr
+end
+
+case gen/paths-v1/833
+def e3543010d460
+rc 0
+stdout [["a"]]\n
+stderr
+end
+
+case gen/paths-v1/834
+def 183d29f519eb
+rc 0
+stdout {"a":"","b":{"c":0},"c":false}\n
+stderr
+end
+
+case gen/paths-v1/835
+def 95af71c8ea0b
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/836
+def 15dddfbf0669
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/837
+def ce81a082a8c5
+rc 0
+stdout {"a":1.5}\n
+stderr
+end
+
+case gen/paths-v1/838
+def 32ff063cf370
+rc 0
+stdout {"b":{"b":[10]}}\n
+stderr
+end
+
+case gen/paths-v1/839
+def d5090738d871
+rc 5
+stdout null\n
+stderr jq: error (at <stdin>:1): Cannot index number with number (1.5)\n
+end
+
+case gen/paths-v1/840
+def 37dbc32267ad
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":2,"end":2})\n
+end
+
+case gen/paths-v1/841
+def e4b639bb5493
+rc 0
+stdout 0\n
+stderr
+end
+
+case gen/paths-v1/842
+def 646150866272
+rc 0
+stdout {"c":2,"a":3,"b":null}\n
+stderr
+end
+
+case gen/paths-v1/843
+def 5985797be97a
+rc 0
+stdout 0\n
+stderr
+end
+
+case gen/paths-v1/844
+def 1e783028f91f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (1)\n
+end
+
+case gen/paths-v1/845
+def 3511c1a9d0fd
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("a")\n
+end
+
+case gen/paths-v1/846
+def aae3cecc44d8
+rc 0
+stdout {"b":["a"]}\n{"b":["a"]}\n
+stderr
+end
+
+case gen/paths-v1/847
+def 3d858f0fab0f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over string ("a")\n
+end
+
+case gen/paths-v1/848
+def f39d65fd1670
+rc 0
+stdout [{"a":10},false,true]\n
+stderr
+end
+
+case gen/paths-v1/849
+def 3d4af3ee5e82
+rc 0
+stdout {"a":1.5,"b":[""]}\n
+stderr
+end
+
+case gen/paths-v1/850
+def 409f24e46534
+rc 0
+stdout {"a":10,"c":[""]}\n
+stderr
+end
+
+case gen/paths-v1/851
+def 17781ca3d532
+rc 0
+stdout [2,false]\n
+stderr
+end
+
+case gen/paths-v1/852
+def c40e368d0824
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (1)\n
+end
+
+case gen/paths-v1/853
+def 051c76af0393
+rc 0
+stdout ""\n""\n
+stderr
+end
+
+case gen/paths-v1/854
+def de9915574695
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/855
+def df0eb74503bb
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/856
+def 823415f69279
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/857
+def df8a220eb3ec
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/858
+def 0e762d89a536
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (3)\n
+end
+
+case gen/paths-v1/859
+def fc63fc445cff
+rc 0
+stdout [[]]\n
+stderr
+end
+
+case gen/paths-v1/860
+def 6e6676be9912
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): null (null) and object ({"a":2,"b":{"c":0},"c":[n...}) cannot be multiplied\n
+end
+
+case gen/paths-v1/861
+def f11889252518
+rc 0
+stdout [["a"],["a",-1,"b"]]\n
+stderr
+end
+
+case gen/paths-v1/862
+def 42c5a4109b14
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): string ("") and number (1) cannot be added\n
+end
+
+case gen/paths-v1/863
+def 3c087cf1332a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/864
+def e981a2b9ce1f
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/paths-v1/865
+def 0c2234f4bd46
+rc 0
+stdout {"a":[{"c":0},false,[2,1,true,null],{"c":""}]}\n
+stderr
+end
+
+case gen/paths-v1/866
+def 2fa6bb64c35c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (2)\n
+end
+
+case gen/paths-v1/867
+def ba8953bb63db
+rc 0
+stdout [10,10]\n
+stderr
+end
+
+case gen/paths-v1/868
+def 1996c2a3cd68
+rc 0
+stdout [[{"start":3,"end":5}],[{"start":2,"end":5}]]\n
+stderr
+end
+
+case gen/paths-v1/869
+def ca08b9263e2a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":2,"end":1})\n
+end
+
+case gen/paths-v1/870
+def 00c66ed7fe94
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/871
+def 38b8c6794afd
+rc 0
+stdout {"c":-1.5}\n
+stderr
+end
+
+case gen/paths-v1/872
+def a1f44a12aa67
+rc 0
+stdout {"c":2,"a":-1}\n
+stderr
+end
+
+case gen/paths-v1/873
+def 64d4270b0f55
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("a")\n
+end
+
+case gen/paths-v1/874
+def bb0aea591fc1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0.5)\n
+end
+
+case gen/paths-v1/875
+def 7eb4cdeaf5c4
+rc 0
+stdout [["c",{"start":0.5,"end":1.5}],["c",{"start":0,"end":2.5}]]\n
+stderr
+end
+
+case gen/paths-v1/876
+def 8ac1ad63d563
+rc 0
+stdout [2,1.5,false,false]\n
+stderr
+end
+
+case gen/paths-v1/877
+def 064854cf78e1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with object ({"start":1,"end":3})\n
+end
+
+case gen/paths-v1/878
+def 0d49305c0f40
+rc 0
+stdout {"b":false,"a":[2,[2]]}\n
+stderr
+end
+
+case gen/paths-v1/879
+def 5eb4e63da548
+rc 0
+stdout {"c":"x","b":""}\n
+stderr
+end
+
+case gen/paths-v1/880
+def 4da7ca5bde38
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot delete fields from number\n
+end
+
+case gen/paths-v1/881
+def 2a346e1c84e8
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (1.5)\n
+end
+
+case gen/paths-v1/882
+def bf81fdd65fb1
+rc 0
+stdout [["c",{"start":-1,"end":null}],["c"]]\n
+stderr
+end
+
+case gen/paths-v1/883
+def 86093a2fd9e6
+rc 0
+stdout [["a"],[10],[{"a":true,"b":{"b":true,"a":"a"}}],{"c":2,"b":"x","a":"a"}]\n
+stderr
+end
+
+case gen/paths-v1/884
+def 1b7505a096ad
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0)\n
+end
+
+case gen/paths-v1/885
+def 0fca90e732d8
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (-1.5)\n
+end
+
+case gen/paths-v1/886
+def b62c8c539f5d
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/887
+def 59144ebe7429
+rc 0
+stdout [[["c"],null],[["a"],""],[["a"]]]\n
+stderr
+end
+
+case gen/paths-v1/888
+def deaf25e5ed23
+rc 5
+stdout [{"b":10,"c":3,"a":3},[null,null]]\n
+stderr jq: error (at <stdin>:1): Cannot index number with number (2.7)\n
+end
+
+case gen/paths-v1/889
+def d8fe17f3b722
+rc 0
+stdout [[],["a"],["a",0],["a",0,0],["a",0,1],["a",0,2],["a",0,3],["a",0,4],["a",1],["a",2],["a",2,"b"],["a",3],["a",3,0],["a",4],["a",4,"a"],["a",4,"c"],["b"],["b","b"],["b","c"],["b","c","a"],["b","c","c"],["b","c","b"],[],["a"],["a",0],["a",0,0],["a",0,1],["a",0,2],["a",0,3],["a",0,4],["a",1],["a",2],["a",2,"b"],["a",3],["a",3,0],["a",4],["a",4,"a"],["a",4,"c"],["b"],["b","b"],["b","c"],["b","c","a"],["b","c","c"],["b","c","b"]]\n
+stderr
+end
+
+case gen/paths-v1/890
+def c41e66d35d63
+rc 0
+stdout [[{},null,{"b":true,"c":"","a":true}],[{"b":1}],2,"a",null]\n
+stderr
+end
+
+case gen/paths-v1/891
+def 9a459516c8a0
+rc 0
+stdout {"a":true}\n
+stderr
+end
+
+case gen/paths-v1/892
+def bef669b5259e
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/893
+def 71885321caa9
+rc 0
+stdout {"c":["a",-1,[],"x",["a",1.5,10,3]],"a":3}\n
+stderr
+end
+
+case gen/paths-v1/894
+def 073f13f8b687
+rc 0
+stdout {"a":1.5,"b":10}\n
+stderr
+end
+
+case gen/paths-v1/895
+def eca6e65a8cb9
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/paths-v1/896
+def b322e860e713
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/897
+def 40e8cbe56499
+rc 0
+stdout {"b":{"b":{"c":10,"b":null},"c":true},"a":"x"}\n
+stderr
+end
+
+case gen/paths-v1/898
+def 2224e1664712
+rc 0
+stdout 10\n
+stderr
+end
+
+case gen/paths-v1/899
+def 7b208872042d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":0,"end":-1})\n
+end
+
+case gen/paths-v1/900
+def 0a6a0e9ed32b
+rc 0
+stdout ""\n
+stderr
+end
+
+case gen/paths-v1/901
+def ed34ec453645
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/902
+def 6c40384a077c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("b")\n
+end
+
+case gen/paths-v1/903
+def a7118b5e5b6b
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/904
+def e0c9c9192ba1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/905
+def d010405dfd19
+rc 5
+stdout ["a",1.5,2,10,[]]\n
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/906
+def 3a32367eb6bb
+rc 0
+stdout [[true,"x"]]\n
+stderr
+end
+
+case gen/paths-v1/907
+def bdea38040b12
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":1,"end":null})\n
+end
+
+case gen/paths-v1/908
+def d63e975779c4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/909
+def bbd513a4b98e
+rc 0
+stdout [[-1,{"b":null,"c":null,"a":null},2],[-1,{"b":null,"c":null,"a":null},2]]\n
+stderr
+end
+
+case gen/paths-v1/910
+def 9c4bd359fa1f
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/911
+def d8cbfba47537
+rc 0
+stdout [3,null,1,null,["x",{"a":false},[10]]]\n
+stderr
+end
+
+case gen/paths-v1/912
+def 82e862db46b2
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":2,"end":4.5})\n
+end
+
+case gen/paths-v1/913
+def c24b198eb52c
+rc 0
+stdout {"c":false}\n
+stderr
+end
+
+case gen/paths-v1/914
+def aa4b92f77b38
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/915
+def 36c91a133e70
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot delete string element of array\n
+end
+
+case gen/paths-v1/916
+def 1e8d3afa6ddb
+rc 0
+stdout [{"b":-1,"c":2},{"b":-1,"c":2}]\n
+stderr
+end
+
+case gen/paths-v1/917
+def a92be88c4825
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (-2)\n
+end
+
+case gen/paths-v1/918
+def f6632ac7d045
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/919
+def 9e66451834c2
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (1)\n
+end
+
+case gen/paths-v1/920
+def 4e2ec3316636
+rc 0
+stdout [1,false]\n
+stderr
+end
+
+case gen/paths-v1/921
+def 2a9930b0b70d
+rc 0
+stdout [[{"a":1,"b":false,"c":false},"a",["x"],{"a":true},{"a":10,"b":3}],1.5,"x",{"a":-1}]\n
+stderr
+end
+
+case gen/paths-v1/922
+def 6b28dccaeaf9
+rc 0
+stdout {"c":[]}\n
+stderr
+end
+
+case gen/paths-v1/923
+def 6736858eb0c1
+rc 0
+stdout false\n
+stderr
+end
+
+case gen/paths-v1/924
+def 66ad47bbc163
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":2.7,"end":-2})\n
+end
+
+case gen/paths-v1/925
+def 9a7eee3193ef
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/926
+def e98ac0955f69
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/927
+def f16409581cc1
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/928
+def fba229287329
+rc 0
+stdout {"c":{"a":{},"c":2,"b":3}}\n
+stderr
+end
+
+case gen/paths-v1/929
+def 3119ef1a2ecc
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (-0.5)\n
+end
+
+case gen/paths-v1/930
+def 4c3406b35270
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("a")\n
+end
+
+case gen/paths-v1/931
+def 94d1b8ac5adc
+rc 0
+stdout [["b"]]\n
+stderr
+end
+
+case gen/paths-v1/932
+def 4a112a675dda
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("b")\n
+end
+
+case gen/paths-v1/933
+def 7420477462f2
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":-0.5,"end":null})\n
+end
+
+case gen/paths-v1/934
+def 50771d47b6ca
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/935
+def 0ba94549a7a0
+rc 0
+stdout [[true,0,"x"],2,{"c":{"b":1.5,"a":"","c":0},"b":false}]\n
+stderr
+end
+
+case gen/paths-v1/936
+def e817cfeeac60
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over string ("a")\n
+end
+
+case gen/paths-v1/937
+def 4e6701ee5f97
+rc 0
+stdout 10\n10\n
+stderr
+end
+
+case gen/paths-v1/938
+def be3f9c894356
+rc 0
+stdout [[{"start":-2,"end":-2}],[{"start":-2,"end":-2},1.5,2]]\n
+stderr
+end
+
+case gen/paths-v1/939
+def 486fc8095051
+rc 0
+stdout "a"\n
+stderr
+end
+
+case gen/paths-v1/940
+def 3418f735efb7
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/941
+def 372fd1ece59a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"a":null}) and number (2) cannot be added\n
+end
+
+case gen/paths-v1/942
+def 0ed7c64f059b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (2)\n
+end
+
+case gen/paths-v1/943
+def 050d3c9eda12
+rc 0
+stdout [{"b":null}]\n
+stderr
+end
+
+case gen/paths-v1/944
+def 14ada30936c5
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("c")\n
+end
+
+case gen/paths-v1/945
+def 77e9f92ed39e
+rc 0
+stdout [[{"start":-1,"end":null}],[{"start":-1,"end":null}]]\n
+stderr
+end
+
+case gen/paths-v1/946
+def 10557d34a7ff
+rc 0
+stdout [true,{"b":0,"a":1},3,{"c":[false,null,"a"],"a":"a","b":["x",1.5,true]},["a",false,"a"]]\n
+stderr
+end
+
+case gen/paths-v1/947
+def 672682cdc5b7
+rc 0
+stdout {"c":"a","a":[[1,"",null,10,0],[2,0],"x","x"],"b":0}\n
+stderr
+end
+
+case gen/paths-v1/948
+def 260f428f60f3
+rc 0
+stdout {"b":false,"a":10,"c":{"c":{},"a":""}}\n
+stderr
+end
+
+case gen/paths-v1/949
+def 8b5660fdb8c9
+rc 0
+stdout {"a":-1}\n
+stderr
+end
+
+case gen/paths-v1/950
+def 595c320ea2b6
+rc 0
+stdout [["b"],["b","a"],["a"],["c"],["c",0],["c",1],["c",2],["c",2,0],["c",2,1],["c",2,2],["c",3]]\n
+stderr
+end
+
+case gen/paths-v1/951
+def 321ae6bda75a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (-1.5)\n
+end
+
+case gen/paths-v1/952
+def 88491d24c8a5
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/953
+def 979b58a12d1c
+rc 0
+stdout {"a":{"a":null}}\n
+stderr
+end
+
+case gen/paths-v1/954
+def abb72ce80021
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/955
+def 003f3782821e
+rc 0
+stdout [{"b":0},"",2,{"c":-1,"b":true},false]\n
+stderr
+end
+
+case gen/paths-v1/956
+def 7bb430b447da
+rc 0
+stdout [2,-1,"a",null]\n
+stderr
+end
+
+case gen/paths-v1/957
+def b069376ba9df
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over number (0)\n
+end
+
+case gen/paths-v1/958
+def 09d092a93f45
+rc 0
+stdout [{"c":["x",-1,{"a":10,"c":null}]},{"c":["x",-1,["x",-1,{"a":10,"c":null}]]}]\n
+stderr
+end
+
+case gen/paths-v1/959
+def cd65a4c13d3e
+rc 0
+stdout [["b",-0.5]]\n
+stderr
+end
+
+case gen/paths-v1/960
+def 8b4b41d48e81
+rc 0
+stdout {"b":1,"c":{"a":[]},"a":10}\n
+stderr
+end
+
+case gen/paths-v1/961
+def 013867a2600c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): boolean (true) has no length\n
+end
+
+case gen/paths-v1/962
+def 3b102bb2d324
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([1]) and number (2) cannot be subtracted\n
+end
+
+case gen/paths-v1/963
+def 7e0814c8e98b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (2.7)\n
+end
+
+case gen/paths-v1/964
+def 29967bcdb712
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (1.5)\n
+end
+
+case gen/paths-v1/965
+def d00a0c286ff6
+rc 0
+stdout [[1],[]]\n
+stderr
+end
+
+case gen/paths-v1/966
+def 6262848e7c9d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (2)\n
+end
+
+case gen/paths-v1/967
+def bdd6bad178b1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/968
+def 68191231dbb3
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/paths-v1/969
+def 71131874fcf1
+rc 0
+stdout [null,null,[]]\n
+stderr
+end
+
+case gen/paths-v1/970
+def 8df84c6fc478
+rc 0
+stdout {"b":-1}\n
+stderr
+end
+
+case gen/paths-v1/971
+def 73d39eec42ad
+rc 0
+stdout [null,[null,null,[null,null]]]\n
+stderr
+end
+
+case gen/paths-v1/972
+def b5897973f45b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/973
+def ad3ca26d824f
+rc 0
+stdout [["a",-2]]\n
+stderr
+end
+
+case gen/paths-v1/974
+def 869845187c3d
+rc 0
+stdout [true,10,[[null,[true,"",1.5,10,false],2]],"",10]\n
+stderr
+end
+
+case gen/paths-v1/975
+def fa06d7600b5f
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/976
+def fcc002a420aa
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): string ("a") and string ("a") cannot be subtracted\n
+end
+
+case gen/paths-v1/977
+def 2f4e97497fd6
+rc 0
+stdout {"a":["a",{"c":10,"a":"x","b":3},["x",2,1.5,0]]}\n
+stderr
+end
+
+case gen/paths-v1/978
+def 3307ecd1dda8
+rc 0
+stdout {"b":null,"a":0}\n
+stderr
+end
+
+case gen/paths-v1/979
+def c5a5a5e38c0e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (-0.5)\n
+end
+
+case gen/paths-v1/980
+def 278f5cf97e60
+rc 0
+stdout [["b"],["b",0],["b",1],["b",1,"a"],["b",1,"c"],["b",1,"b"],["b",2],["b",2,"b"],["b",2,"c"],["b",3],["b",3,0],["b",3,1],["b",3,2]]\n
+stderr
+end
+
+case gen/paths-v1/981
+def db3ab56654cd
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/982
+def c9e20b9d2ad8
+rc 0
+stdout {"b":2,"c":"x","a":{"c":null}}\n
+stderr
+end
+
+case gen/paths-v1/983
+def fe742800538b
+rc 0
+stdout 10\n
+stderr
+end
+
+case gen/paths-v1/984
+def 59ccaffc1eaa
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (1.5)\n
+end
+
+case gen/paths-v1/985
+def 648e100ff01f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (1)\n
+end
+
+case gen/paths-v1/986
+def 2c1552f55ec7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([0,[],[{"c":1.5},"",-1,{"...]) and object ({"a":1}) cannot be added\n
+end
+
+case gen/paths-v1/987
+def 1a5c3d1f44d3
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/988
+def 646b1eda3719
+rc 0
+stdout [-1,null]\n
+stderr
+end
+
+case gen/paths-v1/989
+def 978ea694c21c
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/990
+def 429f639d8f98
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([]) and object ({"b":[["","a"],{"a":3,"b"...}) cannot be added\n
+end
+
+case gen/paths-v1/991
+def 6a74972f1ac2
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/992
+def 7ef8d992d5d4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot delete fields from number\n
+end
+
+case gen/paths-v1/993
+def 91687f79e313
+rc 0
+stdout [{"a":1.5}]\n[{"a":1.5}]\n
+stderr
+end
+
+case gen/paths-v1/994
+def 2b9b50663c60
+rc 0
+stdout [["b"],["b"]]\n
+stderr
+end
+
+case gen/paths-v1/995
+def f8cafb8d0176
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/996
+def 01489b2d746c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (1)\n
+end
+
+case gen/paths-v1/997
+def a72059e6ce69
+rc 0
+stdout [false,1.5,1,2,1,2]\n
+stderr
+end
+
+case gen/paths-v1/998
+def 8b60d8e79c2a
+rc 0
+stdout {"b":{"a":[null,2]}}\n
+stderr
+end
+
+case gen/paths-v1/999
+def 41cc7d45ace9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (2.7)\n
+end
+
+case gen/paths-v1/1000
+def 0c8075190ddf
+rc 0
+stdout [[[2,"x",[],null]],[]]\n
+stderr
+end
+
+case gen/paths-v1/1001
+def 91beaafabe9f
+rc 0
+stdout [["c"],["c"]]\n
+stderr
+end
+
+case gen/paths-v1/1002
+def 7d5cc8756d59
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/1003
+def 94ab4fd6b93d
+rc 0
+stdout {"b":{"b":"","c":[3,{"a":""}]},"c":[3,{"a":""}]}\n
+stderr
+end
+
+case gen/paths-v1/1004
+def 38a6755b6ab1
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/1005
+def 1f763b6ac668
+rc 0
+stdout {"a":{},"b":{"b":null,"a":0}}\n
+stderr
+end
+
+case gen/paths-v1/1006
+def e5d5777f14fb
+rc 0
+stdout [null,1]\n
+stderr
+end
+
+case gen/paths-v1/1007
+def 7b2f63dfd0fd
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over number (3)\n
+end
+
+case gen/paths-v1/1008
+def 6eb287e42152
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1009
+def 51fb65ae368a
+rc 0
+stdout ["",-1,2,"x",{"b":false}]\n
+stderr
+end
+
+case gen/paths-v1/1010
+def 5e69c61b8c64
+rc 0
+stdout {"a":"a","c":3,"b":null}\n
+stderr
+end
+
+case gen/paths-v1/1011
+def 4e2dfad0d54a
+rc 0
+stdout {"c":1,"a":1.5}\n
+stderr
+end
+
+case gen/paths-v1/1012
+def 55827e770857
+rc 0
+stdout {"b":{"a":["a",0,1]}}\n
+stderr
+end
+
+case gen/paths-v1/1013
+def 94e5833bc34b
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1014
+def 55b9916cd8dc
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0)\n
+end
+
+case gen/paths-v1/1015
+def ec23cd794448
+rc 0
+stdout [["c"]]\n
+stderr
+end
+
+case gen/paths-v1/1016
+def 95b408e87c20
+rc 0
+stdout -1\n
+stderr
+end
+
+case gen/paths-v1/1017
+def 271e66eaff2e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/1018
+def f51a2aefcc02
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/1019
+def 184eb53ee652
+rc 0
+stdout {"c":{"c":{"a":10,"b":"a"}},"a":{}}\n
+stderr
+end
+
+case gen/paths-v1/1020
+def d76a97809100
+rc 0
+stdout [[[],[]]]\n
+stderr
+end
+
+case gen/paths-v1/1021
+def 944508d15a2e
+rc 0
+stdout [1.5,1.5]\n
+stderr
+end
+
+case gen/paths-v1/1022
+def 6d70909d7cc1
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1023
+def 660bc9e86d04
+rc 0
+stdout -1\n
+stderr
+end
+
+case gen/paths-v1/1024
+def 64cb0fb4a69c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (1.2)\n
+end
+
+case gen/paths-v1/1025
+def aea9a0578b4a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":-0.5,"end":null})\n
+end
+
+case gen/paths-v1/1026
+def 847c2c1d6d35
+rc 0
+stdout {"c":false,"a":{"c":1}}\n
+stderr
+end
+
+case gen/paths-v1/1027
+def c8d2aa633ef8
+rc 0
+stdout [{},[{}]]\n
+stderr
+end
+
+case gen/paths-v1/1028
+def 1a8ba402eefc
+rc 0
+stdout [{"c":""},"x",[2,"a","x",{"c":1,"a":1,"b":null},null],{"c":0,"a":"a"}]\n
+stderr
+end
+
+case gen/paths-v1/1029
+def 4ccde0b2de75
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (-0.5)\n
+end
+
+case gen/paths-v1/1030
+def c74035664abf
+rc 0
+stdout [{"b":null,"a":false},3,null,"a",3]\n
+stderr
+end
+
+case gen/paths-v1/1031
+def 0bbd821dd993
+rc 0
+stdout {"c":{"b":{}},"a":{"c":{"b":{}},"a":"x"}}\n
+stderr
+end
+
+case gen/paths-v1/1032
+def cfe0cd6d80cf
+rc 0
+stdout {"a":{"c":null,"a":0},"c":{"c":2,"a":{"b":3},"b":""}}\n
+stderr
+end
+
+case gen/paths-v1/1033
+def 3112c4f05b11
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0)\n
+end
+
+case gen/paths-v1/1034
+def e453469a75a3
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot delete number field of object\n
+end
+
+case gen/paths-v1/1035
+def 52e99cef0c5a
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/1036
+def 695f1cda84da
+rc 0
+stdout [["c",{"start":1,"end":null},"b","b"]]\n
+stderr
+end
+
+case gen/paths-v1/1037
+def 8c6ae4343121
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): string ("x") and number (1) cannot be added\n
+end
+
+case gen/paths-v1/1038
+def 3f3f361e22f5
+rc 0
+stdout ["",null,-1,2]\n
+stderr
+end
+
+case gen/paths-v1/1039
+def 929e8c5eb5c8
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): null (null) and number (-1) cannot be multiplied\n
+end
+
+case gen/paths-v1/1040
+def 290e5e28fbd3
+rc 0
+stdout {"a":"x","c":[""]}\n
+stderr
+end
+
+case gen/paths-v1/1041
+def 9cc8aed06dec
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/1042
+def 11c82b1c4eab
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/1043
+def dddfce312d33
+rc 0
+stdout [["a",-1.5]]\n
+stderr
+end
+
+case gen/paths-v1/1044
+def 416811330a14
+rc 0
+stdout [null,null,[]]\n
+stderr
+end
+
+case gen/paths-v1/1045
+def 869a640a1c0c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/1046
+def 326fc618e920
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("b")\n
+end
+
+case gen/paths-v1/1047
+def 637ac5a46577
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (1.5)\n
+end
+
+case gen/paths-v1/1048
+def a6a8722406e4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): boolean (false) has no keys\n
+end
+
+case gen/paths-v1/1049
+def 34d3a6a6bb9e
+rc 5
+stdout []\n
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/1050
+def a5df1e6f5dc8
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1051
+def 0047ed9507f2
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/1052
+def 359e9b848f88
+rc 0
+stdout {"c":null,"a":null}\n
+stderr
+end
+
+case gen/paths-v1/1053
+def c70ee999b606
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (10) and object ({"c":{},"b":{"b":"a","c":...}) cannot be multiplied\n
+end
+
+case gen/paths-v1/1054
+def 75c39425c6e6
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/1055
+def 5bcfae644275
+rc 0
+stdout [{"key":"a","value":"x"}]\n
+stderr
+end
+
+case gen/paths-v1/1056
+def 34410e8cc7eb
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over number (10)\n
+end
+
+case gen/paths-v1/1057
+def a3542b80b2b6
+rc 0
+stdout [[0,"b"]]\n
+stderr
+end
+
+case gen/paths-v1/1058
+def b710ef866988
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/1059
+def a1c7f84239c5
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":3,"end":-0.5})\n
+end
+
+case gen/paths-v1/1060
+def d62e10119911
+rc 0
+stdout [[[false,1.5,0,"a",1.5]]]\n
+stderr
+end
+
+case gen/paths-v1/1061
+def a2374161b1a2
+rc 0
+stdout {"a":{"a":-1},"c":[{"b":"a"},[2,1,1.5,"a"],-1,3,[false]],"b":{"b":{"a":3},"a":"a","c":{"a":null,"b":false}}}\n
+stderr
+end
+
+case gen/paths-v1/1062
+def e9876e7cb6c9
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1063
+def 3d5ca9c0fb6a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): null (null) and number (-1) cannot be multiplied\n
+end
+
+case gen/paths-v1/1064
+def c25a736824c2
+rc 0
+stdout [[{"start":1.5,"end":2}],[{"start":1,"end":4}]]\n
+stderr
+end
+
+case gen/paths-v1/1065
+def 2d47ef9b2678
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with object ({"start":2,"end":5.5})\n
+end
+
+case gen/paths-v1/1066
+def 06dace9aff46
+rc 0
+stdout {"c":{"a":false,"c":false,"b":1.5},"b":{"a":false,"c":false,"b":1.5},"a":{"a":false,"c":false,"b":1.5}}\n
+stderr
+end
+
+case gen/paths-v1/1067
+def 710f50fd871e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (1)\n
+end
+
+case gen/paths-v1/1068
+def 370045399bd1
+rc 0
+stdout [{"b":null},"x"]\n
+stderr
+end
+
+case gen/paths-v1/1069
+def 6df0f9b0ea7f
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/1070
+def 8b1aa7c573eb
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (0.5)\n
+end
+
+case gen/paths-v1/1071
+def 5800dc1e69e6
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over number (1.5)\n
+end
+
+case gen/paths-v1/1072
+def de48650ece0e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/1073
+def 97711f439f1a
+rc 0
+stdout {"a":10}\n
+stderr
+end
+
+case gen/paths-v1/1074
+def 86da14533b66
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (1) and array ([["","x"],1]) cannot be multiplied\n
+end
+
+case gen/paths-v1/1075
+def 7af3b230ed43
+rc 0
+stdout {"a":[[-1,1.5],{"b":3,"c":true}],"c":3,"b":-1}\n
+stderr
+end
+
+case gen/paths-v1/1076
+def 5512fe2f0bcb
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (0.5)\n
+end
+
+case gen/paths-v1/1077
+def 8c019b8055a9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":1,"end":null})\n
+end
+
+case gen/paths-v1/1078
+def cc9e806b5240
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":2,"end":0.5})\n
+end
+
+case gen/paths-v1/1079
+def 133dcef09392
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1080
+def acd292e5ef63
+rc 0
+stdout {"b":3}\n
+stderr
+end
+
+case gen/paths-v1/1081
+def a67d14298d25
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/1082
+def 68322b515be8
+rc 0
+stdout {"b":null}\n
+stderr
+end
+
+case gen/paths-v1/1083
+def 2bc76a955e9b
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1084
+def e0dee28cf924
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/1085
+def 86854b116b8f
+rc 0
+stdout [["c"]]\n
+stderr
+end
+
+case gen/paths-v1/1086
+def 73696ca52727
+rc 0
+stdout {"a":1,"c":""}\n
+stderr
+end
+
+case gen/paths-v1/1087
+def 231f0737b8c8
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (3)\n
+end
+
+case gen/paths-v1/1088
+def fed25fa181b7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":-1,"end":null})\n
+end
+
+case gen/paths-v1/1089
+def 5d655668727b
+rc 0
+stdout {"a":[{"b":"x","a":1,"c":true}],"b":{"b":{"b":0,"c":10,"a":"a"}}}\n
+stderr
+end
+
+case gen/paths-v1/1090
+def 8d49685bab85
+rc 0
+stdout {"a":{"a":[true]}}\n
+stderr
+end
+
+case gen/paths-v1/1091
+def be76a800ff4b
+rc 0
+stdout {"c":"x","b":"","a":[1,1,2]}\n{"c":"x","a":null}\n
+stderr
+end
+
+case gen/paths-v1/1092
+def e2bd43bd675e
+rc 0
+stdout [["c","c",{"start":-2,"end":null}],["c","c",{"start":-2,"end":null}]]\n
+stderr
+end
+
+case gen/paths-v1/1093
+def 3adb8c5a1baf
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/1094
+def a776f1a192a0
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1095
+def 96678591415e
+rc 0
+stdout {"a":{},"c":[true,{"a":"a","b":null,"c":null},{"a":null,"b":1.5,"c":"a"},[false]]}\n
+stderr
+end
+
+case gen/paths-v1/1096
+def b8f530d811cb
+rc 0
+stdout {"b":[],"c":2,"a":-1}\n
+stderr
+end
+
+case gen/paths-v1/1097
+def 624c3f6bd2fd
+rc 0
+stdout [10]\n
+stderr
+end
+
+case gen/paths-v1/1098
+def 934a973467a7
+rc 0
+stdout [[""],[""]]\n
+stderr
+end
+
+case gen/paths-v1/1099
+def 8bf6829be03b
+rc 0
+stdout [[1,0,{"start":2.5,"end":4}],[1,0,{"start":0.5,"end":3}]]\n
+stderr
+end
+
+case gen/paths-v1/1100
+def 0c4c2c76ba1e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/1101
+def edc52363f16b
+rc 0
+stdout {"a":{"a":3,"b":true,"c":""},"b":true,"c":""}\n
+stderr
+end
+
+case gen/paths-v1/1102
+def 200ac0987e94
+rc 0
+stdout {"a":"x","c":{"b":0,"a":1.5,"c":{"b":"a"}},"b":-1}\n
+stderr
+end
+
+case gen/paths-v1/1103
+def 0c7377a1bfc5
+rc 0
+stdout {"c":[0,null,1]}\n
+stderr
+end
+
+case gen/paths-v1/1104
+def 095f48ce4e1c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/1105
+def e4690ad8eb24
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/1106
+def 5418ca077386
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/1107
+def e123ec71e2dd
+rc 0
+stdout ["a",true,-1]\n
+stderr
+end
+
+case gen/paths-v1/1108
+def 4d0ad6f3d7d1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/1109
+def 031f38d714a4
+rc 0
+stdout [null,2,{"b":-1,"a":"a"},false]\n
+stderr
+end
+
+case gen/paths-v1/1110
+def 6a76a68efb30
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/1111
+def 7d8b78d5e886
+rc 0
+stdout [[["a"],false],[["b"],10],[["b"]]]\n
+stderr
+end
+
+case gen/paths-v1/1112
+def b6eb6ea327c4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (3)\n
+end
+
+case gen/paths-v1/1113
+def 2cefa9fbf6a7
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1114
+def c3dcbdbcdc7a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (3)\n
+end
+
+case gen/paths-v1/1115
+def 4f8034fff2d3
+rc 0
+stdout {"a":{},"c":{"c":null,"b":1.5,"a":{"b":true,"a":""}}}\n{"a":-1,"c":{"c":null,"b":1.5,"a":{"b":true,"a":""}}}\n
+stderr
+end
+
+case gen/paths-v1/1116
+def 090d28a43e45
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([]) and number (0) cannot be subtracted\n
+end
+
+case gen/paths-v1/1117
+def 2b2b082991f4
+rc 0
+stdout {"a":[0,-1,{"b":1.5,"c":null},false],"b":10,"c":true}\n
+stderr
+end
+
+case gen/paths-v1/1118
+def d074276428e2
+rc 0
+stdout ["a",0,null,false]\n
+stderr
+end
+
+case gen/paths-v1/1119
+def 2e839c57355e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([null,null,0]) and number (1) cannot be subtracted\n
+end
+
+case gen/paths-v1/1120
+def c97985b0c63d
+rc 0
+stdout [[-1]]\n
+stderr
+end
+
+case gen/paths-v1/1121
+def 014abc585422
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (1.5)\n
+end
+
+case gen/paths-v1/1122
+def 853ecf7a690e
+rc 0
+stdout ["x",null]\n
+stderr
+end
+
+case gen/paths-v1/1123
+def 5f5817ea2e4d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([]) and number (1) cannot be added\n
+end
+
+case gen/paths-v1/1124
+def 40aba8979456
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0.5)\n
+end
+
+case gen/paths-v1/1125
+def 2d6d3ae363e3
+rc 0
+stdout {"a":[null],"b":10}\n
+stderr
+end
+
+case gen/paths-v1/1126
+def afa2f2ea54d7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/1127
+def 5815657f6799
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":0,"end":1.5})\n
+end
+
+case gen/paths-v1/1128
+def 95486bde84bf
+rc 0
+stdout {"c":{"b":true,"a":{"a":1,"c":3,"b":false}},"a":"x"}\n
+stderr
+end
+
+case gen/paths-v1/1129
+def 0eef9189faab
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/1130
+def efbf30de81f4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (-1.5)\n
+end
+
+case gen/paths-v1/1131
+def 4d37c0b24981
+rc 0
+stdout {"b":3}\n
+stderr
+end
+
+case gen/paths-v1/1132
+def 537b6b43b19c
+rc 0
+stdout [{"key":"c","value":10}]\n
+stderr
+end
+
+case gen/paths-v1/1133
+def b3cdd7fdb84d
+rc 0
+stdout [["",3,{"a":2,"b":10},{"b":["a",0,null,false,true]}],["",3,{"a":2,"b":10},{"b":["a",0,null,false,true]}]]\n
+stderr
+end
+
+case gen/paths-v1/1134
+def d98e878b6237
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("a")\n
+end
+
+case gen/paths-v1/1135
+def 323af5566c94
+rc 0
+stdout {"b":{"a":false},"c":null,"a":[true,true,{"b":1.5,"c":10}]}\n
+stderr
+end
+
+case gen/paths-v1/1136
+def 8591cb29f601
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/1137
+def 9da1bc48af56
+rc 0
+stdout ["x",-1,{"a":false,"c":-1,"b":0},0,{}]\n
+stderr
+end
+
+case gen/paths-v1/1138
+def 3b11900b8b1e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (-1)\n
+end
+
+case gen/paths-v1/1139
+def 53eb1e98bdfd
+rc 0
+stdout {"b":[null]}\n
+stderr
+end
+
+case gen/paths-v1/1140
+def 336defd56fc2
+rc 0
+stdout [[{"b":"a"}],[{"b":"a"}]]\n
+stderr
+end
+
+case gen/paths-v1/1141
+def b51bf1eb7019
+rc 0
+stdout [[0,"a"],[2,"a"]]\n
+stderr
+end
+
+case gen/paths-v1/1142
+def c32a60f6e259
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("a")\n
+end
+
+case gen/paths-v1/1143
+def 8150c93c98d9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/1144
+def ea6a6ce3de22
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0)\n
+end
+
+case gen/paths-v1/1145
+def f93cb689ab48
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/1146
+def 328e009a094f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (2)\n
+end
+
+case gen/paths-v1/1147
+def a8755f08ccaf
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (-1.5)\n
+end
+
+case gen/paths-v1/1148
+def bbf70dd2519f
+rc 0
+stdout [[{"start":1.5,"end":4}],[{"start":1.5,"end":3.5}]]\n
+stderr
+end
+
+case gen/paths-v1/1149
+def c12453c82c83
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([[[1.5,""],true,[false,-1...]) and number (1) cannot be added\n
+end
+
+case gen/paths-v1/1150
+def 605fa0ae31b5
+rc 0
+stdout 2\n2\n
+stderr
+end
+
+case gen/paths-v1/1151
+def eaed4003f176
+rc 0
+stdout {"c":0,"a":10,"b":["","",10,true]}\n
+stderr
+end
+
+case gen/paths-v1/1152
+def eab07d41bb50
+rc 0
+stdout {"b":false}\n
+stderr
+end
+
+case gen/paths-v1/1153
+def eef41b1abbeb
+rc 0
+stdout [["b"]]\n
+stderr
+end
+
+case gen/paths-v1/1154
+def 1919469e6c5f
+rc 0
+stdout [[10,-1,10],[10,-1,10]]\n
+stderr
+end
+
+case gen/paths-v1/1155
+def 4c4e694dcb5c
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1156
+def 05ed49af71f0
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (-0.5)\n
+end
+
+case gen/paths-v1/1157
+def 3b96f3e423c5
+rc 0
+stdout {"c":true,"b":0,"a":false}\n
+stderr
+end
+
+case gen/paths-v1/1158
+def adff5396038d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): string ("a") and number (2) cannot be added\n
+end
+
+case gen/paths-v1/1159
+def 4f9b58bda8ba
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/1160
+def 82625cecab02
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/1161
+def 8f08151e2a9d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (0)\n
+end
+
+case gen/paths-v1/1162
+def 9467aeb18346
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (2)\n
+end
+
+case gen/paths-v1/1163
+def 60f9d950347e
+rc 0
+stdout [{"c":true,"a":0,"b":2},-1,[[]]]\n
+stderr
+end
+
+case gen/paths-v1/1164
+def 3158762aaf51
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/1165
+def 62f15cf9b1d6
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): string ("a") and object ({"c":3,"b":false,"a":{"c"...}) cannot be added\n
+end
+
+case gen/paths-v1/1166
+def fcac592d26bb
+rc 0
+stdout {"b":{},"c":2}\n
+stderr
+end
+
+case gen/paths-v1/1167
+def b862689fa34b
+rc 0
+stdout {"b":10,"a":0,"c":{"b":[3,"a",10,-1]}}\n
+stderr
+end
+
+case gen/paths-v1/1168
+def 199338edfef2
+rc 0
+stdout [[[[],false,"a",0,true],10,2,1.5],[[[],false,"a",0,true],10,2,1.5]]\n
+stderr
+end
+
+case gen/paths-v1/1169
+def 8f94c84ba6ed
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1170
+def a1112ffb498e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/1171
+def 2809949fc0fe
+rc 0
+stdout {"a":null}\n
+stderr
+end
+
+case gen/paths-v1/1172
+def f7a118e8cd56
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (-1)\n
+end
+
+case gen/paths-v1/1173
+def 39eb54726b3f
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1174
+def b8a38feb9a4b
+rc 0
+stdout [{},null]\n
+stderr
+end
+
+case gen/paths-v1/1175
+def ecf2656b2f69
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (-2)\n
+end
+
+case gen/paths-v1/1176
+def f33054965215
+rc 0
+stdout [[1,"c",{"start":0.5,"end":3.5}],[1,"c",{"start":1,"end":2.5}]]\n
+stderr
+end
+
+case gen/paths-v1/1177
+def b6bba6b740e8
+rc 0
+stdout {"c":[]}\n
+stderr
+end
+
+case gen/paths-v1/1178
+def cb19a6c51d03
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0)\n
+end
+
+case gen/paths-v1/1179
+def 5607466b01e3
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): null (null) and array ([[[],{"a":false},1.5],["x...]) cannot be subtracted\n
+end
+
+case gen/paths-v1/1180
+def 4f63c7247be5
+rc 0
+stdout {"b":1.5,"c":0,"a":["x","a"]}\n
+stderr
+end
+
+case gen/paths-v1/1181
+def 3f4bf0377766
+rc 0
+stdout [{"key":"b","value":{"a":[1.5],"c":false}},{"key":"c","value":true}]\n
+stderr
+end
+
+case gen/paths-v1/1182
+def 9b01d6d793c6
+rc 0
+stdout [[{"c":1,"a":{"a":0,"c":true,"b":1.5},"b":[]}],[{"c":1,"a":{"a":0,"c":true,"b":1.5},"b":[]}]]\n
+stderr
+end
+
+case gen/paths-v1/1183
+def 6925a778f7c0
+rc 0
+stdout [["a",0,{"start":0,"end":2}],["a",0,{"start":0,"end":3}]]\n
+stderr
+end
+
+case gen/paths-v1/1184
+def f662d7f50287
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/1185
+def 959896d48dad
+rc 0
+stdout [{"c":false,"a":{"b":true,"a":1,"c":""}},false,true,[[2],false]]\n
+stderr
+end
+
+case gen/paths-v1/1186
+def 7c661435f942
+rc 0
+stdout {"c":"a","b":{"c":false,"a":""},"a":[true]}\n
+stderr
+end
+
+case gen/paths-v1/1187
+def caa0f4bab3f0
+rc 0
+stdout ["a",false]\n
+stderr
+end
+
+case gen/paths-v1/1188
+def cb5b3e9c0a9c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Out of bounds negative array index\n
+end
+
+case gen/paths-v1/1189
+def ec6e0e8259f4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (3)\n
+end
+
+case gen/paths-v1/1190
+def 9134dfc8b718
+rc 0
+stdout [["b"]]\n
+stderr
+end
+
+case gen/paths-v1/1191
+def c75457228950
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("a")\n
+end
+
+case gen/paths-v1/1192
+def 6b769727bf1a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (2.7)\n
+end
+
+case gen/paths-v1/1193
+def 677b0cc7aa7c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over number (3)\n
+end
+
+case gen/paths-v1/1194
+def 0c28aa5a09f7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":null,"end":2.7})\n
+end
+
+case gen/paths-v1/1195
+def 828bb6ac17c1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":2.7,"end":-0.5})\n
+end
+
+case gen/paths-v1/1196
+def 68bb11235f54
+rc 0
+stdout {"c":{"c":null},"a":3,"b":{"b":false,"c":[10,0,false,"a"]}}\n{"c":{},"a":3,"b":{"b":false,"c":[10,0,false,"a"]}}\n
+stderr
+end
+
+case gen/paths-v1/1197
+def aeda05d0674d
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1198
+def 553056b071fd
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/1199
+def 64575d243500
+rc 0
+stdout {"a":2,"c":3}\n
+stderr
+end
+
+case gen/paths-v1/1200
+def 07d50dc13e46
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): null (null) and number (1.5) cannot be subtracted\n
+end
+
+case gen/paths-v1/1201
+def 66fda30393d6
+rc 0
+stdout {"b":false,"c":2}\n
+stderr
+end
+
+case gen/paths-v1/1202
+def 4b23ec59ecb9
+rc 0
+stdout [[0],[1,"b","b"]]\n
+stderr
+end
+
+case gen/paths-v1/1203
+def 07579e8ea939
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/1204
+def 3270d9e0e88d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (0.5)\n
+end
+
+case gen/paths-v1/1205
+def 0248b07dea10
+rc 0
+stdout [{"c":null},[false,["",""],null,2,[2,false,"x",1]],null,{"b":[null,"x",0,2,null],"a":["x",true,0],"c":-1},["a",[[true,"a",10],[-1]],false,{}]]\n
+stderr
+end
+
+case gen/paths-v1/1206
+def a63513ae8dff
+rc 0
+stdout {"a":{"a":{"c":["",3],"b":{"b":2,"a":true,"c":""}},"b":{"c":"","a":"a"},"c":[""]},"b":{"c":"","a":"a"},"c":[""]}\n
+stderr
+end
+
+case gen/paths-v1/1207
+def fb3de5a752b5
+rc 0
+stdout [1.5,{}]\n
+stderr
+end
+
+case gen/paths-v1/1208
+def b44df690da0c
+rc 0
+stdout {"c":false}\n
+stderr
+end
+
+case gen/paths-v1/1209
+def af4d3902f169
+rc 0
+stdout {"b":{"b":1,"c":0},"c":{"a":false,"c":{"a":1.5},"b":-1}}\n
+stderr
+end
+
+case gen/paths-v1/1210
+def 07360fdfe761
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): string ("a") and number (0) cannot be added\n
+end
+
+case gen/paths-v1/1211
+def cddd9ee5e0f5
+rc 0
+stdout [[{"start":0,"end":1.5}],[{"start":0.5,"end":2}]]\n
+stderr
+end
+
+case gen/paths-v1/1212
+def 8049f7cffb89
+rc 0
+stdout {"c":{"a":{"b":3,"c":null,"a":1},"c":0},"a":10,"b":"a"}\n
+stderr
+end
+
+case gen/paths-v1/1213
+def 1680c385e203
+rc 0
+stdout [[1,2],{"c":-1,"a":[3,"x",null]}]\n
+stderr
+end
+
+case gen/paths-v1/1214
+def 275cb4a1ed75
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (1)\n
+end
+
+case gen/paths-v1/1215
+def cdf6b0728641
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/1216
+def d0f8d629a988
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (2)\n
+end
+
+case gen/paths-v1/1217
+def 9a77db28320f
+rc 0
+stdout [[-1,10,-1],[]]\n
+stderr
+end
+
+case gen/paths-v1/1218
+def 0ef4ef8c5320
+rc 0
+stdout [[{"start":2.5,"end":5.5}],[{"start":2.5,"end":4}]]\n
+stderr
+end
+
+case gen/paths-v1/1219
+def f917697752be
+rc 0
+stdout [[0,0,[2],"","x"],"a",1]\n
+stderr
+end
+
+case gen/paths-v1/1220
+def 372e639fd0b0
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/1221
+def 07ccfa21edfc
+rc 0
+stdout {"a":"","b":"a","c":1.5}\n
+stderr
+end
+
+case gen/paths-v1/1222
+def 11f8d0d4f6be
+rc 0
+stdout {"b":[-1,-1,null],"a":0,"c":[]}\n
+stderr
+end
+
+case gen/paths-v1/1223
+def 4861daf2d6a3
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/paths-v1/1224
+def 48f89a973f1c
+rc 0
+stdout [{"c":null},{"c":null}]\n
+stderr
+end
+
+case gen/paths-v1/1225
+def 27e25b730daa
+rc 0
+stdout [["a"]]\n
+stderr
+end
+
+case gen/paths-v1/1226
+def 8782f4270b97
+rc 0
+stdout {"a":{"a":{},"b":"a","c":""}}\n
+stderr
+end
+
+case gen/paths-v1/1227
+def 280bda34f281
+rc 0
+stdout {"b":false,"a":true,"c":1.5}\n
+stderr
+end
+
+case gen/paths-v1/1228
+def acb567c97a46
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([0]) and number (0) cannot be subtracted\n
+end
+
+case gen/paths-v1/1229
+def ff0119c82a14
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/1230
+def 5bd5315bb8e6
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (2.7)\n
+end
+
+case gen/paths-v1/1231
+def 6236bd982b86
+rc 0
+stdout [[3],"a",{"b":{"b":""},"a":[0,10,null,10],"c":0}]\n
+stderr
+end
+
+case gen/paths-v1/1232
+def bb5745c8dec6
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("b")\n
+end
+
+case gen/paths-v1/1233
+def e399e1b71303
+rc 0
+stdout [[]]\n
+stderr
+end
+
+case gen/paths-v1/1234
+def 95ab949095a1
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/1235
+def a8d64578a6ee
+rc 0
+stdout {"c":[{"b":1},"a"],"a":"a","b":{"b":{"b":1,"c":1}}}\n
+stderr
+end
+
+case gen/paths-v1/1236
+def d85737ff2cc1
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1237
+def 1a9992a7f9c6
+rc 0
+stdout {"c":{"a":{"c":{"b":null}}}}\n
+stderr
+end
+
+case gen/paths-v1/1238
+def 7f9f94f8ba56
+rc 0
+stdout [[["a",true,[10,"a",-1,true,true],[1,"a",true,"x","a"],3]],[{"a":["a",true,[10,"a",-1,true,true],[1,"a",true,"x","a"],3]}]]\n
+stderr
+end
+
+case gen/paths-v1/1239
+def 8c8da96368db
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1240
+def 23759b540cb0
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (0)\n
+end
+
+case gen/paths-v1/1241
+def 8998912a9172
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":null,"end":1})\n
+end
+
+case gen/paths-v1/1242
+def c85dd8daa543
+rc 0
+stdout {"c":{"b":{"a":"x","b":"x","c":3},"a":{"c":{"b":{"a":"x","b":"x","c":3},"a":{"c":"a"},"c":{"b":{"a":"x","b":"x","c":3},"a":{"c":"a"}}}}}}\n
+stderr
+end
+
+case gen/paths-v1/1243
+def 9a4585379377
+rc 0
+stdout {"b":[1.5,[0,-1,false]],"c":{"a":true}}\n
+stderr
+end
+
+case gen/paths-v1/1244
+def c9c24570158f
+rc 0
+stdout {"b":"[0,{\\"b\\":1,\\"c\\":\\"\\",\\"a\\":\\"x\\"},null]","c":"1","a":"10"}\n
+stderr
+end
+
+case gen/paths-v1/1245
+def ff9ef4baaa92
+rc 0
+stdout [[null],[null]]\n
+stderr
+end
+
+case gen/paths-v1/1246
+def 70e539f5766d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over string ("x")\n
+end
+
+case gen/paths-v1/1247
+def 1dd3c42a3cb0
+rc 0
+stdout {"c":0,"a":true}\n
+stderr
+end
+
+case gen/paths-v1/1248
+def e9c6130153c0
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/1249
+def 4f3e2c150c97
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over number (10)\n
+end
+
+case gen/paths-v1/1250
+def 2b9746aff180
+rc 0
+stdout {"a":"x"}\n
+stderr
+end
+
+case gen/paths-v1/1251
+def 4565d1af09d8
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1252
+def f6b5211e1ac3
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/1253
+def e76de514620c
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1254
+def 1beb9aa61f6a
+rc 0
+stdout ""\n
+stderr
+end
+
+case gen/paths-v1/1255
+def 6cfb469e028a
+rc 0
+stdout {"a":{"b":null},"b":true}\n
+stderr
+end
+
+case gen/paths-v1/1256
+def a0b195121e84
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/1257
+def 89879997da49
+rc 0
+stdout {"c":3,"b":"x"}\n
+stderr
+end
+
+case gen/paths-v1/1258
+def 07a9c8b70b2e
+rc 0
+stdout [{},true,[true],true,{"b":null,"c":false,"a":2}]\n
+stderr
+end
+
+case gen/paths-v1/1259
+def 79a3119d8e74
+rc 5
+stdout [1]\n
+stderr jq: error (at <stdin>:1): Out of bounds negative array index\n
+end
+
+case gen/paths-v1/1260
+def a061bf3982c9
+rc 0
+stdout [[{"start":2.5,"end":4.5}],[{"start":2.5,"end":3}]]\n
+stderr
+end
+
+case gen/paths-v1/1261
+def 76f6febcf59a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): boolean (true) and number (1) cannot be added\n
+end
+
+case gen/paths-v1/1262
+def 5d180a996dfc
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":2,"end":1.5})\n
+end
+
+case gen/paths-v1/1263
+def 52c4cd48bd24
+rc 0
+stdout [null]\n
+stderr
+end
+
+case gen/paths-v1/1264
+def 0a38edf36e84
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1265
+def 52b6c32c03d5
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/1266
+def fd995379dbe9
+rc 0
+stdout [[null,{},2,"a"],[{"a":null},{},2,"a"]]\n
+stderr
+end
+
+case gen/paths-v1/1267
+def a58ab32e655c
+rc 0
+stdout [["a",1.5],["a"]]\n
+stderr
+end
+
+case gen/paths-v1/1268
+def ecee7623300c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (1)\n
+end
+
+case gen/paths-v1/1269
+def 84faa8c8622c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (0)\n
+end
+
+case gen/paths-v1/1270
+def d3185760535e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): array ([true,-1]) and number (-1) cannot be added\n
+end
+
+case gen/paths-v1/1271
+def 59694b5410c2
+rc 0
+stdout [10,3]\n
+stderr
+end
+
+case gen/paths-v1/1272
+def 949c7a93314d
+rc 0
+stdout {"a":null}\n
+stderr
+end
+
+case gen/paths-v1/1273
+def 7afb432cc9f7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("c")\n
+end
+
+case gen/paths-v1/1274
+def 37e2fac89375
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1275
+def 4f56aae306ff
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/paths-v1/1276
+def 06d05d6a449d
+rc 0
+stdout [[{"c":0,"b":1},1.5,0,"",[0,{"b":"x","c":"x"},0]],[{"c":0,"b":1},1.5,0,"",[0,{"b":"x","c":"x"},0]],[{"c":0,"b":1},1.5,0,"",[0,{"b":"x","c":"x"},0]],[{"c":0,"b":1},1.5,0,"",[0,{"b":"x","c":"x"},0]],[{"c":0,"b":1},1.5,0,"",[0,{"b":"x","c":"x"},0]]]\n
+stderr
+end
+
+case gen/paths-v1/1277
+def b77d5025f745
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (-1)\n
+end
+
+case gen/paths-v1/1278
+def d5db602726cc
+rc 0
+stdout {"c":{"a":[2,null]}}\n
+stderr
+end
+
+case gen/paths-v1/1279
+def 0d096aefbdd7
+rc 0
+stdout [{"key":"c","value":{"a":{"b":3,"a":false},"c":"a","b":""}},{"key":"a","value":10},{"key":"b","value":2}]\n
+stderr
+end
+
+case gen/paths-v1/1280
+def 6d83a3587446
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (2)\n
+end
+
+case gen/paths-v1/1281
+def fbddc74f2c90
+rc 0
+stdout [[{"start":2,"end":4.5}],[{"start":3,"end":4.5}]]\n
+stderr
+end
+
+case gen/paths-v1/1282
+def 1e22884fce76
+rc 0
+stdout {"a":2,"b":1,"c":["x",{"b":2},["a"]]}\n
+stderr
+end
+
+case gen/paths-v1/1283
+def 8d89e3d6df4a
+rc 0
+stdout {"a":10,"b":-1,"c":true}\n
+stderr
+end
+
+case gen/paths-v1/1284
+def db0eb34c0f9c
+rc 0
+stdout {"a":{"a":{"a":{"a":10},"b":"","c":[10,10,-1,null,3]},"b":true,"c":[10,10,-1,null,3]},"b":true}\n
+stderr
+end
+
+case gen/paths-v1/1285
+def a980074704b8
+rc 0
+stdout [false]\n
+stderr
+end
+
+case gen/paths-v1/1286
+def 52820c0e46c7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over number (1.5)\n
+end
+
+case gen/paths-v1/1287
+def cedabfa0de9e
+rc 0
+stdout [[true],[true]]\n
+stderr
+end
+
+case gen/paths-v1/1288
+def 3c0212f66b7e
+rc 0
+stdout [[{"start":null,"end":4},-1.5],[{"start":null,"end":4}]]\n
+stderr
+end
+
+case gen/paths-v1/1289
+def 5dfcb51acbc2
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (3)\n
+end
+
+case gen/paths-v1/1290
+def e3a03c998058
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/1291
+def 66d7d32fb1f8
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":null,"end":-0.5})\n
+end
+
+case gen/paths-v1/1292
+def 172623eec450
+rc 0
+stdout {"a":true,"b":[],"c":3}\n
+stderr
+end
+
+case gen/paths-v1/1293
+def 556cbee8e547
+rc 0
+stdout true\n
+stderr
+end
+
+case gen/paths-v1/1294
+def 8ad0283e8688
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":-1,"end":1})\n
+end
+
+case gen/paths-v1/1295
+def 76b225f4e169
+rc 0
+stdout [["b",{"start":1,"end":3}],["b",{"start":1.5,"end":2.5}]]\n
+stderr
+end
+
+case gen/paths-v1/1296
+def 28cd9bad6a93
+rc 0
+stdout [""]\n
+stderr
+end
+
+case gen/paths-v1/1297
+def 05f313305fa4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":3,"end":null})\n
+end
+
+case gen/paths-v1/1298
+def 0377f772a1d9
+rc 0
+stdout ""\n
+stderr
+end
+
+case gen/paths-v1/1299
+def 321522b8b49b
+rc 0
+stdout {"b":{}}\n
+stderr
+end
+
+case gen/paths-v1/1300
+def 5e70681a2bb6
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (1)\n
+end
+
+case gen/paths-v1/1301
+def 7f40d696219f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/1302
+def 891e822d6f23
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1303
+def fb779bf6bbcf
+rc 0
+stdout [["a",3,{"a":2,"c":true},"a",[]],"a",-1]\n
+stderr
+end
+
+case gen/paths-v1/1304
+def 7c343003a222
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0)\n
+end
+
+case gen/paths-v1/1305
+def ba712e4f19b5
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): null (null) and array ([1,2]) cannot be subtracted\n
+end
+
+case gen/paths-v1/1306
+def 17440a661e2d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (-1.5)\n
+end
+
+case gen/paths-v1/1307
+def 5c8ae73471ec
+rc 0
+stdout [null,{"a":""},{"c":[]},["",10,false],10]\n
+stderr
+end
+
+case gen/paths-v1/1308
+def 3768118379ad
+rc 0
+stdout true\n
+stderr
+end
+
+case gen/paths-v1/1309
+def 82e78f953628
+rc 0
+stdout [["b",{"start":4,"end":2.7},{"start":0.5,"end":2.7},0,"b"]]\n
+stderr
+end
+
+case gen/paths-v1/1310
+def 576c81ba648a
+rc 0
+stdout {"a":"a"}\n
+stderr
+end
+
+case gen/paths-v1/1311
+def d0078bae6000
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/1312
+def df05e0936e59
+rc 0
+stdout [true,"x",2,"x"]\n
+stderr
+end
+
+case gen/paths-v1/1313
+def 5e095f57be81
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/1314
+def 5b40eadd4d3e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (-1.5)\n
+end
+
+case gen/paths-v1/1315
+def c8ad7de9277d
+rc 0
+stdout [[],[]]\n
+stderr
+end
+
+case gen/paths-v1/1316
+def 2e5c603d026e
+rc 0
+stdout [["c","a"]]\n
+stderr
+end
+
+case gen/paths-v1/1317
+def 4499fad90fe7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Out of bounds negative array index\n
+end
+
+case gen/paths-v1/1318
+def b5e526433625
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/1319
+def ab6a9c4369b0
+rc 0
+stdout ""\n
+stderr
+end
+
+case gen/paths-v1/1320
+def 0dc30a87d2e6
+rc 0
+stdout {"c":{"a":3}}\n
+stderr
+end
+
+case gen/paths-v1/1321
+def 151c2c5808e6
+rc 0
+stdout [null,null,[null,null,null,null]]\n
+stderr
+end
+
+case gen/paths-v1/1322
+def e25ca7aef05e
+rc 0
+stdout [{"b":[false,[2],null,"",0],"c":{"a":{"b":1.5,"c":null,"a":"a"}}},{"b":[1.5,1.5,1.5,1.5,1.5],"c":{"a":{"b":1.5,"c":null,"a":"a"}}}]\n
+stderr
+end
+
+case gen/paths-v1/1323
+def 6ce1db94cefb
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1324
+def 98679fcae1c8
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (-0.5)\n
+end
+
+case gen/paths-v1/1325
+def e6756c347cf8
+rc 0
+stdout [[{"a":{"c":true,"b":false,"a":1},"b":1.5,"c":true}]]\n
+stderr
+end
+
+case gen/paths-v1/1326
+def 489e825b2e38
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (1)\n
+end
+
+case gen/paths-v1/1327
+def aba894208150
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("a")\n
+end
+
+case gen/paths-v1/1328
+def 21f24f98f83d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (0.5)\n
+end
+
+case gen/paths-v1/1329
+def 21de11ae0a52
+rc 0
+stdout [1.5,"a"]\n
+stderr
+end
+
+case gen/paths-v1/1330
+def 7013f4ce835a
+rc 0
+stdout [[0]]\n
+stderr
+end
+
+case gen/paths-v1/1331
+def e28cd0a802dd
+rc 0
+stdout {"a":{"c":["a",0],"b":10},"c":10,"b":true}\n
+stderr
+end
+
+case gen/paths-v1/1332
+def b7fef5a1aa11
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (-1)\n
+end
+
+case gen/paths-v1/1333
+def e84ba50f92ea
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":null,"end":2})\n
+end
+
+case gen/paths-v1/1334
+def 09840030a2c3
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1335
+def 6ed94145abfe
+rc 0
+stdout {"c":1}\n
+stderr
+end
+
+case gen/paths-v1/1336
+def aa4ba230423a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/1337
+def 703d86230021
+rc 0
+stdout [["b"]]\n
+stderr
+end
+
+case gen/paths-v1/1338
+def 23eec1458006
+rc 0
+stdout [1.5,0,"x",[{"a":10,"b":null},3],{"b":0}]\n
+stderr
+end
+
+case gen/paths-v1/1339
+def ad0d9db733b6
+rc 0
+stdout {"b":0,"a":"a"}\n
+stderr
+end
+
+case gen/paths-v1/1340
+def 1dfa27296336
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"c":[1],"b":[10,false,10]}) and number (0) cannot be multiplied\n
+end
+
+case gen/paths-v1/1341
+def af29fa9a8a0f
+rc 0
+stdout [3,2,[null,[false],-1,-1,0],10]\n
+stderr
+end
+
+case gen/paths-v1/1342
+def 739d821ce4d9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): boolean (false) has no keys\n
+end
+
+case gen/paths-v1/1343
+def 4839aa95e5d3
+rc 0
+stdout [null]\n[[]]\n[1]\n
+stderr
+end
+
+case gen/paths-v1/1344
+def 21f58235d190
+rc 0
+stdout [[{"start":2.5,"end":4.5}],[{"start":2,"end":3.5}]]\n
+stderr
+end
+
+case gen/paths-v1/1345
+def c0b9b0d53053
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over string ("")\n
+end
+
+case gen/paths-v1/1346
+def fba667a89716
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with number (0)\n
+end
+
+case gen/paths-v1/1347
+def 46f5f5d2bbaa
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/1348
+def fda54700573c
+rc 0
+stdout [null,0,{"a":true},"x"]\n
+stderr
+end
+
+case gen/paths-v1/1349
+def fb233868c0d6
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/paths-v1/1350
+def 2acc16996de9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): null (null) and null (null) cannot be subtracted\n
+end
+
+case gen/paths-v1/1351
+def a1774b2e9b7f
+rc 0
+stdout [["c",{"start":2.5,"end":4}],["c",{"start":2,"end":5.5}]]\n
+stderr
+end
+
+case gen/paths-v1/1352
+def dcbf0a0146d7
+rc 0
+stdout {"c":false,"a":null}\n
+stderr
+end
+
+case gen/paths-v1/1353
+def 495ca8b6f6a2
+rc 0
+stdout {"a":{"b":[1,2],"c":{},"a":{"c":1}}}\n{"a":{"b":0,"c":{},"a":{"c":1}}}\n
+stderr
+end
+
+case gen/paths-v1/1354
+def ad6476b94d05
+rc 0
+stdout {"c":{"b":10,"c":{"c":3,"a":10},"a":{"b":true,"a":"","c":2}}}\n
+stderr
+end
+
+case gen/paths-v1/1355
+def e898aafa3540
+rc 0
+stdout {"b":null,"c":{"b":false,"c":[]}}\n
+stderr
+end
+
+case gen/paths-v1/1356
+def 17b75489920c
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/1357
+def 9ba3b5bfe525
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/1358
+def e81ca87a3c07
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("b")\n
+end
+
+case gen/paths-v1/1359
+def 8449d63ddc71
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with object ({"start":0,"end":3})\n
+end
+
+case gen/paths-v1/1360
+def ea475ebd6861
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":-2,"end":1})\n
+end
+
+case gen/paths-v1/1361
+def 0a6e02d46770
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (0)\n
+end
+
+case gen/paths-v1/1362
+def 04301f8c369f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot iterate over null (null)\n
+end
+
+case gen/paths-v1/1363
+def 54d3e48d3bbc
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("a")\n
+end
+
+case gen/paths-v1/1364
+def 9f38fd596b1e
+rc 0
+stdout [{},{}]\n
+stderr
+end
+
+case gen/paths-v1/1365
+def 2bcdfde6801c
+rc 0
+stdout [[{"start":2,"end":5}],[{"start":4.5,"end":7.5}]]\n
+stderr
+end
+
+case gen/paths-v1/1366
+def a040f0f8cc96
+rc 0
+stdout {"c":{"b":"x"},"b":true}\n
+stderr
+end
+
+case gen/paths-v1/1367
+def 72a1e4802952
+rc 0
+stdout {"c":true,"a":true,"b":[2]}\n
+stderr
+end
+
+case gen/paths-v1/1368
+def 6c256964188c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/1369
+def e890ef2b4016
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/paths-v1/1370
+def 27eeffd4142a
+rc 0
+stdout [["a"],["a",0],["a",1],["a",2],["a",3],["c"]]\n
+stderr
+end
+
+case gen/paths-v1/1371
+def eeaed8a6a988
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/1372
+def d04085b77e29
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1373
+def 5685453d6e36
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/1374
+def de2d5c60df6f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): A slice of an array can only be assigned another array\n
+end
+
+case gen/paths-v1/1375
+def cdc5e0afa320
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): boolean (true) and object ({"b":3,"a":"a"}) cannot be multiplied\n
+end
+
+case gen/paths-v1/1376
+def 6142ad0f0604
+rc 0
+stdout {"c":null,"a":"a","b":null}\n
+stderr
+end
+
+case gen/paths-v1/1377
+def 94f3a26e02c5
+rc 0
+stdout [[0],[1],[2],[2,"b"],[2,"b","a"],[2,"b","c"],[2,"a"],[2,"c"],[2,"c",0],[3]]\n
+stderr
+end
+
+case gen/paths-v1/1378
+def c19d4fcaf33b
+rc 0
+stdout
+stderr
+end
+
+case gen/paths-v1/1379
+def 48b6dbfa1f65
+rc 0
+stdout [[{"start":0,"end":2},2.7],[{"start":0,"end":2},2.7,"a"]]\n
+stderr
+end
+
+case gen/paths-v1/1380
+def f85565fe509c
+rc 0
+stdout {"b":0}\n
+stderr
+end
+
+case gen/paths-v1/1381
+def 5f7bdb415f41
+rc 0
+stdout {"b":3}\n
+stderr
+end
+
+case gen/paths-v1/1382
+def c48537e3cdca
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"a":"x"}) and number (1) cannot be added\n
+end
+
+case gen/paths-v1/1383
+def 38df2c764451
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/paths-v1/1384
+def 08542fe720e3
+rc 0
+stdout {"a":{"c":""},"b":[{"a":"x","b":true},"a","a",10]}\n
+stderr
+end
+
+case gen/paths-v1/1385
+def 11994b27c757
+rc 0
+stdout [{"c":1.5,"a":[2,{"a":true,"b":1},[-1]]},{"c":1.5,"a":[2,{"a":true,"b":1},[-1]]}]\n
+stderr
+end
+
+case gen/paths-v1/1386
+def a65b9d14b385
+rc 0
+stdout [["c"],["a"],["b"]]\n
+stderr
+end
+
+case gen/paths-v1/1387
+def a0041306c468
+rc 0
+stdout ["",{"a":[[{"c":1.5,"a":"x"}]]},{"a":{"a":"a"},"c":[10,-1,1.5,3,""],"b":-1},false,true]\n
+stderr
+end
+
+case gen/paths-v1/1388
+def d92599a5c619
+rc 0
+stdout ["",{"a":2,"c":""},"",2]\n
+stderr
+end
+
+case gen/paths-v1/1389
+def 8c56eb340edf
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index boolean with string ("b")\n
+end
+
+case gen/paths-v1/1390
+def 79fd36df0be3
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":-0.5,"end":-0.5})\n
+end
+
+case gen/paths-v1/1391
+def 8428bf0ceed7
+rc 0
+stdout [[[],null]]\n
+stderr
+end
+
+case gen/paths-v1/1392
+def 6e686127d656
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with object ({"start":0.5,"end":2})\n
+end
+
+case gen/paths-v1/1393
+def 4a5625e4d871
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("b")\n
+end
+
+case gen/paths-v1/1394
+def e3d45c16dd9c
+rc 0
+stdout 2\n
+stderr
+end
+
+case gen/paths-v1/1395
+def 0ea99fb5f5dc
+rc 0
+stdout {"b":false}\n
+stderr
+end
+
+case gen/paths-v1/1396
+def 75d4ba517027
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): null (null) and array ([null]) cannot be subtracted\n
+end
+
+case gen/paths-v1/1397
+def aedeca281f18
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (1)\n
+end
+
+case gen/paths-v1/1398
+def 06b976a430ce
+rc 0
+stdout {"a":{"c":true,"a":null,"b":{"c":"","a":1.5,"b":3}}}\n
+stderr
+end
+
+case gen/paths-v1/1399
+def 77a51b507abb
+rc 0
+stdout [[{"b":"x","a":{"c":"a"}},3,0,[false,{}],-1],[{"b":"x","a":{"c":"a"}},3,0,[false,{}],-1]]\n
+stderr
+end
