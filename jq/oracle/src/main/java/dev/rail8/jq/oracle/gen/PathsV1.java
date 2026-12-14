@@ -25,8 +25,8 @@ import java.util.Map;
  *   <tr><th>parameter</th><th>value</th></tr>
  *   <tr><td>seeds</td><td>[0, {@value #TO}), {@value #PER_FORM} per Form</td></tr>
  *   <tr><td>Form</td><td>{@code seed % }{@value #FORMS}: 0 {@code [path(L)]}; 1 {@code L |= R}; 2 {@code L = Q}; 3
- *       {@code L op= Q} with op {@code += -= *= //=} 4 2 2 2; 4 {@code del(L)}; 5 a path builtin, below; 6 two
- *       updates U of Forms 1–4: {@code . as $o | U | [$o, .]} 2, {@code U | U} 1, {@code U, U} 1</td></tr>
+ *       {@code L op= Q} with op {@code += -= *= //=} 4 2 2 2; 4 {@code del(L)}; 5 a path builtin, below; 6 one or
+ *       two updates U of Forms 1–4: {@code . as $o | U | [$o, .]} 2, {@code U | U} 1, {@code U, U} 1</td></tr>
  *   <tr><td>L</td><td>a Hazard: none 8, {@code (P, P)} with P drawn once 3, {@code (C, C D)} or {@code (C, C | P)} 2,
  *       the same two in the other order 2, {@code X | (.[a:b], .[c:d])} with {@code c} in {@code [a, b)} and either
  *       order 2, each bound made fractional by +0.5 with 50 %, where X leads to an array of the document when it has
@@ -36,8 +36,9 @@ import java.util.Map;
  *       {@code ..} or {@code (C | ..)} 1, {@code getpath(K)} 1, {@code empty} 1; at depth 3 a chain</td></tr>
  *   <tr><td>C</td><td>1, 2 or 3 steps 4 4 2. A step follows the value it reaches in the document with 85 %: on an
  *       object a key it has ({@code .k} 6, {@code .k?} 1, {@code ["k"]} 1), or {@code .k} when it has none; on an array
- *       {@code [i]} within its length 3, a fractional index 3, a slice 2, {@code []} 2, {@code []?} 1; on null {@code
- *       .k} 3, {@code [i]} with i in 0..3 2, a slice 1, {@code []?} 1; on another scalar {@code []?} or {@code .k?}.
+ *       {@code [i]} within its length (i in 0..3 when it is empty) 3, a fractional index 3, a slice 2, {@code []} 2,
+ *       {@code []?} 1; on null {@code .k} 3, {@code [i]} with i in 0..3 2, a slice 1, {@code []?} 1; on another scalar
+ *       {@code []?} or {@code .k?}.
  *       Otherwise, and after a value the Generator does not follow (a fractional index, a step after {@code []} on an
  *       empty array, a compound P), a step drawn blind: {@code .k} 6, {@code [i]} with i in −2..3 3, a fractional
  *       index 2, a slice 2, {@code []} 2, {@code []?} 1, {@code .k?} 1, {@code ["k"]} 1. Keys {@code a b c};
@@ -67,8 +68,8 @@ import java.util.Map;
  *       //}, {@code first}, {@code limit}, {@code ?}, {@code ..}, {@code getpath}, {@code empty}, the comma and the
  *       pipe, so no {@code as}, {@code ?//}, {@code reduce}, {@code foreach}, {@code last}, update or value builtin
  *       there; no {@code label}, {@code break}, {@code try}, {@code sort}, {@code input}, {@code $__loc__}, environment
- *       or math builtin anywhere; every index within −2..3 and every slice bound within −2..7.5, so no array grows
- *       past a handful of elements</td></tr>
+ *       or math builtin anywhere; every index within −2..4 (4 only where X leads to an array) and every slice bound
+ *       within −2..7.5, so no array grows past a handful of elements</td></tr>
  *   <tr><td>printing</td><td>every compound path, right side and operand in parentheses</td></tr>
  * </table>
  */
