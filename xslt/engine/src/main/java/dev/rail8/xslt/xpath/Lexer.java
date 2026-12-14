@@ -11,6 +11,10 @@ import dev.rail8.xslt.xdm.XmlChars;
  */
 final class Lexer {
 
+    /** The namespace of namespace declarations, which no expanded name may be in. */
+    private static final String XMLNS = "http://www.w3.org/2000/xmlns/";
+
+
     static final int EOF = 0;
     /** An NCName or a lexical QName; {@link #colon} is the offset of its colon, or -1. */
     static final int NAME = 1;
@@ -298,6 +302,7 @@ final class Lexer {
         }
         if (close >= length) throw error("XPST0003", "a braced URI literal is not closed", pos);
         uri = XmlChars.collapse(text.substring(pos + 2, close));
+        if (uri.equals(XMLNS)) throw error("XQST0070", "no name is in the namespace " + XMLNS, pos);
         int i = close + 1;
         if (i < length && text.charAt(i) == '*') {
             kind = NS_WILDCARD;

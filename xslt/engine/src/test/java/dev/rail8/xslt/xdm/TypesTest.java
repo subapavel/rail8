@@ -57,6 +57,14 @@ class TypesTest {
         assertThat(new ItemType.ArrayTest(INTEGER).subtypeOf(ItemType.AnyArrayTest.INSTANCE)).isTrue();
         assertThat(new ItemType.ElementTest(QName.of("", "a"), null, false).subtypeOf(ItemType.AnyNode.INSTANCE)).isTrue();
         assertThat(ItemType.AnyNode.INSTANCE.subtypeOf(new ItemType.ElementTest(null, null, false))).isFalse();
+        assertThat(atomic(BuiltInType.NUMERIC).subtypeOf(atomic(BuiltInType.ANY_ATOMIC_TYPE))).as("a union through its members").isTrue();
+        assertThat(atomic(BuiltInType.NUMERIC).subtypeOf(atomic(BuiltInType.DECIMAL))).isFalse();
+        assertThat(atomic(BuiltInType.ERROR).subtypeOf(atomic(BuiltInType.DATE))).as("xs:error has no members").isTrue();
+        ItemType numericToAny = new ItemType.FunctionTest(List.of(of(atomic(BuiltInType.NUMERIC), Occurrence.ONE)), SequenceType.ANY);
+        assertThat(ItemType.AnyMapTest.INSTANCE.subtypeOf(numericToAny)).isTrue();
+        assertThat(numericToAny.matches(MapItem.EMPTY)).isTrue();
+        assertThat(ItemType.AnyMapTest.INSTANCE.subtypeOf(new ItemType.MapTest(atomic(BuiltInType.ANY_ATOMIC_TYPE), SequenceType.ANY))).isTrue();
+        assertThat(ItemType.AnyArrayTest.INSTANCE.subtypeOf(new ItemType.ArrayTest(SequenceType.ANY))).isTrue();
     }
 
     @Test
@@ -65,13 +73,22 @@ class TypesTest {
         assertThat(Compatibility.number(StringValue.of("twelve")).value()).isNaN();
         assertThat(Compatibility.number(BooleanValue.TRUE).value()).isEqualTo(1);
         assertThat(Compatibility.number(DurationValue.of(0, 1, 0, BuiltInType.DURATION)).value()).isNaN();
-        assertThat(Compatibility.arithmetic(Items.EMPTY).value()).isNaN();
-        assertThat(Compatibility.arithmetic(Items.of(StringValue.of("2"), StringValue.of("x"))).value()).isEqualTo(2);
+        assertThat(((DoubleValue) Compatibility.arithmetic(Items.EMPTY)).value()).isNaN();
+        assertThat(((DoubleValue) Compatibility.arithmetic(Items.of(StringValue.of("2"), StringValue.of("x")))).value()).isEqualTo(2);
+        AtomicValue day = DurationValue.of(0, 86_400, 0, BuiltInType.DAY_TIME_DURATION);
+        assertThat(Compatibility.arithmetic(day)).as("a duration stays a duration").isSameAs(day);
+        AtomicValue uri = AtomicValue.parse(BuiltInType.ANY_URI, "1", p -> null);
+        assertThat(Compatibility.arithmetic(uri)).isSameAs(uri);
+        assertThat(Compatibility.number(uri).value()).isNaN();
+        assertThat(Compatibility.number(IntegerValue.of(Long.MAX_VALUE)).value()).isEqualTo(9.223372036854775807E18);
         assertThat(Compatibility.string(Items.EMPTY).stringValue()).isEmpty();
         assertThat(Compatibility.string(Items.of(IntegerValue.of(3), IntegerValue.of(4))).stringValue()).isEqualTo("3");
-        AtomicValue[] numbers = Compatibility.comparands(StringValue.of("1.0"), IntegerValue.ONE);
+        AtomicValue[] numbers = Compatibility.comparands(StringValue.of("1.0"), IntegerValue.ONE, false);
         assertThat(numbers[0].sameKey(numbers[1])).isTrue();
-        AtomicValue[] strings = Compatibility.comparands(StringValue.of("a"), StringValue.of("b"));
+        AtomicValue[] strings = Compatibility.comparands(StringValue.of("10"), StringValue.of("9"), false);
         assertThat(strings[0]).isInstanceOf(StringValue.class);
+        AtomicValue[] relational = Compatibility.comparands(StringValue.of("10"), StringValue.of("9"), true);
+        assertThat(((DoubleValue) relational[0]).value()).as("'10' < '9' compares numbers").isEqualTo(10);
+        assertThat(((DoubleValue) relational[1]).value()).isEqualTo(9);
     }
 }

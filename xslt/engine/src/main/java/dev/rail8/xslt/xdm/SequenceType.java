@@ -26,7 +26,7 @@ public record SequenceType(ItemType item, Occurrence occurrence) {
         return occurrence.allows(n);
     }
 
-    /** Whether every value this type matches, {@code other} matches too (XPath 3.1 §3.7.2, subtype). */
+    /** Whether every value this type matches, {@code other} matches too (XPath 3.1 §2.5.6, subtype). */
     public boolean subtypeOf(SequenceType other) {
         if (item == null) return other.occurrence.allowsZero();
         return occurrence.within(other.occurrence) && other.item != null && item.subtypeOf(other.item);

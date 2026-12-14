@@ -36,7 +36,7 @@ again, and must give the same syntax tree; a case that expects only XPST0003 mus
 
 | Suite | Candidate | Pass | Fail | Not run | Not applicable |
 | --- | --- | --- | --- | --- | --- |
-| QT3 | the engine, its static errors only | 341 | 0 | 21 926 | 9 554 |
+| QT3 | the engine, its static errors only | 342 | 0 | 21 925 | 9 554 |
 
 `ratchet/baseline-saxon-he.tsv` counts, per test set of QT3 and XSLT 3.0, the cases that apply to the engine and the
 ones Saxon-HE passes, from `-Pw3c-saxon`; `ratchet/baseline-jdk-xsd.tsv` counts the same for the XSD suite and the JDK's

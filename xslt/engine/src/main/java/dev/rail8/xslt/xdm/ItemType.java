@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * An item type of XPath 3.1: {@code item()}, a generalized atomic type, a kind test, or a function, map or array test.
- * It decides whether an item matches it and whether it is a subtype of another item type (XPath 3.1 §3.7.2). Kind tests
+ * It decides whether an item matches it and whether it is a subtype of another item type (XPath 3.1 §2.5.6). Kind tests
  * match nodes only.
  */
 public sealed interface ItemType {
@@ -220,6 +220,7 @@ public sealed interface ItemType {
         @Override
         public boolean subtypeOf(ItemType other) {
             return other instanceof AnyItem || other instanceof AnyFunctionTest || other instanceof AnyMapTest
+                    || other instanceof MapTest m && m.key.type() == BuiltInType.ANY_ATOMIC_TYPE && SequenceType.ANY.subtypeOf(m.value)
                     || other instanceof FunctionTest f && new MapTest(new Atomic(BuiltInType.ANY_ATOMIC_TYPE), SequenceType.ANY).subtypeOf(f);
         }
 
@@ -263,6 +264,7 @@ public sealed interface ItemType {
         @Override
         public boolean subtypeOf(ItemType other) {
             return other instanceof AnyItem || other instanceof AnyFunctionTest || other instanceof AnyArrayTest
+                    || other instanceof ArrayTest a && SequenceType.ANY.subtypeOf(a.member)
                     || other instanceof FunctionTest f && new ArrayTest(SequenceType.ANY).subtypeOf(f);
         }
 
