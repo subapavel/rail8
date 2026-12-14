@@ -223,3 +223,45 @@ rc 0
 stdout [1]\n[3]\n[6]\n
 stderr
 end
+
+case own-owner/delete-through-negative-and-positive-index
+def 3344f63a876d
+rc 0
+stdout [11,2,[5]]\n
+stderr
+end
+
+case own-owner/delete-through-negative-index-then-from-the-end
+def a5aa68e8212b
+rc 0
+stdout [11,2,[14]]\n
+stderr
+end
+
+case own-owner/delete-through-whole-and-fractional-index
+def c62b49992d16
+rc 0
+stdout [11,[5]]\n
+stderr
+end
+
+case own-owner/delete-through-a-level-reached-twice-below
+def bff988fd5839
+rc 0
+stdout [11,2,[6,7,[5]]]\n
+stderr
+end
+
+case own-owner/delete-from-a-copied-level-under-an-own-one
+def 415a2c6e6f1a
+rc 0
+stdout [10,[3]]\n
+stderr
+end
+
+case own-owner/delete-at-two-levels-of-an-object
+def c624b23cbae0
+rc 0
+stdout {"a":10,"b":{}}\n
+stderr
+end

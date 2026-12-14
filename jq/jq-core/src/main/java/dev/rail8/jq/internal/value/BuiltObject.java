@@ -138,11 +138,11 @@ public final class BuiltObject implements JqObject, Members, Keyed, Owned {
 
   /**
    * Removes in place each key that {@code names} holds, decoded, keeping the others in order: an object stamped by the
-   * write's owner only. One tick per entry, kept or dropped, before any change; the index is dropped, and the next
-   * lookup past {@link #LINEAR} keys builds a new one.
+   * write's owner only. It ticks and charges nothing: the caller ticks once per entry, kept or dropped, before its first
+   * change. The index is dropped, and the next lookup past {@link #LINEAR} keys builds a new one; the size is written
+   * last.
    */
-  public void remove(RunState state, Set<String> names) {
-    state.tick(size);
+  public void remove(Set<String> names) {
     int kept = 0;
     for (int i = 0; i < size; i++) {
       if (!names.contains(keys[i].value())) {
