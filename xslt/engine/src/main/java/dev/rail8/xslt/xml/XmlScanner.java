@@ -1132,7 +1132,7 @@ public final class XmlScanner implements AutoCloseable {
         int p = pos;
         int len = e < 0 ? 0 : qn.len(e);
         int c;
-        if (e >= 0 && lim - p > len && Hashing.same(b, p, lim, qn.store(), qn.off(e), qn.used(), len)
+        if (e >= 0 && lim - p > len && Hashing.same(b, p, qn.store(), qn.off(e), len)
                 && (c = b[p + len] & 0xFF) < 0x80 && (NAMEC[c] & N_CHAR) == 0) {
             // the name that came next last time, whole: no scan, no hash
             m1 = p;
@@ -1281,7 +1281,7 @@ public final class XmlScanner implements AutoCloseable {
         int len = qn.len(e);
         pos += 2;
         if (!need(len + 1)) throw wf(Rule.ELEMENT_TYPE_MATCH, tokStart);
-        if (!Hashing.same(b, pos, lim, qn.store(), qn.off(e), qn.used(), len)) throw wf(Rule.ELEMENT_TYPE_MATCH, tokStart);
+        if (!Hashing.same(b, pos, qn.store(), qn.off(e), len)) throw wf(Rule.ELEMENT_TYPE_MATCH, tokStart);
         int c = b[pos + len] & 0xFF;
         if (c < 0x80 ? (NAMEC[c] & N_CHAR) != 0 : continuesName(pos + len)) throw wf(Rule.ELEMENT_TYPE_MATCH, tokStart);
         pos += len;

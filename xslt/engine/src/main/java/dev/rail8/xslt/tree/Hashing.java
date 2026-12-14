@@ -50,23 +50,16 @@ public final class Hashing {
     }
 
     /**
-     * Whether {@code len} bytes of {@code a} from {@code ao} equal those of {@code b} from {@code bo}, reading no byte outside
-     * either range: eight at a time, then the rest as one number.
+     * Whether {@code len} bytes of {@code a} from {@code ao} equal those of {@code b} from {@code bo}: eight at a time, then
+     * the rest as one number. It reads no byte at or after the end of either range. Fewer than eight bytes are compared in
+     * one read of the eight bytes that end where the range ends, when both ranges start at least that far into their arrays:
+     * the bytes before a range are the caller's own (earlier bytes of the window, earlier keys of a store), and are shifted
+     * off. Faster than a range compare of the JDK on the short keys of a names table.
      */
     public static boolean same(byte[] a, int ao, byte[] b, int bo, int len) {
-        return same(a, ao, ao + len, b, bo, bo + len, len);
-    }
-
-    /**
-     * The same compare where the bytes of {@code a} may be read up to {@code aEnd} and those of {@code b} up to {@code bEnd},
-     * each at most its array's length: fewer than eight bytes are then compared in one masked read of eight from each, when
-     * both ends allow it. Faster than a range compare of the JDK on the short keys of a names table.
-     */
-    public static boolean same(byte[] a, int ao, int aEnd, byte[] b, int bo, int bEnd, int len) {
-        if (wide(ao, aEnd, bo, bEnd, len)) {
-            // one read of eight bytes each, the bytes past len masked off
-            long m = (1L << (len << 3)) - 1;
-            return (((long) LONG.get(a, ao) ^ (long) LONG.get(b, bo)) & m) == 0;
+        if (backward(ao, bo, len)) {
+            // the range is the top len bytes of each little-endian read
+            return ((long) LONG.get(a, ao + len - 8) ^ (long) LONG.get(b, bo + len - 8)) >>> ((8 - len) << 3) == 0;
         }
         int i = 0;
         for (; len - i >= 8; i += 8) {
@@ -76,9 +69,9 @@ public final class Hashing {
         return n == 0 || tail(a, ao + i, n) == tail(b, bo + i, n);
     }
 
-    /** Whether {@link #same} compares in one masked read: fewer than eight bytes, and eight readable before each end. */
-    static boolean wide(int ao, int aEnd, int bo, int bEnd, int len) {
-        return len < 8 && ao <= aEnd - 8 && bo <= bEnd - 8;
+    /** Whether {@link #same} compares in one read that ends with each range: one to seven bytes, eight readable before. */
+    static boolean backward(int ao, int bo, int len) {
+        return len > 0 && len < 8 && ao + len >= 8 && bo + len >= 8;
     }
 
     /** The fast keyed hash of one {@code long}. */
