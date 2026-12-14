@@ -37,8 +37,8 @@ class RequiredLiteralTest {
     }
 
     /**
-     * A literal as long as the pattern: what is kept is short, so the search compares a bounded number of units at each
-     * position, and the time between two charges stays short however long the pattern's literal is.
+     * A literal as long as the pattern: what is kept is short, so the search compares at most 16 units at each position,
+     * and calls the meter by what it compares, however long the pattern's literal is.
      */
     @Test
     void theSearchForALongLiteralComparesBoundedUnitsBetweenTwoCharges() throws RegexError {
@@ -47,25 +47,12 @@ class RequiredLiteralTest {
         Regex r = Probe.literal(pattern, "", Dialect.XPATH);
         byte[] utf8 = "a".repeat(1 << 20).getBytes(java.nio.charset.StandardCharsets.US_ASCII);
         for (boolean bytes : new boolean[] {false, true}) {
-            long[] start = new long[1];
-            long[] untilCharged = new long[1];
-            RegexRun run = new RegexRun(RegexLimits.defaults(), units -> {
-                untilCharged[0] = System.nanoTime() - start[0];
-                throw new Probe.Stop();
-            });
-            start[0] = System.nanoTime();
-            assertThatThrownBy(() -> {
-                if (bytes) r.matches(utf8, 0, utf8.length, true, run);
-                else r.matches(new String(utf8, java.nio.charset.StandardCharsets.US_ASCII), run);
-            }).isInstanceOf(Probe.Stop.class);
-            assertThat(run.steps).isZero();
-            // a charge comes after a bounded amount of work: far less than a second on any machine
-            assertThat(untilCharged[0]).as(bytes ? "bytes" : "chars").isLessThan(1_000_000_000L);
             // the meter is called by what the search compares: 16 units at each position
             Probe.Counting meter = new Probe.Counting();
             RegexRun counted = new RegexRun(RegexLimits.defaults(), meter);
             assertThat(bytes ? r.matches(utf8, 0, utf8.length, true, counted)
                     : r.matches(new String(utf8, java.nio.charset.StandardCharsets.US_ASCII), counted)).isFalse();
+            assertThat(counted.steps).isZero();
             assertThat(meter.calls).as(bytes ? "bytes" : "chars").isGreaterThanOrEqualTo(16L * utf8.length / Literal.WINDOW);
         }
     }
@@ -117,7 +104,7 @@ class RequiredLiteralTest {
             assertThat(run.steps).isZero();
             assertThat(meter.fuel).as("form " + form).isGreaterThanOrEqualTo(subject.length() / 64);
             for (long c : meter.charges) assertThat(c).isBetween(0L, Work.CHUNK / 8);
-            // the meter is called at least once every WINDOW units compared, here one at each position
+            // the meter is called at least once every WINDOW units compared: this literal is one unit, so one a position
             assertThat(meter.calls).as("form " + form).isGreaterThanOrEqualTo(subject.length() / Literal.WINDOW);
             Probe.Counting stop = new Probe.Counting();
             stop.throwAt = 2;

@@ -15,7 +15,7 @@ final class Literal {
 
     /** The shortest span the literal is searched in: on a shorter one a matcher answers about as fast as the search. */
     static final int FROM = 256;
-    /** The units one read compares at most, besides the literal's length: its positions times the literal's length. */
+    /** The units one read compares at most: its positions times the literal's length. */
     static final int WINDOW = 32_768;
     /** The longest literal kept, in {@code char}s and in UTF-8 bytes alike. */
     static final int LONGEST = 16;
@@ -125,7 +125,7 @@ final class Literal {
      */
     int find(RegexRun run, int from) {
         int len = run.text != null ? text.length() : utf8.length;
-        int positions = WINDOW / len;
+        int positions = Math.max(1, WINDOW / len);
         int end = run.end;
         for (int begin = from; begin <= end - len; ) {
             int stop = (int) Math.min(end, (long) begin + positions + len - 1);
