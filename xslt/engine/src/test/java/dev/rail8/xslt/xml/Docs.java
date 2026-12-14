@@ -96,10 +96,18 @@ final class Docs {
      * whose scope {@code xml:space="preserve"} holds is marked {@code [preserve]}; a text node of whitespace only {@code [ws]}.
      */
     static String dump(Tree t) {
+        return dump(t, t.kindOf(0) == Tree.DOCUMENT ? 1 : 0, t.nodes, null);
+    }
+
+    /**
+     * The dump of nodes {@code from} to {@code to}; with {@code scope}, the first node's namespace lines are those lines
+     * instead of its own declarations. Namespace lines are sorted per element: their order means nothing.
+     */
+    static String dump(Tree t, int from, int to, List<String> scope) {
         StringBuilder out = new StringBuilder();
         int[] open = new int[t.nodes + 1];
         int top = 0;
-        for (int n = 1; n < t.nodes; n++) {
+        for (int n = from; n < to; n++) {
             while (top > 0 && t.end[open[top - 1]] <= n) {
                 out.append("E\n");
                 top--;
@@ -111,10 +119,9 @@ final class Docs {
                     if (!uri.isEmpty()) out.append(" {").append(escape(uri)).append('}');
                     if ((t.kind[n] & Tree.PRESERVE) != 0) out.append(" [preserve]");
                     out.append('\n');
-                    for (int k = t.firstNamespace(n); k >= 0 && k < t.namespaces && t.nsOwner[k] == n; k++) {
-                        out.append("  N ").append(t.prefixString(t.nsPrefix[k])).append('=')
-                                .append(escape(t.docNames.uri(t.nsUri[k]))).append('\n');
-                    }
+                    List<String> ns = n == from && scope != null ? new ArrayList<>(scope) : declarations(t, n);
+                    ns.sort(null);
+                    for (String d : ns) out.append("  N ").append(d).append('\n');
                     for (int a = t.data[n]; a >= 0 && a < t.attributes && t.attrOwner[a] == n; a++) {
                         int w = t.attrName[a];
                         int f = t.attrFlags[a];
@@ -136,11 +143,36 @@ final class Docs {
             }
         }
         while (top-- > 0) out.append("E\n");
+        if (scope != null) return out.toString();
         for (int u = 0; u < t.unparsedName.length; u++) {
             out.append("U ").append(t.unparsedName[u]).append(' ').append(t.unparsedSystem[u]).append(' ')
                     .append(t.unparsedPublic[u]).append('\n');
         }
         return out.toString();
+    }
+
+    /** The namespace declarations of element {@code e}, as {@code prefix=uri}. */
+    static List<String> declarations(Tree t, int e) {
+        List<String> out = new ArrayList<>();
+        for (int k = t.firstNamespace(e); k >= 0 && k < t.namespaces && t.nsOwner[k] == e; k++) {
+            out.add(t.prefixString(t.nsPrefix[k]) + "=" + escape(t.docNames.uri(t.nsUri[k])));
+        }
+        return out;
+    }
+
+    /** The bindings in scope at element {@code e}, innermost first, without undeclared prefixes, as {@code prefix=uri}. */
+    static List<String> inScope(Tree t, int e) {
+        List<String> seen = new ArrayList<>();
+        List<String> out = new ArrayList<>();
+        for (int n = e; n > 0; n = t.parent[n]) {
+            for (String d : declarations(t, n)) {
+                String prefix = d.substring(0, d.indexOf('='));
+                if (seen.contains(prefix)) continue;
+                seen.add(prefix);
+                if (d.length() > prefix.length() + 1) out.add(d);
+            }
+        }
+        return out;
     }
 
     private static String qname(String prefix, String local) { return prefix.isEmpty() ? local : prefix + ":" + local; }

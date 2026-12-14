@@ -23,7 +23,8 @@ class XmlConfTest {
         assertThat(cases).extracting(XmlConf.Case::group).containsExactly(
                 XmlConf.Group.MUST_HOLD, XmlConf.Group.MUST_HOLD, XmlConf.Group.NOT_RUN, XmlConf.Group.FOLLOWS_REFERENCE);
         XmlRuntime rt = XmlRuntime.create();
-        Map<String, Runner.Line> lines = cases.stream().map(c -> XmlConf.verdict(c, rt))
+        XmlRuntime small = new XmlRuntime(1L, 2L, 16);
+        Map<String, Runner.Line> lines = cases.stream().map(c -> XmlConf.verdict(c, rt, small))
                 .collect(Collectors.toMap(Runner.Line::id, l -> l));
         assertThat(lines.get("set/good").verdict()).isEqualTo(Verdict.PASS);
         assertThat(lines.get("set/good").detail()).isEqualTo("accepted, events equal");

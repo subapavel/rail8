@@ -89,7 +89,6 @@ public final class XmlScanner implements AutoCloseable {
     private int wlim;
     private long base;
     private boolean feedEnd;
-    private int initialWindow = 64 << 10;
     /** The array being read (the window or the entity buffer), the read position and the end of what may be read. */
     private byte[] b;
     private int pos;
@@ -202,7 +201,7 @@ public final class XmlScanner implements AutoCloseable {
         tokenMax = Math.max(tokenMax, 16);
         closed = false;
         charged = 0;
-        if (win == null) win = new byte[(int) Math.min(initialWindow, tokenMax)];
+        if (win == null) win = new byte[(int) Math.min(rt.bounds.window(), tokenMax)];
         wlim = 0;
         base = 0;
         feedEnd = false;
@@ -304,12 +303,6 @@ public final class XmlScanner implements AutoCloseable {
         src = null;
         b = win;
         value = null;
-    }
-
-    /** Starts with a window of {@code bytes}, for tests of the refill. */
-    void initialWindow(int bytes) {
-        initialWindow = bytes;
-        win = null;
     }
 
     /** The bytes the scanner's own arrays hold, as allocated. */
@@ -708,7 +701,8 @@ public final class XmlScanner implements AutoCloseable {
 
     /** One attribute of a start tag: its name, its value normalized, recorded as an attribute or a declaration. */
     private void attribute() {
-        int at = pos;
+        // relative to the tag's start, which a refill moves with the window
+        int atRel = pos - tokStart;
         int ae = name(Rule.ATTRIBUTE, true);
         s();
         expect('=', Rule.ATTRIBUTE);
@@ -716,9 +710,9 @@ public final class XmlScanner implements AutoCloseable {
         int q = peek();
         if (q != '"' && q != '\'') throw wf(Rule.ATT_VALUE);
         attrValue(q, false);
-        if (qStamp[ae] == stamp) throw wf(Rule.UNIQUE_ATT_SPEC, at);
+        if (qStamp[ae] == stamp) throw wf(Rule.UNIQUE_ATT_SPEC, tokStart + atRel);
         qStamp[ae] = stamp;
-        if (attrCount + nsTmp + 1 > limits.attributes()) throw fail(ParseError.Reason.ATTRIBUTES, Rule.NONE, at);
+        if (attrCount + nsTmp + 1 > limits.attributes()) throw fail(ParseError.Reason.ATTRIBUTES, Rule.NONE, tokStart + atRel);
         int len = vSide ? sideLen - vStart : wr - vStart;
         if (qNs[ae] != 0) {
             growNs(nsTmp);
@@ -735,7 +729,7 @@ public final class XmlScanner implements AutoCloseable {
             attrStart[i] = vStart;
             attrLength[i] = len;
             attrFlags[i] = (byte) (vAscii ? A_ASCII : 0);
-            attrPos[i] = (int) Math.min(Integer.MAX_VALUE, fd > 0 ? outer : base + at);
+            attrPos[i] = (int) Math.min(Integer.MAX_VALUE, fd > 0 ? outer : base + tokStart + atRel);
         }
     }
 
@@ -1269,11 +1263,12 @@ public final class XmlScanner implements AutoCloseable {
     }
 
     private boolean continuesName(int p) {
-        int save = pos;
+        // pos is restored by its distance from p: need may move both with the window
+        int back = p - pos;
         pos = p;
         need(4);
         p = pos;
-        pos = save;
+        pos = p - back;
         int cp = decode(p);
         return nameChar(cp);
     }
@@ -1386,7 +1381,7 @@ public final class XmlScanner implements AutoCloseable {
 
     /**
      * Scans text from {@link #pos}: a new text node, or the rest of one ({@code cont}). Returns TEXT with a piece, or −1 when
-     * the text produced no token (white space dropped under D14, or nothing at all).
+     * the text produced no token (white space dropped in element content, or nothing at all).
      */
     private int text(boolean cont) {
         if (!cont) {
@@ -1584,10 +1579,9 @@ public final class XmlScanner implements AutoCloseable {
         if (semi < 0) {
             if (lim - pos > 1 && b[pos + 1] != '#') {
                 m1 = pos + 1;
-                int save = pos;
                 pos++;
                 scanName(Rule.REFERENCE);
-                pos = save;
+                pos = m1 - 1;
             }
             throw wf(Rule.REFERENCE);
         }
@@ -1862,16 +1856,16 @@ public final class XmlScanner implements AutoCloseable {
         int at = pos;
         if (!need(2)) throw wf(Rule.REFERENCE);
         if (b[pos + 1] == '#') {
+            // q is kept as its distance from pos, the reference's start: need may move the window
             int q = pos + 2;
             for (;;) {
                 if (q >= lim) {
                     int off = q - pos;
-                    if (!need(off + 1)) throw wf(Rule.CHAR_REF, at);
-                    at = pos;
+                    if (!need(off + 1)) throw wf(Rule.CHAR_REF);
                     q = pos + off;
                 }
                 if (b[q] == ';') break;
-                if (q - pos > 32) throw wf(Rule.CHAR_REF, at);
+                if (q - pos > 32) throw wf(Rule.CHAR_REF);
                 q++;
             }
             int cp = charRef(pos + 2, q);
@@ -1881,9 +1875,11 @@ public final class XmlScanner implements AutoCloseable {
         }
         pos++;
         scanName(Rule.REFERENCE);
+        if (peek() != ';') throw wf(Rule.REFERENCE);
+        // taken after peek, which may move the window: m1 moves with it
         int ns = m1;
         int len = pos - ns;
-        if (peek() != ';') throw wf(Rule.REFERENCE);
+        at = ns - 1;
         int p = predefined(b, ns, ns + len);
         if (p > 0) {
             pos++;
@@ -2109,9 +2105,11 @@ public final class XmlScanner implements AutoCloseable {
         if (keyword("version")) {
             eq(rule);
             int q = quote(rule);
-            int from = pos;
+            // relative to the declaration's start, which a refill moves with the window
+            int fromRel = pos - tokStart;
             while (peek() >= '0' && peek() <= '9' || peek() == '.') pos++;
             if (peek() != q) throw wf(Rule.VERSION);
+            int from = tokStart + fromRel;
             int len = pos - from;
             if (len < 3 || b[from] != '1' || b[from + 1] != '.') throw wf(Rule.VERSION, from);
             for (int i = from + 2; i < pos; i++) if (b[i] < '0' || b[i] > '9') throw wf(Rule.VERSION, from);
@@ -2127,7 +2125,7 @@ public final class XmlScanner implements AutoCloseable {
             if (version && !sp) throw wf(rule);
             eq(rule);
             int q = quote(Rule.ENCODING_DECL);
-            int from = pos;
+            int fromRel = pos - tokStart;
             int c = peek();
             if (!(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z')) throw wf(Rule.ENCODING_DECL);
             pos++;
@@ -2135,7 +2133,7 @@ public final class XmlScanner implements AutoCloseable {
                 c = peek();
                 if (c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-') pos++;
                 else break;
-                if (pos - from > 256) throw wf(Rule.ENCODING_DECL);
+                if (pos - tokStart - fromRel > 256) throw wf(Rule.ENCODING_DECL);
             }
             if (c != q) throw wf(Rule.ENCODING_DECL);
             pos++;
@@ -2262,16 +2260,18 @@ public final class XmlScanner implements AutoCloseable {
 
     /** A parameter-entity reference between declarations: an internal one is read; another is skipped. */
     private void peReference() {
-        int at = pos;
+        // the reference's start, kept in tokStart so that a refill inside the name moves it with the window
+        tokStart = pos;
         pos++;
         scanName(Rule.REFERENCE);
+        if (peek() != ';') throw wf(Rule.REFERENCE);
+        // taken after peek, which may move the window: m1 moves with it
         int ns = m1;
         int len = pos - ns;
-        if (peek() != ';') throw wf(Rule.REFERENCE);
         pos++;
         int ent = dtd.parameter.find(b, ns, len);
         if (ent < 0 || dtd.pKind[ent] != Dtd.INTERNAL) return;
-        pushFrame(ent, true, at);
+        pushFrame(ent, true, tokStart);
     }
 
     private void endDecl(Rule rule) {
@@ -2426,19 +2426,18 @@ public final class XmlScanner implements AutoCloseable {
             }
             if (c == '%') throw wf(Rule.PE_IN_INTERNAL_SUBSET);
             if (c == '&') {
-                int at = pos;
                 if (!need(2)) throw wf(Rule.REFERENCE);
                 if (b[pos + 1] == '#') {
+                    // k is kept as its distance from pos, the reference's start: need may move the window
                     int k = pos + 2;
                     for (;;) {
                         if (k >= lim) {
                             int off = k - pos;
-                            if (!need(off + 1)) throw wf(Rule.CHAR_REF, at);
-                            at = pos;
+                            if (!need(off + 1)) throw wf(Rule.CHAR_REF);
                             k = pos + off;
                         }
                         if (b[k] == ';') break;
-                        if (k - pos > 32) throw wf(Rule.CHAR_REF, at);
+                        if (k - pos > 32) throw wf(Rule.CHAR_REF);
                         k++;
                     }
                     int cp = charRef(pos + 2, k);
@@ -2450,7 +2449,8 @@ public final class XmlScanner implements AutoCloseable {
                     scanName(Rule.REFERENCE);
                     if (peek() != ';') throw wf(Rule.REFERENCE);
                     pos++;
-                    sideAppend(b, at, pos - at);
+                    // from the '&' before the name: a refill inside the name moves the window, and m1 with it
+                    sideAppend(b, m1 - 1, pos - (m1 - 1));
                 }
             } else if (c == '\r') {
                 if (fd == 0) {
@@ -2567,7 +2567,8 @@ public final class XmlScanner implements AutoCloseable {
     }
 
     private void nmtoken() {
-        int from = pos;
+        // relative to the declaration's start, which a refill moves with the window
+        int fromRel = pos - tokStart;
         long max = limits.nameBytes();
         for (;;) {
             int c = peek();
@@ -2581,9 +2582,9 @@ public final class XmlScanner implements AutoCloseable {
                 if (!nameChar(cp)) break;
                 pos += ulen;
             }
-            if (pos - from > max) throw fail(ParseError.Reason.NAME, Rule.NONE, from);
+            if (pos - tokStart - fromRel > max) throw fail(ParseError.Reason.NAME, Rule.NONE, tokStart + fromRel);
         }
-        if (pos == from) throw wf(peek() == '%' ? Rule.PE_IN_INTERNAL_SUBSET : Rule.NMTOKEN);
+        if (pos == tokStart + fromRel) throw wf(peek() == '%' ? Rule.PE_IN_INTERNAL_SUBSET : Rule.NMTOKEN);
     }
 
     private void elementDecl() {

@@ -94,7 +94,8 @@ public final class XmlConf {
         List<Case> cases = cases(Path.of(args[0]));
         List<Runner.Line> lines = new ArrayList<>();
         XmlRuntime rt = XmlRuntime.create();
-        for (Case c : cases) lines.add(verdict(c, rt));
+        XmlRuntime small = new XmlRuntime(1L, 2L, 16);
+        for (Case c : cases) lines.add(verdict(c, rt, small));
         lines.sort((a, b) -> a.id().compareTo(b.id()));
         Runner.write(Path.of(args[1]), "rail8-xml", Suite.XMLCONF, lines);
         System.out.printf("rail8-xml on xmlconf: %s; report %s%n", Runner.totals(lines), args[1]);
@@ -156,14 +157,46 @@ public final class XmlConf {
 
     /** The engine's tree of {@code bytes}, or its error. */
     static Object engine(byte[] bytes, String systemId, XmlRuntime rt) {
+        return engine(new ByteSource(() -> new ByteArrayInputStream(bytes), bytes.length, systemId), systemId, rt);
+    }
+
+    private static Object engine(ByteSource src, String systemId, XmlRuntime rt) {
         try {
-            return Xml.parse(new ByteSource(() -> new ByteArrayInputStream(bytes), bytes.length, systemId), Shape.DOCUMENT, env(rt));
+            return Xml.parse(src, Shape.DOCUMENT, env(rt));
         } catch (ParseError e) {
             return e;
         }
     }
 
-    static Runner.Line verdict(Case c, XmlRuntime rt) {
+    private static final int[] CHUNKS = {1, 2, 3, 5, 7, 16, 4096};
+
+    /** A source that hands out at most {@code chunk} bytes per read. */
+    static ByteSource chunked(byte[] b, int chunk) {
+        return new ByteSource(() -> new ByteArrayInputStream(b) {
+            @Override
+            public synchronized int read(byte[] dst, int off, int len) {
+                return super.read(dst, off, Math.min(len, chunk));
+            }
+        }, b.length, "urn:chunked");
+    }
+
+    /** A parse's outcome for comparing pieces: the events with every node's kind byte and attribute's flags, or the error. */
+    private static String pieceOutcome(Object result) {
+        if (result instanceof ParseError e) return e.reason() + " " + e.rule() + " at " + e.offset();
+        Tree t = (Tree) result;
+        StringBuilder b = new StringBuilder(XmlEvents.of(t));
+        for (int n = 0; n < t.nodes; n++) b.append(t.kind[n]).append(',');
+        b.append('\n');
+        for (int a = 0; a < t.attributes; a++) b.append(t.attrFlags[a]).append(',');
+        return b.toString();
+    }
+
+    /**
+     * The case's verdict. Every case the engine reads is also read in chunks of 1, 2, 3, 5, 7, 16 and 4 096 bytes on
+     * {@code small}, a runtime whose window starts at 16 bytes: it must give the same tree, or the same error at the same
+     * offset.
+     */
+    static Runner.Line verdict(Case c, XmlRuntime rt, XmlRuntime small) {
         if (c.group() == Group.NOT_RUN) return new Runner.Line(c.id(), Verdict.NOT_APPLICABLE, c.why());
         byte[] bytes;
         try {
@@ -186,6 +219,18 @@ public final class XmlConf {
             refError = Verdicts.oneLine(e.getMessage() == null ? e.toString() : e.getMessage());
         }
         String engineSays = mine instanceof ParseError e ? e.reason() + " " + e.rule() + " at " + e.offset() : "accepted";
+        String whole = pieceOutcome(mine);
+        for (int chunk : CHUNKS) {
+            String part;
+            try {
+                part = pieceOutcome(engine(chunked(bytes, chunk), c.file().toUri().toString(), small));
+            } catch (RuntimeException | StackOverflowError e) {
+                return new Runner.Line(c.id(), Verdict.FAIL, "in chunks of " + chunk + " the engine threw " + Verdicts.oneLine(e.toString()));
+            }
+            if (!part.equals(whole)) {
+                return new Runner.Line(c.id(), Verdict.FAIL, "in chunks of " + chunk + ": " + firstDifference(part, whole));
+            }
+        }
         if (mine instanceof ParseError e && (e.reason() == ParseError.Reason.TREE || e.reason() == ParseError.Reason.TOKEN)) {
             return new Runner.Line(c.id(), Verdict.FAIL, "a limit ended the parse: " + engineSays);
         }
