@@ -1282,6 +1282,10 @@ public final class XmlScanner implements AutoCloseable {
         int c = b[pos + len] & 0xFF;
         if (c < 0x80 ? (NAMEC[c] & N_CHAR) != 0 : continuesName(pos + len)) throw wf(Rule.ELEMENT_TYPE_MATCH, tokStart);
         pos += len;
+        if (b[pos] == '>') {
+            pos++;
+            return endOf();
+        }
         s();
         int x = peek();
         if (x != '>') throw wf(Rule.END_TAG);
@@ -1533,6 +1537,8 @@ public final class XmlScanner implements AutoCloseable {
                     pos += n;
                 }
                 case 3 -> {
+                    // most text ends at a tag: only "<!" can start a CDATA section
+                    if (lim - pos > 1 && b[pos + 1] != '!') return endText(ws, ascii, cont);
                     int r = textNeed(9);
                     if (r == CUT) return piece(b, tokStart, wr - tokStart, ws, ascii, true);
                     if (r == OK && matches("<![CDATA[")) {
