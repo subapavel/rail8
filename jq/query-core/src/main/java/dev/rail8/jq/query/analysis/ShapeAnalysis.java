@@ -30,37 +30,59 @@ import java.util.List;
  *       every node that is no chain, is TRACKED.
  * </ul>
  *
- * <p>Only a body that holds an Update or a PathOf is read: each of its nodes once, in descending freeze id, so each part
- * comes before its node. The cardinality the keys need is the optimised compile's.
+ * <p>Only a body that holds an Update or a PathOf is read, and in it only the nodes a left side's or body's chain is
+ * made of, with what its keys' reads of {@code .} need: each at most once, from a stack of its own, so a long chain
+ * takes no deep recursion. The cardinality the keys need is the optimised compile's.
  */
 final class ShapeAnalysis {
   /** The fewest steps of a chain that is TRACKED whatever its steps, so the format's path depth limits run in TRACKED only. */
-  static final long MAX_STEPS = 10_000;
+  static final int MAX_STEPS = 10_000;
 
-  /** The steps of a node that is no chain. */
-  private static final long NO_CHAIN = -1;
+  /** The chain value of a node not read yet. */
+  private static final int UNREAD = 0;
+
+  /** The chain value of a node that is no chain; a chain of n steps has n + 2. */
+  private static final int NO_CHAIN = 1;
+
+  /** A node's read of {@code .}: not known yet, none, or maybe. */
+  private static final byte UNKNOWN = 0;
+
+  private static final byte NO = 1;
+
+  private static final byte YES = 2;
 
   private final Numbering numbering;
 
-  /** The cardinality of each node of the body being read, by freeze id. */
+  /** The nodes of the body being read, by freeze id. */
+  private final List<Node> nodes;
+
+  /** The cardinality of each node of the body, by freeze id. */
   private final Cardinality[] cardinality;
 
-  /** Whether each node may read its input, {@code .}, by freeze id; only the nodes after the one being read are set. */
-  private final boolean[] dot;
-
-  /** The number of steps of each node's chain, up to {@link #MAX_STEPS}, or {@link #NO_CHAIN}, by freeze id. */
-  private final long[] steps;
+  /** Each node's chain value, by freeze id: {@link #UNREAD}, {@link #NO_CHAIN}, or its steps, at most {@link #MAX_STEPS}, plus 2. */
+  private final int[] chain;
 
   /** Whether each chain has a step or key that is not FIXED's, by freeze id. */
   private final boolean[] walk;
 
-  private ShapeAnalysis(Numbering numbering, Cardinality[] cardinality) {
+  /** Whether each node may read its input, {@code .}, by freeze id: {@link #UNKNOWN}, {@link #NO} or {@link #YES}. */
+  private final byte[] dot;
+
+  /** The pending nodes of a chain's read, and of a read of {@code .}: each node is pushed at most once onto each. */
+  private final int[] chains;
+
+  private final int[] dots;
+
+  private ShapeAnalysis(Numbering numbering, List<Node> nodes, Cardinality[] cardinality) {
     this.numbering = numbering;
+    this.nodes = nodes;
     this.cardinality = cardinality;
-    int size = cardinality.length;
-    this.dot = new boolean[size];
-    this.steps = new long[size];
+    int size = nodes.size();
+    this.chain = new int[size];
     this.walk = new boolean[size];
+    this.dot = new byte[size];
+    this.chains = new int[size];
+    this.dots = new int[size];
   }
 
   /**
@@ -70,8 +92,18 @@ final class ShapeAnalysis {
   static Shape[][] of(Numbering numbering, Cardinality[][] cardinality) {
     Shape[][] shapes = new Shape[cardinality.length][];
     for (int body = 0; body < shapes.length; body++) {
-      if (holdsPaths(numbering.nodes(body - 1))) {
-        shapes[body] = new ShapeAnalysis(numbering, cardinality[body]).body(numbering.nodes(body - 1));
+      List<Node> nodes = numbering.nodes(body - 1);
+      ShapeAnalysis analysis = null;
+      for (int id = 0; id < nodes.size(); id++) {
+        Node node = nodes.get(id);
+        if (node instanceof Update || node instanceof PathOf) {
+          if (analysis == null) {
+            analysis = new ShapeAnalysis(numbering, nodes, cardinality[body]);
+            shapes[body] = new Shape[nodes.size()];
+          }
+          // The left side or the body is the node's first part.
+          shapes[body][id] = analysis.shape(first(id));
+        }
       }
     }
     return shapes;
@@ -82,60 +114,73 @@ final class ShapeAnalysis {
     Shape[][] shapes = new Shape[bodies][];
     for (int body = 0; body < bodies; body++) {
       List<Node> nodes = numbering.nodes(body - 1);
-      if (holdsPaths(nodes)) {
-        shapes[body] = new Shape[nodes.size()];
-        for (int id = 0; id < nodes.size(); id++) {
-          if (nodes.get(id) instanceof Update || nodes.get(id) instanceof PathOf) {
-            shapes[body][id] = Shape.TRACKED;
+      for (int id = 0; id < nodes.size(); id++) {
+        if (nodes.get(id) instanceof Update || nodes.get(id) instanceof PathOf) {
+          if (shapes[body] == null) {
+            shapes[body] = new Shape[nodes.size()];
           }
+          shapes[body][id] = Shape.TRACKED;
         }
       }
     }
     return shapes;
   }
 
-  private static boolean holdsPaths(List<Node> nodes) {
-    for (Node node : nodes) {
-      if (node instanceof Update || node instanceof PathOf) {
-        return true;
-      }
+  /** The shape of the left side or body at {@code root}. */
+  private Shape shape(int root) {
+    read(root);
+    int value = chain[root];
+    if (value == NO_CHAIN || value - 2 >= MAX_STEPS) {
+      return Shape.TRACKED;
     }
-    return false;
+    return walk[root] ? Shape.WALK : Shape.FIXED;
   }
 
-  /** The shapes of the body {@code nodes}, by freeze id. */
-  private Shape[] body(List<Node> nodes) {
-    Shape[] shapes = new Shape[nodes.size()];
-    for (int id = nodes.size() - 1; id >= 0; id--) {
-      Node node = nodes.get(id);
-      dot[id] = readsDot(node);
-      steps[id] = NO_CHAIN;
-      switch (node) {
-        case Identity _ -> steps[id] = 0;
-        case Intrinsic i -> step(id, i);
-        case Pipe p -> pipe(id, id(p.left()), id(p.right()));
-        case Bind b -> {
-          if (b.tracking() == Tracking.VALUE && key(id(b.value()))) {
-            bound(id, id(b.body()));
+  /**
+   * Reads the chain at {@code root}: each node is read after the parts it needs, and a Pipe whose left side is no chain
+   * does not read its right side.
+   */
+  private void read(int root) {
+    int top = 0;
+    chains[top++] = root;
+    while (top > 0) {
+      int id = chains[top - 1];
+      int next = -1;
+      if (chain[id] == UNREAD) {
+        switch (nodes.get(id)) {
+          case Identity _ -> chain[id] = 2;
+          case Intrinsic i -> step(id, i);
+          case Pipe p -> {
+            int left = first(id);
+            int right = id(p.right());
+            if (chain[left] == UNREAD) {
+              next = left;
+            } else if (chain[left] != NO_CHAIN && chain[right] == UNREAD) {
+              next = right;
+            } else if (chain[left] == NO_CHAIN || chain[right] == NO_CHAIN) {
+              chain[id] = NO_CHAIN;
+            } else {
+              chain[id] = Math.min(MAX_STEPS, chain[left] - 2 + chain[right] - 2) + 2;
+              walk[id] = walk[left] || walk[right];
+            }
           }
-        }
-        case Binds b -> {
-          boolean keys = true;
-          for (int k = 0; k < b.values().size(); k++) {
-            keys &= b.trackings().get(k) == Tracking.VALUE && key(id(b.values().get(k)));
+          case Bind b -> next = bound(id, b.tracking() == Tracking.VALUE && key(first(id)), id(b.body()));
+          case Binds b -> {
+            boolean keys = true;
+            for (int k = 0; k < b.values().size() && keys; k++) {
+              keys = b.trackings().get(k) == Tracking.VALUE && key(id(b.values().get(k)));
+            }
+            next = bound(id, keys, id(b.body()));
           }
-          if (keys) {
-            bound(id, id(b.body()));
-          }
-        }
-        case Update u -> shapes[id] = shape(id(u.lhs()));
-        case PathOf p -> shapes[id] = shape(id(p.body()));
-        default -> {
-          // No chain.
+          default -> chain[id] = NO_CHAIN;
         }
       }
+      if (next >= 0) {
+        chains[top++] = next;
+      } else {
+        top--;
+      }
     }
-    return shapes;
   }
 
   /** The step, or no chain, of the Intrinsic {@code i} at {@code id}. */
@@ -146,16 +191,17 @@ final class ShapeAnalysis {
       constant &= arg instanceof Const;
       atomic &= arg instanceof Const || arg instanceof Var;
     }
+    chain[id] = NO_CHAIN;
     switch (i.op().facts().path()) {
       case KEY, INDEX -> {
         if (atomic) {
-          steps[id] = 1;
+          chain[id] = 3;
           walk[id] = !constant;
         }
       }
       case DYNAMIC, ALL -> {
         if (atomic) {
-          steps[id] = 1;
+          chain[id] = 3;
           walk[id] = true;
         }
       }
@@ -165,63 +211,91 @@ final class ShapeAnalysis {
     }
   }
 
-  /** The Pipe at {@code id} of the nodes {@code left} and {@code right}: a chain when both are. */
-  private void pipe(int id, int left, int right) {
-    if (steps[left] != NO_CHAIN && steps[right] != NO_CHAIN) {
-      steps[id] = Math.min(MAX_STEPS, steps[left] + steps[right]);
-      walk[id] = walk[left] || walk[right];
-    }
-  }
-
-  /** The Bind or Binds at {@code id}, whose values are keys, over the node {@code body}: WALK when its body is a chain. */
-  private void bound(int id, int body) {
-    if (steps[body] != NO_CHAIN) {
-      steps[id] = steps[body];
+  /**
+   * The Bind or Binds at {@code id} over the node {@code body}, whose values are all keys when {@code keys} holds: WALK
+   * when they are and its body is a chain. Returns {@code body} when it must be read first, else -1.
+   */
+  private int bound(int id, boolean keys, int body) {
+    if (!keys) {
+      chain[id] = NO_CHAIN;
+    } else if (chain[body] == UNREAD) {
+      return body;
+    } else if (chain[body] == NO_CHAIN) {
+      chain[id] = NO_CHAIN;
+    } else {
+      chain[id] = chain[body];
       walk[id] = true;
     }
+    return -1;
   }
 
   /** Whether the bound value at {@code id} is a key: at most one result, and no read of {@code .}. */
   private boolean key(int id) {
-    return cardinality[id] != Cardinality.MANY && !dot[id];
-  }
-
-  /** The shape of the chain, or no chain, at {@code id}. */
-  private Shape shape(int id) {
-    if (steps[id] == NO_CHAIN || steps[id] >= MAX_STEPS) {
-      return Shape.TRACKED;
-    }
-    return walk[id] ? Shape.WALK : Shape.FIXED;
+    return cardinality[id] != Cardinality.MANY && !readsDot(id);
   }
 
   /**
-   * Whether {@code node} may read its input, its parts' in {@link #dot}: an Identity, an Intrinsic (its call form gets
-   * the input), a Call, a ParamCall and an Update do; a Const, a Var and a Break do not; a Pipe does when its left side
-   * does; every other kind does when one of its parts does.
+   * Whether the node at {@code root} may read its input. An Identity, an Intrinsic (its call form gets the input), a
+   * Call, a ParamCall and an Update may; a Const, a Var and a Break do not; a Pipe may when its left side may; every
+   * other kind may when one of its parts may.
    */
-  private boolean readsDot(Node node) {
-    // One arm per kind, as Numbering.parts has.
-    return switch (node) {
-      case Identity _ -> true;
-      case Intrinsic _ -> true;
-      case Call _ -> true;
-      case ParamCall _ -> true;
-      case Update _ -> true;
-      case Const _ -> false;
-      case Var _ -> false;
-      case Break _ -> false;
-      case Pipe p -> dot[id(p.left())];
-      default -> {
-        boolean reads = false;
-        for (Node part : Numbering.parts(node)) {
-          reads |= dot[id(part)];
+  private boolean readsDot(int root) {
+    int top = 0;
+    dots[top++] = root;
+    while (top > 0) {
+      int id = dots[top - 1];
+      boolean pushed = false;
+      if (dot[id] == UNKNOWN) {
+        // One arm per kind, as Numbering.parts has.
+        switch (nodes.get(id)) {
+          case Identity _ -> dot[id] = YES;
+          case Intrinsic _ -> dot[id] = YES;
+          case Call _ -> dot[id] = YES;
+          case ParamCall _ -> dot[id] = YES;
+          case Update _ -> dot[id] = YES;
+          case Const _ -> dot[id] = NO;
+          case Var _ -> dot[id] = NO;
+          case Break _ -> dot[id] = NO;
+          case Pipe _ -> {
+            int left = first(id);
+            if (dot[left] == UNKNOWN) {
+              dots[top++] = left;
+              pushed = true;
+            } else {
+              dot[id] = dot[left];
+            }
+          }
+          case Node node -> {
+            // Every unknown part is pushed at once, so the node is met again only when all its parts are known.
+            byte reads = NO;
+            for (Node part : Numbering.parts(node)) {
+              int p = id(part);
+              if (dot[p] == UNKNOWN) {
+                dots[top++] = p;
+                pushed = true;
+              } else if (dot[p] == YES) {
+                reads = YES;
+              }
+            }
+            if (!pushed) {
+              dot[id] = reads;
+            }
+          }
         }
-        yield reads;
       }
-    };
+      if (!pushed) {
+        top--;
+      }
+    }
+    return dot[root] == YES;
   }
 
   private int id(Node part) {
     return numbering.id(part);
+  }
+
+  /** The freeze id of the first part of the node at {@code id}: the next id, as the numbering is in pre-order. */
+  private static int first(int id) {
+    return id + 1;
   }
 }
