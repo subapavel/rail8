@@ -280,9 +280,12 @@ final class ShapeAnalysis {
     return -1;
   }
 
-  /** Whether the bound value at {@code id} is a key: at most one result, and no read of {@code .} or of input. */
+  /**
+   * Whether the bound value at {@code id} is a key: at most one result, and no read of {@code .}. A key that may read
+   * input makes the whole chain read, so {@link #shape} finds it TRACKED.
+   */
   private boolean key(int id) {
-    return cardinality[id] != Cardinality.MANY && !mayRead(id) && !readsDot(id);
+    return cardinality[id] != Cardinality.MANY && !readsDot(id);
   }
 
   /** Whether the node at {@code id} may read input. */
