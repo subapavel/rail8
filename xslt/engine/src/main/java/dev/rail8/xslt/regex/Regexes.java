@@ -4,7 +4,8 @@ import java.util.ArrayDeque;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The regexes of one program. Thread-safe. Literal patterns are compiled and prepared, automata included, when the
+ * The regexes of one compiled program (its literal patterns) or of one {@code Program} object (the patterns its runs
+ * compute). Thread-safe. Literal patterns are compiled and prepared, automata included, when the
  * program is built; computed patterns are served from a bounded cache keyed by dialect, flags and pattern text.
  */
 public final class Regexes {
@@ -96,7 +97,9 @@ public final class Regexes {
         return r;
     }
 
-    /** Everything this object retains, for the engine's cache bound. Grows while a program runs, up to its bounds. */
+    /**
+     * Everything this object retains, for the bound of whoever holds it. Grows while a program runs, up to its bounds.
+     */
     public synchronized long bytes() {
         return 128 + literalBytes + cachedBytes;
     }
