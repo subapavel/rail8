@@ -41,8 +41,8 @@ public final class ContextFunctions {
    * does ({@link BooleanFunctions#truth}): {@code ""} where it is {@code 1} or {@code true} in any
    * case, SUPPRESS where it is {@code 0} or {@code false} in any case, and SUPPRESS where the slot
    * is SUPPRESS. White space is part of a value, and the case is folded for ASCII letters only, as
-   * the export's {@code lower-case} folds them. The result keeps the slots and shares the context
-   * starts of {@code condition}.
+   * XPath's {@code lower-case} folds them. The result keeps the slots and shares the context starts
+   * of {@code condition}.
    *
    * @throws QueueDataException at the first slot, in order, whose value is none of those, {@code
    *     ""} included: {@code Cannot cast '<value>' to boolean}, PO's text
@@ -188,7 +188,7 @@ public final class ContextFunctions {
     CASE_INSENSITIVE,
     /**
      * By decimal value. Every key must be in the {@code xs:decimal} lexical form, XML whitespace
-     * around it allowed, as the export's cast collapses it; anything else stops the sort.
+     * around it allowed, as an XPath cast collapses it; anything else stops the sort.
      */
     NUMERIC
   }
@@ -312,7 +312,7 @@ public final class ContextFunctions {
     return (i, j) -> keys.compare(key.apply(i), key.apply(j));
   }
 
-  /** {@code value} as a decimal, read by {@link XsDecimal#parse} as the export reads it. */
+  /** {@code value} as a decimal, read by {@link XsDecimal#parse}. */
   private static BigDecimal decimal(String function, String value) {
     return XsDecimal.parse(value)
         .orElseThrow(

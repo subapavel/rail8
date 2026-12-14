@@ -16,10 +16,9 @@ public final class BooleanFunctions {
   /**
    * {@code value} cast to a boolean as PO's {@code Bool.toBoolean} casts it: {@code 1} and {@code
    * true} in any case are true, {@code 0} and {@code false} in any case false. White space is part
-   * of a value. Like the export's {@code lower-case}, {@code toLowerCase(Locale.ROOT)} maps no
-   * character but an ASCII capital to a letter of {@code true} or {@code false}; {@code
-   * equalsIgnoreCase} would also take U+017F, the long s, for {@code s}, which {@code lower-case}
-   * keeps.
+   * of a value. Like XPath's {@code lower-case}, {@code toLowerCase(Locale.ROOT)} maps no character
+   * but an ASCII capital to a letter of {@code true} or {@code false}; {@code equalsIgnoreCase}
+   * would also take U+017F, the long s, for {@code s}, which {@code lower-case} keeps.
    *
    * @throws QueueDataException when {@code value} is none of those, {@code ""} included: {@code
    *     Cannot cast '<value>' to boolean}, PO's text

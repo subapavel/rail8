@@ -5,8 +5,8 @@ import java.util.concurrent.CancellationException;
 import java.util.function.Function;
 
 /**
- * The single-value step over queue blocks: the semantics of the IR's {@code Lift} and of the
- * export's {@code po:lift}, where the sharing rules of {@link QueueBlock} hold.
+ * The single-value step over queue blocks: the semantics of the IR's {@code Lift}, where the
+ * sharing rules of {@link QueueBlock} hold.
  */
 public final class Lifting {
 

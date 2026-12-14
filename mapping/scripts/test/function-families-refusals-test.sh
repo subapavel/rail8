@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Script test for the refusals of scripts/function-families.java (#69) that
 # function-families-test.sh does not reach: a family file that is no JSON, or no object of objects;
-# a missing input, a family given twice, too few arguments and an unknown mode. Each exits non-zero and names the file or the fault, without a stack trace where
+# a missing input, a family given twice, too few arguments and an unknown mode. Each exits
+# non-zero and names the file or the fault, without a stack trace where
 # the case checks it. A null member, which the canonical form allows, merges as it is.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

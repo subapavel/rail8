@@ -13,9 +13,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * A {@code Lift}'s slot variables are distinct, and none is {@code in}, the parameter of the
- * export's inline function (ADR-0025): a duplicate binds one name to two inputs, and {@code in}
- * would shadow {@code $in}, so the export would read another value than the interpreter.
+ * A {@code Lift}'s slot variables are distinct, and none is {@code in}, a reserved name: a
+ * duplicate binds one name to two inputs.
  */
 class LiftSlotVariablesTest {
 

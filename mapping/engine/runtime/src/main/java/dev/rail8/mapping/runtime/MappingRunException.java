@@ -26,7 +26,7 @@ public final class MappingRunException extends RuntimeException {
   /**
    * The data error {@code code} of a function, single-value or queue, raised at its function box
    * {@code box}: its message is {@code the function box <id>: } and then {@code message}, the
-   * function's own words, as the export's {@code po:data-error} writes it.
+   * function's own words.
    */
   static MappingRunException dataError(
       String code, AuthoringId box, String message, Throwable cause) {

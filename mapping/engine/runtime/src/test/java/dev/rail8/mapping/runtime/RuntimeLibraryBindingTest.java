@@ -231,9 +231,9 @@ class RuntimeLibraryBindingTest {
 
   /**
    * ADR-0026 (F-19): a data error names the box that raised it, its message starting with {@code
-   * the function box <id>: }, as the export's does. Name in the root's context, x1, x2, y, is one
-   * context for the two of Name in Item's: po:USEONEASMANY at u7 (F-48). Inside removeContexts at
-   * r1 the error is still u7's, and named once.
+   * the function box <id>: }. Name in the root's context, x1, x2, y, is one context for the two of
+   * Name in Item's: po:USEONEASMANY at u7. Inside removeContexts at r1 the error is still u7's, and
+   * named once.
    */
   @Test
   void aDataErrorNamesItsBox() {

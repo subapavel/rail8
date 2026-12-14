@@ -15,7 +15,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * The one number rule of the standard functions (#82, ADR-0005): the {@code xs:decimal} lexical
- * form, XML whitespace (space, tab, line feed, return) around it ignored, as the export's cast
+ * form, XML whitespace (space, tab, line feed, return) around it ignored, as the xs:decimal cast
  * reads it. The property test (ADR-0018) is parameterised by seed, without jqwik: 200 seeds of 10
  * texts each over the characters the rule turns on, against a reference reader written here. The
  * canonical form, the quotient and round, which every family writes and divides through (#70 R11),

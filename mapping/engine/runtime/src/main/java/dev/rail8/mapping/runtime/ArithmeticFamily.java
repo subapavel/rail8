@@ -128,7 +128,7 @@ final class ArithmeticFamily {
     return unary("sqr", box, args, x -> x.multiply(x));
   }
 
-  /** {@code sqrt(value)}, computed in xs:double and cast back, as the export's math:sqrt. */
+  /** {@code sqrt(value)}, computed in xs:double and cast back, as XPath's math:sqrt. */
   static Node.OfString sqrt(AuthoringId box, List<Node.OfString> args) {
     Node.OfString value = args.getFirst();
     return frame ->
@@ -137,7 +137,7 @@ final class ArithmeticFamily {
 
   /**
    * {@code power(base, exponent)}: exact for a whole exponent from 0 to {@value
-   * #MAX_EXACT_EXPONENT}, otherwise computed in xs:double and cast back, as the export's {@code
+   * #MAX_EXACT_EXPONENT}, otherwise computed in xs:double and cast back, as XPath's {@code
    * math:pow}.
    */
   static Node.OfString power(AuthoringId box, List<Node.OfString> args) {

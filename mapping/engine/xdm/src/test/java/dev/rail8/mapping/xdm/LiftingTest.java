@@ -26,7 +26,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * {@code Lifting.lift(inputs, body)}: a single-value body applied to queue blocks slot by slot, the
- * semantics of {@code Lift} and of the export's {@code po:lift} (ADR-0006):
+ * semantics of {@code Lift}:
  *
  * <ul>
  *   <li>context i of the result pairs context i of every input, and the result has as many contexts

@@ -8,9 +8,9 @@ import java.util.regex.Pattern;
 
 /**
  * The one number rule of the standard functions: every function that reads a number reads it
- * through {@link #parse}, as the export reads it through {@code po:decimal} in {@code core.xsl},
- * and writes it through {@link #canonical}. A function that meets no decimal raises its own data
- * error at its box. A quotient is {@link #quotient}'s, and XPath's {@code round} is {@link #round}.
+ * through {@link #parse}, and writes it through {@link #canonical}. A function that meets no
+ * decimal raises its own data error at its box. A quotient is {@link #quotient}'s, and XPath's
+ * {@code round} is {@link #round}.
  */
 public final class XsDecimal {
 
@@ -27,9 +27,9 @@ public final class XsDecimal {
 
   /**
    * {@code text} as a decimal, its scale kept: the {@code xs:decimal} lexical form with XML
-   * whitespace (space, tab, line feed, return) around it ignored, as the export's {@code
-   * xs:decimal} cast reads it. Empty for anything else: an exponent, {@code NaN}, a sign or a point
-   * alone, {@code ""}, other whitespace or other digits.
+   * whitespace (space, tab, line feed, return) around it ignored, as an XPath {@code xs:decimal}
+   * cast reads it. Empty for anything else: an exponent, {@code NaN}, a sign or a point alone,
+   * {@code ""}, other whitespace or other digits.
    */
   public static Optional<BigDecimal> parse(String text) {
     Matcher m = LEXICAL.matcher(text);

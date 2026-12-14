@@ -14,8 +14,7 @@ import org.junit.jupiter.api.Test;
  * calls them: the algebra's data error becomes {@code err:FORG0001} at the function box, and {@code
  * average}'s division undefined {@code err:FOAR0001} (F-45); the numeric params of {@code index}
  * and {@code counter} are parsed once, a malformed one raising {@code err:FORG0001} at the box on
- * every run. The corpus cases {@code fn/sum} to {@code fn/counter} pin the same through the facade
- * and against Saxon-HE.
+ * every run. The corpus cases {@code fn/sum} to {@code fn/counter} pin the same through the facade.
  */
 class StatisticFamilyTest {
 
@@ -125,7 +124,7 @@ class StatisticFamilyTest {
         .containsExactly(List.of("0", "S", "2"), List.of(), List.of("4"));
   }
 
-  /** A malformed param raises on every run, whatever the input holds, as the export does. */
+  /** A malformed param raises on every run, whatever the input holds. */
   @Test
   void aNumericParamThatIsNoDecimalIsForg0001AtTheBox() {
     QueueBlock empty = queue(c());

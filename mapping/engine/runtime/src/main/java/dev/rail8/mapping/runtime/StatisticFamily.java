@@ -106,7 +106,7 @@ final class StatisticFamily {
   /**
    * The node of {@code function}, {@code index} or {@code counter}, over {@code values}, its params
    * parsed once. When {@code initial} or {@code increment} is no {@code xs:decimal}, the node
-   * raises {@code err:FORG0001} at {@code box} without reading its input, as the export does.
+   * raises {@code err:FORG0001} at {@code box} without reading its input.
    */
   private static Node.OfQueue numbering(
       String function,
