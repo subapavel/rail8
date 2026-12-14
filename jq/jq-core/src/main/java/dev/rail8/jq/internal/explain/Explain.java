@@ -10,7 +10,9 @@ import dev.rail8.jq.query.ir.Call;
 import dev.rail8.jq.query.ir.Function;
 import dev.rail8.jq.query.ir.Node;
 import dev.rail8.jq.query.ir.ParamCall;
+import dev.rail8.jq.query.ir.PathOf;
 import dev.rail8.jq.query.ir.Source;
+import dev.rail8.jq.query.ir.Update;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -31,7 +33,8 @@ import java.util.Set;
  *       functions that can reach each other through calls; PLAIN for every other call, each call from main among
  *       them. Then {@code callee=fn<place>}. A ParamCall shows {@code param=<j>}.
  *   <li>Every node line shows its cardinality, {@code card=<NONE|ONE|AT_MOST_ONE|MANY>}, then whether it may
- *       break out, {@code breaks=<true|false>}, then its run form, {@code form=<push|value>}.
+ *       break out, {@code breaks=<true|false>}, then its run form, {@code form=<push|value>}. An Update or a PathOf
+ *       then shows its path shape, {@code shape=<FIXED|WALK|TRACKED>}.
  *   <li>Each function's lines follow its function line, {@code function fn<place> <name>/<arity> <start>..<end>
  *       closures=<n> values=<m> emitDepth=<d>}; a copy's line shows {@code copyOf=fn<o>}, the original it was made
  *       from, before its {@code emitDepth}, and has the original's name.
@@ -98,7 +101,11 @@ public final class Explain {
       }
       text.append(" card=").append(facts.cardinality(place, id));
       text.append(" breaks=").append(facts.mayBreakOut(place, id));
-      text.append(" form=").append(executable.form(place, id).name().toLowerCase(Locale.ROOT)).append('\n');
+      text.append(" form=").append(executable.form(place, id).name().toLowerCase(Locale.ROOT));
+      if (node instanceof Update || node instanceof PathOf) {
+        text.append(" shape=").append(facts.shape(place, id));
+      }
+      text.append('\n');
     }
   }
 

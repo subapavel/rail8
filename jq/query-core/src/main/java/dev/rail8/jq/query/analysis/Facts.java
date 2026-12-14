@@ -14,17 +14,28 @@ public final class Facts {
   /** Whether each node may break out, by body as {@link #cardinality} and by freeze id. */
   private final boolean[][] breaks;
 
-  private Facts(Cardinality[][] cardinality, boolean[][] breaks) {
+  /**
+   * The path shape of each Update and PathOf, by body as {@link #cardinality} and by freeze id: null for every other
+   * node, and a null body for a body that holds neither kind.
+   */
+  private final Shape[][] shapes;
+
+  private Facts(Cardinality[][] cardinality, boolean[][] breaks, Shape[][] shapes) {
     this.cardinality = cardinality;
     this.breaks = breaks;
+    this.shapes = shapes;
   }
 
   /** The facts the analyses prove for the program {@code numbering} numbers, whose recursive groups {@code graph} gives. */
   public static Facts optimised(Numbering numbering, CallGraph graph) {
-    return new Facts(CardinalityAnalysis.of(numbering, graph), BreakOutAnalysis.of(numbering, graph));
+    Cardinality[][] cardinality = CardinalityAnalysis.of(numbering, graph);
+    return new Facts(cardinality, BreakOutAnalysis.of(numbering, graph), ShapeAnalysis.of(numbering, cardinality));
   }
 
-  /** The safe value of every fact for the program {@code numbering} numbers: every node MANY and may break out. */
+  /**
+   * The safe value of every fact for the program {@code numbering} numbers: every node MANY and may break out, every
+   * Update and PathOf TRACKED.
+   */
   public static Facts conservative(Numbering numbering) {
     Cardinality[][] cardinality = new Cardinality[numbering.functions() + 1][];
     boolean[][] breaks = new boolean[cardinality.length][];
@@ -34,7 +45,7 @@ public final class Facts {
       breaks[body] = new boolean[cardinality[body].length];
       Arrays.fill(breaks[body], true);
     }
-    return new Facts(cardinality, breaks);
+    return new Facts(cardinality, breaks, ShapeAnalysis.conservative(numbering, cardinality.length));
   }
 
   /**
@@ -51,5 +62,14 @@ public final class Facts {
    */
   public boolean mayBreakOut(int body, int id) {
     return breaks[body + 1][id];
+  }
+
+  /**
+   * The path shape of the Update or PathOf {@code id} of the body {@code body}, -1 for the main tree: how its left side
+   * or body finds its paths. Null for a node of any other kind.
+   */
+  public Shape shape(int body, int id) {
+    Shape[] shapes = this.shapes[body + 1];
+    return shapes == null ? null : shapes[id];
   }
 }
