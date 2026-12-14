@@ -291,13 +291,16 @@ public final class Regex {
 
     // ------------------------------------------------------------------ automata and the expanded program
 
-    /** The expanded program with captures, built on first use for a plain pattern. */
+    /** The expanded program with captures, built on first use for a plain pattern; its bytes are reported once. */
     private Expanded expanded(RegexRun run) {
         Expanded x = expanded;
-        if (x == null) {
-            x = Expanded.of(tree, true, false, new Code.SetTable(), run.work);
+        if (x != null) return x;
+        x = Expanded.of(tree, true, false, new Code.SetTable(), run.work);
+        synchronized (this) {
+            if (expanded != null) return expanded;
             expanded = x;
         }
+        if (owner != null) owner.grew(this, x.bytes());
         return x;
     }
 

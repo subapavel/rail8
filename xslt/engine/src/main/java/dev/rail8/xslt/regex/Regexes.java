@@ -107,8 +107,15 @@ public final class Regexes {
     /** The patterns in the cache, for the tests. */
     synchronized int cached() { return order.size(); }
 
-    /** Counts the automata a computed pattern built, once, unless the cache has dropped it. */
+    /**
+     * Counts what a pattern built after its compile, its automata or its expanded program, once: always for a literal
+     * pattern, and for a computed one unless the cache has dropped it.
+     */
     synchronized void grew(Regex r, long bytes) {
+        if (r.literal) {
+            literalBytes += bytes;
+            return;
+        }
         if (r.key == null || r.dropped) return;
         r.counted += bytes;
         cachedBytes += bytes;

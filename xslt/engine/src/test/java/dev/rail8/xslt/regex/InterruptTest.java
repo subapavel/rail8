@@ -69,6 +69,44 @@ class InterruptTest {
     }
 
     @Test
+    void aBacktrackIsChargedAsItPopsItsFrames() throws RegexError {
+        Regex r = Probe.literal("^(?:(a)\\1){50000}b", "", Dialect.XPATH);
+        String subject = "a".repeat(100_000) + "c";
+        List<Long> steps = new ArrayList<>();
+        RegexRun[] run = new RegexRun[1];
+        run[0] = new RegexRun(RegexLimits.defaults(), units -> steps.add(run[0].steps));
+        assertThat(r.matches(subject, run[0])).isFalse();
+        // each step counts a unit of work at least, so no two charges are more than a chunk of steps apart
+        steps.add(run[0].steps);
+        assertThat(steps.getLast()).isGreaterThan(200_000);
+        for (int i = 1; i < steps.size(); i++) {
+            assertThat(steps.get(i) - steps.get(i - 1)).as("charge " + i).isLessThanOrEqualTo(Work.CHUNK);
+        }
+    }
+
+    @Test
+    void aSearchForALongPrefixIsChargedForEveryUnitItCompares() throws RegexError {
+        int m = 1_000;
+        int n = 100_000;
+        Regex r = Probe.literal("a".repeat(m) + "(b)\\1", "", Dialect.XPATH);
+        Probe.Counting meter = new Probe.Counting();
+        assertThat(r.matches("a".repeat(n), new RegexRun(RegexLimits.defaults(), meter))).isFalse();
+        // close to m units compared at each of the first n - m positions, an eighth of a unit of work each
+        assertThat(meter.fuel).isGreaterThanOrEqualTo((long) (n - m) * m / 64);
+    }
+
+    @Test
+    void aCompileIsChargedForEveryInstructionItsSpansVisit() throws RegexError {
+        int spans = 2_000;
+        StringBuilder pattern = new StringBuilder();
+        for (int i = 0; i < spans; i++) pattern.appendCodePoint(0x4E00 + i).append('*');
+        Probe.Counting meter = new Probe.Counting();
+        new Regexes(RegexLimits.defaults()).computed(pattern.toString(), "", Dialect.XPATH, meter);
+        // the spans' sets are disjoint, so the walk from each span visits every span after it
+        assertThat(meter.fuel).isGreaterThanOrEqualTo((long) spans * spans / 2 / 8);
+    }
+
+    @Test
     void aScanEndsAtTheCallThatThrowsAndTheRunWorksAfterwards() throws RegexError {
         Regex r = Probe.literal("a+", "", Dialect.XPATH);
         String subject = "b".repeat(1_000_000) + "a";
