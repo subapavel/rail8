@@ -208,7 +208,7 @@ public final class XmlScanner implements AutoCloseable {
         tokenMax = Math.max(tokenMax, 16);
         closed = false;
         charged = 0;
-        if (win == null) win = new byte[(int) Math.min(rt.bounds.window(), tokenMax)];
+        if (win == null) win = new byte[(int) Math.min(Math.min(rt.bounds.window(), tokenMax), firstWindow)];
         wlim = 0;
         base = 0;
         feedEnd = false;
@@ -268,6 +268,8 @@ public final class XmlScanner implements AutoCloseable {
 
     /** The bytes a new scanner's tables hold before its window, charged before it is made: a bound tests check. */
     static final long BASE_BYTES = 32 << 10;
+    /** The most bytes this scanner's window starts with, when it has none yet: a temporary set's is its body's size. */
+    int firstWindow = Integer.MAX_VALUE;
 
     private Dtd keptDtd;
     /** The stream being read, closed at the end of the parse. */

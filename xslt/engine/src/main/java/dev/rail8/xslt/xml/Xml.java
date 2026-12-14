@@ -55,9 +55,12 @@ public final class Xml {
         long size = text != null ? len : src.size();
         ScratchPool.Set set = pool.take();
         if (set == null) {
-            long bytes = XmlScanner.BASE_BYTES + (64 << 10) + TreeWriter.sizedBytes(size);
+            // its window, too, is sized from the body: no larger than a known body, and it grows as any window does
+            int w = size >= 0 ? (int) Math.min(64 << 10, Math.max(size + 1, 256)) : 64 << 10;
+            long bytes = XmlScanner.BASE_BYTES + w + TreeWriter.sizedBytes(size);
             m.charge(bytes);
             set = new ScratchPool.Set(true, TreeWriter.sized(size));
+            set.scanner.firstWindow = w;
             set.charge = bytes;
         }
         XmlScanner s = set.scanner;

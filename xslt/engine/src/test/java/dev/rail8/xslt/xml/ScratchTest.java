@@ -187,6 +187,26 @@ class ScratchTest {
         one.give(lent, true);
     }
 
+    @Test
+    void a_temporary_set_for_a_body_of_known_size_has_a_window_of_that_size() {
+        Names names = new Names(K0, K1);
+        ScratchPool none = new ScratchPool(0, 0, 0);
+        byte[] b = doc(3, "e");
+        Docs.Counting m = new Docs.Counting();
+        Tree small = parse(runtime(names, none), b, m);
+        assertThat(Docs.dump(small)).isEqualTo(Docs.dump(parse(runtime(names, new ScratchPool(1, 64L << 20, 4L << 20)), b)));
+        // the scanner's tables, a window of the body and the writer's arrays: far less than a window of 64 KiB
+        assertThat(m.peak.get()).isLessThan(XmlScanner.BASE_BYTES + (16 << 10));
+        assertThat(m.held.get()).isEqualTo(small.bytes());
+        // a body whose UTF-8 is longer than its UTF-16 bytes: a token larger than the window grows it, as in any scanner
+        String d = "<r a='" + "中".repeat(1000) + "'>" + "中".repeat(3000) + "</r>";
+        byte[] utf16 = d.getBytes(java.nio.charset.StandardCharsets.UTF_16);
+        Docs.Counting m16 = new Docs.Counting();
+        Tree wide = parse(runtime(names, none), utf16, m16);
+        assertThat(Docs.dump(wide)).isEqualTo(Docs.dump(parse(runtime(names, none), Docs.utf8(d))));
+        assertThat(m16.held.get()).isEqualTo(wide.bytes());
+    }
+
     /** A source whose stream {@code fails} once {@code after} bytes are read. */
     private static ByteSource failing(byte[] b, int after, Supplier<RuntimeException> fails) {
         return new ByteSource(() -> new InputStream() {
