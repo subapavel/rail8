@@ -732,8 +732,9 @@ public final class Paths {
    * its kept deletes made, as the native makes it, so the rest of the walk sees jq's value and the container itself
    * stays as it was until {@link #make}. The table by container serves those reads; {@link #make} goes through a list
    * of the same deletes in the order the walk kept them: no delete depends on another, and that order, close to the one
-   * the containers were built in, makes them faster than the table's order does. The table and the list are each charged as a container when the first
-   * delete is kept; each kept delete is charged as an entry, two elements and an element per place or name it holds.
+   * the containers were built in, makes them faster than the table's order does. The table and the list are each
+   * charged as a container when the first delete is kept; each kept delete is charged as an entry, two elements and an
+   * element per place or name it holds.
    */
   private static final class Kept {
     /** The deletes by container: an {@code int[]} cover or a {@code Set<String>} of names. */
