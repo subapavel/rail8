@@ -35,6 +35,12 @@
       <version>${rail8.version}</version>
     </dependency>
     <dependency>
+      <!-- the engine, whose regex package RegexBench measures against Saxon's -->
+      <groupId>dev.rail8.xslt</groupId>
+      <artifactId>rail8-xslt</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.openjdk.jmh</groupId>
       <artifactId>jmh-core</artifactId>
       <version>${jmh.version}</version>
