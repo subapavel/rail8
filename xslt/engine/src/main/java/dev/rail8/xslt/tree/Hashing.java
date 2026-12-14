@@ -51,9 +51,14 @@ public final class Hashing {
 
     /**
      * Whether {@code len} bytes of {@code a} from {@code ao} equal those of {@code b} from {@code bo}: eight at a time, then
-     * the rest as one number. Faster than a range compare of the JDK on the short keys of a names table.
+     * the rest as one number; fewer than eight, when both arrays hold eight bytes from there, as one masked read each. Faster than a range compare of the JDK on the short keys of a names table.
      */
     public static boolean same(byte[] a, int ao, byte[] b, int bo, int len) {
+        if (len < 8 && ao <= a.length - 8 && bo <= b.length - 8) {
+            // one read of eight bytes each, the bytes past len masked off
+            long m = (1L << (len << 3)) - 1;
+            return (((long) LONG.get(a, ao) ^ (long) LONG.get(b, bo)) & m) == 0;
+        }
         int i = 0;
         for (; len - i >= 8; i += 8) {
             if ((long) LONG.get(a, ao + i) != (long) LONG.get(b, bo + i)) return false;
