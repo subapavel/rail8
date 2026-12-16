@@ -49,7 +49,8 @@ import java.util.TreeSet;
  *       [$x]} 1, {@code .[0:1] |= . + [$x]} 1; object: {@code .a += [$x]} 3, {@code . + {b: $x}} 1, {@code . +
  *       {($x | tostring): 1}} 1, {@code .[$x | tostring] = $x} 1, {@code setpath(["a", 0]; $x)} 1, {@code
  *       setpath(["b"]; $x)} 1, {@code delpaths([["a"]])} 1, {@code delpaths([["a", 0]])} 1, {@code .s += ($x |
- *       tostring)} 1, {@code .b |= Y} 1; string: {@code . + ($x | tostring)} 3, {@code . + "a"} 1, {@code . += "b"} 1,
+ *       tostring)} 1, {@code .b |= Y} 1; string: {@code . + ($x | tostring)} 2, {@code . + "a"} 1, {@code . += "b"} 1,
+ *       {@code . += ($x | tostring)} 1,
  *       {@code .[1:] + ($x | tostring)} 1, {@code setpath([]; . + "c")} 1, {@code delpaths([[]])} 1. {@code $x} is
  *       the loop's variable ({@code $y} in an inner loop)</td></tr>
  *   <tr><td>C(v)</td><td>array {@code . + [v]}, object {@code . + {h: v}}, string {@code . + (v | tostring)}</td></tr>
@@ -163,6 +164,7 @@ public final class OwnershipV1 {
   /**
    * One generated case.
    *
+   * @param seed the seed it was generated from
    * @param form the Form, {@code seed % }{@value #FORMS}
    * @param hazards the Hazards drawn
    * @param writes each drawn write, as {@code <Op> <State>}
@@ -238,7 +240,7 @@ public final class OwnershipV1 {
      * Above 0 while drawing where a break can reach: an update's right side (jq's {@code _modify} breaks out of it),
      * between a label and its break, the argument of {@code first} or {@code limit}, and the body of a foreach whose
      * extract breaks. No {@code ?//} is drawn there,
-     * since jq's {@code ?//} catches a break and the engine's does not ({@code DEVIATIONS.md}, a break is not an error).
+     * since jq's {@code ?//} catches a break and the engine's does not.
      */
     private int breakable;
 
@@ -586,16 +588,17 @@ public final class OwnershipV1 {
               case 5 -> op(Op.SETPATH, s, "setpath([\"b\"]; " + x + ")");
               case 6 -> op(Op.DELPATHS, s, "delpaths([[\"a\"]])");
               case 7 -> op(Op.DELPATHS, s, "delpaths([[\"a\", 0]])");
-              case 8 -> op(Op.PLUS_ASSIGN, State.STRING, ".s += (" + x + " | tostring)");
+              case 8 -> op(Op.PLUS_ASSIGN, s, ".s += (" + x + " | tostring)");
               default -> ".b |= " + typed(x);
             };
         case STRING ->
-            switch (pick(3, 1, 1, 1, 1, 1)) {
+            switch (pick(2, 1, 1, 1, 1, 1, 1)) {
               case 0 -> op(Op.PLUS, s, ". + (" + x + " | tostring)");
               case 1 -> op(Op.PLUS, s, ". + \"a\"");
               case 2 -> op(Op.PLUS_ASSIGN, s, ". += \"b\"");
-              case 3 -> slice(op(Op.PLUS, s, ".[1:] + (" + x + " | tostring)"));
-              case 4 -> op(Op.SETPATH, s, "setpath([]; . + \"c\")");
+              case 3 -> op(Op.PLUS_ASSIGN, s, ". += (" + x + " | tostring)");
+              case 4 -> slice(op(Op.PLUS, s, ".[1:] + (" + x + " | tostring)"));
+              case 5 -> op(Op.SETPATH, s, "setpath([]; . + \"c\")");
               default -> op(Op.DELPATHS, s, "delpaths([[]])");
             };
       };

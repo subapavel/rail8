@@ -3,7 +3,7 @@
 
 case gen/ownership-v1/0
 arg -c
-filter reduce .[]? as $x (""; . as [$a] ?// $a | (. as [$a] ?// $a | (. + ($x | tostring)) | if ($a | type) == "number" then error else . + ($a | tostring) end) | . + ($a | tostring))
+filter reduce .[]? as $x (""; . as [$a] ?// $a | (. as [$a] ?// $a | (. + "a") | if ($a | type) == "number" then error else . + ($a | tostring) end) | . + ($a | tostring))
 stdin ["x",[1],2]\n
 end
 
@@ -15,7 +15,7 @@ end
 
 case gen/ownership-v1/2
 arg -c
-filter reduce .[]? as $x ("a"; reduce ($x | .[]?) as $y (.; . + ($y | tostring)))
+filter reduce .[]? as $x ("a"; reduce ($x | .[]?) as $y (.; . + "a"))
 stdin [3,[0]]\n
 end
 
@@ -75,7 +75,7 @@ end
 
 case gen/ownership-v1/12
 arg -c
-filter reduce (1, 2, 3) as $x (""; if type == "array" then (. + ($x | tostring)) else (. += "b") end | . as [$a] ?// $a | (setpath([]; . + "c")) | if ($a | type) == "number" then error else . + ($a | tostring) end)
+filter reduce (1, 2, 3) as $x (""; if type == "array" then (. + ($x | tostring)) else (. += ($x | tostring)) end | . as [$a] ?// $a | (setpath([]; . + "c")) | if ($a | type) == "number" then error else . + ($a | tostring) end)
 stdin [3,3,0,"a"]\n
 end
 
@@ -117,7 +117,7 @@ end
 
 case gen/ownership-v1/19
 arg -c
-filter [foreach (1, 2, 3) as $x (""; try ((. + "a") | if false then error else . end) catch .; if type == "array" then . else empty end)]
+filter [foreach (1, 2, 3) as $x (""; try ((. += "b") | if false then error else . end) catch .; if type == "array" then . else empty end)]
 stdin [2,3]\n
 end
 
@@ -201,7 +201,7 @@ end
 
 case gen/ownership-v1/33
 arg -c
-filter {"a": [0], "b": {"c": [1]}, "s": "x"} | .s |= [foreach (1, 2, 3) as $x (.; setpath([]; . + "c") | try ((setpath([]; . + "c")) | if type == "array" then error else . end) catch (. + ($x | tostring)); .)]
+filter {"a": [0], "b": {"c": [1]}, "s": "x"} | .s |= [foreach (1, 2, 3) as $x (.; setpath([]; . + "c") | try ((setpath([]; . + "c")) | if type == "array" then error else . end) catch (. + "a"); .)]
 stdin [{"a":0},0]\n
 end
 
@@ -321,13 +321,13 @@ end
 
 case gen/ownership-v1/53
 arg -c
-filter [(reduce .[]? as $x (.; (. + "a") // . | label $out | (((. + ($x | tostring)) | if ($x | type) == "number" then ., break $out else empty end), (. + ($x | tostring))))), .]
+filter [(reduce .[]? as $x (.; (. += "b") // . | label $out | (((. + "a") | if ($x | type) == "number" then ., break $out else empty end), (. + ($x | tostring))))), .]
 stdin "x"\n
 end
 
 case gen/ownership-v1/54
 arg -c
-filter reduce (1, 2) as $x (""; . as [$a] ?// $a | (.[0:1] as $p | (. + "a") | . + ($p | tostring)) | . + ($a | tostring) | . as [$a] ?// $a | (. + ($x | tostring)) | if ($a | type) == "number" then error else . + ($a | tostring) end)
+filter reduce (1, 2) as $x (""; . as [$a] ?// $a | (.[0:1] as $p | (. += "b") | . + ($p | tostring)) | . + ($a | tostring) | . as [$a] ?// $a | (. + ($x | tostring)) | if ($a | type) == "number" then error else . + ($a | tostring) end)
 stdin [3,0,{"a":1},"a"]\n
 end
 
@@ -399,13 +399,13 @@ end
 
 case gen/ownership-v1/66
 arg -c
-filter reduce ("a", "b") as $x (""; first(((. + ($x | tostring)) | select(type == "array")), (delpaths([[]]))) | if (true, length > 2) then (.[1:] + ($x | tostring)) else (. + "a") end)
+filter reduce ("a", "b") as $x (""; first(((. + ($x | tostring)) | select(type == "array")), (delpaths([[]]))) | if (true, length > 2) then (.[1:] + ($x | tostring)) else (. += "b") end)
 stdin []\n
 end
 
 case gen/ownership-v1/67
 arg -c
-filter [foreach .[]? as $x ("a"; . + "a"; if ($x | type) == "number" then . else empty end)]
+filter [foreach .[]? as $x ("a"; . += "b"; if ($x | type) == "number" then . else empty end)]
 stdin ["a"]\n
 end
 
@@ -459,7 +459,7 @@ end
 
 case gen/ownership-v1/76
 arg -c
-filter [limit(2; foreach .[]? as $x (""; . as $s | (. += "b") | . + ($s | tostring); if false then . else empty end))]
+filter [limit(2; foreach .[]? as $x (""; . as $s | (. += ($x | tostring)) | . + ($s | tostring); if false then . else empty end))]
 stdin [{"a":1},[3],[2]]\n
 end
 
@@ -471,7 +471,7 @@ end
 
 case gen/ownership-v1/78
 arg -c
-filter reduce range(3) as $x (""; if false then (.[1:] + ($x | tostring)) else (.[1:] + ($x | tostring)) end | . as $s | (. + ($x | tostring)) | . + ($s | tostring))
+filter reduce range(3) as $x (""; if false then (.[1:] + ($x | tostring)) else (.[1:] + ($x | tostring)) end | . as $s | (. + "a") | . + ($s | tostring))
 stdin [null,0,"x",2]\n
 end
 
@@ -483,7 +483,7 @@ end
 
 case gen/ownership-v1/80
 arg -c
-filter reduce (1, 2, 3) as $x (""; (. + ($x | tostring)) // . | reduce $x as $y (""; . += "b"))
+filter reduce (1, 2, 3) as $x (""; (. + ($x | tostring)) // . | reduce $x as $y (""; . += ($y | tostring)))
 stdin [[2],null,2]\n
 end
 
@@ -531,7 +531,7 @@ end
 
 case gen/ownership-v1/88
 arg -c
-filter [label $out | foreach .[]? as $x (""; (setpath([]; . + "c")), (. + ($x | tostring)); if $x == 1 then ., break $out else if true then . else empty end end)]
+filter [label $out | foreach .[]? as $x (""; (setpath([]; . + "c")), (. + "a"); if $x == 1 then ., break $out else if true then . else empty end end)]
 stdin [2,2,[1]]\n
 end
 
@@ -627,7 +627,7 @@ end
 
 case gen/ownership-v1/104
 arg -c
-filter reduce .[]? as $x (""; if (length > 2, type == "array") then (. as $s | (. + ($x | tostring)) | . + ($s | tostring)) else (. + ($x | tostring)) end | try ((. + "a") | if (. as $q | $q | error) then . else . end) catch (. + "a") | reduce limit(2; .[]?) as $y (.; try ((. as $s | (. + ($y | tostring)) | . + ($s | tostring)) | if $y == 1 then error else . end) catch . | setpath([]; . + "c")))
+filter reduce .[]? as $x (""; if (length > 2, type == "array") then (. as $s | (. + "a") | . + ($s | tostring)) else (. + ($x | tostring)) end | try ((. += "b") | if (. as $q | $q | error) then . else . end) catch (. += "b") | reduce limit(2; .[]?) as $y (.; try ((. as $s | (. + "a") | . + ($s | tostring)) | if $y == 1 then error else . end) catch . | setpath([]; . + "c")))
 stdin [[3],"x"]\n
 end
 
@@ -639,7 +639,7 @@ end
 
 case gen/ownership-v1/106
 arg -c
-filter [limit(2; foreach .[]? as $x (""; first(((. as $s | (. + ($x | tostring)) | . + ($s | tostring)) | select(type == "array")), (. + ($x | tostring))); .[0:1]))]
+filter [limit(2; foreach .[]? as $x (""; first(((. as $s | (. + "a") | . + ($s | tostring)) | select(type == "array")), (. + "a")); .[0:1]))]
 stdin [[1],1]\n
 end
 
@@ -681,7 +681,7 @@ end
 
 case gen/ownership-v1/113
 arg -c
-filter [(reduce (1, 2) as $x (.; try ((. + ($x | tostring)) | if (. as $q | $q | error) then . else . end) catch (setpath([]; . + "c")))), .]
+filter [(reduce (1, 2) as $x (.; try ((. + "a") | if (. as $q | $q | error) then . else . end) catch (setpath([]; . + "c")))), .]
 stdin "ab"\n
 end
 
@@ -693,7 +693,7 @@ end
 
 case gen/ownership-v1/115
 arg -c
-filter [foreach range(3) as $x (""; . as [$a] ?// $a | (. += "b") | if ($a | type) == "number" then error else . + ($a | tostring) end; .[0:1])]
+filter [foreach range(3) as $x (""; . as [$a] ?// $a | (. += ($x | tostring)) | if ($a | type) == "number" then error else . + ($a | tostring) end; .[0:1])]
 stdin [{"a":0},2,{"a":2}]\n
 end
 
@@ -891,7 +891,7 @@ end
 
 case gen/ownership-v1/148
 arg -c
-filter reduce .[]? as [$x] ?// $x (""; (try ((. + "a") | if $x == 1 then error else . end) catch .) // . | . + "a" | if ($x | type) == "number" then error else . end)
+filter reduce .[]? as [$x] ?// $x (""; (try ((. += "b") | if $x == 1 then error else . end) catch .) // . | . += "b" | if ($x | type) == "number" then error else . end)
 stdin [true,"x","x",{"a":0}]\n
 end
 
@@ -1029,7 +1029,7 @@ end
 
 case gen/ownership-v1/171
 arg -c
-filter reduce range(3) as $x ([[0], {"c": [1]}, "x"]; .[2] |= (. + ($x | tostring) | . += "b"))
+filter reduce range(3) as $x ([[0], {"c": [1]}, "x"]; .[2] |= (. + ($x | tostring) | . += ($x | tostring)))
 stdin [[2],{"a":3}]\n
 end
 
@@ -1071,7 +1071,7 @@ end
 
 case gen/ownership-v1/178
 arg -c
-filter [limit(2; foreach range(3) as $x ("a"; ((delpaths([[]])) | select($x == 1)) // (. + ($x | tostring)) | . as $s | (.[1:] + ($x | tostring)) | . + ($s | tostring); .[0:1]))]
+filter [limit(2; foreach range(3) as $x ("a"; ((delpaths([[]])) | select($x == 1)) // (. + "a") | . as $s | (.[1:] + ($x | tostring)) | . + ($s | tostring); .[0:1]))]
 stdin []\n
 end
 
@@ -1089,13 +1089,13 @@ end
 
 case gen/ownership-v1/181
 arg -c
-filter [foreach ("a", "b") as $x ("a"; ((. += "b") | select(true)) // (setpath([]; . + "c")))]
+filter [foreach ("a", "b") as $x ("a"; ((. += ($x | tostring)) | select(true)) // (setpath([]; . + "c")))]
 stdin [3,3,1]\n
 end
 
 case gen/ownership-v1/182
 arg -c
-filter [foreach range(3) as $x ("a"; try ((.[1:] + ($x | tostring)) | if true then error else . end) catch . | . as $s | (. + ($x | tostring)) | . + ($s | tostring) | reduce $x as $y (.; . + "a"); .[0:1])]
+filter [foreach range(3) as $x ("a"; try ((.[1:] + ($x | tostring)) | if true then error else . end) catch . | . as $s | (. + ($x | tostring)) | . + ($s | tostring) | reduce $x as $y (.; . += "b"); .[0:1])]
 stdin [0]\n
 end
 
@@ -1107,7 +1107,7 @@ end
 
 case gen/ownership-v1/184
 arg -c
-filter [limit(2; foreach range(3) as $x ("a"; .[0:1] as $p | (. + ($x | tostring)) | . + ($p | tostring) | first(((. + ($x | tostring)) | select($x == 1)), (. + ($x | tostring))); .[0:1]))]
+filter [limit(2; foreach range(3) as $x ("a"; .[0:1] as $p | (. + "a") | . + ($p | tostring) | first(((. + ($x | tostring)) | select($x == 1)), (. + ($x | tostring))); .[0:1]))]
 stdin [0]\n
 end
 
@@ -1287,7 +1287,7 @@ end
 
 case gen/ownership-v1/214
 arg -c
-filter reduce ("a", "b") as [$x] ?// $x ("a"; try ((try ((. + ($x | tostring)) | if type == "array" then error else . end) catch .) | if (. as $q | $q | error) then . else . end) catch . | . as [$a] ?// $a | (. + ($x | tostring)) | . + ($a | tostring) | if ($x | type) == "number" then error else . end)
+filter reduce ("a", "b") as [$x] ?// $x ("a"; try ((try ((. + "a") | if type == "array" then error else . end) catch .) | if (. as $q | $q | error) then . else . end) catch . | . as [$a] ?// $a | (. + "a") | . + ($a | tostring) | if ($x | type) == "number" then error else . end)
 stdin ["x",[2],"a"]\n
 end
 
@@ -1305,7 +1305,7 @@ end
 
 case gen/ownership-v1/217
 arg -c
-filter [foreach ("a", "b") as $x (""; .[0:1] as $p | (delpaths([[]])) | . + ($p | tostring) | (. + ($x | tostring)), (try ((. += "b") | error) catch (delpaths([[]]))); .[0:1])]
+filter [foreach ("a", "b") as $x (""; .[0:1] as $p | (delpaths([[]])) | . + ($p | tostring) | (. + ($x | tostring)), (try ((. += ($x | tostring)) | error) catch (delpaths([[]]))); .[0:1])]
 stdin [{"a":2},[2],1,{"a":3}]\n
 end
 
@@ -1323,7 +1323,7 @@ end
 
 case gen/ownership-v1/220
 arg -c
-filter [limit(2; foreach (1, 2) as $x (""; (. + "a"), (delpaths([[]])) | . + ($x | tostring); select(true)))]
+filter [limit(2; foreach (1, 2) as $x (""; (. += "b"), (delpaths([[]])) | . + "a"; select(true)))]
 stdin []\n
 end
 
@@ -1413,7 +1413,7 @@ end
 
 case gen/ownership-v1/235
 arg -c
-filter [foreach .[]? as $x ("a"; try ((. + ($x | tostring)) | error) catch (. + (. | tostring)); [., .])]
+filter [foreach .[]? as $x ("a"; try ((. + "a") | error) catch (. + (. | tostring)); [., .])]
 stdin [{"a":3},null,null]\n
 end
 
@@ -1455,7 +1455,7 @@ end
 
 case gen/ownership-v1/242
 arg -c
-filter reduce (1, 2) as $x (""; . + "a" | reduce $x as $y (""; setpath([]; . + "c")))
+filter reduce (1, 2) as $x (""; . += "b" | reduce $x as $y (""; setpath([]; . + "c")))
 stdin []\n
 end
 
@@ -1485,7 +1485,7 @@ end
 
 case gen/ownership-v1/247
 arg -c
-filter [foreach (1, 2, 3) as $x ("a"; . += "b")]
+filter [foreach (1, 2, 3) as $x ("a"; . += ($x | tostring))]
 stdin [2,{"a":0},2]\n
 end
 
@@ -1503,7 +1503,7 @@ end
 
 case gen/ownership-v1/250
 arg -c
-filter reduce .[]? as [$x] ?// $x (""; try ((. += "b") | error(.)) catch (setpath([]; . + "c")) | if ($x | type) == "number" then error else . end)
+filter reduce .[]? as [$x] ?// $x (""; try ((. += ($x | tostring)) | error(.)) catch (setpath([]; . + "c")) | if ($x | type) == "number" then error else . end)
 stdin [3,0]\n
 end
 
@@ -1659,13 +1659,13 @@ end
 
 case gen/ownership-v1/276
 arg -c
-filter reduce (1, 2) as $x (""; . += "b" | (. as $s | (. + "a") | . + ($s | tostring)), (setpath([]; . + "c")))
+filter reduce (1, 2) as $x (""; . += ($x | tostring) | (. as $s | (. += "b") | . + ($s | tostring)), (setpath([]; . + "c")))
 stdin [true,true]\n
 end
 
 case gen/ownership-v1/277
 arg -c
-filter [foreach .[]? as $x (""; . + ($x | tostring) | delpaths([[]]))]
+filter [foreach .[]? as $x (""; . + "a" | delpaths([[]]))]
 stdin [0,{"a":1}]\n
 end
 
@@ -1761,7 +1761,7 @@ end
 
 case gen/ownership-v1/293
 arg -c
-filter [(foreach .[]? as $x (.; ((delpaths([[]])), (setpath([]; . + "c"))), (.[1:] + ($x | tostring)) | . + ($x | tostring); .)), .]
+filter [(foreach .[]? as $x (.; ((delpaths([[]])), (setpath([]; . + "c"))), (.[1:] + ($x | tostring)) | . + "a"; .)), .]
 stdin "ab"\n
 end
 
@@ -1821,7 +1821,7 @@ end
 
 case gen/ownership-v1/303
 arg -c
-filter reduce (1, 2, 3) as $x ({"a": [0], "b": {"c": [1]}, "s": "x"}; .s |= ((. + "a"), (setpath([]; . + "c"))))
+filter reduce (1, 2, 3) as $x ({"a": [0], "b": {"c": [1]}, "s": "x"}; .s |= ((. += "b"), (setpath([]; . + "c"))))
 stdin [[3],"x"]\n
 end
 
@@ -1851,7 +1851,7 @@ end
 
 case gen/ownership-v1/308
 arg -c
-filter reduce (1, 2, 3) as $x (""; reduce (1, 2) as $y (""; .[0:1] as $p | (. += "b") | . + ($p | tostring)))
+filter reduce (1, 2, 3) as $x (""; reduce (1, 2) as $y (""; .[0:1] as $p | (. += ($y | tostring)) | . + ($p | tostring)))
 stdin ["a",[3]]\n
 end
 
@@ -1881,7 +1881,7 @@ end
 
 case gen/ownership-v1/313
 arg -c
-filter [foreach .[]? as $x (""; ((.[1:] + ($x | tostring)) | select(. == null)) // (. + "a"); [., .])]
+filter [foreach .[]? as $x (""; ((.[1:] + ($x | tostring)) | select(. == null)) // (. += "b"); [., .])]
 stdin [3]\n
 end
 
@@ -1953,7 +1953,7 @@ end
 
 case gen/ownership-v1/325
 arg -c
-filter [foreach .[]? as $x (""; if (type == "array", ($x | type) == "number") then (.[1:] + ($x | tostring)) else (. + ($x | tostring)) end)]
+filter [foreach .[]? as $x (""; if (type == "array", ($x | type) == "number") then (.[1:] + ($x | tostring)) else (. + "a") end)]
 stdin ["x",0,[1]]\n
 end
 
@@ -2007,7 +2007,7 @@ end
 
 case gen/ownership-v1/334
 arg -c
-filter [limit(2; foreach range(3) as $x ("a"; if (length > 1, length > 1) then (. += "b") else (. + ($x | tostring)) end; [., .]))]
+filter [limit(2; foreach range(3) as $x ("a"; if (length > 1, length > 1) then (. += ($x | tostring)) else (. + ($x | tostring)) end; [., .]))]
 stdin [2,null,null]\n
 end
 
@@ -2019,7 +2019,7 @@ end
 
 case gen/ownership-v1/336
 arg -c
-filter reduce range(3) as $x (""; . + "a")
+filter reduce range(3) as $x (""; . += "b")
 stdin []\n
 end
 
@@ -2307,7 +2307,7 @@ end
 
 case gen/ownership-v1/384
 arg -c
-filter reduce ("a", "b") as $x ("a"; first(((. += "b") | select($x == 1)), (. + "a")) | .[0:1] as $p | (. + ($x | tostring)) | . + ($p | tostring))
+filter reduce ("a", "b") as $x ("a"; first(((. += ($x | tostring)) | select($x == 1)), (. += "b")) | .[0:1] as $p | (. + ($x | tostring)) | . + ($p | tostring))
 stdin [3,0]\n
 end
 
@@ -2385,7 +2385,7 @@ end
 
 case gen/ownership-v1/397
 arg -c
-filter [foreach ("a", "b") as $x (""; try ((. + "a") | error(.)) catch (. + "a"); .)]
+filter [foreach ("a", "b") as $x (""; try ((. += "b") | error(.)) catch (. += "b"); .)]
 stdin [[1],2]\n
 end
 
@@ -2529,7 +2529,7 @@ end
 
 case gen/ownership-v1/421
 arg -c
-filter [foreach ("a", "b") as $x (""; first(((. + ($x | tostring)) | select(true)), (. + "a")); if . == null then . else empty end)]
+filter [foreach ("a", "b") as $x (""; first(((. + ($x | tostring)) | select(true)), (. += "b")); if . == null then . else empty end)]
 stdin []\n
 end
 
@@ -2649,13 +2649,13 @@ end
 
 case gen/ownership-v1/441
 arg -c
-filter {"a": [0], "b": {"c": [1]}, "s": "x"} | .s |= [foreach .[]? as $x (.; try ((setpath([]; . + "c")) | error(.)) catch (. + ($x | tostring)) | ((setpath([]; . + "c")) | select(. == null)) // (delpaths([[]])); .[0:1])]
+filter {"a": [0], "b": {"c": [1]}, "s": "x"} | .s |= [foreach .[]? as $x (.; try ((setpath([]; . + "c")) | error(.)) catch (. + "a") | ((setpath([]; . + "c")) | select(. == null)) // (delpaths([[]])); .[0:1])]
 stdin [[1],0]\n
 end
 
 case gen/ownership-v1/442
 arg -c
-filter reduce range(3) as [$x] ?// $x ("a"; (. + ($x | tostring)) // . | if ($x | type) == "number" then error else . end)
+filter reduce range(3) as [$x] ?// $x ("a"; (. + "a") // . | if ($x | type) == "number" then error else . end)
 stdin [2,null,3,2]\n
 end
 
@@ -2721,7 +2721,7 @@ end
 
 case gen/ownership-v1/453
 arg -c
-filter {"a": [0], "b": {"c": [1]}, "s": "x"} | .s |= reduce .[]? as $x (.; .[1:] as $p | (. + "a") | . + ($p | tostring) | ((. + ($x | tostring)) | select(length > 1)) // (. + "a"))
+filter {"a": [0], "b": {"c": [1]}, "s": "x"} | .s |= reduce .[]? as $x (.; .[1:] as $p | (. += "b") | . + ($p | tostring) | ((. + ($x | tostring)) | select(length > 1)) // (. += "b"))
 stdin [1,[0],"x"]\n
 end
 
@@ -2775,7 +2775,7 @@ end
 
 case gen/ownership-v1/462
 arg -c
-filter reduce range(3) as $x ("a"; (if (($x | type) == "number", length > 2) then (setpath([]; . + "c")) else (. += "b") end), (. + "a"))
+filter reduce range(3) as $x ("a"; (if (($x | type) == "number", length > 2) then (setpath([]; . + "c")) else (. += ($x | tostring)) end), (. += "b"))
 stdin []\n
 end
 
@@ -2841,7 +2841,7 @@ end
 
 case gen/ownership-v1/473
 arg -c
-filter (reduce (1, 2) as $x (.; . + ($x | tostring) | ((. + "a") | select(length > 1)) // (delpaths([[]])))) as $r | [., $r]
+filter (reduce (1, 2) as $x (.; . + ($x | tostring) | ((. += "b") | select(length > 1)) // (delpaths([[]])))) as $r | [., $r]
 stdin "ab"\n
 end
 
@@ -2943,7 +2943,7 @@ end
 
 case gen/ownership-v1/490
 arg -c
-filter [label $out | foreach ("a", "b") as $x (""; first(((label $out | (((. + ($x | tostring)) | if $x == 1 then ., break $out else empty end), (. + "a"))) | select(true)), (. as $s | (.[1:] + ($x | tostring)) | . + ($s | tostring))); if length > 1 then ., break $out else if length > 1 then . else empty end end)]
+filter [label $out | foreach ("a", "b") as $x (""; first(((label $out | (((. + ($x | tostring)) | if $x == 1 then ., break $out else empty end), (. += "b"))) | select(true)), (. as $s | (.[1:] + ($x | tostring)) | . + ($s | tostring))); if length > 1 then ., break $out else if length > 1 then . else empty end end)]
 stdin [true]\n
 end
 
@@ -2991,13 +2991,13 @@ end
 
 case gen/ownership-v1/498
 arg -c
-filter reduce ("a", "b") as $x ("a"; first(((setpath([]; . + "c")) | select(false)), (. + ($x | tostring))))
+filter reduce ("a", "b") as $x ("a"; first(((setpath([]; . + "c")) | select(false)), (. + "a")))
 stdin [[3],3,"a"]\n
 end
 
 case gen/ownership-v1/499
 arg -c
-filter [foreach range(3) as $x (""; .[1:] as $p | (. as $s | (. + ($x | tostring)) | . + ($s | tostring)) | . + ($p | tostring) | .[1:] as $p | (((. + "a") | select(false)) // (setpath([]; . + "c"))) | . + ($p | tostring); length)]
+filter [foreach range(3) as $x (""; .[1:] as $p | (. as $s | (. + "a") | . + ($s | tostring)) | . + ($p | tostring) | .[1:] as $p | (((. += "b") | select(false)) // (setpath([]; . + "c"))) | . + ($p | tostring); length)]
 stdin [{"a":1},3,1]\n
 end
 
@@ -3069,13 +3069,13 @@ end
 
 case gen/ownership-v1/511
 arg -c
-filter [foreach range(3) as $x (""; label $out | (((setpath([]; . + "c")) | if ($x | type) == "number" then ., break $out else empty end), (. + ($x | tostring))); .)]
+filter [foreach range(3) as $x (""; label $out | (((setpath([]; . + "c")) | if ($x | type) == "number" then ., break $out else empty end), (. + "a")); .)]
 stdin [[0],"x"]\n
 end
 
 case gen/ownership-v1/512
 arg -c
-filter reduce ("a", "b") as $x ("a"; .[1:] as $p | (delpaths([[]])) | . + ($p | tostring) | reduce (1, 2) as $y (.; .[0:1] as $p | (. + ($y | tostring)) | . + ($p | tostring) | first(((. + ($y | tostring)) | select(length > 1)), (. + "a"))))
+filter reduce ("a", "b") as $x ("a"; .[1:] as $p | (delpaths([[]])) | . + ($p | tostring) | reduce (1, 2) as $y (.; .[0:1] as $p | (. + "a") | . + ($p | tostring) | first(((. + ($y | tostring)) | select(length > 1)), (. += "b"))))
 stdin [1,[1],2,{"a":2}]\n
 end
 
@@ -3237,7 +3237,7 @@ end
 
 case gen/ownership-v1/539
 arg -c
-filter [(foreach .[]? as $x (.; . as [$a] ?// $a | (setpath([]; . + "c")) | if ($a | type) == "number" then error else . + ($a | tostring) end | . + ($x | tostring); length)), .]
+filter [(foreach .[]? as $x (.; . as [$a] ?// $a | (setpath([]; . + "c")) | if ($a | type) == "number" then error else . + ($a | tostring) end | . + "a"; length)), .]
 stdin "x"\n
 end
 
@@ -3309,7 +3309,7 @@ end
 
 case gen/ownership-v1/551
 arg -c
-filter [(reduce .[]? as $x (.; (. += "b") // . | first(((. + ($x | tostring)) | select(false)), (. + "a")))), .]
+filter [(reduce .[]? as $x (.; (. += ($x | tostring)) // . | first(((. + "a") | select(false)), (. += "b")))), .]
 stdin "x"\n
 end
 
@@ -3495,7 +3495,7 @@ end
 
 case gen/ownership-v1/582
 arg -c
-filter reduce range(3) as $x (""; . + ($x | tostring))
+filter reduce range(3) as $x (""; . + "a")
 stdin ["x",{"a":0},"x"]\n
 end
 
@@ -3561,7 +3561,7 @@ end
 
 case gen/ownership-v1/593
 arg -c
-filter [(foreach .[]? as $x (.; . + "a" | if (true, . == null) then (. + ($x | tostring)) else (.[1:] + ($x | tostring)) end; if type == "array" then . else empty end)), .]
+filter [(foreach .[]? as $x (.; . += "b" | if (true, . == null) then (. + ($x | tostring)) else (.[1:] + ($x | tostring)) end; if type == "array" then . else empty end)), .]
 stdin "x"\n
 end
 
@@ -3669,7 +3669,7 @@ end
 
 case gen/ownership-v1/611
 arg -c
-filter . as $in | reduce .[]? as $x (.; if (. == null, true) then ((. + ($x | tostring)) // .) else (setpath([]; . + "c")) end) | [$in, .]
+filter . as $in | reduce .[]? as $x (.; if (. == null, true) then ((. + "a") // .) else (setpath([]; . + "c")) end) | [$in, .]
 stdin "x"\n
 end
 
@@ -3687,7 +3687,7 @@ end
 
 case gen/ownership-v1/614
 arg -c
-filter reduce .[]? as $x (""; reduce $x as $y (.; try ((. + ($y | tostring)) | error) catch (. + ($y | tostring))))
+filter reduce .[]? as $x (""; reduce $x as $y (.; try ((. + "a") | error) catch (. + "a")))
 stdin [{"a":1},[0]]\n
 end
 
@@ -3795,7 +3795,7 @@ end
 
 case gen/ownership-v1/632
 arg -c
-filter reduce .[]? as $x (""; reduce ($x | .[]?) as $y (.; . += "b") | . + ($x | tostring) | (((setpath([]; . + "c")) | select(true)) // (. + ($x | tostring))) // .)
+filter reduce .[]? as $x (""; reduce ($x | .[]?) as $y (.; . += ($y | tostring)) | . + ($x | tostring) | (((setpath([]; . + "c")) | select(true)) // (. + ($x | tostring))) // .)
 stdin [1,null,"a"]\n
 end
 
@@ -3837,7 +3837,7 @@ end
 
 case gen/ownership-v1/639
 arg -c
-filter reduce .[]? as $x ({"a": [0], "b": {"c": [1]}, "s": "x"}; .s |= (if ($x | type) == "number" then (. += "b") else (. + ($x | tostring)) end))
+filter reduce .[]? as $x ({"a": [0], "b": {"c": [1]}, "s": "x"}; .s |= (if ($x | type) == "number" then (. += ($x | tostring)) else (. + ($x | tostring)) end))
 stdin [[0],3]\n
 end
 
@@ -3867,13 +3867,13 @@ end
 
 case gen/ownership-v1/644
 arg -c
-filter reduce range(3) as $x (""; reduce $x as $y (.; (if ($y == 1, ($y | type) == "number") then (setpath([]; . + "c")) else (. + ($y | tostring)) end), (. + "a")) | . as $s | (delpaths([[]])) | . + ($s | tostring) | . + "a")
+filter reduce range(3) as $x (""; reduce $x as $y (.; (if ($y == 1, ($y | type) == "number") then (setpath([]; . + "c")) else (. + ($y | tostring)) end), (. += "b")) | . as $s | (delpaths([[]])) | . + ($s | tostring) | . += "b")
 stdin []\n
 end
 
 case gen/ownership-v1/645
 arg -c
-filter {"a": [0], "b": {"c": [1]}, "s": "x"} | .s |= reduce (1, 2, 3) as $x (.; (if length > 2 then (. + ($x | tostring)) else (. + ($x | tostring)) end) // . | try ((. + "a") | if $x == 1 then error else . end) catch (. + (. | tostring)))
+filter {"a": [0], "b": {"c": [1]}, "s": "x"} | .s |= reduce (1, 2, 3) as $x (.; (if length > 2 then (. + "a") else (. + ($x | tostring)) end) // . | try ((. += "b") | if $x == 1 then error else . end) catch (. + (. | tostring)))
 stdin [0,"x","a",null]\n
 end
 
@@ -3915,7 +3915,7 @@ end
 
 case gen/ownership-v1/652
 arg -c
-filter [label $out | foreach (1, 2, 3) as $x ("a"; label $out | (((. += "b") | if $x == 1 then ., break $out else empty end), (. + ($x | tostring))) | . + ($x | tostring); if type == "array" then ., break $out else length end)]
+filter [label $out | foreach (1, 2, 3) as $x ("a"; label $out | (((. += ($x | tostring)) | if $x == 1 then ., break $out else empty end), (. + ($x | tostring))) | . + ($x | tostring); if type == "array" then ., break $out else length end)]
 stdin [[0]]\n
 end
 
@@ -3939,7 +3939,7 @@ end
 
 case gen/ownership-v1/656
 arg -c
-filter reduce .[]? as $x (""; reduce limit(2; .[]?) as $y (""; . + "a") | . + "a")
+filter reduce .[]? as $x (""; reduce limit(2; .[]?) as $y (""; . += "b") | . += "b")
 stdin [0,"x"]\n
 end
 
@@ -4077,7 +4077,7 @@ end
 
 case gen/ownership-v1/679
 arg -c
-filter [foreach (1, 2) as $x (""; . as $s | (. + ($x | tostring)) | . + ($s | tostring); select(false))]
+filter [foreach (1, 2) as $x (""; . as $s | (. + "a") | . + ($s | tostring); select(false))]
 stdin [2,null,3]\n
 end
 
@@ -4095,7 +4095,7 @@ end
 
 case gen/ownership-v1/682
 arg -c
-filter [label $out | foreach range(3) as $x ("a"; . + ($x | tostring) | try ((. + "a") | if length > 2 then error else . end) catch .; if false then ., break $out else if . == null then . else empty end end)]
+filter [label $out | foreach range(3) as $x ("a"; . + "a" | try ((. += "b") | if length > 2 then error else . end) catch .; if false then ., break $out else if . == null then . else empty end end)]
 stdin ["x",1,"a"]\n
 end
 
@@ -4239,7 +4239,7 @@ end
 
 case gen/ownership-v1/706
 arg -c
-filter [limit(2; foreach (1, 2) as $x (""; . as $s | (. += "b") | . + ($s | tostring); if length > 2 then . else empty end))]
+filter [limit(2; foreach (1, 2) as $x (""; . as $s | (. += ($x | tostring)) | . + ($s | tostring); if length > 2 then . else empty end))]
 stdin [2,{"a":3},1,null]\n
 end
 
@@ -4251,7 +4251,7 @@ end
 
 case gen/ownership-v1/708
 arg -c
-filter reduce range(3) as $x ("a"; . += "b" | .[0:1] as $p | (. + ($x | tostring)) | . + ($p | tostring))
+filter reduce range(3) as $x ("a"; . += ($x | tostring) | .[0:1] as $p | (. + ($x | tostring)) | . + ($p | tostring))
 stdin []\n
 end
 
@@ -4353,7 +4353,7 @@ end
 
 case gen/ownership-v1/725
 arg -c
-filter (reduce .[]? as $x (.; label $out | (((. + ($x | tostring)) | if length > 2 then ., break $out else empty end), (. += "b")))) as $r | [., $r]
+filter (reduce .[]? as $x (.; label $out | (((. + ($x | tostring)) | if length > 2 then ., break $out else empty end), (. += ($x | tostring))))) as $r | [., $r]
 stdin "ab"\n
 end
 
@@ -4365,7 +4365,7 @@ end
 
 case gen/ownership-v1/727
 arg -c
-filter [foreach (1, 2, 3) as $x (""; (. += "b"), (. + ($x | tostring)))]
+filter [foreach (1, 2, 3) as $x (""; (. += ($x | tostring)), (. + "a"))]
 stdin [3,"x",[2]]\n
 end
 
@@ -4413,7 +4413,7 @@ end
 
 case gen/ownership-v1/735
 arg -c
-filter [[0], {"c": [1]}, "x"] | .[2] |= [foreach .[]? as $x (.; .[1:] as $p | (. + ($x | tostring)) | . + ($p | tostring) | label $out | (((. as $s | (. + ($x | tostring)) | . + ($s | tostring)) | if length > 1 then ., break $out else empty end), (. + ($x | tostring))); .)]
+filter [[0], {"c": [1]}, "x"] | .[2] |= [foreach .[]? as $x (.; .[1:] as $p | (. + ($x | tostring)) | . + ($p | tostring) | label $out | (((. as $s | (. + "a") | . + ($s | tostring)) | if length > 1 then ., break $out else empty end), (. + ($x | tostring))); .)]
 stdin [[2],null,{"a":2},1]\n
 end
 
@@ -4443,7 +4443,7 @@ end
 
 case gen/ownership-v1/740
 arg -c
-filter reduce ("a", "b") as $x ("a"; reduce $x as $y (.; . += "b"))
+filter reduce ("a", "b") as $x ("a"; reduce $x as $y (.; . += ($y | tostring)))
 stdin [3,{"a":1},"a"]\n
 end
 
@@ -4605,7 +4605,7 @@ end
 
 case gen/ownership-v1/767
 arg -c
-filter . as $in | reduce range(3) as $x (.; .[0:1] as $p | (. + "a") | . + ($p | tostring)) | [$in, .]
+filter . as $in | reduce range(3) as $x (.; .[0:1] as $p | (. += "b") | . + ($p | tostring)) | [$in, .]
 stdin "x"\n
 end
 
@@ -4617,7 +4617,7 @@ end
 
 case gen/ownership-v1/769
 arg -c
-filter [foreach ("a", "b") as $x ("a"; . as [$a] ?// $a | (. += "b") | if ($a | type) == "number" then error else . + ($a | tostring) end)]
+filter [foreach ("a", "b") as $x ("a"; . as [$a] ?// $a | (. += ($x | tostring)) | if ($a | type) == "number" then error else . + ($a | tostring) end)]
 stdin [0,1]\n
 end
 
@@ -4677,7 +4677,7 @@ end
 
 case gen/ownership-v1/779
 arg -c
-filter (reduce .[]? as $x (.; try ((. + ($x | tostring)) | error) catch (. + ($x | tostring)))) as $r | [., $r]
+filter (reduce .[]? as $x (.; try ((. + ($x | tostring)) | error) catch (. + "a"))) as $r | [., $r]
 stdin "ab"\n
 end
 
@@ -4737,7 +4737,7 @@ end
 
 case gen/ownership-v1/789
 arg -c
-filter {"a": [0], "b": {"c": [1]}, "s": "x"} | .s |= [foreach .[]? as $x (.; .[1:] as $p | (first(((. + "a") | select($x == 1)), (. + ($x | tostring)))) | . + ($p | tostring) | . + ($x | tostring); .[0:1])]
+filter {"a": [0], "b": {"c": [1]}, "s": "x"} | .s |= [foreach .[]? as $x (.; .[1:] as $p | (first(((. += "b") | select($x == 1)), (. + "a"))) | . + ($p | tostring) | . + ($x | tostring); .[0:1])]
 stdin []\n
 end
 
@@ -4989,7 +4989,7 @@ end
 
 case gen/ownership-v1/831
 arg -c
-filter [[0], {"c": [1]}, "x"] | .[2] |= [foreach (1, 2, 3) as $x (.; . as $s | (. + ($x | tostring)) | . + ($s | tostring) | ((. += "b") | select(($x | type) == "number")) // (. += "b"); .[0:1])]
+filter [[0], {"c": [1]}, "x"] | .[2] |= [foreach (1, 2, 3) as $x (.; . as $s | (. + ($x | tostring)) | . + ($s | tostring) | ((. += ($x | tostring)) | select(($x | type) == "number")) // (. += ($x | tostring)); .[0:1])]
 stdin [null,"x",null]\n
 end
 
@@ -5007,7 +5007,7 @@ end
 
 case gen/ownership-v1/834
 arg -c
-filter reduce .[]? as $x (""; if ($x == 1, . == null) then (delpaths([[]])) else (. += "b") end)
+filter reduce .[]? as $x (""; if ($x == 1, . == null) then (delpaths([[]])) else (. += ($x | tostring)) end)
 stdin ["a"]\n
 end
 
@@ -5037,7 +5037,7 @@ end
 
 case gen/ownership-v1/839
 arg -c
-filter . as $in | reduce .[]? as $x (.; if ($x | type) == "number" then (.[1:] + ($x | tostring)) else (. + "a") end) | [$in, .]
+filter . as $in | reduce .[]? as $x (.; if ($x | type) == "number" then (.[1:] + ($x | tostring)) else (. += "b") end) | [$in, .]
 stdin "x"\n
 end
 
@@ -5211,7 +5211,7 @@ end
 
 case gen/ownership-v1/868
 arg -c
-filter reduce (1, 2) as [$x] ?// $x ("a"; (setpath([]; . + "c")), (. + "a") | if ($x | type) == "number" then error else . end)
+filter reduce (1, 2) as [$x] ?// $x ("a"; (setpath([]; . + "c")), (. += "b") | if ($x | type) == "number" then error else . end)
 stdin [3,0]\n
 end
 
@@ -5229,7 +5229,7 @@ end
 
 case gen/ownership-v1/871
 arg -c
-filter [foreach .[]? as $x ("a"; . += "b"; .[0:1])]
+filter [foreach .[]? as $x ("a"; . += ($x | tostring); .[0:1])]
 stdin [true,true,[3],2]\n
 end
 
@@ -5247,7 +5247,7 @@ end
 
 case gen/ownership-v1/874
 arg -c
-filter [label $out | foreach ("a", "b") as $x (""; . + ($x | tostring); if true then ., break $out else length end)]
+filter [label $out | foreach ("a", "b") as $x (""; . + "a"; if true then ., break $out else length end)]
 stdin [[0],"x"]\n
 end
 
@@ -5343,7 +5343,7 @@ end
 
 case gen/ownership-v1/890
 arg -c
-filter [foreach .[]? as $x (""; reduce limit(2; .[]?) as $y (.; .[1:] + ($y | tostring)) | (. + ($x | tostring)), (. += "b"); .[0:1])]
+filter [foreach .[]? as $x (""; reduce limit(2; .[]?) as $y (.; .[1:] + ($y | tostring)) | (. + ($x | tostring)), (. += ($x | tostring)); .[0:1])]
 stdin [[1],3]\n
 end
 
@@ -5403,7 +5403,7 @@ end
 
 case gen/ownership-v1/900
 arg -c
-filter reduce .[]? as $x ("a"; . += "b" | delpaths([[]]))
+filter reduce .[]? as $x ("a"; . += ($x | tostring) | delpaths([[]]))
 stdin []\n
 end
 
@@ -5421,7 +5421,7 @@ end
 
 case gen/ownership-v1/903
 arg -c
-filter reduce ("a", "b") as $x ([[0], {"c": [1]}, "x"]; .[2] |= (try ((. + "a") | if type == "array" then error else . end) catch (. + (. | tostring)) | if false then (.[1:] + ($x | tostring)) else (. + "a") end))
+filter reduce ("a", "b") as $x ([[0], {"c": [1]}, "x"]; .[2] |= (try ((. += "b") | if type == "array" then error else . end) catch (. + (. | tostring)) | if false then (.[1:] + ($x | tostring)) else (. += "b") end))
 stdin [3,{"a":1},"a","x"]\n
 end
 
@@ -5511,7 +5511,7 @@ end
 
 case gen/ownership-v1/918
 arg -c
-filter reduce (1, 2, 3) as $x (""; ((. + ($x | tostring)) | select(type == "array")) // (. as [$a] ?// $a | (. + ($x | tostring)) | if ($a | type) == "number" then error else . + ($a | tostring) end) | first((((. + ($x | tostring)), (.[1:] + ($x | tostring))) | select(($x | type) == "number")), (.[1:] + ($x | tostring))))
+filter reduce (1, 2, 3) as $x (""; ((. + ($x | tostring)) | select(type == "array")) // (. as [$a] ?// $a | (. + "a") | if ($a | type) == "number" then error else . + ($a | tostring) end) | first((((. + ($x | tostring)), (.[1:] + ($x | tostring))) | select(($x | type) == "number")), (.[1:] + ($x | tostring))))
 stdin [[2]]\n
 end
 
@@ -5583,13 +5583,13 @@ end
 
 case gen/ownership-v1/930
 arg -c
-filter reduce ("a", "b") as $x (""; (. += "b"), (. + ($x | tostring)))
+filter reduce ("a", "b") as $x (""; (. += ($x | tostring)), (. + "a"))
 stdin [{"a":3},3,"a"]\n
 end
 
 case gen/ownership-v1/931
 arg -c
-filter [foreach (1, 2) as $x ("a"; try ((. + ($x | tostring)) | if ($x | type) == "number" then error else . end) catch .)]
+filter [foreach (1, 2) as $x ("a"; try ((. + "a") | if ($x | type) == "number" then error else . end) catch .)]
 stdin [3,"x",[2],[3]]\n
 end
 
@@ -5649,7 +5649,7 @@ end
 
 case gen/ownership-v1/941
 arg -c
-filter [(reduce .[]? as $x (.; delpaths([[]]) | . + "a")), .]
+filter [(reduce .[]? as $x (.; delpaths([[]]) | . += "b")), .]
 stdin "ab"\n
 end
 
@@ -5661,7 +5661,7 @@ end
 
 case gen/ownership-v1/943
 arg -c
-filter [foreach .[]? as $x (""; delpaths([[]]) | try ((. + ($x | tostring)) | error(.)) catch .; length)]
+filter [foreach .[]? as $x (""; delpaths([[]]) | try ((. + "a") | error(.)) catch .; length)]
 stdin [null,null,[1],[1]]\n
 end
 
@@ -5763,13 +5763,13 @@ end
 
 case gen/ownership-v1/960
 arg -c
-filter reduce .[]? as $x ("a"; . as [$a] ?// $a | (. + "a") | if ($a | type) == "number" then error else . + ($a | tostring) end)
+filter reduce .[]? as $x ("a"; . as [$a] ?// $a | (. += "b") | if ($a | type) == "number" then error else . + ($a | tostring) end)
 stdin ["x",null,[1]]\n
 end
 
 case gen/ownership-v1/961
 arg -c
-filter [foreach .[]? as $x (""; try ((. += "b") | if (. as $q | $q | error) then . else . end) catch (. + (. | tostring)) | .[1:] + ($x | tostring))]
+filter [foreach .[]? as $x (""; try ((. += ($x | tostring)) | if (. as $q | $q | error) then . else . end) catch (. + (. | tostring)) | .[1:] + ($x | tostring))]
 stdin ["x",3,"x"]\n
 end
 
@@ -5925,7 +5925,7 @@ end
 
 case gen/ownership-v1/987
 arg -c
-filter [[0], {"c": [1]}, "x"] | .[2] |= reduce .[]? as $x (.; . += "b")
+filter [[0], {"c": [1]}, "x"] | .[2] |= reduce .[]? as $x (.; . += ($x | tostring))
 stdin [null,null,{"a":1}]\n
 end
 
@@ -6039,7 +6039,7 @@ end
 
 case gen/ownership-v1/1006
 arg -c
-filter [limit(2; foreach .[]? as $x ("a"; if ($x == 1, type == "array") then (. + "a") else (. + ($x | tostring)) end | first(((. + "a") | select(length > 1)), (setpath([]; . + "c"))); if length > 2 then . else empty end))]
+filter [limit(2; foreach .[]? as $x ("a"; if ($x == 1, type == "array") then (. += "b") else (. + "a") end | first(((. += "b") | select(length > 1)), (setpath([]; . + "c"))); if length > 2 then . else empty end))]
 stdin [2,[1]]\n
 end
 
@@ -6123,7 +6123,7 @@ end
 
 case gen/ownership-v1/1020
 arg -c
-filter reduce (1, 2, 3) as $x (""; . as $s | (. += "b") | . + ($s | tostring))
+filter reduce (1, 2, 3) as $x (""; . as $s | (. += ($x | tostring)) | . + ($s | tostring))
 stdin [1,2,[3]]\n
 end
 
@@ -6183,7 +6183,7 @@ end
 
 case gen/ownership-v1/1030
 arg -c
-filter [label $out | foreach .[]? as $x (""; label $out | (((setpath([]; . + "c")) | if length > 2 then ., break $out else empty end), (. as $s | (.[1:] + ($x | tostring)) | . + ($s | tostring))) | (. + "a"), (. + ($x | tostring)); if false then ., break $out else if type == "array" then . else empty end end)]
+filter [label $out | foreach .[]? as $x (""; label $out | (((setpath([]; . + "c")) | if length > 2 then ., break $out else empty end), (. as $s | (.[1:] + ($x | tostring)) | . + ($s | tostring))) | (. += "b"), (. + "a"); if false then ., break $out else if type == "array" then . else empty end end)]
 stdin [[0],3]\n
 end
 
@@ -6213,7 +6213,7 @@ end
 
 case gen/ownership-v1/1035
 arg -c
-filter {"a": [0], "b": {"c": [1]}, "s": "x"} | .s |= [foreach .[]? as $x (.; . + ($x | tostring) | . + ($x | tostring); .)]
+filter {"a": [0], "b": {"c": [1]}, "s": "x"} | .s |= [foreach .[]? as $x (.; . + "a" | . + "a"; .)]
 stdin [[2],0,null,{"a":2}]\n
 end
 
@@ -6309,13 +6309,13 @@ end
 
 case gen/ownership-v1/1051
 arg -c
-filter [foreach .[]? as $x (""; . as [$a] ?// $a | (. += "b") | if ($a | type) == "number" then error else . + ($a | tostring) end | (. += "b"), (if (. == null, length > 2) then (. + ($x | tostring)) else (. + ($x | tostring)) end); .[0:1])]
+filter [foreach .[]? as $x (""; . as [$a] ?// $a | (. += ($x | tostring)) | if ($a | type) == "number" then error else . + ($a | tostring) end | (. += ($x | tostring)), (if (. == null, length > 2) then (. + ($x | tostring)) else (. + ($x | tostring)) end); .[0:1])]
 stdin [{"a":0},"x",3,"x"]\n
 end
 
 case gen/ownership-v1/1052
 arg -c
-filter reduce .[]? as $x (""; reduce limit(2; .[]?) as $y (""; .[1:] + ($y | tostring)) | (if (. == null, ($x | type) == "number") then (. + ($x | tostring)) else (.[1:] + ($x | tostring)) end) // . | setpath([]; . + "c"))
+filter reduce .[]? as $x (""; reduce limit(2; .[]?) as $y (""; .[1:] + ($y | tostring)) | (if (. == null, ($x | type) == "number") then (. + "a") else (.[1:] + ($x | tostring)) end) // . | setpath([]; . + "c"))
 stdin [true,true,0]\n
 end
 
@@ -6363,7 +6363,7 @@ end
 
 case gen/ownership-v1/1060
 arg -c
-filter [label $out | foreach (1, 2) as $x (""; .[1:] as $p | (. + ($x | tostring)) | . + ($p | tostring) | first(((. as $s | (. += "b") | . + ($s | tostring)) | select(. == null)), (. + "a")); if ($x | type) == "number" then ., break $out else . end)]
+filter [label $out | foreach (1, 2) as $x (""; .[1:] as $p | (. + ($x | tostring)) | . + ($p | tostring) | first(((. as $s | (. += ($x | tostring)) | . + ($s | tostring)) | select(. == null)), (. += "b")); if ($x | type) == "number" then ., break $out else . end)]
 stdin ["x",[3],0,1]\n
 end
 
@@ -6489,7 +6489,7 @@ end
 
 case gen/ownership-v1/1081
 arg -c
-filter [foreach (1, 2, 3) as $x (""; if ($x == 1, type == "array") then (.[0:1] as $p | (. += "b") | . + ($p | tostring)) else (delpaths([[]])) end; if . == null then . else empty end)]
+filter [foreach (1, 2, 3) as $x (""; if ($x == 1, type == "array") then (.[0:1] as $p | (. += ($x | tostring)) | . + ($p | tostring)) else (delpaths([[]])) end; if . == null then . else empty end)]
 stdin []\n
 end
 
@@ -6567,7 +6567,7 @@ end
 
 case gen/ownership-v1/1094
 arg -c
-filter reduce ("a", "b") as $x (""; .[1:] as $p | (delpaths([[]])) | . + ($p | tostring) | .[0:1] as $p | (. + ($x | tostring)) | . + ($p | tostring) | reduce limit(2; .[]?) as $y (""; . as [$a] ?// $a | (delpaths([[]])) | if ($a | type) == "number" then error else . + ($a | tostring) end))
+filter reduce ("a", "b") as $x (""; .[1:] as $p | (delpaths([[]])) | . + ($p | tostring) | .[0:1] as $p | (. + "a") | . + ($p | tostring) | reduce limit(2; .[]?) as $y (""; . as [$a] ?// $a | (delpaths([[]])) | if ($a | type) == "number" then error else . + ($a | tostring) end))
 stdin [[3],2,2]\n
 end
 
@@ -6633,7 +6633,7 @@ end
 
 case gen/ownership-v1/1105
 arg -c
-filter [foreach .[]? as $x ("a"; try ((. + "a") | if . == null then error else . end) catch (. + "a"); if length > 2 then . else empty end)]
+filter [foreach .[]? as $x ("a"; try ((. += "b") | if . == null then error else . end) catch (. += "b"); if length > 2 then . else empty end)]
 stdin [0,"a"]\n
 end
 
@@ -6705,7 +6705,7 @@ end
 
 case gen/ownership-v1/1117
 arg -c
-filter [foreach .[]? as $x (""; . as [$a] ?// $a | (delpaths([[]])) | if ($a | type) == "number" then error else . + ($a | tostring) end | ((. += "b") | select(length > 1)) // (setpath([]; . + "c")); select(. == null))]
+filter [foreach .[]? as $x (""; . as [$a] ?// $a | (delpaths([[]])) | if ($a | type) == "number" then error else . + ($a | tostring) end | ((. += ($x | tostring)) | select(length > 1)) // (setpath([]; . + "c")); select(. == null))]
 stdin ["x",[0],[0]]\n
 end
 
@@ -6771,7 +6771,7 @@ end
 
 case gen/ownership-v1/1128
 arg -c
-filter reduce .[]? as $x (""; label $out | (((. + ($x | tostring)) | if length > 2 then ., break $out else empty end), (. + ($x | tostring))))
+filter reduce .[]? as $x (""; label $out | (((. + "a") | if length > 2 then ., break $out else empty end), (. + ($x | tostring))))
 stdin [true]\n
 end
 
@@ -6933,7 +6933,7 @@ end
 
 case gen/ownership-v1/1155
 arg -c
-filter reduce .[]? as $x ([[0], {"c": [1]}, "x"]; .[2] |= (delpaths([[]]) | .[0:1] as $p | (. + ($x | tostring)) | . + ($p | tostring)))
+filter reduce .[]? as $x ([[0], {"c": [1]}, "x"]; .[2] |= (delpaths([[]]) | .[0:1] as $p | (. + "a") | . + ($p | tostring)))
 stdin [[1],[2]]\n
 end
 
@@ -6957,7 +6957,7 @@ end
 
 case gen/ownership-v1/1159
 arg -c
-filter [foreach (1, 2, 3) as $x ("a"; . += "b"; if true then . else empty end)]
+filter [foreach (1, 2, 3) as $x ("a"; . += ($x | tostring); if true then . else empty end)]
 stdin [[2],"x","x"]\n
 end
 
@@ -6987,7 +6987,7 @@ end
 
 case gen/ownership-v1/1164
 arg -c
-filter reduce .[]? as $x ("a"; ((delpaths([[]])) | select(length > 2)) // (delpaths([[]])) | ((if (length > 2, . == null) then (. + ($x | tostring)) else (. + ($x | tostring)) end) | select($x == 1)) // (. + ($x | tostring)))
+filter reduce .[]? as $x ("a"; ((delpaths([[]])) | select(length > 2)) // (delpaths([[]])) | ((if (length > 2, . == null) then (. + ($x | tostring)) else (. + ($x | tostring)) end) | select($x == 1)) // (. + "a"))
 stdin [[3]]\n
 end
 
@@ -7035,7 +7035,7 @@ end
 
 case gen/ownership-v1/1172
 arg -c
-filter reduce .[]? as $x (""; reduce limit(2; .[]?) as $y (.; . + ($y | tostring)))
+filter reduce .[]? as $x (""; reduce limit(2; .[]?) as $y (.; . + "a"))
 stdin [{"a":1}]\n
 end
 
@@ -7095,7 +7095,7 @@ end
 
 case gen/ownership-v1/1182
 arg -c
-filter reduce .[]? as $x ("a"; try ((. + ($x | tostring)) | error(.)) catch (. + (. | tostring)))
+filter reduce .[]? as $x ("a"; try ((. + "a") | error(.)) catch (. + (. | tostring)))
 stdin [2,3,"a",[1]]\n
 end
 

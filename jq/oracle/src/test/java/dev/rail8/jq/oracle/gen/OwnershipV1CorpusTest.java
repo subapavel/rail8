@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 /**
  * The committed {@code diff/gen/ownership-v1.cases|.rec}: written by {@code scripts/oracle-record.sh --generate
  * ownership-v1 0 1200} and frozen, so the Generator must still produce every byte of it. The bounds of its freeze that
- * need the recordings are checked here; those on the Generator alone are {@link OwnershipV1Test}'s.
+ * need the recordings are checked here.
  */
 class OwnershipV1CorpusTest {
 

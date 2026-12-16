@@ -154,6 +154,28 @@ class OwnershipV1Test {
     }
   }
 
+  /**
+   * A write is recorded under the State the body writes, not under the type of the leaf it changes: a seed's writes
+   * name one State, and in Form 5, whose document is of the State's type, that State is the document's type.
+   */
+  @Test
+  void eachWriteIsRecordedUnderTheStateItWrites() {
+    for (OwnershipV1.Generated g : generated) {
+      Set<String> states = new HashSet<>();
+      for (String w : g.writes()) states.add(w.substring(w.indexOf(' ') + 1));
+      assertThat(states).as("seed %d: %s", g.seed(), g.filter()).hasSizeLessThanOrEqualTo(1);
+      if (g.form() == 5 && !states.isEmpty()) {
+        String type =
+            switch (g.stdin()[0]) {
+              case '[' -> "ARRAY";
+              case '{' -> "OBJECT";
+              default -> "STRING";
+            };
+        assertThat(states).as("seed %d: %s", g.seed(), g.filter()).containsExactly(type);
+      }
+    }
+  }
+
   /** G3: a filter holds only the closed list of names, and only the variables the Generator binds. */
   @Test
   void aFilterHoldsOnlyTheClosedNameList() {
@@ -236,7 +258,7 @@ class OwnershipV1Test {
   }
 
   /**
-   * An independent reading of a filter's breaks and {@code ?//} patterns, written from the class comment: it pairs each
+   * An independent reading of a filter's breaks and {@code ?//} patterns: it pairs each
    * {@code break $out} with the innermost {@code label $out} whose scope holds it, and gives each shape the class
    * excludes.
    */
