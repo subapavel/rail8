@@ -25,6 +25,87 @@ public final class MapItem implements FunctionItem {
         this.size = size;
     }
 
+    /**
+     * The map of {@code keys[from]} to {@code values[from]} up to {@code to}, exclusive, whose keys are known to be no two
+     * the same key. It has the shape the same entries put one by one in that order would give, built at once.
+     */
+    public static MapItem ofDistinct(AtomicValue[] keys, Sequence[] values, int from, int to) {
+        int n = to - from;
+        if (n == 0) return EMPTY;
+        int[] hashes = new int[n];
+        int[] order = new int[n];
+        for (int i = 0; i < n; i++) {
+            hashes[i] = hash(keys[from + i]);
+            order[i] = from + i;
+        }
+        return new MapItem(build(keys, values, hashes, from, order, 0, n, 0, new int[n]), n);
+    }
+
+    /**
+     * The node of the entries {@code order[lo]} to {@code order[hi]}, exclusive, whose hashes agree below {@code shift}:
+     * one with one slot per entry where an entry is alone in its slot and a child node where more share it.
+     */
+    private static Node build(AtomicValue[] keys, Sequence[] values, int[] hashes, int base, int[] order, int lo, int hi,
+                              int shift, int[] scratch) {
+        if (shift >= 32) {
+            AtomicValue[] k = new AtomicValue[hi - lo];
+            Sequence[] v = new Sequence[hi - lo];
+            for (int i = lo; i < hi; i++) {
+                k[i - lo] = keys[order[i]];
+                v[i - lo] = values[order[i]];
+            }
+            return new CollisionNode(k, v);
+        }
+        int seen = 0;
+        int shared = 0;
+        for (int i = lo; i < hi; i++) {
+            int bit = 1 << ((hashes[order[i] - base] >>> shift) & 31);
+            if ((seen & bit) != 0) shared |= bit;
+            seen |= bit;
+        }
+        int dataMap = seen & ~shared;
+        int entries = Integer.bitCount(dataMap);
+        int children = Integer.bitCount(shared);
+        Object[] a = new Object[2 * entries + children];
+        if (shared == 0) {
+            for (int i = lo; i < hi; i++) {
+                int bit = 1 << ((hashes[order[i] - base] >>> shift) & 31);
+                int at = 2 * Integer.bitCount(dataMap & (bit - 1));
+                a[at] = keys[order[i]];
+                a[at + 1] = values[order[i]];
+            }
+            return new BitmapNode(dataMap, 0, a);
+        }
+        // the entries that share a slot gathered by slot, each group in the order it came in
+        int[] start = new int[33];
+        for (int i = lo; i < hi; i++) {
+            int slot = (hashes[order[i] - base] >>> shift) & 31;
+            if ((shared & (1 << slot)) != 0) start[slot + 1]++;
+        }
+        for (int s = 0; s < 32; s++) start[s + 1] += start[s];
+        int[] next = start.clone();
+        for (int i = lo; i < hi; i++) {
+            int slot = (hashes[order[i] - base] >>> shift) & 31;
+            int bit = 1 << slot;
+            if ((shared & bit) != 0) {
+                scratch[lo + next[slot]++] = order[i];
+            } else {
+                int at = 2 * Integer.bitCount(dataMap & (bit - 1));
+                a[at] = keys[order[i]];
+                a[at + 1] = values[order[i]];
+            }
+        }
+        int grouped = start[32];
+        System.arraycopy(scratch, lo, order, lo, grouped);
+        for (int s = 0; s < 32; s++) {
+            int bit = 1 << s;
+            if ((shared & bit) == 0) continue;
+            Node child = build(keys, values, hashes, base, order, lo + start[s], lo + start[s + 1], shift + 5, scratch);
+            a[a.length - 1 - Integer.bitCount(shared & (bit - 1))] = child;
+        }
+        return new BitmapNode(dataMap, shared, a);
+    }
+
     /** The number of entries. */
     public long size() { return size; }
 

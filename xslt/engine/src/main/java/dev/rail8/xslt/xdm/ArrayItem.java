@@ -41,6 +41,34 @@ public final class ArrayItem implements FunctionItem {
         return a;
     }
 
+    /**
+     * The array of {@code members[from]} up to {@code to}, exclusive, in order: the trie the same members appended one by
+     * one would give, built at once.
+     */
+    public static ArrayItem of(Sequence[] members, int from, int to) {
+        int n = to - from;
+        if (n == 0) return EMPTY;
+        if (n <= WIDTH) return new ArrayItem(n, BITS, NONE, Arrays.copyOfRange(members, from, to, Object[].class));
+        int inTrie = ((n - 1) >>> BITS) << BITS;
+        Object[] tail = Arrays.copyOfRange(members, from + inTrie, to, Object[].class);
+        int count = inTrie >>> BITS;
+        Object[] level = new Object[count];
+        for (int i = 0; i < count; i++) {
+            level[i] = Arrays.copyOfRange(members, from + (i << BITS), from + ((i + 1) << BITS), Object[].class);
+        }
+        // the root holds up to 2^shift leaves; each level up groups the nodes below by 32
+        int shift = BITS;
+        while ((1L << shift) < count) shift += BITS;
+        for (int l = 0; l < shift; l += BITS) {
+            int parents = (count + WIDTH - 1) >>> BITS;
+            Object[] up = new Object[parents];
+            for (int p = 0; p < parents; p++) up[p] = Arrays.copyOfRange(level, p << BITS, Math.min(count, (p + 1) << BITS));
+            level = up;
+            count = parents;
+        }
+        return new ArrayItem(n, shift, (Object[]) level[0], tail);
+    }
+
     /** The number of members. */
     public long size() { return size; }
 

@@ -445,7 +445,7 @@ public final class TreeWriter {
     // ------------------------------------------------------------------ writing
 
     /** The document node: the first node of a parse's tree. */
-    void document() {
+    public void document() {
         node(Tree.DOCUMENT, 0, 0);
         stack[depth++] = 0;
     }

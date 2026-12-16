@@ -78,3 +78,12 @@ fuzz-v1/1752	#1202	the parser accepts a predicate straight after a lone "/", whi
 fuzz-v1/1756	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
 fuzz-v1/1852	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/1962	F&O 3.1 §4.2.5	Saxon-HE departs: idiv of a large double is not the exact integer
+json parse-json text 2 options 2	F&O 3.1 §17.5.1	Saxon-HE departs: with escape, a surrogate pair escaped in the input stays escaped, where the rule unescapes every character that is not special
+json parse-json text 2 options 7	F&O 3.1 §17.5.1	Saxon-HE departs: with escape, a surrogate pair escaped in the input stays escaped, where the rule unescapes every character that is not special
+json json-to-xml text 2 options 2	F&O 3.1 §17.5.3	Saxon-HE departs: with escape, a surrogate pair escaped in the input stays escaped, where the rule unescapes every character that is not special
+json json-to-xml text 2 options 7	F&O 3.1 §17.5.3	Saxon-HE departs: with escape, a surrogate pair escaped in the input stays escaped, where the rule unescapes every character that is not special
+json round trip text 2 options 2	F&O 3.1 §17.5.3	Saxon-HE departs: with escape, a surrogate pair escaped in the input stays escaped, where the rule unescapes every character that is not special
+json round trip text 2 options 7	F&O 3.1 §17.5.3	Saxon-HE departs: with escape, a surrogate pair escaped in the input stays escaped, where the rule unescapes every character that is not special
+json xml-to-json element 45	F&O 3.1 §17.5.4	Saxon-HE departs: it takes a number element with an escaped attribute, which the schema of the XML representation rejects (FOJS0006)
+json xml-to-json element 46	F&O 3.1 §17.5.4	Saxon-HE departs: it takes a null element with an escaped attribute, which the schema of the XML representation rejects (FOJS0006)
+json xml-to-json(/a/text())	F&O 3.1 §17.5.4	Saxon-HE departs: it turns a text node into an empty string, where the input must be a document or an element node (FOJS0006)
