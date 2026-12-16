@@ -132,8 +132,9 @@ final class Literal {
         int at = -1;
         for (int begin = from; begin <= end - len; ) {
             int stop = (int) Math.min(end, (long) begin + positions + len - 1);
-            run.compared += (long) (stop - begin) * len;
             at = run.text != null ? in(run.text, begin, stop) : in(run.bytes, begin, stop);
+            // the positions tried, each comparing the literal's units at the most
+            run.compared += (long) ((at >= 0 ? at + 1 : stop - len + 1) - begin) * len;
             if (at >= 0) break;
             // what the units read so far owe: never more than the search's charge, whose end lies further on
             long now = (stop - from) >> 3;

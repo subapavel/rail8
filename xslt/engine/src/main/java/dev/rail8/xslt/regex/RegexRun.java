@@ -71,7 +71,11 @@ public final class RegexRun {
     long compared;
     /** The work the linear matcher was charged, its lists included, for the tests. */
     long pikeCharged;
-    /** The calls whose match the linear matcher located, and those it took groups for, for the tests. */
+    /**
+     * The {@code matches} calls the linear matcher answered, the matches it located, and those it took groups for, for
+     * the tests.
+     */
+    long pikeMatches;
     long pikeLocates;
     long pikeGroups;
 
@@ -106,6 +110,16 @@ public final class RegexRun {
     /** Whether the VM's count has passed its allowance. */
     boolean over() {
         return used > (grows ? allow + 16L * (reach - from) : allow);
+    }
+
+    /**
+     * The units the VM may count before it looks at its allowance again: up to the unit that passes the allowance as it
+     * stands, and {@code most} at the most, so the VM stops at the first unit past it.
+     */
+    int look(int most) {
+        long left = (grows ? allow + 16L * (reach - from) : allow) - used;
+        if (left >= most) return most;
+        return (int) Math.max(1, left + 1);
     }
 
     void subject(byte[] utf8, int off, int len, boolean isAscii) {
