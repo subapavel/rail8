@@ -75,7 +75,7 @@ final class XFunctions {
         return switch (name.local() + "#" + arity) {
             case "current#0" -> scope.isStatic ? fail(name, arity, "XPDY0002", "current() in a static expression")
                     : define(name, List.of(), "item()", Builtin.FOCUS, (c, a, at) -> {
-                        if (c.current == null) throw XdmError.at("XPDY0002", "there is no current item", at);
+                        if (c.current == null) throw XdmError.at("XTDE1360", "there is no current item", at);
                         return c.current;
                     });
             case "system-property#1" -> define(name, List.of("xs:string"), "xs:string", Builtin.CONTEXT,
@@ -251,7 +251,7 @@ final class XFunctions {
     private static Sequence unparsed(String name, Item node, boolean uri, int at) {
         if (!(node instanceof NodeItem n)) throw XdmError.at("XPTY0004", "the second argument is not a node", at);
         NodeItem root = n.root();
-        if (root.kind() != NodeItem.DOCUMENT) throw XdmError.at("XTDE1370", "the node is not in a document", at);
+        if (root.kind() != NodeItem.DOCUMENT) throw XdmError.at(uri ? "XTDE1370" : "XTDE1380", "the node is not in a document", at);
         Tree t = root.tree();
         if (t.unparsedName != null) {
             for (int i = 0; i < t.unparsedName.length; i++) {

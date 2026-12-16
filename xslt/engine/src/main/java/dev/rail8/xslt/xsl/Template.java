@@ -20,17 +20,21 @@ final class Template {
         final QName name;
         final int slot;
         final boolean tunnel;
+        /** Whether it is declared required. */
         final boolean required;
+        /** Whether a value must be passed: it is required, or it has no default and its type does not allow none. */
+        final boolean mandatory;
         final Convert as;
         /** The default value. */
         final Code value;
         final int at;
 
-        Param(QName name, int slot, boolean tunnel, boolean required, Convert as, Code value, int at) {
+        Param(QName name, int slot, boolean tunnel, boolean required, boolean mandatory, Convert as, Code value, int at) {
             this.name = name;
             this.slot = slot;
             this.tunnel = tunnel;
             this.required = required;
+            this.mandatory = mandatory;
             this.as = as;
             this.value = value;
             this.at = at;
@@ -68,6 +72,13 @@ final class Template {
      */
     void invoke(Ctx caller, Item item, long pos, long size, Rule rule, Mode mode, XCtx.Args args, XCtx.Tunnel tunnel,
                 Emit out, int callAt) {
+        if (contextAbsent) {
+            item = null;
+        } else if (item == null) {
+            if (contextRequired) throw XdmError.at("XTTE3090", "the " + this + " needs a context item", callAt);
+        } else if (contextType != null && !contextType.matches(item)) {
+            throw XdmError.at("XTTE0590", "the context item is not of the type the template requires", callAt);
+        }
         caller.run.enter();
         try {
             Ctx f = caller.frame(frameSize);
@@ -97,7 +108,7 @@ final class Template {
         for (Param p : params) {
             Sequence v = p.tunnel ? XCtx.Tunnel.lookup(tunnel, p.name) : args.lookup(p.name);
             if (v == null) {
-                if (p.required) {
+                if (p.mandatory) {
                     throw XdmError.at("XTDE0700", "no value is passed for the required parameter $" + p.name.lexical(), callAt);
                 }
                 v = p.value.eval(f);

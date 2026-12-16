@@ -76,13 +76,18 @@ final class Names {
      * namespace. Anything else is {@code code}.
      */
     static QName eqName(String lexical, Map<String, String> scope, int at, String code) {
+        return eqName(lexical, scope, at, code, code);
+    }
+
+    /** As {@link #eqName(String, Map, int, String)}, with error {@code badName} for a name that is no EQName. */
+    static QName eqName(String lexical, Map<String, String> scope, int at, String badName, String code) {
         String s = lexical.strip();
         if (s.startsWith("Q{")) {
             int close = s.indexOf('}');
             if (close > 0 && XmlChars.isNCName(s.substring(close + 1))) return QName.of(s.substring(2, close), s.substring(close + 1));
-            throw XdmError.at(code, "\"" + lexical + "\" is not an EQName", at);
+            throw XdmError.at(badName, "\"" + lexical + "\" is not an EQName", at);
         }
-        if (!XmlChars.isQName(s)) throw XdmError.at(code, "\"" + lexical + "\" is not a QName", at);
+        if (!XmlChars.isQName(s)) throw XdmError.at(badName, "\"" + lexical + "\" is not a QName", at);
         int colon = s.indexOf(':');
         if (colon < 0) return QName.of("", s);
         String prefix = s.substring(0, colon);

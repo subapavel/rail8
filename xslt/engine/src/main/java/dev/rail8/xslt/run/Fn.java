@@ -175,7 +175,7 @@ public abstract class Fn implements FunctionItem {
         }
     }
 
-    /** A built-in function as an item: the focus it binds when it reads one. */
+    /** A built-in function as an item: the focus it binds when it reads one. Called so, it sees no XSLT current item. */
     static final class Named extends Fn {
         private final Builtin builtin;
         private final Item item;
@@ -204,6 +204,7 @@ public abstract class Fn implements FunctionItem {
             f.item = item;
             f.pos = pos;
             f.size = size;
+            f.current = null;
             return c.hold(builtin.invoke(f, a, at));
         }
     }

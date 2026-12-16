@@ -15,8 +15,13 @@ import dev.rail8.xslt.run.UserFunction;
 import dev.rail8.xslt.run.Values;
 import dev.rail8.xslt.ser.Params;
 import dev.rail8.xslt.tree.Tree;
+import dev.rail8.xslt.xdm.FunctionItem;
+import dev.rail8.xslt.xdm.Item;
+import dev.rail8.xslt.xdm.ItemType;
+import dev.rail8.xslt.xdm.Occurrence;
 import dev.rail8.xslt.xdm.QName;
 import dev.rail8.xslt.xdm.Sequence;
+import dev.rail8.xslt.xdm.SequenceIterator;
 import dev.rail8.xslt.xdm.SequenceType;
 import dev.rail8.xslt.xdm.StringValue;
 import dev.rail8.xslt.xdm.XdmError;
@@ -260,6 +265,18 @@ public final class Build {
         if (!stat(root)) return;
         if (root.attr("version") == null && !root.is("package")) throw err(root, "XTSE0010", "xsl:stylesheet needs a version attribute");
         checkAttributes(root);
+        String annotations = trim(root.attr("input-type-annotations"));
+        if (annotations != null) {
+            if (!Set.of("strip", "preserve", "unspecified").contains(annotations)) {
+                throw err(root, "XTSE0020", "input-type-annotations cannot be \"" + annotations + "\"");
+            }
+            if (!annotations.equals("unspecified")) {
+                if (inputAnnotations != null && !inputAnnotations.equals(annotations)) {
+                    throw err(root, "XTSE0265", "one module strips type annotations and another preserves them");
+                }
+                inputAnnotations = annotations;
+            }
+        }
         if (principal) {
             if (root.is("package")) {
                 declaredModes = yes(root, "declared-modes", true);
@@ -312,18 +329,23 @@ public final class Build {
                     checkAttributes(e);
                     descend(e);
                     scanModes(e);
-                    if ((e.is("variable") || e.is("param")) && yes(e, "static", false)) staticDecl(e);
+                    if ((e.is("variable") || e.is("param")) && yes(e, "static", false)) staticDecl(e, level);
                     level.decls.add(new Decl(e, level, order++));
                 }
             }
         }
     }
 
+    /** The {@code input-type-annotations} the package's modules ask for, strip or preserve, or null. */
+    private String inputAnnotations;
+
     private static final Set<String> TOP_LEVEL = Set.of("template", "function", "variable", "param", "attribute-set",
             "output", "character-map", "namespace-alias", "strip-space", "preserve-space", "decimal-format", "key",
             "mode", "accumulator", "global-context-item", "import-schema", "expose", "use-package");
 
     private String href(XElem e) {
+        checkAttributes(e);
+        empty(e);
         String h = e.attr("href");
         if (h == null) throw err(e, "XTSE0010", "xsl:" + e.name.local() + " needs an href attribute");
         return Uris.resolve(h, e.base);
@@ -522,14 +544,19 @@ public final class Build {
         }
     }
 
+    private static final java.util.regex.Pattern DECIMAL = java.util.regex.Pattern.compile("[+-]?(\\d+(\\.\\d*)?|\\.\\d+)");
+
+    /** The value of {@code text} as an {@code xs:decimal}, or null when it is not one. */
+    private static BigDecimal decimal(String text) {
+        String t = text.strip();
+        return DECIMAL.matcher(t).matches() ? new BigDecimal(t) : null;
+    }
+
     private void props(XElem e) {
         String v = e.std("version");
         if (v != null) {
-            try {
-                e.version = new BigDecimal(v.trim());
-            } catch (NumberFormatException x) {
-                throw err(e, "XTSE0110", "the version \"" + v + "\" is not a number");
-            }
+            e.version = decimal(v);
+            if (e.version == null) throw err(e, "XTSE0110", "the version \"" + v + "\" is not a decimal");
         }
         String x = e.std("xpath-default-namespace");
         if (x != null) e.xpathNs = x.trim();
@@ -573,7 +600,7 @@ public final class Build {
         return out;
     }
 
-    private void staticDecl(XElem e) {
+    private void staticDecl(XElem e, Level level) {
         QName name = qname(e, "name");
         String as = e.attr("as");
         Convert conv = as == null ? null : new Convert(type(e, as), e.compat());
@@ -590,6 +617,11 @@ public final class Build {
                     : evalStatic(e, QName.of("", "select"), select);
             if (conv != null) v = convertStatic(conv, v, at(e));
         }
+        boolean supplied = e.is("param") && staticParams.containsKey(name);
+        StaticDecl earlier = staticDecls.put(name, new StaticDecl(e, level, supplied, v));
+        if (earlier != null && earlier.level != level && !imports(earlier.level, level) && !consistent(earlier, e, supplied, v)) {
+            throw err(e, "XTSE3450", "the static variable $" + name.lexical() + " differs from the one it overrides");
+        }
         Integer i = staticIndex.get(name);
         if (i != null) staticValues.set(i, v);
         else {
@@ -599,9 +631,44 @@ public final class Build {
         staticConst.put(e, v);
     }
 
+    /** A static variable or parameter as declared: in which level, whether its value was supplied, and its value. */
+    private record StaticDecl(XElem e, Level level, boolean supplied, Sequence value) { }
+
+    private final Map<QName, StaticDecl> staticDecls = new HashMap<>();
+
+    /** Whether {@code level} imports {@code inner}, directly or through the levels it imports. */
+    private static boolean imports(Level level, Level inner) {
+        for (Level l : level.imports) if (l == inner || imports(l, inner)) return true;
+        return false;
+    }
+
+    /**
+     * Whether static declaration {@code e}, of higher import precedence, agrees with {@code earlier}: both variables or
+     * both parameters, and, unless a parameter's value was supplied, equal values holding no function.
+     */
+    private boolean consistent(StaticDecl earlier, XElem e, boolean supplied, Sequence v) {
+        if (!earlier.e.name.equals(e.name)) return false;
+        if (supplied && earlier.supplied) return true;
+        Ctx c = new Ctx(folds.get(), Compiled.buildEnv(new Sequence[0], null, xml), new Sequence[0]);
+        for (SequenceIterator it = v.iterate(); ; ) {
+            Item item = it.next();
+            if (item == null) break;
+            if (item instanceof FunctionItem) return false;
+        }
+        return Values.deepEqual(earlier.value, v, c, at(e));
+    }
+
     private Sequence convertStatic(Convert conv, Sequence v, int at) {
         Ctx c = new Ctx(folds.get(), Compiled.buildEnv(new Sequence[0], null, xml), new Sequence[0]);
         return conv.apply(v, c, "XTTE0590", at);
+    }
+
+    /** XTSE0260 unless {@code e} is empty: no children, but whitespace that {@code xml:space} does not keep. */
+    private static void empty(XElem e) {
+        for (Object o : e.children) {
+            if (o instanceof XElem.Text t && !e.preserve && Emit.whitespace(t.text())) continue;
+            throw err(e, "XTSE0260", "xsl:" + e.name.local() + " is empty");
+        }
     }
 
     private static boolean hasText(XElem e) {
@@ -730,7 +797,7 @@ public final class Build {
     private QName qname(XElem e, String attr) {
         String v = e.attr(attr);
         if (v == null) throw err(e, "XTSE0010", "xsl:" + e.name.local() + " needs a " + attr + " attribute");
-        return Names.eqName(v, e.namespaces(), at(e), "XTSE0280");
+        return Names.eqName(v, e.namespaces(), at(e), "XTSE0020", "XTSE0280");
     }
 
     private static String trim(String s) { return s == null ? null : s.trim(); }
@@ -921,6 +988,7 @@ public final class Build {
                 case "variable", "param" -> declareGlobal(d);
                 case "attribute-set" -> {
                     QName n = qname(e, "name");
+                    if (reserved(n.uri())) throw err(e, "XTSE0080", "the namespace of " + n.lexical() + " is reserved");
                     owned(e, "attribute-set", n, 0);
                     AttributeSets.Set set = attributeSetDecls.containsKey(n) ? attributeSets.get(n) : new AttributeSets.Set(n);
                     attributeSets.put(n, set);
@@ -933,6 +1001,7 @@ public final class Build {
                 case "namespace-alias" -> declareAlias(d);
                 case "import-schema" -> throw new UnsupportedOperationException("xsl:import-schema");
                 case "strip-space", "preserve-space" -> declareSpace(d);
+                case "global-context-item" -> declareGlobalItem(e);
                 default -> { }
             }
         }
@@ -963,6 +1032,42 @@ public final class Build {
                     throw err(e, "XTSE3085", "the default mode " + e.defaultMode + " is not declared");
                 }
             }
+        }
+    }
+
+    /** What the package's {@code xsl:global-context-item} declares: required, optional or absent, and a type or null. */
+    private record GlobalItem(String use, SequenceType type, boolean compat) { }
+
+    private static final GlobalItem ANY_GLOBAL_ITEM = new GlobalItem("optional", null, false);
+
+    private GlobalItem globalItem;
+    private final Set<Module> globalItemModules = new HashSet<>();
+
+    /**
+     * Reads an {@code xsl:global-context-item}: at most one in a module, and all those of a package alike. A library
+     * package ignores it, unless it requires a global context item, which only the top-level package can see.
+     */
+    private void declareGlobalItem(XElem e) {
+        empty(e);
+        if (!globalItemModules.add(e.module)) throw err(e, "XTSE3087", "a module holds two xsl:global-context-item declarations");
+        String use = trim(e.attr("use"));
+        if (use == null) use = "optional";
+        if (!Set.of("required", "optional", "absent").contains(use)) throw err(e, "XTSE0020", "use cannot be \"" + use + "\"");
+        String as = e.attr("as");
+        SequenceType type = null;
+        if (as != null) {
+            if (use.equals("absent")) throw err(e, "XTSE3089", "an absent global context item has no type");
+            type = type(e, as);
+            if (type.occurrence() != Occurrence.ONE) throw err(e, "XTSE0020", "\"" + as + "\" is not an item type");
+            if (type.item() instanceof ItemType.AnyItem) type = null;
+        }
+        GlobalItem g = new GlobalItem(use, type, e.compat());
+        if (globalItem != null && !globalItem.equals(g)) {
+            throw err(e, "XTSE3087", "the xsl:global-context-item declarations of the package differ");
+        }
+        globalItem = g;
+        if (user != null && use.equals("required")) {
+            throw err(e, "XTTE0590", "a library package cannot require a global context item");
         }
     }
 
@@ -1030,7 +1135,15 @@ public final class Build {
         if (acceptedKeys.contains(k) && !overrideOf.containsKey(e)) {
             throw err(e, "XTSE3050", "the package already accepts the " + kind + " " + name.lexical() + " from a package it uses");
         }
+        XElem first = firstDecl.putIfAbsent(k, e);
+        if (first != null && first != e && (overrideOf.containsKey(e) != overrideOf.containsKey(first) || !kind.equals("attribute-set")
+                && overrideOf.containsKey(e))) {
+            throw err(e, "XTSE3055", "an overriding " + kind + " " + name.lexical() + " has the name of another declaration");
+        }
     }
+
+    /** The first declaration of each component the package declares, by kind, name and arity. */
+    private final Map<String, XElem> firstDecl = new HashMap<>();
 
     /** The components a use accepts: each with the visibility its {@code xsl:accept} elements give, or private or hidden. */
     private void accept(Use u) {
@@ -1340,6 +1453,9 @@ public final class Build {
 
     /** Fills the sheet with what a run may start with: the top-level package's public and final components. */
     private void publish() {
+        GlobalItem g = globalItem == null ? ANY_GLOBAL_ITEM : globalItem;
+        sheet.globalItemUse = g.use;
+        sheet.globalItemType = g.type == null ? null : new Convert(g.type, g.compat);
         sheet.globals = globals.toArray(new Sheet.Global[0]);
         sheet.globalIndex.putAll(globalNames());
         for (Comp c : comps.values()) {
@@ -1390,6 +1506,9 @@ public final class Build {
         }
         if (nameText == null && e.attr("visibility") != null) throw err(e, "XTSE0500", "xsl:template with no name has no visibility");
         QName name = nameText == null ? null : qname(e, "name");
+        if (name != null && reserved(name.uri()) && !name.equals(Names.INITIAL_TEMPLATE)) {
+            throw err(e, "XTSE0080", "the namespace of " + name.lexical() + " is reserved");
+        }
         Template t = new Template(name, at(e), d.precedence(), d.order());
         t.importLow = d.level().low;
         declOf.put(t, e);
@@ -1424,6 +1543,7 @@ public final class Build {
             if (c.attr("required") != null && !yes(c, "required", true)) {
                 throw err(c, "XTSE0020", "a parameter of a function is required");
             }
+            if (c.attr("tunnel") != null && yes(c, "tunnel", false)) throw err(c, "XTSE0020", "a parameter of a function is no tunnel parameter");
             String as = c.attr("as");
             params.add(as == null ? SequenceType.ANY : type(c, as));
         }
@@ -1431,12 +1551,12 @@ public final class Build {
         SequenceType result = as == null ? SequenceType.ANY : type(e, as);
         UserFunction f = new UserFunction(name, params, result, e.compat(), x -> ((XCtx) x).bare());
         String key = Sheet.key(name, params.size());
-        owned(e, "function", name, params.size());
-        declOf.put(f, e);
         Integer p = functionPrecedence.get(key);
         if (p != null && p == d.precedence()) {
             throw err(e, "XTSE0770", "two functions of one import precedence are named " + name.lexical() + "#" + params.size());
         }
+        owned(e, "function", name, params.size());
+        declOf.put(f, e);
         if (p == null || p < d.precedence()) {
             UserFunction old = functionPrecedence.containsKey(key) ? functions.get(key) : null;
             if (old != null) shadowedFunctions.add(Map.entry(old, functionDecls.get(old)));
@@ -1489,8 +1609,10 @@ public final class Build {
 
     private void declareMode(Decl d) {
         XElem e = d.e();
+        empty(e);
         String n = e.attr("name");
         QName name = n == null ? Names.UNNAMED : qname(e, "name");
+        if (n != null && reserved(name.uri())) throw err(e, "XTSE0080", "the namespace of " + name.lexical() + " is reserved");
         if (n != null) owned(e, "mode", name, 0);
         modeDecls.computeIfAbsent(name, k -> new ArrayList<>()).add(d);
         mode(name).declared = true;
@@ -1577,6 +1699,7 @@ public final class Build {
 
     private void declareAlias(Decl d) {
         XElem e = d.e();
+        empty(e);
         String sp = e.attr("stylesheet-prefix");
         String rp = e.attr("result-prefix");
         if (sp == null || rp == null) throw err(e, "XTSE0010", "xsl:namespace-alias needs stylesheet-prefix and result-prefix");
@@ -1601,6 +1724,7 @@ public final class Build {
 
     private void declareSpace(Decl d) {
         XElem e = d.e();
+        empty(e);
         String els = e.attr("elements");
         if (els == null) throw err(e, "XTSE0010", "xsl:" + e.name.local() + " needs an elements attribute");
         boolean strip = e.is("strip-space");
@@ -1632,9 +1756,16 @@ public final class Build {
                 local = n.local();
                 priority = 0;
             }
+            Boolean had = spaceTests.putIfAbsent(d.precedence() + " " + uri + " " + local, strip);
+            if (had != null && had != strip) {
+                throw err(e, "XTSE0270", "the name test " + t + " is in xsl:strip-space and xsl:preserve-space of one precedence");
+            }
             if (user == null) sheet.space.add(new Sheet.Space(uri, local, strip, d.precedence(), priority));
         }
     }
+
+    /** The name tests of {@code xsl:strip-space} and {@code xsl:preserve-space}, by precedence, and whether each strips. */
+    private final Map<String, Boolean> spaceTests = new HashMap<>();
 
     // ------------------------------------------------------------------ output
 
@@ -1643,6 +1774,7 @@ public final class Build {
 
     private void declareOutput(Decl d) {
         XElem e = d.e();
+        empty(e);
         QName name = e.attr("name") == null ? null : qname(e, "name");
         Map<String, Object[]> m = outputDecls.computeIfAbsent(name == null ? Names.UNNAMED : name, k -> new HashMap<>());
         for (Map.Entry<QName, String> a : e.attrs.entrySet()) {
@@ -1861,6 +1993,7 @@ public final class Build {
             AttributeSets.Part part = new AttributeSets.Part();
             String uses = e.attr("use-attribute-sets");
             if (uses != null) part.uses = sets(e, uses);
+            if (hasText(e)) throw err(e, "XTSE0010", "an attribute set holds no text");
             for (XElem c : e.elements()) {
                 if (!c.is("attribute")) throw err(c, "XTSE0010", "an attribute set holds only xsl:attribute");
             }
@@ -1899,12 +2032,19 @@ public final class Build {
         Set<QName> seen = new HashSet<>();
         int from = 0;
         int bound = 0;
+        boolean first = true;
         for (int i = 0; i < e.children.size(); i++) {
             Object o = e.children.get(i);
-            if (o instanceof XElem.Text) continue;
+            if (o instanceof XElem.Text text) {
+                if (!Emit.whitespace(text.text())) first = false;
+                continue;
+            }
             XElem c = (XElem) o;
             if (c.is("context-item")) {
-                if (t.name == null) throw err(c, "XTSE0010", "xsl:context-item belongs to a named template");
+                if (!first) throw err(c, "XTSE0010", "xsl:context-item is the first child of xsl:template");
+                first = false;
+                checkAttributes(c);
+                empty(c);
                 String use = trim(c.attr("use"));
                 if (use != null) {
                     switch (use) {
@@ -1913,15 +2053,21 @@ public final class Build {
                         case "absent" -> t.contextAbsent = true;
                         default -> throw err(c, "XTSE0020", "use cannot be \"" + use + "\"");
                     }
+                    if (t.name == null && !t.contextRequired) {
+                        throw err(c, "XTSE0020", "the context item of a template with no name is required");
+                    }
                 }
                 String as = c.attr("as");
                 if (as != null) {
-                    if (t.contextAbsent) throw err(c, "XTSE3089", "an absent context item has no type");
-                    t.contextType = type(c, as);
+                    if (t.contextAbsent) throw err(c, "XTSE3088", "an absent context item has no type");
+                    SequenceType type = type(c, as);
+                    if (type.occurrence() != Occurrence.ONE) throw err(c, "XTSE0020", "\"" + as + "\" is not an item type");
+                    t.contextType = type;
                 }
                 from = i + 1;
                 continue;
             }
+            first = false;
             if (!c.is("param")) break;
             QName pn = qname(c, "name");
             if (!seen.add(pn)) throw err(c, "XTSE0580", "two parameters are named " + pn.lexical());
@@ -1930,13 +2076,17 @@ public final class Build {
             Convert as = as(c);
             Inst.Value v = value(c, lower, as, "XTTE0600");
             if (required && (v.select != null || v.body != null)) throw err(c, "XTSE0010", "a required parameter has no default value");
+            boolean implied = as != null && v.select == null && v.body == null && !as.type().occurrence().allows(0);
             int slot = lower.bind(pn);
             bound++;
-            params.add(new Template.Param(pn, slot, tunnel, required, as, v, at(c)));
+            params.add(new Template.Param(pn, slot, tunnel, required, required || implied, as, v, at(c)));
             from = i + 1;
         }
         t.params = params.toArray(new Template.Param[0]);
+        boolean savedOverride = overrideRule;
+        overrideRule = e.attr("match") != null && overrideOf.containsKey(e);
         t.body = isAbstract(e) ? new Inst.Abstract(at(e), "template " + t.name.lexical()) : body(e, from, lower);
+        overrideRule = savedOverride;
         lower.unbind(bound);
         t.frameSize = lower.frameSize();
         t.result = as(e);
@@ -1949,11 +2099,9 @@ public final class Build {
         String pr = e.attr("priority");
         Double priority = null;
         if (pr != null) {
-            try {
-                priority = new BigDecimal(pr.trim()).doubleValue();
-            } catch (NumberFormatException x) {
-                throw err(e, "XTSE0530", "the priority \"" + pr + "\" is not a number");
-            }
+            BigDecimal value = decimal(pr);
+            if (value == null) throw err(e, "XTSE0530", "the priority \"" + pr + "\" is not a decimal");
+            priority = value.doubleValue();
         }
         List<Mode> modes = new ArrayList<>();
         boolean all = false;
@@ -1975,6 +2123,7 @@ public final class Build {
             if (all && split.length > 1) throw err(e, "XTSE0550", "#all is listed with other modes");
         }
         Use over = overrideOf.get(e);
+        if (over != null && all) throw err(e, "XTSE3440", "a template rule in xsl:override is for #all modes");
         for (Mode m : modes) {
             String mn = m.name.equals(Names.UNNAMED) ? "#unnamed" : m.name.lexical();
             if (over != null) {
@@ -2014,7 +2163,7 @@ public final class Build {
     }
 
     private Mode namedMode(XElem e, String lexical) {
-        QName n = Names.eqName(lexical, e.namespaces(), at(e), "XTSE0550");
+        QName n = Names.eqName(lexical, e.namespaces(), at(e), e.is("template") ? "XTSE0550" : "XTSE0020");
         Mode m = mode(n);
         if (declaredModes && !m.declared && !acceptedModes.contains(m)) throw err(e, "XTSE3085", "the mode " + n.lexical() + " is not declared");
         return m;
@@ -2023,7 +2172,13 @@ public final class Build {
     private Pattern pattern(XElem e, String text, Lower lower) {
         int[] where = e.attrAt.get(QName.of("", "match"));
         int base = positions.add(e.module.spelling, where == null ? e.line : where[0], where == null ? e.column : where[1], text);
-        Ast ast = parse(e, text, base);
+        Ast ast;
+        try {
+            ast = parse(e, text, base);
+        } catch (XdmError x) {
+            if (!x.code().local().equals("XPST0003")) throw x;
+            throw XdmError.at("XTSE0340", x.getMessage(), x.offset());
+        }
         Patterns ps = new Patterns(a -> code(e, a, base, lower, false), xml.names()::intern, text);
         if ((ast instanceof Ast.ContextItem || ast instanceof Ast.Postfix p && p.base() instanceof Ast.ContextItem)
                 && uncommented(text.substring(0, Math.min(Patterns.at(ast), text.length()))).contains("(")) {
@@ -2160,13 +2315,16 @@ public final class Build {
             case "apply-templates" -> applyTemplates(e, lower);
             case "call-template" -> {
                 QName n = qname(e, "name");
-                Apply.Call c = new Apply.Call(at, n, withParams(e, lower, "XTSE0010"));
+                Apply.Call c = new Apply.Call(at, n, withParams(e, lower, Set.of()));
                 calls.add(c);
                 callSites.put(c, e);
                 yield c;
             }
-            case "apply-imports" -> new Apply.Next(at, true, withParams(e, lower, "XTSE0010"));
-            case "next-match" -> new Apply.Next(at, false, withParams(e, lower, "XTSE0010"));
+            case "apply-imports" -> {
+                if (overrideRule) throw err(e, "XTSE3460", "xsl:apply-imports in a template rule of xsl:override");
+                yield new Apply.Next(at, true, withParams(e, lower, Set.of()));
+            }
+            case "next-match" -> new Apply.Next(at, false, withParams(e, lower, Set.of("fallback")));
             case "value-of" -> {
                 String select = e.attr("select");
                 boolean content = !e.elements().isEmpty() || hasText(e);
@@ -2235,7 +2393,7 @@ public final class Build {
                 schemaFree(e);
                 String select = e.attr("select");
                 if (select == null) throw err(e, "XTSE0010", "xsl:copy-of needs a select attribute");
-                if (!e.elements().isEmpty() || hasText(e)) throw err(e, "XTSE0260", "xsl:copy-of has no content");
+                empty(e);
                 if (e.attr("copy-accumulators") != null) yes(e, "copy-accumulators", false);
                 yield new Inst.CopyOf(at, expr(e, QName.of("", "select"), select, lower, false), yes(e, "copy-namespaces", true));
             }
@@ -2281,13 +2439,18 @@ public final class Build {
             case "import" -> throw err(e, "XTSE0190", "xsl:import is a declaration, not an instruction");
             case "include" -> throw err(e, "XTSE0170", "xsl:include is a declaration, not an instruction");
             default -> {
-                if (e.forwards()) yield fallback(e, lower, "XTDE1450", "the instruction xsl:" + e.name.local() + " is not known");
+                boolean fallback = false;
+                for (XElem c : e.elements()) fallback |= c.is("fallback");
+                if (e.forwards() && fallback) yield fallback(e, lower, "XTSE0010", "");
                 throw err(e, "XTSE0010", "xsl:" + e.name.local() + " is not an instruction");
             }
         };
     }
 
     private final Map<Apply.Call, XElem> callSites = new IdentityHashMap<>();
+
+    /** Whether the body being compiled is that of a template rule in {@code xsl:override}. */
+    private boolean overrideRule;
 
     private static void dOE(XElem e) {
         String d = e.attr("disable-output-escaping");
@@ -2347,7 +2510,7 @@ public final class Build {
             } else if (c.is("otherwise")) {
                 if (otherwise != null) throw err(c, "XTSE0010", "two xsl:otherwise");
                 otherwise = body(c, 0, lower);
-            } else if (!c.is("fallback")) {
+            } else {
                 throw err(c, "XTSE0010", "xsl:choose holds only xsl:when and xsl:otherwise");
             }
         }
@@ -2359,17 +2522,14 @@ public final class Build {
         String select = e.attr("select");
         Code s = select == null ? expr(e, "child::node()", lower, false, e.line, e.column)
                 : expr(e, QName.of("", "select"), select, lower, false);
-        for (XElem c : e.elements()) {
-            if (c.is("sort")) throw new UnsupportedOperationException("xsl:sort");
-            if (!c.is("with-param") && !c.is("fallback")) throw err(c, "XTSE0010", "xsl:apply-templates holds only xsl:sort and xsl:with-param");
-        }
+        for (XElem c : e.elements()) if (c.is("sort")) throw new UnsupportedOperationException("xsl:sort");
         String m = trim(e.attr("mode"));
         Mode mode;
         if (m == null || m.equals("#default")) mode = defaultMode(e);
         else if (m.equals("#current")) mode = null;
         else if (m.equals("#unnamed")) mode = unnamedMode(e);
         else mode = namedMode(e, m);
-        return new Apply.Templates(at(e), s, mode, withParams(e, lower, "XTSE0010"));
+        return new Apply.Templates(at(e), s, mode, withParams(e, lower, Set.of("sort")), select == null);
     }
 
     /** The unnamed mode, named explicitly by {@code e}: a package with {@code declared-modes} must declare it. */
@@ -2379,14 +2539,16 @@ public final class Build {
         return u;
     }
 
-    private Apply.WithParams withParams(XElem e, Lower lower, String other) {
+    /** The {@code xsl:with-param} children of {@code e}, which holds no other children but those named in {@code others}. */
+    private Apply.WithParams withParams(XElem e, Lower lower, Set<String> others) {
         List<QName> names = new ArrayList<>();
         List<Code> values = new ArrayList<>();
         List<Boolean> tunnel = new ArrayList<>();
+        if (hasText(e)) throw err(e, "XTSE0010", "xsl:" + e.name.local() + " holds no text");
         for (XElem c : e.elements()) {
             if (!c.is("with-param")) {
-                if (c.is("sort") || c.is("fallback")) continue;
-                throw err(c, other, "xsl:" + e.name.local() + " holds only xsl:with-param");
+                if (c.isXsl() && others.contains(c.name.local())) continue;
+                throw err(c, "XTSE0010", "xsl:" + e.name.local() + " holds no " + c.name.lexical());
             }
             checkAttributes(c);
             QName n = qname(c, "name");
