@@ -36,9 +36,13 @@ public final class XmlChars {
         return isNameStart(c) || c == 0xB7 || c >= 0x300 && c <= 0x36F || c == 0x203F || c == 0x2040;
     }
 
-    /** A character XML 1.1 allows in a document: every code point but 0, the surrogates, 0xFFFE and 0xFFFF. */
+    /**
+     * A character of XML 1.0, the characters a string of the engine may hold: tab, line feed, carriage return, and every
+     * code point from 0x20 but the surrogates, 0xFFFE and 0xFFFF.
+     */
     public static boolean isChar(int c) {
-        return c >= 1 && c <= 0xD7FF || c >= 0xE000 && c <= 0xFFFD || c >= 0x10000 && c <= 0x10FFFF;
+        return c >= 0x20 && c <= 0xD7FF || c == 0x9 || c == 0xA || c == 0xD || c >= 0xE000 && c <= 0xFFFD
+                || c >= 0x10000 && c <= 0x10FFFF;
     }
 
     /** Whether {@code s} is an NCName. */

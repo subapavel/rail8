@@ -128,8 +128,8 @@ public final class Profile {
         return switch (d.type()) {
             case "spec" -> anyToken(d.value(), Profile::qt3Spec);
             case "feature" -> QT3_FEATURES.get(d.value());
-            // the engine reads XML 1.1, and XML 1.0 by its fifth edition
-            case "xml-version" -> anyToken(d.value(), v -> v.equals("1.1") || v.equals("1.0:5+"));
+            // the engine's characters are those of XML 1.0, and its names those of the fifth edition
+            case "xml-version" -> anyToken(d.value(), v -> v.equals("1.0") || v.equals("1.0:5+"));
             // an XSD 1.1 processor
             case "xsd-version" -> d.value().equals("1.1");
             // every CLDR language through ICU4J; "xib" is no language

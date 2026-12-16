@@ -60,7 +60,12 @@ final class Higher {
                 if (name.uri().equals(dev.rail8.xslt.xdm.Namespaces.XS) && arity == 1) return Constructors.function(name, namespaces);
                 return Items.EMPTY;
             }
-            return new Fn.Named((Builtin) f, c.item, c.pos, c.size);
+            Builtin b = (Builtin) f;
+            // function-lookup found by function-lookup looks up with the same namespaces
+            if (arity == 2 && name.local().equals("function-lookup") && name.uri().equals(dev.rail8.xslt.xdm.Namespaces.FN)) {
+                b = b.with(lookup(namespaces));
+            }
+            return new Fn.Named(b, c.item, c.pos, c.size);
         };
     }
 

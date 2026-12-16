@@ -61,7 +61,7 @@ again, and must give the same syntax tree; a case that expects only XPST0003 mus
 
 | Suite | Candidate | Pass | Fail | Not run | Not applicable |
 | --- | --- | --- | --- | --- | --- |
-| QT3 | the engine | 18 192 | 3 113 | 962 | 9 554 |
+| QT3 | the engine | 18 290 | 3 026 | 964 | 9 541 |
 
 `ratchet/baseline-saxon-he.tsv` counts, per test set of QT3 and XSLT 3.0, the cases that apply to the engine and the
 ones Saxon-HE passes, from `-Pw3c-saxon`; `ratchet/baseline-jdk-xsd.tsv` counts the same for the XSD suite and the JDK's
@@ -72,7 +72,7 @@ The run that wrote them, on 4 virtual CPUs with JDK 25.0.5, counted:
 
 | Suite | Candidate | Pass | Fail | Not run | Not applicable |
 | --- | --- | --- | --- | --- | --- |
-| QT3 | Saxon-HE 12.5 | 21 871 | 276 | 120 | 9 554 |
+| QT3 | Saxon-HE 12.5 | 21 888 | 272 | 120 | 9 541 |
 | XSLT 3.0 | Saxon-HE 12.5 | 10 338 | 1 394 | 90 | 2 779 |
 | XSD | the JDK's XSD 1.0 validator | 39 767 | 1 908 | 59 | 1 |
 

@@ -222,17 +222,14 @@ final class Seqs {
      * with {@code round(start) <= p} when {@code length} is NaN, which stands for no length given.
      */
     static Sequence subsequence(Sequence s, double start, double length, Ctx c) {
-        double from = Double.isNaN(start) || Double.isInfinite(start) ? start : Math.floor(start + 0.5);
-        double to = Double.isNaN(length) ? Double.POSITIVE_INFINITY
-                : from + (Double.isInfinite(length) ? length : Math.floor(length + 0.5));
+        double from = round(start);
+        double to = Double.isNaN(length) ? Double.POSITIVE_INFINITY : from + round(length);
         if (Double.isNaN(from) || Double.isNaN(to) || to <= 1 || from == Double.POSITIVE_INFINITY) return Items.EMPTY;
         if (s instanceof IntegerRange r) {
-            // positions from max(from, 1) to min(to, count + 1), exclusive, taken without reading the items before them
-            double first = Math.max(from, 1);
-            double end = Math.min(to, (double) r.count() + 1);
-            if (end <= first) return Items.EMPTY;
-            long index = (long) first - 1;
-            return r.slice(index, Math.min(r.count() - index, (long) Math.ceil(end - first)));
+            // the positions p with from <= p < to, p compared as a double, found without reading the items before them
+            long first = firstAtOrAbove(from, r.count());
+            long end = firstAtOrAbove(to, r.count());
+            return end <= first ? Items.EMPTY : r.slice(first, end - first);
         }
         SequenceIterator it = s.iterate();
         long p = 1;
@@ -247,6 +244,29 @@ final class Seqs {
             out.add(x);
         }
         return Functions.ofList(out, c);
+    }
+
+    /** {@code fn:round} of a double: the nearest whole number, a half rounded up; NaN and the infinities as they are. */
+    private static double round(double x) {
+        // from 2^52 on every double is a whole number, and x + 0.5 in doubles could round to the next one;
+        // Math.round is floor(x + 0.5) computed exactly
+        return Double.isNaN(x) || Math.abs(x) >= 0x1p52 ? x : Math.round(x);
+    }
+
+    /**
+     * The index, counted from 0, of the first of {@code n} positions 1, 2, ... whose position, converted to a double as
+     * F&O compares it, is at least {@code x}; {@code n} when none is. The conversion rounds, so the search is over the
+     * doubles, not the longs.
+     */
+    private static long firstAtOrAbove(double x, long n) {
+        long lo = 0;
+        long hi = n;
+        while (lo < hi) {
+            long mid = lo + (hi - lo) / 2;
+            if ((double) (mid + 1) >= x) hi = mid;
+            else lo = mid + 1;
+        }
+        return lo;
     }
 
     /**
