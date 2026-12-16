@@ -58,9 +58,9 @@ class ShapeAnalysisTest {
   private static Intrinsic op(PathRule rule, Node... args) {
     Operation op =
         switch (args.length) {
-          case 0 -> new Operation("step", (Fn0) (state, in) -> in, new dev.rail8.jq.query.ir.Facts(rule, false, true));
-          case 1 -> new Operation("step", (Fn1) (state, in, a) -> in, new dev.rail8.jq.query.ir.Facts(rule, false, true));
-          default -> new Operation("step", (Fn2) (state, in, a, b) -> in, new dev.rail8.jq.query.ir.Facts(rule, false, true));
+          case 0 -> new Operation("step", (Fn0) (state, in) -> in, new dev.rail8.jq.query.ir.Facts(rule, true, false, true, false));
+          case 1 -> new Operation("step", (Fn1) (state, in, a) -> in, new dev.rail8.jq.query.ir.Facts(rule, true, false, true, false));
+          default -> new Operation("step", (Fn2) (state, in, a, b) -> in, new dev.rail8.jq.query.ir.Facts(rule, true, false, true, false));
         };
     return new Intrinsic(AT, op, List.of(args));
   }
@@ -84,7 +84,7 @@ class ShapeAnalysisTest {
             return in;
           }
         };
-    return new Intrinsic(AT, new Operation("all", many, new dev.rail8.jq.query.ir.Facts(PathRule.ALL, false, true)), List.of());
+    return new Intrinsic(AT, new Operation("all", many, new dev.rail8.jq.query.ir.Facts(PathRule.ALL, true, false, true, false)), List.of());
   }
 
   private static Intrinsic key() {
@@ -93,12 +93,12 @@ class ShapeAnalysisTest {
 
   /** An operation of one result that reads input, as {@code input} does. */
   private static Intrinsic reads() {
-    return new Intrinsic(AT, new Operation("reads", (Fn0) (state, in) -> in, new dev.rail8.jq.query.ir.Facts(PathRule.NONE, true, true)), List.of());
+    return new Intrinsic(AT, new Operation("reads", (Fn0) (state, in) -> in, new dev.rail8.jq.query.ir.Facts(PathRule.NONE, false, true, true, false)), List.of());
   }
 
   /** A KEY step that stands for {@code steps} steps fused into one. */
   private static Intrinsic fused(int steps) {
-    return new Intrinsic(AT, new Operation("fused", new Fused(steps), new dev.rail8.jq.query.ir.Facts(PathRule.KEY, false, true)), List.of());
+    return new Intrinsic(AT, new Operation("fused", new Fused(steps), new dev.rail8.jq.query.ir.Facts(PathRule.KEY, true, false, true, false)), List.of());
   }
 
   /** A run of steps fused into one operation, as the resolver fuses a long run of constant steps. */

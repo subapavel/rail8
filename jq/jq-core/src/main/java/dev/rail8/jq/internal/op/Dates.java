@@ -58,7 +58,7 @@ import java.lang.foreign.MemorySegment;
  */
 public final class Dates {
   /** {@code now}. */
-  public static final Operation NOW = new Operation("now", (Fn0) (state, in) -> new DoubleNumber(Kept.of(state).time().now()), Declared.FRESH);
+  public static final Operation NOW = new Operation("now", (Fn0) (state, in) -> new DoubleNumber(Kept.of(state).time().now()), Declared.HOST);
 
   /** {@code mktime}. */
   public static final Operation MKTIME = new Operation("mktime", (Fn0) (state, in) -> mktime(state, (JqValue) in), Declared.FRESH);
@@ -68,19 +68,19 @@ public final class Dates {
 
   /** {@code localtime}. */
   public static final Operation LOCALTIME =
-      new Operation("localtime", (Fn0) (state, in) -> gmtime(state, (JqValue) in, true), Declared.FRESH);
+      new Operation("localtime", (Fn0) (state, in) -> gmtime(state, (JqValue) in, true), Declared.HOST);
 
   /** {@code strftime(fmt)}. */
   public static final Operation STRFTIME =
-      new Operation("strftime", (Fn1) (state, in, f) -> strftime(state, (JqValue) in, (JqValue) f, false), Declared.FRESH);
+      new Operation("strftime", (Fn1) (state, in, f) -> strftime(state, (JqValue) in, (JqValue) f, false), Declared.HOST);
 
   /** {@code strflocaltime(fmt)}. */
   public static final Operation STRFLOCALTIME =
-      new Operation("strflocaltime", (Fn1) (state, in, f) -> strftime(state, (JqValue) in, (JqValue) f, true), Declared.FRESH);
+      new Operation("strflocaltime", (Fn1) (state, in, f) -> strftime(state, (JqValue) in, (JqValue) f, true), Declared.HOST);
 
   /** {@code strptime(fmt)}. */
   public static final Operation STRPTIME =
-      new Operation("strptime", (Fn1) (state, in, f) -> strptime(state, (JqValue) in, (JqValue) f), Declared.FRESH);
+      new Operation("strptime", (Fn1) (state, in, f) -> strptime(state, (JqValue) in, (JqValue) f), Declared.HOST);
 
   /** The fields of a broken-down time. */
   private static final int FIELDS = 8;
