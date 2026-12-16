@@ -145,7 +145,7 @@ public final class Gates {
         return goal ? holds ? "met" : "**not met**" : holds ? "holds" : "**fails**";
     }
 
-    /** Every gate of step 3 and its three goals, with the bounds of allocation from the inputs' sizes. */
+    /** Every gate of the XML reader and its three goals, with the bounds of allocation from the inputs' sizes. */
     static List<Gate> all() {
         List<Gate> g = new ArrayList<>();
         Bench jdk1 = new Bench("jdkSaxNoop", "P1", false);
