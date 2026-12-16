@@ -161,7 +161,7 @@ public enum BuiltInType {
     }
 
     /** For an integer type, its least value; null when it has none. */
-    BigInteger min() {
+    public BigInteger min() {
         return switch (this) {
             case POSITIVE_INTEGER -> BigInteger.ONE;
             case LONG -> BigInteger.valueOf(Long.MIN_VALUE);
@@ -174,7 +174,7 @@ public enum BuiltInType {
     }
 
     /** For an integer type, its greatest value; null when it has none. */
-    BigInteger max() {
+    public BigInteger max() {
         return switch (this) {
             case NON_POSITIVE_INTEGER -> BigInteger.ZERO;
             case NEGATIVE_INTEGER -> BigInteger.ONE.negate();

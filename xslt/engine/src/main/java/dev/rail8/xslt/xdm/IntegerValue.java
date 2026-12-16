@@ -74,14 +74,25 @@ public final class IntegerValue extends AtomicValue implements Comparable<Intege
 
     /** An optional sign and digits, around whitespace; FORG0001 otherwise or outside the type's range. */
     static IntegerValue parse(BuiltInType type, String lexical) {
-        String s = XmlChars.trim(lexical);
-        int i = s.startsWith("+") || s.startsWith("-") ? 1 : 0;
-        if (!Numbers.digits(s, i, s.length())) throw invalid(type, lexical);
-        if (s.length() - i <= 18) {
-            long v = Long.parseLong(s.charAt(0) == '+' ? s.substring(1) : s);
-            return of(v, type);
+        int from = 0;
+        int to = lexical.length();
+        while (from < to && XmlChars.isSpace(lexical.charAt(from))) from++;
+        while (to > from && XmlChars.isSpace(lexical.charAt(to - 1))) to--;
+        int i = from;
+        boolean negative = false;
+        if (i < to && (lexical.charAt(i) == '+' || lexical.charAt(i) == '-')) negative = lexical.charAt(i++) == '-';
+        if (i == to) throw invalid(type, lexical);
+        if (to - i <= 18) {
+            long v = 0;
+            for (; i < to; i++) {
+                int d = lexical.charAt(i) - '0';
+                if (d < 0 || d > 9) throw invalid(type, lexical);
+                v = v * 10 + d;
+            }
+            return of(negative ? -v : v, type);
         }
-        return of(new BigInteger(s), type);
+        if (!Numbers.digits(lexical, i, to)) throw invalid(type, lexical);
+        return of(new BigInteger(lexical.substring(from, to)), type);
     }
 
     /** Whether the value fits a {@code long}. */

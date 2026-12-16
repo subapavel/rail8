@@ -145,6 +145,7 @@ public final class DateTimeValue extends AtomicValue {
         if (c.i != c.s.length() || type == BuiltInType.DATE_TIME_STAMP && timezone == NO_TIMEZONE) throw c.invalid();
         int dayLimit = type == BuiltInType.G_MONTH_DAY || type == BuiltInType.G_DAY ? daysIn(2000, month) : daysIn(year, month);
         if (month < 1 || month > 12 || day < 1 || day > dayLimit || hour > 23 || minute > 59 || second > 59) throw c.invalid();
+        if (c.yearTooLarge) throw XdmError.of("FODT0001", "the year of " + type + " is too large");
         DateTimeValue v = fill(type, year, month, day, hour, minute, second, nano, timezone);
         if (endOfDay && type != BuiltInType.TIME) {
             long days = daysFromCivil(year, month, day) + 1;
@@ -160,6 +161,8 @@ public final class DateTimeValue extends AtomicValue {
         final BuiltInType type;
         final String lexical;
         int i;
+        /** Whether the year has more digits than a value keeps: FODT0001 once the rest of the form is read. */
+        boolean yearTooLarge;
 
         Cursor(String s, BuiltInType type, String lexical) {
             this.s = s;
@@ -181,7 +184,7 @@ public final class DateTimeValue extends AtomicValue {
             return v;
         }
 
-        /** A year: four digits or more, no leading zero past four, an optional minus. */
+        /** A year: four digits or more, no leading zero past four, an optional minus; 2000 when it has more than nine. */
         int year() {
             boolean minus = at('-');
             if (minus) i++;
@@ -189,7 +192,10 @@ public final class DateTimeValue extends AtomicValue {
             while (i < s.length() && s.charAt(i) >= '0' && s.charAt(i) <= '9') i++;
             int n = i - from;
             if (n < 4 || n > 4 && s.charAt(from) == '0') throw invalid();
-            if (n > 9) throw XdmError.of("FODT0001", "the year of " + type + " is too large");
+            if (n > 9) {
+                yearTooLarge = true;
+                return 2000;
+            }
             int y = Integer.parseInt(s, from, i, 10);
             return minus ? -y : y;
         }

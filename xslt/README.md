@@ -5,9 +5,9 @@ Rail8's XSLT 3.0 and XPath 3.1 engine, and what measures it. It is built on its 
 
 | Module | What it is |
 | --- | --- |
-| `engine` | The engine, `dev.rail8:rail8-xslt`, module `dev.rail8.xslt`. It reads nothing but the JDK; the build fails on any other dependency of compile, runtime or provided scope. So far it holds the XPath Data Model's values and types, the XPath 3.1 parser, the XML parser (`dev.rail8.xslt.xml`) and the tree it builds (`dev.rail8.xslt.tree`): an `Engine` compiles an expression and reports its static errors, and runs nothing yet. Its package `regex`, not exported, compiles and runs the regular expressions of XPath 3.1, XSD 1.0 and XSD 1.1, for the functions and the validator still to come. |
+| `engine` | The engine, `dev.rail8:rail8-xslt`, module `dev.rail8.xslt`. It reads nothing but the JDK; the build fails on any other dependency of compile, runtime or provided scope. So far it holds the XPath Data Model's values and types, the XPath 3.1 parser, the XML parser (`dev.rail8.xslt.xml`) and the tree it builds (`dev.rail8.xslt.tree`): an `Engine` compiles an expression and reports its static errors, and runs nothing yet. Its package `regex`, not exported, compiles and runs the regular expressions of XPath 3.1, XSD 1.0 and XSD 1.1, for the functions and the validator still to come. Its package `types`, not exported, holds the simple types of XSD 1.0 and 1.1: the built-in ones, restriction by facets, lists and unions, the check of a literal against a type, and XPath's casts to a derived type from a literal or from a value of its primitive. |
 | `w3c` | The runners of the W3C suites: QT3 (XPath 3.1), XSLT 3.0, XSD 1.0/1.1 and the XML Conformance Test Suite. A runner reads a suite's catalog, decides from the engine's profile which cases apply, runs each one on a candidate, checks its result and writes a report. |
-| `bench` | The baselines: today's `xslt` step and `xpath` conditions on Saxon-HE, in JMH, and the profile of the step. Built with `-Pbench`; see `bench/BASELINES.md` and `bench/PROFILE.md`. `RegexBench` runs the engine's regex package and Saxon's on the same subjects, writes `bench/REGEX.md` and `bench/regex.tsv`, and fails when a row is slower than Saxon (`java -cp bench/target/benchmarks.jar dev.rail8.xslt.regex.RegexBench bench`). |
+| `bench` | The baselines: today's `xslt` step and `xpath` conditions on Saxon-HE, in JMH, and the profile of the step. Built with `-Pbench`; see `bench/BASELINES.md` and `bench/PROFILE.md`. `RegexBench` runs the engine's regex package and Saxon's on the same subjects, writes `bench/REGEX.md` and `bench/regex.tsv`, and fails when a row is slower than Saxon (`java -cp bench/target/benchmarks.jar dev.rail8.xslt.regex.RegexBench bench`). `TypesBench` casts to the built-in derived types and checks literals against user types with facets, writes `bench/TYPES.md` and `bench/types.tsv`, and fails when a cast is slower than Saxon's (`java -cp bench/target/benchmarks.jar dev.rail8.xslt.types.TypesBench bench`). |
 
 ## The W3C suites
 
@@ -63,6 +63,13 @@ The run that wrote them, on 4 virtual CPUs with JDK 25.0.5, counted:
 
 Among the JDK validator's failures are the XSD 1.1 schemas it cannot read, and the 92 cases of the `introspection` set, whose schema
 imports `xlink.xsd` from www.w3.org: the runner reads files only, never the network.
+
+## QT3's casts to derived types
+
+`-Pw3c` also runs the cases of QT3's `prod-CastExpr.derived` that the `types` package can answer without the evaluator
+(`CastSuiteIT`): a literal, a negated literal, a constructor function, `cast as` or `castable as` whose operand is a
+literal of a string type or of the target's primitive. Of 159 cases, 76 run here and pass; the other 83 cast between
+primitives first, need more of XPath than a literal or need a test environment, and wait for the evaluator.
 
 ## The XSD suite's regex set
 
