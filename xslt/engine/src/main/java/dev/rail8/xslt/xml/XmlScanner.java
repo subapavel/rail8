@@ -164,7 +164,8 @@ public final class XmlScanner implements AutoCloseable {
      * Per entry {@code e}, at {@code 2e} and {@code 2e + 1}: its start tag without attributes ({@code <name>}) and its end
      * tag ({@code </name>}) as the little-endian values of their first and next eight bytes, each with the mask of its
      * length (0 for the second when the tag has at most eight bytes): a tag of at most sixteen bytes is then recognized in
-     * one or two reads. A longer tag gets the mask 0xFF, which says it does not fit: nothing is read for it.
+     * one or two reads. A longer tag gets the pattern 0 under the mask 0xFF, which only a first byte of 0 would match:
+     * a tag starts with {@code <}, so nothing is ever read for it.
      */
     private long[] qStartTag = new long[128];
     private long[] qStartMask = new long[128];
@@ -681,9 +682,8 @@ public final class XmlScanner implements AutoCloseable {
                 if (d > 0 && fd == 0) {
                     int e = stEntry[d - 1];
                     int at = e << 1;
-                    long m = qEndMask[at];
                     long mh;
-                    if (m != 0xFF && (((long) LONG.get(b, p) ^ qEndTag[at]) & m) == 0 && ((mh = qEndMask[at + 1]) == 0
+                    if ((((long) LONG.get(b, p) ^ qEndTag[at]) & qEndMask[at]) == 0 && ((mh = qEndMask[at + 1]) == 0
                             || lim - p >= 16 && (((long) LONG.get(b, p + 8) ^ qEndTag[at + 1]) & mh) == 0)) {
                         pos = p + qn.len(e) + 3;
                         return endOf();
@@ -693,9 +693,8 @@ public final class XmlScanner implements AutoCloseable {
                 int last = lastName;
                 int e = last < 0 ? -1 : qNext[last];
                 int at = e << 1;
-                long m;
                 long mh;
-                if (e >= 0 && (m = qStartMask[at]) != 0xFF && (((long) LONG.get(b, p) ^ qStartTag[at]) & m) == 0
+                if (e >= 0 && (((long) LONG.get(b, p) ^ qStartTag[at]) & qStartMask[at]) == 0
                         && ((mh = qStartMask[at + 1]) == 0
                         || lim - p >= 16 && (((long) LONG.get(b, p + 8) ^ qStartTag[at + 1]) & mh) == 0)) {
                     // a guess is an entry that name() read and checked as a QName
@@ -1238,7 +1237,7 @@ public final class XmlScanner implements AutoCloseable {
 
     /**
      * The pattern at {@code at} and {@code at + 1} of a tag of {@code lead} bytes ({@code <} or {@code </}), the name and
-     * {@code >}; a tag of more than sixteen bytes gets the mask 0xFF, so that the scanner reads nothing for it.
+     * {@code >}; a tag of more than sixteen bytes gets the pattern 0 under the mask 0xFF, which no tag matches.
      */
     private static void pattern(long[] tag, long[] mask, int at, byte[] a, int s, int len, int lead) {
         int n = lead + len + 1;
@@ -1466,8 +1465,10 @@ public final class XmlScanner implements AutoCloseable {
     private static int run(byte[] bb, int p, int l, byte[] t, int max, long c1, long c2, long c3, long c4) {
         int stop = l - p > RUN ? p + RUN : l;
         while (p < stop && t[bb[p] & 0xFF] <= max) p++;
+        // the last start of a sixteen-byte read, held in a local: the loop's one test is against it
+        int last = l - 16;
         while (p == stop && p < l) {
-            while (l - p >= 16) {
+            while (p <= last) {
                 long x = (long) LONG.get(bb, p);
                 long y = (long) LONG.get(bb, p + 8);
                 if (((stops(x, c1, c2, c3, c4) | stops(y, c1, c2, c3, c4)) & HIGH) != 0) break;
@@ -1479,14 +1480,14 @@ public final class XmlScanner implements AutoCloseable {
         return p;
     }
 
-    /** The high bit set in each byte of {@code x} below 0x20, 0x7F or above, or equal to a byte of c1 to c4 (and maybe more). */
+    /**
+     * The high bit set in the first byte of {@code x} that is below 0x20, 0x7F or above, or equal to a byte of c1 to c4,
+     * and possibly in bytes above it; in no byte when there is none. Below that first byte every byte is printable ASCII
+     * and differs from c1 to c4, so no carry or borrow crosses into it: its sum and differences are exact, and each of
+     * them sets its high bit for its kind of byte. A byte equal to c is 0 after the xor, and 0 − 1 is 0xFF.
+     */
     private static long stops(long x, long c1, long c2, long c3, long c4) {
-        return x | (x + ONES) | (x - B_SPACE) | zero(x ^ c1) | zero(x ^ c2) | zero(x ^ c3) | zero(x ^ c4);
-    }
-
-    /** The high bit set in each byte of {@code v} that is zero, and possibly in some above it. */
-    private static long zero(long v) {
-        return (v - ONES) & ~v;
+        return x | (x + ONES) | (x - B_SPACE) | ((x ^ c1) - ONES) | ((x ^ c2) - ONES) | ((x ^ c3) - ONES) | ((x ^ c4) - ONES);
     }
 
     private static final int CUT = -1, SHORT = 0, OK = 1;
