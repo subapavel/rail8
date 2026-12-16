@@ -191,9 +191,9 @@ final class JsonReader {
                 String key = null;
                 if (ch == '"') {
                     string();
-                } else if (liberal && XmlChars.isNameStart(ch) && ch != ':') {
+                } else if (liberal && XmlChars.isNameStart(ch)) {
                     int from = pos;
-                    while (pos < end && XmlChars.isName(in[pos]) && in[pos] != ':') pos++;
+                    while (pos < end && XmlChars.isName(in[pos])) pos++;
                     sa = in;
                     so = from;
                     sl = pos - from;
@@ -467,6 +467,9 @@ final class JsonReader {
         } else {
             Sequence r = Fn.call(options.fallback, c, new Sequence[] {StringValue.of(sixDigits(ch))}, at);
             String s = ((StringValue) FALLBACK_RESULT.apply(r, c, "XPTY0004", at).first()).value();
+            // the result can be longer than the escape it replaces, so the string grows beyond the text read: charged here
+            c.run.chargeBuilt(2L * s.length());
+            c.run.charge(1 + s.length() / 4);
             for (int k = 0; k < s.length(); k++) append(s.charAt(k));
         }
     }

@@ -32,6 +32,7 @@ final class XmlToJson {
     private static final int SMALL_MAP = 8;
 
     private final Tree t;
+    private final Run run;
     private final boolean indent;
     private final int at;
     private final int map, array, string, number, bool, none, key, escaped, escapedKey, ns;
@@ -57,8 +58,9 @@ final class XmlToJson {
     /** The text of a value split over more than one text node, joined. */
     private byte[] joined = new byte[64];
 
-    private XmlToJson(Tree t, boolean indent, int at) {
+    private XmlToJson(Tree t, Run run, boolean indent, int at) {
         this.t = t;
+        this.run = run;
         this.indent = indent;
         this.at = at;
         int u = t.docNames.findUri(NS, 0, NS.length);
@@ -110,9 +112,8 @@ final class XmlToJson {
             throw invalid("only a document or an element node has a JSON form", at);
         }
         c.run.charge(1 + t.end[e] - e);
-        XmlToJson w = new XmlToJson(t, indent, at);
+        XmlToJson w = new XmlToJson(t, c.run, indent, at);
         w.write(e);
-        c.run.charge(w.n / 4);
         c.run.chargeBuilt(40 + 2L * w.n);
         return StringValue.of(new String(w.out, 0, w.n, StandardCharsets.UTF_8));
     }
@@ -180,8 +181,10 @@ final class XmlToJson {
                 throw invalid("a member of an array has a key", at);
             }
         }
-        if (escapedAttr >= 0 && kind != STRING) throw invalid("only a string may be escaped", at);
-        boolean esc = escapedAttr >= 0 && flag(escapedAttr);
+        // escaped counts only on a string: on another kind of element it is ignored when that element is the one given,
+        // and an error inside a map or an array
+        if (escapedAttr >= 0 && kind != STRING && !top) throw invalid("only a string may be escaped", at);
+        boolean esc = escapedAttr >= 0 && kind == STRING && flag(escapedAttr);
         if (!top) {
             int d = depth - 1;
             if (members[d]++ > 0) put(',');
@@ -437,7 +440,7 @@ final class XmlToJson {
      */
     private void string(byte[] b, int off, int len, boolean esc) {
         put('"');
-        if (out.length - n < 6 * len + 1) out = Arrays.copyOf(out, Math.max(n + 6 * len + 1, 2 * out.length));
+        room0(6L * len + 1);
         byte[] o = out;
         int p = n;
         int to = off + len;
@@ -539,12 +542,18 @@ final class XmlToJson {
         return significant <= 15;
     }
 
-    private void room0(int len) {
-        if (out.length - n < len) out = Arrays.copyOf(out, Math.max(n + len, 2 * out.length));
+    /** Room for {@code len} more bytes of output; a growth is charged as bytes built and as fuel before it is made. */
+    private void room0(long len) {
+        if (out.length - n < len) {
+            long size = Math.max(n + len, 2L * out.length);
+            run.chargeBuilt(size - out.length);
+            run.charge((size - out.length) / 4);
+            out = Arrays.copyOf(out, (int) size);
+        }
     }
 
     private void put(char ch) {
-        if (n == out.length) out = Arrays.copyOf(out, 2 * n);
+        if (n == out.length) room0(1);
         out[n++] = (byte) ch;
     }
 

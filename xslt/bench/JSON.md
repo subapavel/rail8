@@ -9,6 +9,6 @@ over the time. Ratio is the reference's time over the engine's. A row slower tha
 
 | Row | Work | Engine | MB/s | Bytes per op | Saxon 12.4 | MB/s | Its bytes per op | Ratio | Verdict |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| J1 | parse-json of 1 MB of JSON, read twice: the number of lines and the first line (S6a) | 15.54 ± 2.94 ms | 64 | 23529164 | 48.64 ms | 21 | 71747371 | 3.13 | met |
-| J2 | xml-to-json of 1 MB in the XPath JSON vocabulary (S6b) | 5.15 ± 2.62 ms | 194 | 3243869 | 34.11 ms | 29 | 37540862 | 6.62 | met |
-| J3 | json-to-xml of 1 MB of JSON, its elements counted | 14.04 ± 3.66 ms | 71 | 21863091 | 54.90 ms | 18 | 75294445 | 3.91 | met |
+| J1 | parse-json of 1 MB of JSON, read twice: the number of lines and the first line | 17.61 ± 6.15 ms | 57 | 23530181 | 55.13 ms | 18 | 71747600 | 3.13 | met |
+| J2 | xml-to-json of 1 MB in the XPath JSON vocabulary | 4.96 ± 1.61 ms | 202 | 3243915 | 34.84 ms | 29 | 38738495 | 7.03 | met |
+| J3 | json-to-xml of 1 MB of JSON, its elements counted | 19.92 ± 33.60 ms | 50 | 21863157 | 55.27 ms | 18 | 74110758 | 2.77 | met |

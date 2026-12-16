@@ -131,6 +131,8 @@ class JsonTest {
         assertThat(one("parse-json('{\"a\":1,\"b\":2,\"a\":3}', map{'duplicates':'use-first'})?a")).isEqualTo("1");
         assertThat(one("parse-json('{\"a\":1,\"b\":2,\"a\":3}', map{'duplicates':'use-last'})?a")).isEqualTo("3");
         assertThat(one("map:size(parse-json('{\"a\":1,\"b\":2,\"a\":3}', map{'duplicates':'use-last'}))")).isEqualTo("2");
+        // the value of a key kept out is skipped whole, however deep it goes
+        assertThat(adaptive("parse-json('{\"a\":1,\"a\":[2,{\"b\":3}],\"c\":4}')")).isEqualTo("map{\"a\":1.0e0,\"c\":4.0e0}");
         assertCode("parse-json('{\"a\":1,\"b\":2,\"a\":3}', map{'duplicates':'reject'})", "FOJS0003");
         assertCode("parse-json('{\"\\n\":1, \"\\u000A\":2}', map{'duplicates':'reject'})", "FOJS0003");
         // more keys than a small object holds are compared through a table
@@ -178,7 +180,7 @@ class JsonTest {
         assertThat(one("parse-json('\"\\1\\x20\\q\"', map{'liberal':true()})")).isEqualTo("1x20q");
         for (String bad : List.of("[FALSE]", "['wrong']", "[NaN]", "[(5)]", "{\"a\":=13}", "{\"a\":13,,\"b\":15}",
                 "{\"a\":{\"b\":12}}}", "[\"\\\"]", "[\"\\u2\"]", "[\"a\tb\"]", "", "[1,,2]", "[,]", "[,1]", "{,}",
-                "{$y:1}", "{1a:1}")) {
+                "{$y:1}", "{1a:1}", "{:1}", "{a:b:1}")) {
             assertCode("parse-json('" + bad.replace("'", "''") + "', map{'liberal':true()})", "FOJS0001");
         }
     }
@@ -213,6 +215,9 @@ class JsonTest {
         Limits built = Limits.defaults().builtBytes(7 << 20);
         assertThat(limit(built, MEGABYTE + "string-length($t)")).isNull();
         assertThat(limit(built, MEGABYTE + "array:size(parse-json($t))")).isEqualTo("LIMIT-BUILT");
+        // what the fallback gives can be far longer than the text read, and is charged as it comes
+        assertThat(limit(Limits.defaults(), "let $big := string-join((1 to 1000000) ! 'x') return string-length(parse-json('\"'"
+                + " || string-join((1 to 100000) ! '\\u0000') || '\"', map{'fallback':function($s){$big}}))")).isEqualTo("LIMIT-BUILT");
     }
 
     @Test
@@ -223,6 +228,9 @@ class JsonTest {
         Limits built = Limits.defaults().builtBytes(13_300_000);
         assertThat(limit(built, MEGABYTE + "count(json-to-xml($t)//*)")).isNull();
         assertThat(limit(built, MEGABYTE + "string-length(xml-to-json(json-to-xml($t)))")).isEqualTo("LIMIT-BUILT");
+        // indentation grows with the square of the depth, and is charged as the text grows
+        assertThat(limit(Limits.defaults(), "string-length(xml-to-json(json-to-xml(string-join((1 to 100000) ! '[')"
+                + " || string-join((1 to 100000) ! ']')), map{'indent':true()}))")).isEqualTo("LIMIT-BUILT");
     }
 
     // ----- json-to-xml
@@ -249,6 +257,7 @@ class JsonTest {
         assertThat(one("serialize(json-to-xml('{\"a\":3, \"b\":4, \"a\":5, \"c\":5}', map{'duplicates':'use-first'}))"))
                 .isEqualTo("<map xmlns=\"" + J + "\"><number key=\"a\">3</number><number key=\"b\">4</number>"
                         + "<number key=\"c\">5</number></map>");
+        assertThat(one("count(json-to-xml('{\"a\":3, \"a\":5}', map{'duplicates':'retain'})//j:number)")).isEqualTo("2");
         assertCode("json-to-xml('{\"a\":3, \"a\":5}', map{'duplicates':'reject'})", "FOJS0003");
         assertCode("json-to-xml('{\"a\":3}', map{'duplicates':'use-last'})", "FOJS0005");
         assertCode("json-to-xml('{\"\\n\":1, \"\\u000A\":2}', map{'escape':true(), 'duplicates':'reject'})", "FOJS0003");
@@ -351,7 +360,7 @@ class JsonTest {
             "<j:boolean/>", "<j:array><j:number key='x'>1</j:number></j:array>", "<j:array j:x='1'/>",
             "<j:map><j:string key='1'>1</j:string><j:string key='\\u0031' escaped-key='true'>1</j:string></j:map>",
             "<j:map><j:string key='\\n' escaped-key='true'>1</j:string><j:string key='\\u000a' escaped-key='true'>2</j:string></j:map>",
-            "<j:number escaped='true'>1</j:number>", "<j:null key='x' escaped='true'/>", "<x/>",
+            "<j:array><j:number escaped='true'>1</j:number></j:array>", "<j:map><j:null key='x' escaped='true'/></j:map>", "<x/>",
             "<j:boolean><j:null/></j:boolean>", "<j:map><j:map key='a'><j:null escaped-key='true'/></j:map></j:map>",
         };
         for (String b : bad) {
@@ -362,6 +371,12 @@ class JsonTest {
             "<j:map><j:string key='x\\u0' escaped-key='true'>a</j:string></j:map>"}) {
             assertCode("xml-to-json(/a/*)", document("<a xmlns:j='" + J + "'>" + b + "</a>"), "FOJS0007");
         }
+        // the element given may carry key, escaped-key and escaped, which count only where they mean something
+        assertThat(eval("/a/* ! xml-to-json(.)", document("<a xmlns:j='" + J + "'><j:number escaped='true'>1</j:number>"
+                + "<j:null key='x' escaped='true'/><j:map escaped='0'><j:string key='\\t'>tab</j:string></j:map>"
+                + "<j:boolean escaped='maybe' escaped-key='maybe'>1</j:boolean><j:string escaped='1'>\\t</j:string></a>")))
+                .containsExactly("1", "null", "{\"\\\\t\":\"tab\"}", "true", "\"\\t\"");
+        assertCode("xml-to-json(/a/*)", document("<a xmlns:j='" + J + "'><j:string escaped='maybe'>1</j:string></a>"), "FOJS0006");
         // a document node holds exactly one element and no text
         assertThat(one("xml-to-json(parse-xml-fragment('<!--c--><array xmlns=\"" + J + "\"/><?p?>'))")).isEqualTo("[]");
         assertCode("xml-to-json(parse-xml-fragment('x<array xmlns=\"" + J + "\"/>'))", "FOJS0006");
