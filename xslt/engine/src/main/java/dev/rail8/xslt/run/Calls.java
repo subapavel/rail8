@@ -83,8 +83,9 @@ final class Calls {
         }
 
         /**
-         * An argument the function reads as it needs it, atomized as it is read when the parameter is
-         * {@code xs:anyAtomicType*}; any other parameter type is converted at once.
+         * An argument the function reads as it needs it: as it is when the parameter needs no conversion; atomized and
+         * converted as it is read when the parameter is any atomic type with {@code *}, an integer range passed on as it
+         * is when its integers already are of that type; any other parameter type is converted at once.
          */
         private Sequence lazy(Code arg, Coerce coerce, Ctx c) {
             if (coerce.none()) return arg.lazy(c);

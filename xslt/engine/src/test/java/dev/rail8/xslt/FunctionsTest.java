@@ -119,6 +119,17 @@ class FunctionsTest {
     }
 
     @Test
+    void aFunctionThatReadsARangeThroughPaysForEachItem() {
+        Engine e = starved();
+        for (String x : List.of("reverse(1 to 300000000)[1]", "reverse(1 to 3000000000)[1]",
+                "let $r := 1 to 300000000 return reverse($r)[1]", "insert-before(1 to 300000000, 1, 0)[1]",
+                "insert-before(1 to 3000000000, 1, 0)[1]", "let $r := 1 to 300000000 return insert-before($r, 1, 0)[1]")) {
+            assertCode(catchThrowableOfType(RunError.class,
+                    () -> compile(e, x).run(Input.absent(), Want.strings(1), Bindings.none())), "LIMIT-FUEL");
+        }
+    }
+
+    @Test
     void codepointsToStringFailsAtTheFirstBadCodepointItReads() {
         assertCode(error("let $y := 65536*65536 return codepoints-to-string(65 to $y)"), "FOCH0001");
         assertThat(eval("codepoints-to-string((72, 105))")).containsExactly("Hi");
@@ -179,6 +190,15 @@ class FunctionsTest {
         assertThat(eval("count(distinct-values((1, 1.0, 1e0, xs:float(1), xs:untypedAtomic('1'))))")).containsExactly("2");
         assertThat(eval("count(distinct-values((xs:double('NaN'), xs:float('NaN'))))")).containsExactly("1");
         assertThat(eval("count(distinct-values((0e0, -0e0, 0)))")).containsExactly("1");
+        assertThat(eval("count(distinct-values((0.1, 0.1e0)))")).containsExactly("1");
+        assertThat(eval("count(distinct-values((1.2, 1.3, 2, xs:float('1.2'))))")).containsExactly("3");
+    }
+
+    @Test
+    void distinctValuesKeepsCloseLargeIntegersApart() {
+        Engine e = new Engine(Host.sandboxed(), Limits.defaults().fuel(1_000_000));
+        assertThat(compile(e, "count(distinct-values(1000000000000000000 to 1000000000000060000))")
+                .run(Input.absent(), Want.strings(1), Bindings.none())).containsExactly("60001");
     }
 
     @Test

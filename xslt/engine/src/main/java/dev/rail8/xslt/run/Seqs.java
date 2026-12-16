@@ -57,6 +57,7 @@ final class Seqs {
             long i = 1;
             boolean done = false;
             for (Item x; (x = it.next()) != null; i++) {
+                c.run.tick();
                 if (i == p) {
                     add(out, a[2], c);
                     done = true;
@@ -79,11 +80,13 @@ final class Seqs {
         });
         l.add("fn:reverse(item()*) as item()*", PURE, (c, a, at) -> {
             Sequence s = c.hold(a[0]);
+            // a range holds only its two ends: its items are read, and paid for, before they are laid out
+            if (s instanceof IntegerRange) s = c.hold(s.iterate());
             int n = (int) s.count();
+            c.run.chargeBuilt(16L * n);
             Item[] out = new Item[n];
             SequenceIterator it = s.iterate();
             for (int i = n - 1; i >= 0; i--) out[i] = it.next();
-            c.run.chargeBuilt(16L * n);
             return Items.wrap(out, 0, n);
         });
         l.add("fn:subsequence(item()*, xs:double) as item()*", PURE | LAZY,
@@ -246,17 +249,31 @@ final class Seqs {
         return Functions.ofList(out, c);
     }
 
-    /** The key under which {@code fn:distinct-values} and {@code fn:index-of} hash a value: values that are eq share one. */
-    private static int hash(AtomicValue v, int zone) {
+    /**
+     * How wide {@code fn:distinct-values} hashes numbers: by their exact value, as doubles or as floats. A decimal meets a
+     * double as a double and anything meets a float as a float, so once a double or a float is among the values, numbers
+     * hash at that width; until then each number hashes exactly, and close large integers do not share a key.
+     */
+    private static final int EXACT = 0, DOUBLES = 1, FLOATS = 2;
+
+    private static int hashWidth(AtomicValue v) {
+        return v instanceof FloatValue ? FLOATS : v instanceof DoubleValue ? DOUBLES : EXACT;
+    }
+
+    /** The key under which {@code fn:distinct-values} hashes a value, numbers at {@code width}: values that are eq share one. */
+    private static int hash(AtomicValue v, int zone, int width) {
         if (v instanceof DateTimeValue d) {
             long s = d.hasTimezone() ? d.epochSeconds() : d.epochSeconds() - Values.zoneSeconds(zone);
             return Long.hashCode(s) * 31 + d.nano();
         }
         if (v instanceof StringValue s) return s.value().hashCode();
-        if (v.type().isNumeric()) {
-            // numbers of different types are eq when they meet as floats at the least, so they hash as floats
+        if (width == FLOATS && v.type().isNumeric()) {
             float f = (float) Arith.toDouble(v);
             return f == 0 ? 0 : Float.hashCode(f);
+        }
+        if (width == DOUBLES && v.type().isNumeric()) {
+            double d = Arith.toDouble(v);
+            return d == 0 ? 0 : Double.hashCode(d);
         }
         return v.keyHash();
     }
@@ -273,12 +290,22 @@ final class Seqs {
         int zone = c.env.implicitZone();
         Map<Integer, List<AtomicValue>> seen = new HashMap<>();
         List<Item> out = new ArrayList<>();
+        int widest = EXACT;
         SequenceIterator it = s.iterate();
         outer:
         for (Item x; (x = it.next()) != null; ) {
             c.run.tick();
             AtomicValue v = (AtomicValue) x;
-            List<AtomicValue> bucket = seen.computeIfAbsent(hash(v, zone), k -> new ArrayList<>(1));
+            if (hashWidth(v) > widest) {
+                // the values kept so far are hashed again at the new width, at most twice in all
+                widest = hashWidth(v);
+                seen.clear();
+                for (Item y : out) {
+                    c.run.tick();
+                    seen.computeIfAbsent(hash((AtomicValue) y, zone, widest), k -> new ArrayList<>(1)).add((AtomicValue) y);
+                }
+            }
+            List<AtomicValue> bucket = seen.computeIfAbsent(hash(v, zone, widest), k -> new ArrayList<>(1));
             for (AtomicValue w : bucket) {
                 c.run.tick();
                 if (eq(v, w, zone)) continue outer;
