@@ -31,7 +31,7 @@ import org.openjdk.jmh.annotations.Threads;
 import org.openjdk.jmh.annotations.Warmup;
 
 /**
- * The gate scenarios G1, G2, G3, G4 at 10⁴, G6 and G7 under their bench ids. A method's name is
+ * The gate scenarios G1, G2, G3, G4 at 10⁴, G5, G6 and G7 under their bench ids. A method's name is
  * its bench id with each {@code .} written {@code _}, because a Java name cannot hold a dot ({@code G1_10m} is
  * {@code G1.10m}). G4's cell is an element count, not a document size: {@code G4.1e4} is 10⁴ elements.
  *
@@ -58,6 +58,9 @@ public class Gates {
 
   /** G4's filter, which copies the state at each step unless the update is done in place. */
   static final String G4 = "reduce .[] as $x ([]; . + [$x])";
+
+  /** G5's filter, which copies the items array and each item once, and builds no more, when it updates in place. */
+  static final String G5 = ".items[].price |= . * 1.2";
 
   @Benchmark
   public long G1_1k(G1At1k s) {
@@ -101,6 +104,21 @@ public class Gates {
 
   @Benchmark
   public long G4_1e4(G4At1e4 s) {
+    return s.operation();
+  }
+
+  @Benchmark
+  public long G5_1k(G5At1k s) {
+    return s.operation();
+  }
+
+  @Benchmark
+  public long G5_100k(G5At100k s) {
+    return s.operation();
+  }
+
+  @Benchmark
+  public long G5_10m(G5At10m s) {
     return s.operation();
   }
 
@@ -270,6 +288,33 @@ public class Gates {
     @Setup
     public void setUp() {
       prepare(G4, Inputs.ints(Inputs.INTS_1E4), OutputOptions.compact());
+    }
+  }
+
+  /** G5: {@value Gates#G5} on orders 1k. */
+  @State(Scope.Thread)
+  public static class G5At1k extends Scenario {
+    @Setup
+    public void setUp() {
+      prepare(G5, Inputs.orders(Size.K1), OutputOptions.compact());
+    }
+  }
+
+  /** G5: {@value Gates#G5} on orders 100k. */
+  @State(Scope.Thread)
+  public static class G5At100k extends Scenario {
+    @Setup
+    public void setUp() {
+      prepare(G5, Inputs.orders(Size.K100), OutputOptions.compact());
+    }
+  }
+
+  /** G5: {@value Gates#G5} on orders 10m. */
+  @State(Scope.Thread)
+  public static class G5At10m extends Scenario {
+    @Setup
+    public void setUp() {
+      prepare(G5, Inputs.orders(Size.M10), OutputOptions.compact());
     }
   }
 

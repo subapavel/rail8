@@ -75,6 +75,16 @@ final class CompileModes {
   }
 
   /**
+   * The hook of {@code mode} with this oracle's limits but {@code stackBytes} 0, so main and every body run on the
+   * trampoline. Under the optimised compile it runs the heap forms of the updates that walk their left side in place.
+   *
+   * @throws IllegalStateException as {@link #hook}
+   */
+  static UnaryOperator<JqEngine.Builder> stackZero(CompileMode mode) {
+    return new Hook(method(JqEngine.Builder.class, "compileMode", CompileMode.class), mode, trampolineLimits());
+  }
+
+  /**
    * One of this oracle's hooks: it gives a builder {@code limits} and {@code mode} through {@code compileMode}, the
    * switch, so a case's {@code limit recursion-depth} can replace the budget of exactly those limits.
    */

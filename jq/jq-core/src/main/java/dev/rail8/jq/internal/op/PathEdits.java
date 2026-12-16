@@ -24,6 +24,9 @@ import dev.rail8.jq.value.JqValue;
  * is written in place, and every other level the write reaches is copied once and stamped ({@link Paths}). Under
  * {@link Owner#NONE}, the copy-only compile's, a set is the native {@code setpath}, which copies every level it writes
  * and stamps nothing, and an end deletes as the native {@code delpaths} does.
+ *
+ * <p>The level calls of a walking update write as {@code jv_set} writes, one level each ({@link Paths#enter}, {@link
+ * Paths#put}); its deletes are kept and made as a modify's are.
  */
 public final class PathEdits implements PathFormat {
   /** The one instance. */
@@ -52,6 +55,33 @@ public final class PathEdits implements PathFormat {
   @Override
   public Edit assign(RunState state, Object root) {
     return new Assign((JqValue) root);
+  }
+
+  /** {@link Paths#enter}. */
+  @Override
+  public Object enter(RunState state, Owner o, Object level, boolean inPlaceAbove) {
+    return Paths.enter(state, o, (JqValue) level, inPlaceAbove);
+  }
+
+  /** {@link Paths#put}. */
+  @Override
+  public Object put(RunState state, Owner o, Object entered, Object key, Object v) {
+    return Paths.put(state, o, (JqValue) entered, (JqValue) key, (JqValue) v);
+  }
+
+  /** The delete list, a built array of path arrays charged as it grows, with {@code p}'s array added. */
+  @Override
+  public Object keep(RunState state, Object deletes, Path p) {
+    Object path = value(state, p);
+    Built.Elements list = deletes == null ? new Built.Elements(state) : (Built.Elements) deletes;
+    list.add(path);
+    return list;
+  }
+
+  /** {@code delpaths} of the delete list on {@code root}, under {@code o}; {@code root} itself when there is none. */
+  @Override
+  public Object end(RunState state, Owner o, Object root, Object deletes) {
+    return deletes == null ? root : Paths.delpaths(state, o, (JqValue) root, ((Built.Elements) deletes).array());
   }
 
   /** The keys of {@code p} in order, as an array; making it charges nothing. */

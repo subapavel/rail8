@@ -21,6 +21,7 @@ import dev.rail8.jq.query.run.RunState;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,7 +31,8 @@ import java.util.function.UnaryOperator;
  * A toy path format over Java values: a list is an array whose keys are its {@code Long} indexes, a map an object whose
  * keys are its {@code String} names, and every other value a scalar. A path's value is the list of its keys. Each edit
  * really edits a copy of its root and writes what it is asked into {@link #log}, which the tests read with the lines
- * their own operations write there.
+ * their own operations write there. Its level calls enter a level as a mutable copy, stamped with the owner by
+ * identity, write it in place, and write each call into {@link #log} too.
  *
  * <p>Its steps, each an operation of the rule its name says: {@link #field} (KEY, an Fn0 that adds its own name),
  * {@link #index} (INDEX), {@link #dynamic} (DYNAMIC), {@link #slice} (SLICE, whose key the step builds and charges),
@@ -67,6 +69,86 @@ final class ListPaths implements PathFormat {
   @Override
   public Edit assign(RunState s, Object root) {
     return new Recording(root);
+  }
+
+  /** The owner each container a level call made was stamped with, by identity. */
+  private final Map<Object, Owner> stamps = new IdentityHashMap<>();
+
+  /** The level itself when kept in place, else a mutable copy of a list or map, stamped; a scalar or null as it is. */
+  @Override
+  public Object enter(RunState s, Owner o, Object level, boolean inPlaceAbove) {
+    log.add("enter " + level);
+    if (inPlaceAbove && level != null && stamps.get(level) == o) {
+      return level;
+    }
+    Object copy;
+    if (level instanceof List<?> list) {
+      copy = new ArrayList<Object>(list);
+    } else if (level instanceof Map<?, ?> map) {
+      copy = new LinkedHashMap<>(castMap(map));
+    } else {
+      return level;
+    }
+    stamps.put(copy, o);
+    return copy;
+  }
+
+  /** Writes {@code v} at {@code key} in place, into a new list or map for null; any other write raises. */
+  @Override
+  @SuppressWarnings("unchecked")
+  public Object put(RunState s, Owner o, Object entered, Object key, Object v) {
+    log.add("put " + key + " " + v);
+    owners.add(o);
+    Object level = entered;
+    if (level == null) {
+      level = key instanceof Long ? new ArrayList<Object>() : new LinkedHashMap<String, Object>();
+      stamps.put(level, o);
+    }
+    if (level instanceof ArrayList<?> l && key instanceof Long index) {
+      List<Object> list = (List<Object>) l;
+      while (list.size() <= index) {
+        list.add(null);
+      }
+      list.set(index.intValue(), v);
+      return list;
+    }
+    if (level instanceof LinkedHashMap<?, ?> m && key instanceof String name) {
+      ((Map<String, Object>) m).put(name, v);
+      return m;
+    }
+    throw new FilterException("cannot update " + level + " with " + key);
+  }
+
+  /** The delete list, a list of key lists, with {@code p}'s keys added. */
+  @Override
+  @SuppressWarnings("unchecked")
+  public Object keep(RunState s, Object deletes, Path p) {
+    log.add("keep " + keys(p));
+    List<List<Object>> list = deletes == null ? new ArrayList<>() : (List<List<Object>>) deletes;
+    list.add(keys(p));
+    return list;
+  }
+
+  /** {@code root} with each kept path removed, the last in key order first. */
+  @Override
+  @SuppressWarnings("unchecked")
+  public Object end(RunState s, Owner o, Object root, Object deletes) {
+    log.add("end");
+    owners.add(o);
+    return deletes == null ? root : without(root, (List<List<Object>>) deletes);
+  }
+
+  /** {@code root} without each of {@code deletes}, the last in key order first, so no index moves before its turn. */
+  private static Object without(Object root, List<List<Object>> deletes) {
+    List<List<Object>> sorted = new ArrayList<>(deletes);
+    sorted.sort(KEY_ORDER.reversed());
+    Object v = root;
+    for (List<Object> keys : sorted) {
+      if (!keys.isEmpty()) {
+        v = without(v, keys, 0);
+      }
+    }
+    return v;
   }
 
   /** The keys of {@code p} from the root, or null for an untracked result. */
@@ -190,15 +272,7 @@ final class ListPaths implements PathFormat {
     public Object end(RunState s, Owner o) {
       log.add("end");
       owners.add(o);
-      List<List<Object>> sorted = new ArrayList<>(deletes);
-      sorted.sort(KEY_ORDER.reversed());
-      Object v = root;
-      for (List<Object> keys : sorted) {
-        if (!keys.isEmpty()) {
-          v = without(v, keys, 0);
-        }
-      }
-      return v;
+      return without(root, deletes);
     }
   }
 
@@ -247,8 +321,8 @@ final class ListPaths implements PathFormat {
     }
 
     @Override
-    public Path extend(RunState s, Path at, Object in, Object key, Object end) {
-      return at.child(name);
+    public Object key(RunState s, Object in, Object key, Object end) {
+      return name;
     }
   }
 
@@ -298,9 +372,9 @@ final class ListPaths implements PathFormat {
     }
 
     @Override
-    public Path extend(RunState s, Path at, Object in, Object key, Object end) {
+    public Object key(RunState s, Object in, Object key, Object end) {
       s.chargeBuilt(SLICE_KEY);
-      return at.child(List.of(key, end));
+      return List.of(key, end);
     }
   }
 

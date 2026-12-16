@@ -24,4 +24,24 @@ public final class InertPaths implements PathFormat {
   public Edit assign(RunState s, Object root) {
     throw new AssertionError("a pass ran the format");
   }
+
+  @Override
+  public Object enter(RunState s, Owner o, Object level, boolean inPlaceAbove) {
+    throw new AssertionError("a pass ran the format");
+  }
+
+  @Override
+  public Object put(RunState s, Owner o, Object entered, Object key, Object v) {
+    throw new AssertionError("a pass ran the format");
+  }
+
+  @Override
+  public Object keep(RunState s, Object deletes, Path p) {
+    throw new AssertionError("a pass ran the format");
+  }
+
+  @Override
+  public Object end(RunState s, Owner o, Object root, Object deletes) {
+    throw new AssertionError("a pass ran the format");
+  }
 }

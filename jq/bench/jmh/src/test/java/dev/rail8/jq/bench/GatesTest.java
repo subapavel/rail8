@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The G2, G3 and G4 scenarios' states run one operation within {@code Limits.embedded()} and write what jq writes; and
+ * The G2, G3, G4 and G5 scenarios' states run one operation within {@code Limits.embedded()} and write what jq writes; and
  * {@link Gates#G7_process_1k}'s exit-code check, against stand-in launchers named by {@code rail8.jq.launcher}: a shot whose
  * process fails must not be timed as a result. The real launcher runs in the spec gate's JMH step.
  */
@@ -71,6 +71,28 @@ class GatesTest {
     Gates.G4At1e4 s = new Gates.G4At1e4();
     s.setUp();
     assertThat(s.operation()).isEqualTo(2L * Inputs.ints(Inputs.INTS_1E4).length);
+  }
+
+  /** G5 on orders 1k writes what jq-ref writes for bench/G5.1k: the document with each item's price times 1.2. */
+  @Test
+  void g5At1kWritesTheDocumentWithEachPriceUpdated() {
+    String expected =
+        "{\"orders\":[{\"id\":0,\"total\":0.13,\"k\":\"k0\"},{\"id\":1,\"total\":79.32,\"k\":\"k1\"},{\"id\":2,\"total\":158.51,\"k\""
+            + ":\"k2\"},{\"id\":3,\"total\":37.7,\"k\":\"k3\"},{\"id\":4,\"total\":116.89,\"k\":\"k4\"},{\"id\":5,\"total\":196.08,\"k\":\"k"
+            + "5\"},{\"id\":6,\"total\":75.27,\"k\":\"k6\"},{\"id\":7,\"total\":154.46,\"k\":\"k7\"},{\"id\":8,\"total\":33.65,\"k\":\"k8\"}"
+            + ",{\"id\":9,\"total\":112.84,\"k\":\"k9\"},{\"id\":10,\"total\":192.03,\"k\":\"k10\"},{\"id\":11,\"total\":71.22,\"k\":\"k11"
+            + "\"},{\"id\":12,\"total\":150.41,\"k\":\"k12\"},{\"id\":13,\"total\":29.6,\"k\":\"k13\"},{\"id\":14,\"total\":108.79,\"k\":\""
+            + "k14\"},{\"id\":15,\"total\":187.98,\"k\":\"k15\"}],\"items\":[{\"sku\":\"s0\",\"price\":1.2},{\"sku\":\"s1\",\"price\":5677"
+            + ".2},{\"sku\":\"s2\",\"price\":11353.199999999999},{\"sku\":\"s3\",\"price\":5030.4},{\"sku\":\"s4\",\"price\":10706.4}"
+            + ",{\"sku\":\"s5\",\"price\":4383.599999999999},{\"sku\":\"s6\",\"price\":10059.6},{\"sku\":\"s7\",\"price\":3736.799999"
+            + "9999997},{\"sku\":\"s8\",\"price\":9412.8},{\"sku\":\"s9\",\"price\":3090},{\"sku\":\"s10\",\"price\":8766},{\"sku\":\"s1"
+            + "1\",\"price\":2443.2},{\"sku\":\"s12\",\"price\":8119.2},{\"sku\":\"s13\",\"price\":1796.3999999999999},{\"sku\":\"s14"
+            + "\",\"price\":7472.4},{\"sku\":\"s15\",\"price\":1149.6}],\"a\":{\"b\":{\"c\":\"x\"}}}"
+            + "\n";
+    Gates.G5At1k s = new Gates.G5At1k();
+    s.setUp();
+    // setUp ran one operation; the count is cumulative.
+    assertThat(s.operation()).isEqualTo(2L * expected.length());
   }
 
   /** G3 on recs 100k completes and writes as many bytes every operation. */

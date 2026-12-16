@@ -6,7 +6,6 @@ import dev.rail8.jq.internal.value.Keyed;
 import dev.rail8.jq.query.run.CallForm;
 import dev.rail8.jq.query.run.FilterException;
 import dev.rail8.jq.query.run.Fn0;
-import dev.rail8.jq.query.run.Path;
 import dev.rail8.jq.query.run.PathStep;
 import dev.rail8.jq.query.run.RunState;
 import dev.rail8.jq.value.JqArray;
@@ -76,9 +75,9 @@ public final class Field implements Fn0, PathStep {
     return NavigationErrors.invalidAccess(state, shown, (JqValue) in);
   }
 
-  /** {@code at} with this step's name added; the arguments, none, are not read. */
+  /** This step's name, the key it holds; the arguments, none, are not read. */
   @Override
-  public Path extend(RunState state, Path at, Object in, Object key, Object end) {
-    return at.child(this.key);
+  public Object key(RunState state, Object in, Object key, Object end) {
+    return this.key;
   }
 }

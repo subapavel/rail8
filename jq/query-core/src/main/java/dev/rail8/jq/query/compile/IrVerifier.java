@@ -1,5 +1,6 @@
 package dev.rail8.jq.query.compile;
 
+import dev.rail8.jq.query.analysis.Shape;
 import dev.rail8.jq.query.ir.Advance;
 import dev.rail8.jq.query.ir.Alt;
 import dev.rail8.jq.query.ir.AltBind;
@@ -36,8 +37,10 @@ import dev.rail8.jq.query.run.FnN;
 import dev.rail8.jq.query.run.Many;
 import dev.rail8.jq.query.run.PathFormat;
 import dev.rail8.jq.query.run.PathStep;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -454,6 +457,60 @@ final class IrVerifier {
         throw new IllegalStateException("an argument of the Intrinsic " + i.op().name() + " at bytes " + i.source() + " is not atomic: " + a);
       }
       visit(a);
+    }
+  }
+
+  /**
+   * The hidden cells an Update of the path shape {@code shape} whose left side is {@code lhs} keeps: for TRACKED one, the
+   * owner of its writes; for FIXED and WALK the owner, the delete list, two for each step, the original and the entered
+   * value of its level, and one more for each iterate step, its cursor. A guard's steps are those of both its branches.
+   * The left side of a FIXED or WALK shape is a chain: an Identity, a step, a Pipe, a Bind or Binds around a chain, or
+   * an If whose branches are chains or Intrinsics.
+   */
+  static int hiddenCells(Shape shape, Node lhs) {
+    if (shape == Shape.TRACKED) {
+      return 1;
+    }
+    int cells = 2;
+    Deque<Node> pending = new ArrayDeque<>();
+    pending.push(lhs);
+    while (!pending.isEmpty()) {
+      switch (pending.pop()) {
+        case Intrinsic i -> {
+          PathRule rule = i.op().facts().path();
+          if (rule != PathRule.NONE) {
+            cells += rule == PathRule.ALL ? 3 : 2;
+          }
+        }
+        case Pipe p -> {
+          pending.push(p.right());
+          pending.push(p.left());
+        }
+        case Bind b -> pending.push(b.body());
+        case Binds b -> pending.push(b.body());
+        case If f -> {
+          pending.push(f.otherwise());
+          pending.push(f.then());
+        }
+        default -> {
+          // An Identity holds no step.
+        }
+      }
+    }
+    return cells;
+  }
+
+  /**
+   * Refuses an Update whose op keeps {@code cells} hidden cells where its shape {@code shape} needs {@link
+   * #hiddenCells}: the frame would give it cells another node writes, or leave some of its own unwritten.
+   *
+   * @throws IllegalStateException when the counts differ
+   */
+  static void checkHiddenCells(Update u, Shape shape, int cells) {
+    int needed = hiddenCells(shape, u.lhs());
+    if (cells != needed) {
+      throw new IllegalStateException(
+          "the Update at bytes " + u.source() + " keeps " + cells + " hidden cells; its shape " + shape + " needs " + needed);
     }
   }
 
