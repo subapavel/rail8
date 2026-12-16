@@ -47,7 +47,7 @@ public final class Regex {
     final boolean endAnchored;
     private final long baseBytes;
     /** The work counted by the compile: the parse and the program, never an automaton. */
-    private final long compileWork;
+    final long compileWork;
     /** The literal every match contains, found on the first call that searches it; null until then. */
     private volatile Literal required;
 

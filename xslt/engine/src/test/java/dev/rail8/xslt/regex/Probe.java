@@ -15,7 +15,7 @@ import java.util.List;
 final class Probe {
 
     /** A meter that counts its calls and the fuel charged, and throws at a chosen call. */
-    static final class Counting implements Meter {
+    static class Counting implements Meter {
         long calls;
         long fuel;
         long throwAt = -1;

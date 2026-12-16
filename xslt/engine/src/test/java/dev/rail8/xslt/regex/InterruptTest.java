@@ -58,6 +58,71 @@ class InterruptTest {
         }
     }
 
+    /**
+     * With each matcher forced, no two calls of the meter are more than a chunk of work apart, whether the rule charges
+     * that work or not, and the last call is at most a chunk before the end.
+     */
+    @Test
+    void theMeterIsCalledAtLeastEveryChunkOfWork() throws RegexError {
+        int n = 300_000;
+        String subject = "x".repeat(n);
+        byte[] bytes = Probe.framed(subject);
+        for (String pattern : new String[] {"(a|b)+c", "(?:a*)*c", "(x)\\1y", "^(x)[a-z]*\\1y"}) {
+            Regex r = Probe.literal(pattern, "", Dialect.XPATH);
+            for (int force : Probe.forces(r)) {
+                for (int form = 0; form < 2; form++) {
+                    String where = pattern + " matcher " + force + " form " + form;
+                    List<Long> at = new ArrayList<>();
+                    RegexRun[] run = new RegexRun[1];
+                    run[0] = new RegexRun(RegexLimits.defaults(), units -> at.add(run[0].work.total + run[0].free.total));
+                    run[0].force = force;
+                    run[0].prefilterFrom = Integer.MAX_VALUE;
+                    at.add(0L);
+                    if (form == 1) r.matches(bytes, 3, n, true, run[0]);
+                    else r.matches(subject, run[0]);
+                    Scan s = form == 1 ? r.scan(bytes, 3, n, true, true, run[0]) : r.scan(subject, true, run[0]);
+                    while (s.next()) {
+                        // every match of the walk
+                    }
+                    at.add(run[0].work.total + run[0].free.total);
+                    assertThat(at.getLast()).as(where).isGreaterThan(n);
+                    for (int i = 1; i < at.size(); i++) {
+                        assertThat(at.get(i) - at.get(i - 1)).as(where + " call " + i).isLessThanOrEqualTo(Work.CHUNK);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The reverse automaton calls the meter as it reads, not when it is done: on a match that runs over four-byte
+     * characters and then over ASCII, the reverse automaton, which reads from the end, calls the meter while it is still
+     * on the ASCII part as often as its reads there fill chunks.
+     */
+    @Test
+    void theReverseAutomatonCallsTheMeterAsItReads() throws RegexError {
+        int chunks = 10;
+        String subject = "\uD83D\uDE00x" + "\uD83D\uDE00".repeat(chunks * (int) Work.CHUNK) + "b".repeat(chunks * (int) Work.CHUNK) + "y";
+        byte[] bytes = Probe.framed(subject);
+        Regex r = Probe.literal("x.*y", "", Dialect.XPATH);
+        List<Integer> widths = new ArrayList<>();
+        RegexRun[] run = new RegexRun[1];
+        // the width of the character read last, at each call made after the forward automaton set where it stopped
+        run[0] = new RegexRun(RegexLimits.defaults(), units -> {
+            if (run[0].stop > 0) widths.add(run[0].n);
+        });
+        run[0].force = RegexRun.FORCE_DFA;
+        run[0].prefilterFrom = Integer.MAX_VALUE;
+        run[0].stop = -1;
+        Scan s = r.scan(bytes, 3, bytes.length - 6, false, false, run[0]);
+        assertThat(s.next()).isTrue();
+        assertThat(s.start()).isEqualTo(4);
+        // the reverse automaton reads the ASCII part first, and its last read is the four-byte character before the match
+        int ascii = 0;
+        for (int w : widths) if (w == 1) ascii++;
+        assertThat(ascii).isGreaterThanOrEqualTo(chunks - 1);
+    }
+
     @Test
     void aLongSpanIsChargedAsItIsReadNotAllAtItsEnd() throws RegexError {
         Regex r = Probe.literal("^(x)[a-z]*\\1y", "", Dialect.XPATH);

@@ -89,8 +89,9 @@ public final class RegexRun {
 
     public RegexRun(RegexLimits limits, Meter meter) {
         this.limits = limits;
-        this.work = new Work(meter);
-        this.free = new Work(meter, false);
+        Work.Pace pace = new Work.Pace();
+        this.work = new Work(meter, true, pace);
+        this.free = new Work(meter, false, pace);
     }
 
     /** Within a {@code next()}: notes that a matcher has read up to {@code f}, charging the units read so far. */
