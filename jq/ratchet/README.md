@@ -46,6 +46,9 @@ benchmark baseline moves only on a gain beyond its tolerance; lowering one takes
 - `java scripts/ratchet.java regen --oracles` (after every merge): the oracle pass lists only.
 - `java scripts/ratchet.java regen --all` (spec gate): requires every report, refuses any drop,
   writes the files, prints the diff.
+- `java scripts/ratchet.java regen --bench`: writes `bench.tsv` only, by the rules of `regen --all`:
+  a line for each scenario of the JMH result on this machine, every other line kept. It needs no
+  other report, so a new benchmark enters from a run of that benchmark alone.
 - `java scripts/ratchet.java floor-mutation <module>...`: checks only the PIT score of the modules
   against their floor. PIT left the ticket gate by F-27 and runs in the spec gate, whose
   `regen --all` checks the same floor.

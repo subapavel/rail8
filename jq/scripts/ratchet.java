@@ -5,6 +5,7 @@
 //   java scripts/ratchet.java check --require-compile  ticket gate: check, and the compile report is required (F-46)
 //   java scripts/ratchet.java regen --oracles        after every merge: the oracle pass lists only
 //   java scripts/ratchet.java regen --all            spec gate: every report required, no drop allowed
+//   java scripts/ratchet.java regen --bench          bench.tsv only: the lines of the JMH result, the others kept
 //   java scripts/ratchet.java floor-mutation <m>...  PIT score of the modules against quality/floors.tsv
 //   java scripts/ratchet.java drop compile <file>    an owner-approved drop of the listed compile.txt ids (F-46)
 //
@@ -88,7 +89,8 @@ public class ratchet {
       case "check" -> rc = args.length == 1 ? check(false)
           : args.length == 2 && args[1].equals("--require-compile") ? check(true) : usage();
       case "regen" -> rc = args.length == 2 && args[1].equals("--oracles") ? regen(false)
-          : args.length == 2 && args[1].equals("--all") ? regen(true) : usage();
+          : args.length == 2 && args[1].equals("--all") ? regen(true)
+          : args.length == 2 && args[1].equals("--bench") ? regenBench() : usage();
       case "floor-mutation" -> rc = args.length >= 2 ? floorMutation(List.of(args).subList(1, args.length)) : usage();
       case "drop" -> rc = args.length == 3 && args[1].equals("compile") ? drop(root.resolve(args[2])) : usage();
       default -> rc = usage();
@@ -98,7 +100,7 @@ public class ratchet {
 
   static int usage() {
     System.err.println(
-        "usage: java scripts/ratchet.java check [--require-compile] | regen --oracles | regen --all | floor-mutation <module>... | drop compile <file>");
+        "usage: java scripts/ratchet.java check [--require-compile] | regen --oracles | regen --all | regen --bench | floor-mutation <module>... | drop compile <file>");
     return 2;
   }
 
@@ -582,47 +584,68 @@ public class ratchet {
       mutOut.addAll(mutBody);
       writes.put("mutation.tsv", mutOut);
 
-      List<Bench> now = jmh();
-      if (now == null) fail("bench: no JMH result; regen --all needs every report");
-      else if (machine() == null || machine().isEmpty()) fail("bench: RATCHET_MACHINE is not set");
-      else {
-        Map<String, String[]> oldBench = table("bench.tsv");
-        Map<String, String> lines = new TreeMap<>();
-        for (var e : oldBench.entrySet()) lines.put(e.getKey(), String.join("\t", e.getValue()));
-        for (Bench b : now) {
-          if (b.score() == null) {
-            fail(noScore(b));
-            continue;
-          }
-          String key = b.scenario() + "\t" + machine();
-          String[] o = oldBench.get(key);
-          String line = key + "\t" + plain(b.score()) + "\t" + b.unit() + "\t";
-          if (o != null && o.length >= 5 && !o[4].isEmpty()) {
-            BigDecimal tol = new BigDecimal(o[4]).movePointLeft(2), base = new BigDecimal(o[2]);
-            if (b.score().compareTo(base.multiply(BigDecimal.ONE.add(tol))) > 0) {
-              fail("bench " + b.scenario() + " " + plain(b.score()) + " is slower than " + o[2] + " by more than " + o[4] + " %");
-              continue;
-            }
-            // The baseline moves only on a gain beyond its tolerance.
-            line = b.score().compareTo(base.multiply(BigDecimal.ONE.subtract(tol))) < 0 ? line + o[4] : String.join("\t", o);
-          }
-          lines.put(key, line);
-          report.add("bench " + b.scenario() + ": " + plain(b.score()) + " " + b.unit());
-        }
-        // A toleranced line of this machine whose scenario the result lacks fails, as in check.
-        TreeSet<String> measured = new TreeSet<>();
-        for (Bench b : now) measured.add(b.scenario());
-        for (String[] o : oldBench.values()) {
-          if (o.length >= 5 && !o[4].isEmpty() && o[1].equals(machine()) && !measured.contains(o[0])) {
-            fail("bench " + o[0] + " is missing from the JMH result of " + o[1]);
-          }
-        }
-        List<String> out = new ArrayList<>(List.of("scenario\tmachine\tscore\tunit\ttolerance%"));
-        out.addAll(lines.values());
-        writes.put("bench.tsv", out);
-      }
+      benchTable(writes, report, "; regen --all needs every report");
     }
 
+    return write(writes, report);
+  }
+
+  /** regen --bench: bench.tsv from the JMH result alone, by the rules of regen --all; every other file is left. */
+  static int regenBench() throws IOException {
+    Map<String, List<String>> writes = new TreeMap<>();
+    List<String> report = new ArrayList<>();
+    benchTable(writes, report, "");
+    return write(writes, report);
+  }
+
+  /**
+   * Puts the new bench.tsv into writes: each scenario of the JMH result on this machine, every other line kept. A
+   * missing result fails with missing appended to its message.
+   */
+  static void benchTable(Map<String, List<String>> writes, List<String> report, String missing) throws IOException {
+    List<Bench> now = jmh();
+    if (now == null) fail("bench: no JMH result" + missing);
+    else if (machine() == null || machine().isEmpty()) fail("bench: RATCHET_MACHINE is not set");
+    else {
+      Map<String, String[]> oldBench = table("bench.tsv");
+      Map<String, String> lines = new TreeMap<>();
+      for (var e : oldBench.entrySet()) lines.put(e.getKey(), String.join("\t", e.getValue()));
+      for (Bench b : now) {
+        if (b.score() == null) {
+          fail(noScore(b));
+          continue;
+        }
+        String key = b.scenario() + "\t" + machine();
+        String[] o = oldBench.get(key);
+        String line = key + "\t" + plain(b.score()) + "\t" + b.unit() + "\t";
+        if (o != null && o.length >= 5 && !o[4].isEmpty()) {
+          BigDecimal tol = new BigDecimal(o[4]).movePointLeft(2), base = new BigDecimal(o[2]);
+          if (b.score().compareTo(base.multiply(BigDecimal.ONE.add(tol))) > 0) {
+            fail("bench " + b.scenario() + " " + plain(b.score()) + " is slower than " + o[2] + " by more than " + o[4] + " %");
+            continue;
+          }
+          // The baseline moves only on a gain beyond its tolerance.
+          line = b.score().compareTo(base.multiply(BigDecimal.ONE.subtract(tol))) < 0 ? line + o[4] : String.join("\t", o);
+        }
+        lines.put(key, line);
+        report.add("bench " + b.scenario() + ": " + plain(b.score()) + " " + b.unit());
+      }
+      // A toleranced line of this machine whose scenario the result lacks fails, as in check.
+      TreeSet<String> measured = new TreeSet<>();
+      for (Bench b : now) measured.add(b.scenario());
+      for (String[] o : oldBench.values()) {
+        if (o.length >= 5 && !o[4].isEmpty() && o[1].equals(machine()) && !measured.contains(o[0])) {
+          fail("bench " + o[0] + " is missing from the JMH result of " + o[1]);
+        }
+      }
+      List<String> out = new ArrayList<>(List.of("scenario\tmachine\tscore\tunit\ttolerance%"));
+      out.addAll(lines.values());
+      writes.put("bench.tsv", out);
+    }
+  }
+
+  /** Writes every file of writes, or none when anything failed, and prints what changed. */
+  static int write(Map<String, List<String>> writes, List<String> report) throws IOException {
     if (!failures.isEmpty()) {
       System.out.println("regen refused: nothing written");
       return finish("regen");
