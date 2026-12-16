@@ -89,7 +89,7 @@ class CastsTest {
     }
 
     @Test
-    void aUnionTakesTheFirstMemberWhosePrimitiveTheValueConvertsTo() throws Exception {
+    void aUnionTakesTheFirstMemberInItsDeclarationThatTheValueCastsTo() throws Exception {
         SimpleType t = SimpleTypes.union(List.of(SimpleTypes.builtIn(BuiltInType.DATE), smallInt()), XsdVersion.V1_1);
         assertThat(one(BooleanValue.of(true), t).toString()).isEqualTo(IntegerValue.of(1, BuiltInType.INT).toString());
         assertThat(one(StringValue.of("2024-01-01"), t).type()).isEqualTo(BuiltInType.DATE);
@@ -97,8 +97,24 @@ class CastsTest {
         AtomicValue three = IntegerValue.of(3, BuiltInType.INT);
         assertThat(one(three, t)).isSameAs(three);
         fails(DoubleValue.of(9), t, "FORG0001");
+        fails(DoubleValue.of(Double.NaN), t, "FORG0001");
         fails(StringValue.of("x"), t, "FORG0001");
-        fails(StringValue.uri("urn:x"), t, "XPTY0004");
+        fails(StringValue.uri("urn:x"), t, "FORG0001");
+        SimpleType integerOrDecimal = SimpleTypes.union(
+                List.of(SimpleTypes.builtIn(BuiltInType.INTEGER), SimpleTypes.builtIn(BuiltInType.DECIMAL)), XsdVersion.V1_1);
+        assertThat(one(DoubleValue.of(3), integerOrDecimal).type()).isEqualTo(BuiltInType.INTEGER);
+        assertThat(one(BooleanValue.of(true), integerOrDecimal).type()).isEqualTo(BuiltInType.INTEGER);
+        SimpleType smallFloatOrInteger = SimpleTypes.union(List.of(smallInt(), SimpleTypes.builtIn(BuiltInType.FLOAT),
+                SimpleTypes.builtIn(BuiltInType.INTEGER)), XsdVersion.V1_1);
+        assertThat(one(DoubleValue.of(20), smallFloatOrInteger).type()).isEqualTo(BuiltInType.FLOAT);
+        assertThat(one(DoubleValue.of(2), smallFloatOrInteger).type()).isEqualTo(BuiltInType.INT);
+        SimpleType dateOrDecimal = SimpleTypes.union(
+                List.of(SimpleTypes.builtIn(BuiltInType.DATE), SimpleTypes.builtIn(BuiltInType.DECIMAL)), XsdVersion.V1_1);
+        assertThat(one(three, dateOrDecimal)).isSameAs(three);
+        SimpleType oneDigit = SimpleTypes.restrict(t, List.of(facet("pattern", "\\d")), XsdVersion.V1_1,
+                new Regexes(RegexLimits.defaults()), METER);
+        assertThat(one(DoubleValue.of(3), oneDigit).toString()).isEqualTo(IntegerValue.of(3, BuiltInType.INT).toString());
+        fails(DoubleValue.of(10), oneDigit, "FORG0001");
         SimpleType nested = SimpleTypes.union(List.of(t, SimpleTypes.builtIn(BuiltInType.STRING)), XsdVersion.V1_1);
         assertThat(one(BooleanValue.of(true), nested).toString()).isEqualTo(IntegerValue.of(1, BuiltInType.INT).toString());
     }

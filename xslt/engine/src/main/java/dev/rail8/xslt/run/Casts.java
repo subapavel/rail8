@@ -77,8 +77,10 @@ public final class Casts {
     }
 
     /**
-     * {@code v} cast to {@code t}: a value of another primitive is converted to the type's primitive first, the
-     * primitive of the first member that takes it for a union; the rest is {@link SimpleTypes#cast}'s. {@code kind} is
+     * {@code v} cast to {@code t}: a value of another primitive is converted to the type's primitive first, and the rest
+     * is {@link SimpleTypes#cast}'s. Cast to a union, a value that is an instance of a member stays as it is; otherwise
+     * it is cast to each atomic member in the order of the declaration, the first that takes it gives the value, which
+     * the union's own facets then check, and FORG0001 when none takes it. {@code kind} is
      * {@code t} when it is built in, so that the conversion makes the value of that type straight away; null otherwise.
      * {@code run} is null only for a built-in type, which has no pattern facets.
      */
@@ -95,19 +97,9 @@ public final class Casts {
                 return SimpleTypes.cast(t, p, ns, run);
             }
             if (instanceOfMember(v.type(), t)) return SimpleTypes.cast(t, v, ns, run);
-            List<BuiltInType> primitives = memberPrimitives(t, new ArrayList<>());
-            if (primitives.isEmpty()) throw Errors.dynamic("FORG0001", "no value can be cast to " + t, at);
-            XdmError first = null;
-            for (BuiltInType to : primitives) {
-                if (!allowed(from, to)) continue;
-                try {
-                    return SimpleTypes.cast(t, to == from ? v : convert(v, to, NO_NAMESPACES, at), ns, run);
-                } catch (XdmError e) {
-                    if (first == null) first = e;
-                }
-            }
-            if (first != null) throw first;
-            throw Errors.type("XPTY0004", "a value of " + v.type() + " cannot be cast to " + t, at);
+            AtomicValue r = firstMember(v, t, namespaces, run, at);
+            if (r == null) throw Errors.dynamic("FORG0001", "no member of " + t + " takes a value of " + v.type(), at);
+            return SimpleTypes.cast(t, r, ns, run);
         } catch (XdmError e) {
             throw Errors.placed(e, at);
         }
@@ -121,13 +113,24 @@ public final class Casts {
         return false;
     }
 
-    /** The primitive types of the atomic members of the union {@code t}, its unions' members flattened, in order. */
-    private static List<BuiltInType> memberPrimitives(SimpleType t, List<BuiltInType> out) {
+    /**
+     * {@code v} cast to the first atomic type of the union {@code t}'s members, its unions' members in their place, that
+     * takes it, in the order of the declaration; null when none does. A list member takes no value but a string.
+     */
+    private static AtomicValue firstMember(AtomicValue v, SimpleType t, UnaryOperator<String> namespaces, RegexRun run, int at) {
         for (SimpleType m : t.members()) {
-            if (m.variety() == Variety.UNION) memberPrimitives(m, out);
-            else if (m.variety() == Variety.ATOMIC && m.primitive() != null && !out.contains(m.primitive())) out.add(m.primitive());
+            if (m.variety() == Variety.UNION) {
+                AtomicValue r = firstMember(v, m, namespaces, run, at);
+                if (r != null) return r;
+            } else if (m.variety() == Variety.ATOMIC) {
+                try {
+                    return (AtomicValue) derived(v, m, m.builtIn(), namespaces, run, at);
+                } catch (XdmError e) {
+                    // the next member
+                }
+            }
         }
-        return out;
+        return null;
     }
 
     /** The result of a cast to a derived type as a sequence: one value, or the values of a list. */
