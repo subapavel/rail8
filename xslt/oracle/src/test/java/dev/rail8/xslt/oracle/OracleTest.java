@@ -83,10 +83,11 @@ class OracleTest {
     }
 
     @Test
-    void anErrorSaxonRaisesWithoutACodeIsNotCompared() {
-        // Saxon-HE 12.5 raises the error for the effective boolean value of a map, one part of the outcome, with no code
-        assertThat(SAXON.xpath("map{}", Map.of(), DOC)).isInstanceOf(Outcome.Cannot.class);
-        assertThat(ENGINE.xpath("map{}", Map.of(), DOC)).isInstanceOf(Outcome.Value.class);
+    void theEffectiveBooleanValueOfAMapIsTheSameErrorOnBothSides() {
+        // Saxon-HE 12.5 raises it with no code; XPath gives FORG0006
+        Outcome saxon = SAXON.xpath("map{}", Map.of(), DOC);
+        assertThat(saxon).isEqualTo(ENGINE.xpath("map{}", Map.of(), DOC));
+        assertThat(((Outcome.Value) saxon).text()).contains("truth error Q{http://www.w3.org/2005/xqt-errors}FORG0006");
     }
 
     @Test

@@ -27,7 +27,7 @@ final class Oracle {
 
     private static final ExecutorService RUNS = Executors.newCachedThreadPool(r -> {
         // the stack the engine asks of its host, so that both sides run as deep as they would in a build
-        Thread t = new Thread(null, r, "oracle-run", 64L << 20);
+        Thread t = new Thread(null, r, "oracle-run", 16L << 20);
         t.setDaemon(true);
         return t;
     });

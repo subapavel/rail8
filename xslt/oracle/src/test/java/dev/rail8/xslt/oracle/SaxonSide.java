@@ -93,7 +93,18 @@ public final class SaxonSide implements Side {
             sequence(b, load(exec, doc).evaluate(), doc);
             return b.toString();
         });
-        String truth = part(() -> String.valueOf(load(exec, doc).effectiveBooleanValue()));
+        String truth = part(() -> {
+            try {
+                return String.valueOf(load(exec, doc).effectiveBooleanValue());
+            } catch (SaxonApiException e) {
+                // Saxon-HE 12.5 raises this error for a map with no code; XPath says FORG0006 for every function item
+                XdmValue v = load(exec, doc).evaluate();
+                if (e.getErrorCode() == null && v.size() == 1 && v.itemAt(0) instanceof XdmFunctionItem) {
+                    throw new Coded(Canon.code(Canon.ERR, "FORG0006"));
+                }
+                throw e;
+            }
+        });
         String strings = part(() -> {
             List<String> out = new ArrayList<>();
             XdmSequenceIterator<XdmItem> it = load(exec, doc).iterator();
@@ -169,7 +180,10 @@ public final class SaxonSide implements Side {
         String text() throws SaxonApiException;
     }
 
-    /** An error the oracle raises for Saxon where the engine's contract defines one: a function item among the strings. */
+    /**
+     * An error the oracle raises for Saxon-HE where it has none to give: a function item among the strings, which the
+     * engine's contract makes FOTY0014, and the effective boolean value of a map, which Saxon-HE raises with no code.
+     */
     private static final class Coded extends RuntimeException {
         private static final long serialVersionUID = 1L;
 
