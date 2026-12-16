@@ -21,6 +21,7 @@ import dev.rail8.jq.query.ir.Var;
 import dev.rail8.jq.query.run.CallForm;
 import dev.rail8.jq.query.run.Fn0;
 import dev.rail8.jq.query.run.Fn1;
+import dev.rail8.jq.query.run.Fn2;
 import dev.rail8.jq.query.run.FnN;
 import dev.rail8.jq.query.run.InPlace;
 import java.util.ArrayList;
@@ -47,7 +48,7 @@ class LicenceAnalysisTest {
   private interface WritesInput extends Fn1, InPlace {}
 
   /** An in-place form that writes its argument 0 and reads nothing of its input, as {@code +} does. */
-  private interface WritesArgument extends Fn1, InPlace {
+  private interface WritesArgument extends Fn2, InPlace {
     @Override
     default int target() {
       return 0;
@@ -61,7 +62,7 @@ class LicenceAnalysisTest {
 
   /** {@code $slot + <rest>} in place on {@code $slot}. */
   private static Intrinsic plus(int slot, Node rest) {
-    WritesArgument form = (state, in, a) -> a;
+    WritesArgument form = (state, in, a, b) -> a;
     return new Intrinsic(AT, new Operation("plus", form, new Facts(PathRule.NONE, true, false, true, false, false)), List.of(new Var(AT, slot), rest));
   }
 
@@ -232,14 +233,15 @@ class LicenceAnalysisTest {
     return node;
   }
 
-  /** {@code ((. as $a | $a + (1|1|1|$x)) as $b | $b + (1|1|1|$x)) as $c | …}: ten nodes a level, each {@code +} a site. */
+  /** {@code (((. as $a | $a + $x) | .|.|.) as $b | $b + $x) | .|.|.) as $c | …}: ten nodes a level, each {@code +} a site. */
   private static Node chainOfMoves(List<Intrinsic> sites) {
     Node value = new Identity(AT);
     for (int k = 0; k < DEPTH; k++) {
       int slot = X + 1 + k;
-      Intrinsic plus = plus(slot, new Pipe(AT, c(), new Pipe(AT, c(), new Pipe(AT, c(), new Var(AT, X)))));
+      Intrinsic plus = plus(slot, new Var(AT, X));
       sites.add(plus);
-      value = new Bind(AT, value, Tracking.VALUE, slot, plus);
+      Node bind = new Bind(AT, value, Tracking.VALUE, slot, plus);
+      value = new Pipe(AT, bind, new Pipe(AT, new Identity(AT), new Pipe(AT, new Identity(AT), new Identity(AT))));
     }
     return value;
   }
