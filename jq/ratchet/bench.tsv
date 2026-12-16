@@ -8,6 +8,9 @@ G2.1k	claude-cloud-4vcpu	4.354979	us/op
 G3.100k	claude-cloud-4vcpu	2915.773753	us/op	
 G3.10m	claude-cloud-4vcpu	1550401.627	us/op	
 G4.1e4	claude-cloud-4vcpu	236819.17295	us/op	
+G5.100k	claude-cloud-4vcpu	978.478958	us/op	
+G5.10m	claude-cloud-4vcpu	132533.071012	us/op	
+G5.1k	claude-cloud-4vcpu	11.071984	us/op	
 G6.compact.10m	claude-cloud-4vcpu	40057.005589	us/op	
 G6.pretty.10m	claude-cloud-4vcpu	49179.403652	us/op	
 G7.engine.1k	claude-cloud-4vcpu	48.475416	ms/op	
