@@ -189,11 +189,14 @@ public final class Arith {
         };
     }
 
-    /** {@code x div y} of decimals: at least 18 digits after the point, truncated; FOAR0001 for a zero divisor. */
+    /**
+     * {@code x div y} of decimals: at least 18 digits after the point, the last rounded to the nearest and a half towards
+     * zero; FOAR0001 for a zero divisor.
+     */
     static BigDecimal divide(BigDecimal x, BigDecimal y, int at) {
         if (y.signum() == 0) throw Errors.dynamic("FOAR0001", "decimal division by zero", at);
         int scale = Math.max(DIVIDE_SCALE, Math.max(x.scale(), y.scale()));
-        BigDecimal q = x.divide(y, scale, RoundingMode.DOWN);
+        BigDecimal q = x.divide(y, scale, RoundingMode.HALF_DOWN);
         return q.signum() == 0 ? BigDecimal.ZERO : q.stripTrailingZeros();
     }
 

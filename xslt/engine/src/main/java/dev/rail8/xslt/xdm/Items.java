@@ -160,9 +160,9 @@ public final class Items implements Sequence {
         return new Items(buffer, 0, n, null);
     }
 
-    /** {@code s} held in memory: as it is when it is already, else read through once. */
+    /** {@code s} held in memory: as it is when it is already, a range included, else read through once. */
     public static Sequence hold(Sequence s) {
-        return s instanceof Item || s instanceof Items ? s : read(s.iterate());
+        return s instanceof Item || s instanceof Items || s instanceof IntegerRange ? s : read(s.iterate());
     }
 
     @Override

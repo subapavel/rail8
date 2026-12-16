@@ -36,7 +36,7 @@ final class Strings {
     static void work(Ctx c, long chars) { c.run.charge(1 + (chars >> 4)); }
 
     static void register(Library l) {
-        l.add("fn:codepoints-to-string(xs:integer*) as xs:string", PURE, (c, a, at) -> {
+        l.add("fn:codepoints-to-string(xs:integer*) as xs:string", PURE | LAZY, (c, a, at) -> {
             StringBuilder b = new StringBuilder();
             SequenceIterator it = a[0].iterate();
             for (Item i; (i = it.next()) != null; ) {
@@ -268,7 +268,7 @@ final class Strings {
             if (rel.isAbsolute()) return StringValue.uri(r);
             if (base == null || base.isEmpty()) throw Errors.dynamic("FONS0005", "the static base URI is absent", at);
             URI b = new URI(base);
-            if (!b.isAbsolute() || b.isOpaque() && !r.isEmpty()) throw Errors.dynamic("FORG0002", "the base URI " + base + " is not absolute", at);
+            if (!b.isAbsolute() || b.getRawFragment() != null || b.isOpaque() && !r.isEmpty()) throw Errors.dynamic("FORG0002", "the base URI " + base + " is not absolute", at);
             if (r.isEmpty()) return StringValue.uri(b.toString());
             return StringValue.uri(resolve(b, rel).toString());
         } catch (URISyntaxException e) {

@@ -8,6 +8,7 @@ import dev.rail8.xslt.xdm.DecimalValue;
 import dev.rail8.xslt.xdm.DoubleValue;
 import dev.rail8.xslt.xdm.DurationValue;
 import dev.rail8.xslt.xdm.FloatValue;
+import dev.rail8.xslt.xdm.IntegerRange;
 import dev.rail8.xslt.xdm.IntegerValue;
 import dev.rail8.xslt.xdm.Item;
 import dev.rail8.xslt.xdm.Items;
@@ -86,9 +87,12 @@ final class Seqs {
             return Items.wrap(out, 0, n);
         });
         l.add("fn:subsequence(item()*, xs:double) as item()*", PURE | LAZY,
-                (c, a, at) -> subsequence(a[0], ((DoubleValue) a[1].first()).value(), Double.POSITIVE_INFINITY, c));
+                (c, a, at) -> subsequence(a[0], ((DoubleValue) a[1].first()).value(), Double.NaN, c));
         l.add("fn:subsequence(item()*, xs:double, xs:double) as item()*", PURE | LAZY,
-                (c, a, at) -> subsequence(a[0], ((DoubleValue) a[1].first()).value(), ((DoubleValue) a[2].first()).value(), c));
+                (c, a, at) -> {
+                    double length = ((DoubleValue) a[2].first()).value();
+                    return Double.isNaN(length) ? Items.EMPTY : subsequence(a[0], ((DoubleValue) a[1].first()).value(), length, c);
+                });
         l.add("fn:unordered(item()*) as item()*", PURE | LAZY, (c, a, at) -> c.hold(a[0]));
         l.add("fn:zero-or-one(item()*) as item()?", PURE, (c, a, at) -> {
             if (a[0].count() > 1) throw Errors.dynamic("FORG0003", "fn:zero-or-one was given more than one item", at);
@@ -120,7 +124,7 @@ final class Seqs {
 
         l.add("fn:count(item()*) as xs:integer", PURE | LAZY, (c, a, at) -> {
             Sequence s = a[0];
-            if (s instanceof Item || s instanceof Items) return IntegerValue.of(s.count());
+            if (s instanceof Item || s instanceof Items || s instanceof IntegerRange) return IntegerValue.of(s.count());
             long n = 0;
             SequenceIterator it = s.iterate();
             while (it.next() != null) {
@@ -164,7 +168,7 @@ final class Seqs {
             return IntegerValue.of(c.size);
         });
         l.add("fn:default-collation() as xs:string", PURE, (c, a, at) -> StringValue.of(Functions.CODEPOINT));
-        l.add("fn:default-language() as xs:language", PURE, (c, a, at) -> StringValue.of("en"));
+        l.add("fn:default-language() as xs:language", PURE, (c, a, at) -> Casts.cast(StringValue.of("en"), BuiltInType.LANGUAGE, null, at));
         l.add("fn:static-base-uri() as xs:anyURI?", CONTEXT, (c, a, at) -> {
             String b = c.env.staticBaseUri();
             return b == null ? Items.EMPTY : StringValue.uri(b);
@@ -184,8 +188,6 @@ final class Seqs {
         l.add("fn:unparsed-text-lines(xs:string?, xs:string) as xs:string*", CONTEXT, null);
         l.add("fn:unparsed-text-available(xs:string?) as xs:boolean", CONTEXT, null);
         l.add("fn:unparsed-text-available(xs:string?, xs:string) as xs:boolean", CONTEXT, null);
-        l.add("fn:parse-xml(xs:string?) as document-node()?", 0, null);
-        l.add("fn:parse-xml-fragment(xs:string?) as document-node()?", 0, null);
         Serialize.register(l);
         l.add("fn:json-doc(xs:string?) as item()?", CONTEXT, null);
         l.add("fn:json-doc(xs:string?, map(*)) as item()?", CONTEXT, null);
@@ -195,8 +197,12 @@ final class Seqs {
         l.add("fn:json-to-xml(xs:string?, map(*)) as document-node()?", 0, null);
         l.add("fn:xml-to-json(node()?) as xs:string?", 0, null);
         l.add("fn:xml-to-json(node()?, map(*)) as xs:string?", 0, null);
-        l.add("fn:load-xquery-module(xs:string) as map(*)", 0, null);
-        l.add("fn:load-xquery-module(xs:string, map(*)) as map(*)", 0, null);
+        // the engine has no XQuery processor: every call fails so, before its arguments are checked
+        Builtin.Impl noXquery = (c, a, at) -> {
+            throw Errors.dynamic("FOQM0006", "no XQuery processor is available to load a module", at);
+        };
+        l.add("fn:load-xquery-module(item()*) as map(*)", 0, noXquery);
+        l.add("fn:load-xquery-module(item()*, item()*) as map(*)", 0, noXquery);
         l.add("fn:transform(map(*)) as map(*)", 0, null);
     }
 
@@ -208,11 +214,23 @@ final class Seqs {
         }
     }
 
-    /** {@code fn:subsequence}: the items at positions p with {@code round(start) <= p < round(start) + round(length)}. */
+    /**
+     * {@code fn:subsequence}: the items at positions p with {@code round(start) <= p < round(start) + round(length)}, or
+     * with {@code round(start) <= p} when {@code length} is NaN, which stands for no length given.
+     */
     static Sequence subsequence(Sequence s, double start, double length, Ctx c) {
         double from = Double.isNaN(start) || Double.isInfinite(start) ? start : Math.floor(start + 0.5);
-        double to = from + (Double.isNaN(length) || Double.isInfinite(length) ? length : Math.floor(length + 0.5));
+        double to = Double.isNaN(length) ? Double.POSITIVE_INFINITY
+                : from + (Double.isInfinite(length) ? length : Math.floor(length + 0.5));
         if (Double.isNaN(from) || Double.isNaN(to) || to <= 1 || from == Double.POSITIVE_INFINITY) return Items.EMPTY;
+        if (s instanceof IntegerRange r) {
+            // positions from max(from, 1) to min(to, count + 1), exclusive, taken without reading the items before them
+            double first = Math.max(from, 1);
+            double end = Math.min(to, (double) r.count() + 1);
+            if (end <= first) return Items.EMPTY;
+            long index = (long) first - 1;
+            return r.slice(index, Math.min(r.count() - index, (long) Math.ceil(end - first)));
+        }
         SequenceIterator it = s.iterate();
         long p = 1;
         while (p < from) {
@@ -235,6 +253,11 @@ final class Seqs {
             return Long.hashCode(s) * 31 + d.nano();
         }
         if (v instanceof StringValue s) return s.value().hashCode();
+        if (v.type().isNumeric()) {
+            // numbers of different types are eq when they meet as floats at the least, so they hash as floats
+            float f = (float) Arith.toDouble(v);
+            return f == 0 ? 0 : Float.hashCode(f);
+        }
         return v.keyHash();
     }
 
@@ -268,6 +291,7 @@ final class Seqs {
     }
 
     private static Sequence indexOf(Sequence s, AtomicValue search, Ctx c) {
+        if (Values.isNaN(search)) return Items.EMPTY;
         int zone = c.env.implicitZone();
         List<Item> out = new ArrayList<>();
         SequenceIterator it = s.iterate();
@@ -324,14 +348,16 @@ final class Seqs {
         SequenceIterator it = s.iterate();
         Item first = it.next();
         if (first == null) return Items.EMPTY;
-        AtomicValue best = promote(numeric((AtomicValue) first));
+        AtomicValue best = numeric((AtomicValue) first);
         check(best, at);
+        boolean strings = string(best);
         int widest = best.type().isNumeric() ? width(best) : -1;
         boolean nan = Values.isNaN(best);
         for (Item x; (x = it.next()) != null; ) {
             c.run.tick();
-            AtomicValue v = promote(numeric((AtomicValue) x));
+            AtomicValue v = numeric((AtomicValue) x);
             check(v, at);
+            strings |= string(v);
             if (widest >= 0) {
                 if (!v.type().isNumeric()) throw Errors.dynamic("FORG0006", "the values cannot be compared", at);
                 widest = Math.max(widest, width(v));
@@ -346,7 +372,7 @@ final class Seqs {
             }
             if (r * sign > 0) best = v;
         }
-        if (widest < 0) return best;
+        if (widest < 0) return strings && best.type() == BuiltInType.ANY_URI ? StringValue.of(best.stringValue()) : best;
         if (nan) return widest == 2 ? FloatValue.of(Float.NaN) : DoubleValue.NaN;
         return switch (widest) {
             case 3 -> best instanceof DoubleValue ? best : DoubleValue.of(Arith.toDouble(best));
@@ -366,10 +392,8 @@ final class Seqs {
         };
     }
 
-    /** anyURI is compared as a string. */
-    private static AtomicValue promote(AtomicValue v) {
-        return v.type() == BuiltInType.ANY_URI ? StringValue.of(v.stringValue()) : v;
-    }
+    /** Whether a value is a string, which turns a URI it is compared with into a string. */
+    private static boolean string(AtomicValue v) { return v.type().derivesFrom(BuiltInType.STRING); }
 
     private static void check(AtomicValue v, int at) {
         BuiltInType p = v.type().primitive();

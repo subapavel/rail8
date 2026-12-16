@@ -95,6 +95,8 @@ public final class Compiler {
         @Override public Sequence eval(Ctx c) { return value; }
 
         @Override public SequenceIterator iterate(Ctx c) { return value.iterate(); }
+
+        @Override public Sequence lazy(Ctx c) { return value; }
     }
 
     static final class Local extends Code {
@@ -108,6 +110,8 @@ public final class Compiler {
         @Override public Sequence eval(Ctx c) { return c.slots[slot]; }
 
         @Override public SequenceIterator iterate(Ctx c) { return c.slots[slot].iterate(); }
+
+        @Override public Sequence lazy(Ctx c) { return c.slots[slot]; }
     }
 
     static final class Global extends Code {

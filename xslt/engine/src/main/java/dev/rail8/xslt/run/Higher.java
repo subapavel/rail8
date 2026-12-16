@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import dev.rail8.xslt.ir.Callable;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 import static dev.rail8.xslt.run.Builtin.FOCUS;
 import static dev.rail8.xslt.run.Builtin.PURE;
@@ -45,18 +46,26 @@ final class Higher {
         return b.value();
     }
 
-    static void register(Library l) {
-        l.add("fn:function-lookup(xs:QName, xs:integer) as function(*)?", FOCUS, (c, a, at) -> {
+    /**
+     * {@code fn:function-lookup}: a built-in function bound to the focus of the lookup, or a constructor function that
+     * resolves a QName's prefix with {@code namespaces} (none when null).
+     */
+    static Builtin.Impl lookup(UnaryOperator<String> namespaces) {
+        return (c, a, at) -> {
             QName name = ((QNameValue) a[0].first()).name();
             long arity = Functions.integer(a[1]);
             if (arity < 0 || arity > 1024) return Items.EMPTY;
             Callable f = Library.INSTANCE.lookup(name, (int) arity);
             if (f == null) {
-                if (name.uri().equals(dev.rail8.xslt.xdm.Namespaces.XS) && arity == 1) return Constructors.function(name, at);
+                if (name.uri().equals(dev.rail8.xslt.xdm.Namespaces.XS) && arity == 1) return Constructors.function(name, namespaces);
                 return Items.EMPTY;
             }
             return new Fn.Named((Builtin) f, c.item, c.pos, c.size);
-        });
+        };
+    }
+
+    static void register(Library l) {
+        l.add("fn:function-lookup(xs:QName, xs:integer) as function(*)?", FOCUS, lookup(null));
         l.add("fn:function-name(function(*)) as xs:QName?", PURE, (c, a, at) -> {
             QName n = Fn.nameOf(function(a[0]));
             return n == null ? Items.EMPTY : QNameValue.of(n);

@@ -1,5 +1,6 @@
 package dev.rail8.xslt.run;
 
+import dev.rail8.xslt.tree.Ids;
 import dev.rail8.xslt.tree.Tree;
 import dev.rail8.xslt.xdm.BooleanValue;
 import dev.rail8.xslt.xdm.BuiltInType;
@@ -14,12 +15,19 @@ import dev.rail8.xslt.xdm.Sequence;
 import dev.rail8.xslt.xdm.SequenceIterator;
 import dev.rail8.xslt.xdm.StringValue;
 import dev.rail8.xslt.xdm.XmlChars;
+import dev.rail8.xslt.xml.InputLimits;
+import dev.rail8.xslt.xml.ParseEnv;
+import dev.rail8.xslt.xml.ParseError;
+import dev.rail8.xslt.xml.Shape;
+import dev.rail8.xslt.xml.Xml;
 import dev.rail8.xslt.xpath.Axis;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import static dev.rail8.xslt.run.Builtin.CONTEXT;
 import static dev.rail8.xslt.run.Builtin.FOCUS;
 import static dev.rail8.xslt.run.Builtin.PURE;
 import static dev.rail8.xslt.run.Functions.nodeArg;
@@ -66,18 +74,21 @@ final class Nodes2 {
             int i = n.index();
             return BooleanValue.of(t.end[i] > i + 1);
         });
-        both(l, "generate-id", "xs:string", (n, c, at) -> StringValue.of(id(n)));
+        both(l, "generate-id", "xs:string", (n, c, at) -> StringValue.of(id(n, c)));
         both(l, "path", "xs:string?", Nodes2::path);
         l.add("fn:lang(xs:string?) as xs:boolean", FOCUS, (c, a, at) -> lang(str(a[0]), Functions.focusNode(c, at), c));
         l.add("fn:lang(xs:string?, node()) as xs:boolean", PURE, (c, a, at) -> lang(str(a[0]), (NodeItem) a[1].first(), c));
         l.add("fn:innermost(node()*) as node()*", PURE, (c, a, at) -> most(a[0], c, true));
         l.add("fn:outermost(node()*) as node()*", PURE, (c, a, at) -> most(a[0], c, false));
-        l.add("fn:id(xs:string*) as element()*", FOCUS, null);
-        l.add("fn:id(xs:string*, node()) as element()*", PURE, null);
-        l.add("fn:element-with-id(xs:string*) as element()*", FOCUS, null);
-        l.add("fn:element-with-id(xs:string*, node()) as element()*", PURE, null);
-        l.add("fn:idref(xs:string*) as node()*", FOCUS, null);
-        l.add("fn:idref(xs:string*, node()) as node()*", PURE, null);
+        // an untyped tree has no element whose content is an ID, so element-with-id finds what id finds
+        for (String f : new String[] {"id", "element-with-id"}) {
+            l.add("fn:" + f + "(xs:string*) as element()*", FOCUS, (c, a, at) -> ids(a[0], Functions.focusNode(c, at), c, at));
+            l.add("fn:" + f + "(xs:string*, node()) as element()*", PURE, (c, a, at) -> ids(a[0], (NodeItem) a[1].first(), c, at));
+        }
+        l.add("fn:idref(xs:string*) as node()*", FOCUS, (c, a, at) -> idrefs(a[0], Functions.focusNode(c, at), c, at));
+        l.add("fn:idref(xs:string*, node()) as node()*", PURE, (c, a, at) -> idrefs(a[0], (NodeItem) a[1].first(), c, at));
+        l.add("fn:parse-xml(xs:string?) as document-node()?", CONTEXT, (c, a, at) -> parse(a[0], Shape.DOCUMENT, c, at));
+        l.add("fn:parse-xml-fragment(xs:string?) as document-node()?", CONTEXT, (c, a, at) -> parse(a[0], Shape.FRAGMENT, c, at));
 
         l.add("fn:QName(xs:string?, xs:string) as xs:QName", PURE, (c, a, at) -> {
             String uri = str(a[0]);
@@ -128,13 +139,97 @@ final class Nodes2 {
         return null;
     }
 
-    /** An id of the node, unique among the nodes of the run's trees: the tree's id, its index, and the attribute's or namespace's. */
-    static String id(NodeItem n) {
-        StringBuilder b = new StringBuilder("d").append(n.tree().id).append('n').append(n.index());
+    /**
+     * The name {@code fn:generate-id} gives a node: the number of its document in the run, then its place in the document
+     * (its node index, then an attribute's index or a namespace node's entry and element).
+     */
+    static String id(NodeItem n, Ctx c) {
+        StringBuilder b = new StringBuilder("d").append(c.run.document(n.tree())).append('n').append(n.index());
         int h = n.handle();
         if ((h & Tree.NAMESPACE) != 0) b.append('s').append(h & 0x3FFFFFFF).append('o').append(n.parent().index());
         else if ((h & Tree.ATTRIBUTE) != 0) b.append('a').append(h & 0x3FFFFFFF);
         return b.toString();
+    }
+
+    /** The tree of {@code n}, whose IDs are looked up: FODC0001 when its root is not a document node. */
+    private static Tree document(NodeItem n, int at) {
+        Tree t = n.tree();
+        if (t.kindOf(0) != Tree.DOCUMENT) throw Errors.dynamic("FODC0001", "the node is not in a document", at);
+        return t;
+    }
+
+    /** {@code fn:id}: the elements of the document of {@code n} whose ID is a whitespace-separated token of a value. */
+    private static Sequence ids(Sequence values, NodeItem n, Ctx c, int at) {
+        Tree t = document(n, at);
+        Ids index = c.run.ids(t);
+        int[] found = new int[8];
+        int k = 0;
+        SequenceIterator it = values.iterate();
+        for (Item v; (v = it.next()) != null; ) {
+            for (String token : XmlChars.collapse(((StringValue) v).value()).split(" ")) {
+                c.run.tick();
+                int e = XmlChars.isNCName(token) ? index.element(token) : -1;
+                if (e < 0) continue;
+                if (k == found.length) found = java.util.Arrays.copyOf(found, k * 2);
+                found[k++] = e;
+            }
+        }
+        return nodes(t, found, k, 0, c);
+    }
+
+    /** {@code fn:idref}: the IDREF and IDREFS attributes of the document of {@code n} that list one of the values. */
+    private static Sequence idrefs(Sequence values, NodeItem n, Ctx c, int at) {
+        Tree t = document(n, at);
+        Ids index = c.run.ids(t);
+        int[] found = new int[8];
+        int k = 0;
+        SequenceIterator it = values.iterate();
+        for (Item v; (v = it.next()) != null; ) {
+            c.run.tick();
+            String id = XmlChars.collapse(((StringValue) v).value());
+            if (!XmlChars.isNCName(id)) continue;
+            for (int a : index.references(id)) {
+                c.run.tick();
+                if (k == found.length) found = java.util.Arrays.copyOf(found, k * 2);
+                found[k++] = a;
+            }
+        }
+        return nodes(t, found, k, Tree.ATTRIBUTE, c);
+    }
+
+    /** The nodes {@code tag | found[i]} of {@code t}, in document order and each once. */
+    private static Sequence nodes(Tree t, int[] found, int k, int tag, Ctx c) {
+        java.util.Arrays.sort(found, 0, k);
+        Item[] out = new Item[k];
+        int m = 0;
+        for (int i = 0; i < k; i++) {
+            if (i > 0 && found[i] == found[i - 1]) continue;
+            out[m++] = NodeItem.of(t, tag | found[i]);
+        }
+        c.run.chargeBuilt(48L * m);
+        return Items.wrap(out, 0, m);
+    }
+
+    /**
+     * {@code fn:parse-xml} ({@link Shape#DOCUMENT}) and {@code fn:parse-xml-fragment} ({@link Shape#FRAGMENT}): a new
+     * document, whose base URI is the static base URI; FODC0006 when the text is not well-formed.
+     */
+    private static Sequence parse(Sequence text, Shape shape, Ctx c, int at) {
+        if (text.isEmpty()) return Items.EMPTY;
+        byte[] utf8 = str(text).getBytes(StandardCharsets.UTF_8);
+        c.run.charge(1 + utf8.length / 4);
+        try {
+            Tree t = Xml.parseText(utf8, 0, utf8.length, shape, new ParseEnv(c.env.xml(),
+                    InputLimits.defaults(utf8.length, Math.max(utf8.length, 1L << 16)), c.run.xmlMeter(), c.run), c.env.staticBaseUri());
+            return NodeItem.of(t, 0);
+        } catch (ParseError e) {
+            switch (e.reason()) {
+                case NOT_WELL_FORMED, ENCODING, EXTERNAL_ENTITY ->
+                        throw Errors.dynamic("FODC0006", "the text is not a well-formed " + (shape == Shape.DOCUMENT ? "document" : "fragment")
+                                + ": " + e.getMessage(), at);
+                default -> throw e;
+            }
+        }
     }
 
     private static Sequence lang(String lang, NodeItem n, Ctx c) {

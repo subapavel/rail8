@@ -18,13 +18,18 @@ public final class Xml {
 
     /** Reads {@code src} to its end and returns its tree. Blocks only on {@code src}. */
     public static Tree parse(ByteSource src, Shape shape, ParseEnv env) {
-        return run(src, null, 0, 0, shape, env);
+        return run(src, null, 0, 0, shape, env, null);
     }
 
     /** The same for text already in UTF-8: an encoding declaration is checked and ignored. */
     public static Tree parseText(byte[] utf8, int off, int len, Shape shape, ParseEnv env) {
+        return parseText(utf8, off, len, shape, env, null);
+    }
+
+    /** The same, the tree given {@code baseUri} as its base URI and no system identifier. */
+    public static Tree parseText(byte[] utf8, int off, int len, Shape shape, ParseEnv env, String baseUri) {
         if (off < 0 || len < 0 || off > utf8.length - len) throw new IndexOutOfBoundsException("off and len outside the bytes");
-        return run(null, utf8, off, len, shape, env);
+        return run(null, utf8, off, len, shape, env, baseUri);
     }
 
     /** A scanner for a reader that runs its own loop; the caller closes it. Its tables are charged to the meter. */
@@ -47,7 +52,7 @@ public final class Xml {
         }
     }
 
-    private static Tree run(ByteSource src, byte[] text, int off, int len, Shape shape, ParseEnv env) {
+    private static Tree run(ByteSource src, byte[] text, int off, int len, Shape shape, ParseEnv env, String baseUri) {
         XmlRuntime rt = env.runtime();
         Meter m = env.meter();
         Guard g = new Guard(m, env.checkpoint());
@@ -70,6 +75,7 @@ public final class Xml {
         try {
             Names.Snapshot at = rt.names().snapshot();
             s.start(rt, shape, env.limits(), g, g, src, text != null ? null : g.wrap(src), text, off, len, true, true, at);
+            s.baseUri = baseUri;
             set.writer.begin(rt, at, s, g, size, shape == Shape.MODULE);
             return TreeBuilder.build(s, shape, env);
         } catch (Throwable t) {
@@ -96,7 +102,7 @@ public final class Xml {
         ScratchPool pool = env.runtime().scratch();
         boolean keep = !set.temporary && pool.keep(set);
         s.closeStream();
-        Tree t = set.writer.finish(s.systemId(), s.systemId(), keep, s, shape == Shape.MODULE);
+        Tree t = set.writer.finish(s.systemId(), s.baseUri != null ? s.baseUri : s.systemId(), keep, s, shape == Shape.MODULE);
         s.close();
         env.meter().release(set.charge);
         set.charge = 0;

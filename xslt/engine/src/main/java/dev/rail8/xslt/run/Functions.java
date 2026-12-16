@@ -167,8 +167,7 @@ final class Functions {
         math(l, "atan", Math::atan);
         l.add("math:pow(xs:double?, xs:numeric) as xs:double?", PURE, (c, a, at) -> a[0].isEmpty() ? Items.EMPTY : pow(atom(a[0]), atom(a[1])));
         l.add("math:atan2(xs:double, xs:double) as xs:double", PURE, (c, a, at) -> DoubleValue.of(Math.atan2(Arith.toDouble(atom(a[0])), Arith.toDouble(atom(a[1])))));
-        l.add("fn:random-number-generator() as map(xs:string, item())", 0, null);
-        l.add("fn:random-number-generator(xs:anyAtomicType?) as map(xs:string, item())", 0, null);
+        Random.register(l);
 
         Strings.register(l);
         Seqs.register(l);
@@ -256,7 +255,7 @@ final class Functions {
             case FloatValue f -> {
                 float x = f.value();
                 if (Float.isNaN(x) || Float.isInfinite(x) || x == 0) return f;
-                float r = round(new BigDecimal(Float.toString(x)), mode, scale).floatValue();
+                float r = round(new BigDecimal(x), mode, scale).floatValue();
                 return FloatValue.of(r == 0 && x < 0 ? -0.0f : r);
             }
             default -> throw new IllegalStateException();

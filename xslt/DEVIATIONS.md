@@ -40,6 +40,14 @@ parts. A run that reaches one ends with a `LIMIT` error whose code, in the names
 fit, and `xsl:catch` cannot catch it: a limit protects the node that runs the transformation, and a stylesheet that could
 catch it could run on past it.
 
+### `fn:parse-xml` and `fn:parse-xml-fragment` read no external entity
+
+F&O 3.1 sections 14.6.1 and 14.6.2 leave it to the processor whether the text's DTD and external entities are read. The
+engine reads the text it is given and nothing else, as it does for every document: a reference to an external entity is
+`FODC0006`, as the text is not well-formed without it.
+
+Conformance case that cannot pass: `fn-parse-xml/parse-xml-010`, whose entity is a file next to the test.
+
 ## Serializer
 
 Where Serialization 3.1 leaves the layout to the implementation (line breaks and indentation, the order of a map's

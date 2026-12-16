@@ -1,5 +1,6 @@
 package dev.rail8.xslt.run;
 
+import dev.rail8.xslt.xdm.IntegerRange;
 import dev.rail8.xslt.xdm.Item;
 import dev.rail8.xslt.xdm.Items;
 import dev.rail8.xslt.xdm.Sequence;
@@ -84,8 +85,8 @@ public final class Ctx {
         return Items.append(a, b, run, run::chargeBuilt, run::charge);
     }
 
-    /** {@code s} held in memory: as it is when it is already, else read through once. */
+    /** {@code s} held in memory: as it is when it is already, a range included, else read through once. */
     public Sequence hold(Sequence s) {
-        return s instanceof Item || s instanceof Items ? s : hold(s.iterate());
+        return s instanceof Item || s instanceof Items || s instanceof IntegerRange ? s : hold(s.iterate());
     }
 }

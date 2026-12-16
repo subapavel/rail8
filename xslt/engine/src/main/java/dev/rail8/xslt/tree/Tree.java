@@ -72,6 +72,7 @@ public final class Tree {
     public final int[] attrOffset;
     public final byte[] source;
     private volatile int[] lineStarts;
+    private volatile Ids ids;
 
     private final long bytes;
 
@@ -117,6 +118,13 @@ public final class Tree {
         this.attrOffset = attrOffset;
         this.source = source;
         this.bytes = bytes;
+    }
+
+    /** The index of its IDs and ID references, built on the first call; two threads may both build it, to equal ends. */
+    public Ids ids() {
+        Ids i = ids;
+        if (i == null) ids = i = Ids.of(this);
+        return i;
     }
 
     /** The retained size, as charged. */
