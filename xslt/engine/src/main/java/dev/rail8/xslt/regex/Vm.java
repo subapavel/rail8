@@ -229,9 +229,17 @@ final class Vm {
                 }
                 default -> throw new IllegalStateException("not a straight program");
             }
-            // the VM would pop a frame for each save before it fails
-            run.steps += saves;
-            flush(run, w + saves);
+            // the VM pops a frame for each save before it fails, and looks at its allowance as it pops
+            for (int k = 0; k < saves; k++) {
+                run.steps++;
+                if (++w >= look) {
+                    flush(run, w);
+                    w = 0;
+                    if (run.over()) return ABORT;
+                    look = run.look(FLUSH);
+                }
+            }
+            flush(run, w);
             Arrays.fill(caps, 0, 2 * (c.groups + 1), -1);
             return FAIL;
         }
