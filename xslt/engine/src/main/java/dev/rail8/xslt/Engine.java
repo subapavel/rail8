@@ -33,12 +33,19 @@ public final class Engine {
 
     private final Host host;
     private final Limits limits;
+    private final RegexLimits regexLimits;
     private final XmlRuntime xml = XmlRuntime.create();
 
     /** An engine for {@code host}, under {@code limits}. */
     public Engine(Host host, Limits limits) {
+        this(host, limits, RegexLimits.defaults());
+    }
+
+    /** An engine for {@code host}, under {@code limits}, whose programs compile and match patterns under {@code regexLimits}. */
+    Engine(Host host, Limits limits, RegexLimits regexLimits) {
         this.host = Objects.requireNonNull(host, "host");
         this.limits = Objects.requireNonNull(limits, "limits");
+        this.regexLimits = Objects.requireNonNull(regexLimits, "regexLimits");
     }
 
     /**
@@ -139,14 +146,14 @@ public final class Engine {
                         "the compile took longer than " + budget / 1_000_000 + " ms", List.of());
             }
         };
-        Regexes foldRegexes = new Regexes(RegexLimits.defaults());
+        Regexes foldRegexes = new Regexes(regexLimits);
         Supplier<Run> folds = () -> new Run(host.clock(), lowered.fuel(),
                 Math.max(0, Math.min(lowered.deadline().toNanos(), budget - (nanos() - start))), lowered.frames(),
                 lowered.builtBytes(), lowered.ioStall().toNanos(), foldRegexes);
         try {
             Ast ast = XPathParser.parse(text, context);
             check.run();
-            Compiled compiled = Compiled.xpath(ast, text, context, externals, xml.names(), xml, folds, check);
+            Compiled compiled = Compiled.xpath(ast, text, context, externals, xml.names(), xml, regexLimits, folds, check);
             return new Program(this, compiled, text, lowered);
         } catch (XdmError e) {
             dev.rail8.xslt.xdm.QName code = e.code();
@@ -186,6 +193,9 @@ public final class Engine {
 
     /** The host the engine was made for. */
     Host host() { return host; }
+
+    /** The bounds its programs compile and match patterns under. */
+    RegexLimits regexLimits() { return regexLimits; }
 
     /** The length of {@code text} in UTF-8, counted up to just past {@code max}. */
     private static long utf8Length(String text, long max) {
