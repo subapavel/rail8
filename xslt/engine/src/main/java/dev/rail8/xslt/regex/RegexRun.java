@@ -22,11 +22,14 @@ public final class RegexRun {
     /** The work the rule does not charge: the VM and the automata on a linear pattern, builds and expansions. */
     final Work free;
 
+    /** The matcher every new run forces: {@link #AUTO} unless the W3C runner's forced runs set another. */
+    static volatile int forceEvery = AUTO;
+
     /**
      * Which matcher answers; {@link #AUTO} unless a test forces one. The VM forced alone has no allowance but keeps the
-     * step bound, so a pattern it cannot finish ends in {@link RegexLimit}.
+     * step bound, so a pattern it cannot finish ends in {@link RegexLimit}; a pattern it cannot run ignores it.
      */
-    int force = AUTO;
+    int force = forceEvery;
     /** Whether the VM ignores the possessive mode of its spans, for the tests. */
     boolean noPossessive;
     /** Whether a match's groups are taken by the VM even where the pass without a stack could, for the tests. */

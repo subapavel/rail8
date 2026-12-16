@@ -127,6 +127,11 @@ reports; it refuses while the check fails, so a list only grows.
 `-Pw3c` also runs the QT3 parse round-trip: every applicable expression of QT3 is parsed, printed back as text, parsed
 again, and must give the same syntax tree; a case that expects only XPST0003 must fail to parse with it.
 
+It also runs QT3's sets of the functions that read a regular expression (`fn-matches`, `fn-matches.re`, `fn-replace`,
+`fn-tokenize`, `fn-analyze-string`) once more for each of the regex package's matchers forced on every pattern it can
+run: the backtracking VM, the linear matcher and the automata. Each forced run must pass exactly the cases of those sets
+that the normal run passed; its report is `qt3-forced-<matcher>.tsv` beside `qt3.tsv`.
+
 | Suite | Candidate | Pass | Fail | Not run | Not applicable |
 | --- | --- | --- | --- | --- | --- |
 | QT3 | the engine | 19 232 | 2 622 | 426 | 9 541 |
