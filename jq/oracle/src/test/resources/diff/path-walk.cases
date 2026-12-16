@@ -1,9 +1,8 @@
-# Differential cases (ADR-0020) of updates whose left side is a FIXED or WALK path shape (ADR-0007): the
-# optimised compile walks them in place, one level at a time. Deletes apply after the walk, null-creating and quiet
-# steps, an error or a break that leaves no result, guards on the left side, variables that keep their values
-# while the update writes, and walk(.) 20 000 deep. Format: oracle/src/main/java/dev/rail8/jq/oracle/diff/DiffCase.java.
-# Expected outputs live in path-walk.rec, written by scripts/oracle-record.sh only. Ids are immutable. Every case
-# uses -c.
+# Differential cases of updates whose left side is a FIXED or WALK path shape: the optimised compile walks them in
+# place, one level at a time. Deletes apply after the walk, null-creating and quiet steps, an error or a break that
+# leaves no result, guards on the left side, variables that keep their values while the update writes, and walk(.)
+# 20 000 deep. Expected outputs live in path-walk.rec, written by scripts/oracle-record.sh only. Ids are immutable.
+# Every case uses -c.
 
 case path-walk/deletes-after-the-walk
 arg -c

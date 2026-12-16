@@ -73,7 +73,7 @@ class GatesTest {
     assertThat(s.operation()).isEqualTo(2L * Inputs.ints(Inputs.INTS_1E4).length);
   }
 
-  /** G5 on orders 1k writes what jq-ref writes for bench/G5.1k: the document with each item's price times 1.2. */
+  /** G5 on orders 1k writes what jq-ref writes: the document with each item's price times 1.2. */
   @Test
   void g5At1kWritesTheDocumentWithEachPriceUpdated() {
     String expected =
