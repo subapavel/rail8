@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import dev.rail8.xslt.ir.Callable;
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.function.UnaryOperator;
 
 import static dev.rail8.xslt.run.Builtin.FOCUS;
@@ -50,20 +51,25 @@ final class Higher {
      * {@code fn:function-lookup}: a built-in function bound to the focus of the lookup, or a constructor function that
      * resolves a QName's prefix with {@code namespaces} (none when null).
      */
-    static Builtin.Impl lookup(UnaryOperator<String> namespaces) {
+    static Builtin.Impl lookup(UnaryOperator<String> namespaces) { return lookup(namespaces, null); }
+
+    /** As {@link #lookup(UnaryOperator)}, a function the built-ins do not have looked up with {@code more} (when not null). */
+    static Builtin.Impl lookup(UnaryOperator<String> namespaces, BiFunction<QName, Integer, Callable> more) {
         return (c, a, at) -> {
             QName name = ((QNameValue) a[0].first()).name();
             long arity = Functions.integer(a[1]);
             if (arity < 0 || arity > 1024) return Items.EMPTY;
             Callable f = Library.INSTANCE.lookup(name, (int) arity);
+            if (f == null && more != null) f = more.apply(name, (int) arity);
             if (f == null) {
                 if (name.uri().equals(dev.rail8.xslt.xdm.Namespaces.XS) && arity == 1) return Constructors.function(name, namespaces);
                 return Items.EMPTY;
             }
+            if (f instanceof Fn fn) return fn;
             Builtin b = (Builtin) f;
             // function-lookup found by function-lookup looks up with the same namespaces
             if (arity == 2 && name.local().equals("function-lookup") && name.uri().equals(dev.rail8.xslt.xdm.Namespaces.FN)) {
-                b = b.with(lookup(namespaces));
+                b = b.with(lookup(namespaces, more));
             }
             return new Fn.Named(b, c.item, c.pos, c.size);
         };

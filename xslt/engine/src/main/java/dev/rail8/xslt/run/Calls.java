@@ -22,6 +22,7 @@ final class Calls {
     private Calls() { }
 
     static Code call(Compiler k, Expr.Call e) {
+        if (e.function() instanceof UserFunction u) return new UserFunction.StaticCall(e.at(), u, k.all(e.args()));
         return new Static(e.at(), builtin(k, e.function()), k.all(e.args()), k.compatible);
     }
 
@@ -37,7 +38,7 @@ final class Calls {
     static Builtin builtin(Compiler k, Callable f) {
         Builtin b = builtin(f);
         if (b.arity() == 2 && b.name().local().equals("function-lookup") && Namespaces.FN.equals(b.name().uri())) {
-            return b.with(Higher.lookup(k.namespaces));
+            return b.with(Higher.lookup(k.namespaces, k.lookup));
         }
         return b;
     }
@@ -124,6 +125,7 @@ final class Calls {
     }
 
     static Code functionRef(Compiler k, Expr.FunctionRef r) {
+        if (r.function() instanceof UserFunction u) return new Compiler.Const(r.at(), u);
         return new Ref(r.at(), builtin(k, r.function()));
     }
 
@@ -151,7 +153,9 @@ final class Calls {
         for (int i = 0; i < calls.length; i++) {
             Expr.Applied ap = a.calls().get(i);
             Code[] args = k.all(ap.args());
-            calls[i] = ap.function() != null
+            calls[i] = ap.function() instanceof UserFunction u
+                    ? new Applied(ap.at(), null, new Compiler.Const(ap.at(), u), args, k.compatible)
+                    : ap.function() != null
                     ? new Applied(ap.at(), builtin(k, ap.function()), null, args, k.compatible)
                     : new Applied(ap.at(), null, k.compile(ap.dynamic()), args, k.compatible);
         }

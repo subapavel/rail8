@@ -1,5 +1,6 @@
 package dev.rail8.xslt.run;
 
+import dev.rail8.xslt.ir.Callable;
 import dev.rail8.xslt.ir.Expr;
 import dev.rail8.xslt.ir.Lower;
 import dev.rail8.xslt.ir.Optimizer;
@@ -16,6 +17,7 @@ import dev.rail8.xslt.xpath.Ast;
 import dev.rail8.xslt.xpath.StaticContext;
 
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
@@ -65,6 +67,25 @@ public final class Compiled {
         Code code = compiler.compile(e);
         long retained = NODE_BYTES * (lower.nodes() + 1) + 2L * text.length() + 16L * globals.size();
         return new Compiled(code, lower.frameSize(), List.copyOf(globals), retained);
+    }
+
+    /**
+     * The code of {@code e}, an expression lowered elsewhere (by the XSLT front end): optimised, its constant parts
+     * evaluated at build as {@link #xpath} evaluates them, then compiled. {@code fn:function-lookup} finds what
+     * {@code lookup} gives when the built-in functions have no such function.
+     */
+    public static Code code(Expr e, Names names, UnaryOperator<String> namespaces, boolean compatible, XmlRuntime xml,
+                            Supplier<Run> folds, Runnable check, BiFunction<QName, Integer, Callable> lookup) {
+        Compiler compiler = new Compiler(names, namespaces, compatible, check);
+        compiler.lookup = lookup;
+        Env env = new Env(new Sequence[0], BUILD_INSTANT, DateTimeValue.NO_TIMEZONE, null, xml);
+        e = new Optimizer(x -> fold(x, compiler, env, folds, check), check).optimize(e);
+        return compiler.compile(e);
+    }
+
+    /** The environment of an expression evaluated at build: the build's fixed instant, and {@code globals}. */
+    public static Env buildEnv(Sequence[] globals, String staticBaseUri, XmlRuntime xml) {
+        return new Env(globals, BUILD_INSTANT, DateTimeValue.NO_TIMEZONE, staticBaseUri, xml);
     }
 
     /** {@code x} evaluated at build, or null when it fails: an error, a limit, or what only the run knows. */

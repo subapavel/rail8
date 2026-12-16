@@ -113,14 +113,17 @@ public final class NodeItem implements Item {
 
     /** The parent: null for a document node, and for a node without one. */
     public NodeItem parent() {
-        if ((handle & Tree.NAMESPACE) != 0) return of(tree, owner);
-        if ((handle & Tree.ATTRIBUTE) != 0) return of(tree, tree.attrOwner[handle & 0x3FFFFFFF]);
+        if ((handle & Tree.NAMESPACE) != 0) return owner < 0 ? null : of(tree, owner);
+        if ((handle & Tree.ATTRIBUTE) != 0) {
+            int o = tree.attrOwner[handle & 0x3FFFFFFF];
+            return o < 0 ? null : of(tree, o);
+        }
         int p = tree.parent[handle];
         return p < 0 || handle == 0 ? null : of(tree, p);
     }
 
-    /** The root of the node's tree. */
-    public NodeItem root() { return of(tree, 0); }
+    /** The root of the node's tree: the node itself for a parentless attribute or namespace node. */
+    public NodeItem root() { return index() < 0 ? this : of(tree, 0); }
 
     /** The string value (XDM §5.13). */
     public String stringValue() {

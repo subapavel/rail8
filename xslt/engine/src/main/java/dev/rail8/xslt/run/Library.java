@@ -115,7 +115,7 @@ public final class Library {
     }
 
     /** The sequence type a signature writes, in the small syntax the table uses. */
-    static SequenceType type(String s) {
+    public static SequenceType type(String s) {
         s = s.trim();
         if (s.startsWith("function(") && !s.startsWith("function(*)")) return new SequenceType(itemType(s), Occurrence.ONE);
         if (s.equals("empty-sequence()")) return SequenceType.EMPTY;

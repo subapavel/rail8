@@ -23,6 +23,8 @@ public final class Compiler {
     final boolean compatible;
     private final Runnable check;
     private long nodes;
+    /** Where {@code fn:function-lookup} looks after the built-in functions, or null for nowhere. */
+    java.util.function.BiFunction<dev.rail8.xslt.xdm.QName, Integer, dev.rail8.xslt.ir.Callable> lookup;
 
     /**
      * @param names       the engine's names, in which name tests are looked up
@@ -129,6 +131,7 @@ public final class Compiler {
         @Override
         public Sequence eval(Ctx c) {
             Sequence v = c.env.globals()[index];
+            if (v instanceof Deferred d) return d.value(c);
             if (v == null) throw Errors.dynamic("XPDY0002", "the external variable has no value", at);
             return v;
         }

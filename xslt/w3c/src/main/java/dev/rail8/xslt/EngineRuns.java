@@ -2,13 +2,14 @@ package dev.rail8.xslt;
 
 import dev.rail8.xslt.w3c.Candidate;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * The W3C runner's way to the engine's package-private hook: an expression compiled with its external variables
- * declared, and a run's raw value, which the suites' assertions query.
+ * declared, a run's raw value and a stylesheet's raw result, which the suites' assertions query.
  */
 public final class EngineRuns {
 
@@ -25,7 +26,19 @@ public final class EngineRuns {
      * it, but not the catalog's default namespace: its names are in no namespace. Errors as {@link Program#run}.
      */
     public static Candidate.Result run(Program program, Input input, Bindings bindings, Map<String, Input> documents) {
-        Raw.Value value = Raw.run(program, input, bindings, documents);
+        return result(Raw.run(program, input, bindings, documents));
+    }
+
+    /**
+     * Runs the stylesheet {@code program} on {@code input} with {@code bindings}, the initial match selection the value of
+     * {@code select} on the input's document node when it is not null, and gives its principal result as a result the
+     * assertions query, with the result document their context item, and its messages. Errors as {@link Program#run}.
+     */
+    public static Candidate.Result transform(Program program, Input input, Bindings bindings, String select) {
+        return result(Raw.transform(program, input, bindings, select));
+    }
+
+    private static Candidate.Result result(Raw.Value value) {
         return new Candidate.Result() {
             @Override
             public boolean holds(String xpath, Map<String, String> namespaces, Map<String, String> strings) {
@@ -44,6 +57,13 @@ public final class EngineRuns {
             }
 
             @Override public boolean isXml(String xml) { return value.isXml(xml); }
+
+            @Override
+            public List<Candidate.Result> messages() {
+                List<Candidate.Result> out = new ArrayList<>();
+                for (Raw.Value m : value.messages()) out.add(result(m));
+                return out;
+            }
         };
     }
 }

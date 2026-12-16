@@ -481,6 +481,29 @@ public final class TreeWriter {
         attrs = a + 1;
     }
 
+    /** The one attribute of a tree that has no node: a parentless attribute node, handle {@code ATTRIBUTE | 0}. */
+    public void loneAttribute(int nameCode, int prefixSlot, byte[] b, int off, int len, int flags) {
+        if (nodes != 0 || attrs != 0) throw new IllegalStateException("a parentless attribute is a tree's only node");
+        growAttrs(1);
+        attrOwner[0] = -1;
+        attrName[0] = word(nameCode, prefixSlot);
+        attrStart[0] = putText(b, off, len);
+        attrLength[0] = len;
+        attrFlags[0] = (byte) flags;
+        if (prefixSlot >= Tree.WIDE) wideAttr(0, prefixSlot);
+        attrs = 1;
+    }
+
+    /** The one declaration of a tree that has no node: a parentless namespace node, declaration 0. */
+    public void loneNamespace(int prefixSlot, int uriCode) {
+        if (nodes != 0 || nss != 0) throw new IllegalStateException("a parentless namespace node is a tree's only node");
+        growNs();
+        nsOwner[0] = -1;
+        nsPrefix[0] = prefixSlot;
+        nsUri[0] = uriCode;
+        nss = 1;
+    }
+
     /** A namespace declaration of the element just opened. */
     public void namespace(int prefixSlot, int uriCode) {
         int e = lastElement;
@@ -497,6 +520,12 @@ public final class TreeWriter {
         int e = stack[--depth];
         end[e] = nodes;
         lastElement = -1;
+    }
+
+    /** A text node of no characters: one that stands on its own, as an instruction may create; trees never hold one. */
+    public void emptyText() {
+        lastElement = -1;
+        node(Tree.TEXT | Tree.WS | Tree.ASCII, 0, putText(new byte[0], 0, 0));
     }
 
     /** A piece of text; pieces up to and including the first without {@code more} make one node. */

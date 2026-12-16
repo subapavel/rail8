@@ -1,6 +1,9 @@
 package dev.rail8.xslt;
 
 import dev.rail8.xslt.run.Run;
+import dev.rail8.xslt.ser.Params;
+import dev.rail8.xslt.xdm.Item;
+import dev.rail8.xslt.xsl.Sheet;
 import dev.rail8.xslt.run.Values;
 import dev.rail8.xslt.ser.Serializer;
 import dev.rail8.xslt.xdm.NodeItem;
@@ -39,7 +42,31 @@ final class Raw {
         Map<QName, Function<Run, Sequence>> values = new LinkedHashMap<>();
         Engine engine = program.engine();
         documents.forEach((name, doc) -> values.put(name(name), run -> NodeItem.of(doc.tree(engine.xml(), run), 0)));
-        return new Value(engine, program.value(input, bindings, values));
+        return new Value(engine, program.value(input, bindings, values), null, Program.OUTPUT, List.of());
+    }
+
+    /**
+     * The result of the stylesheet {@code program} run on {@code input} with {@code bindings}: its principal result, which
+     * the assertions read as {@code $result} and, when it is a document node, as their context item; and its messages.
+     * When {@code select} is not null, the initial match selection is its value with the input's document node the
+     * context item. Errors as {@link Program#run}.
+     */
+    static Value transform(Program program, Input input, Bindings bindings, String select) {
+        Run run = program.start();
+        Sheet.Result r;
+        try {
+            r = program.execute(run, input, bindings, select);
+        } catch (Exception e) {
+            throw program.error(e);
+        } catch (StackOverflowError e) {
+            throw Program.stack();
+        }
+        Engine engine = program.engine();
+        List<Value> messages = new ArrayList<>();
+        for (NodeItem m : r.messages()) messages.add(new Value(engine, m, m, Program.OUTPUT, List.of()));
+        Item context = r.principal().count() == 1 && r.principal().itemAt(0) instanceof NodeItem n
+                && n.kind() == NodeItem.DOCUMENT ? n : null;
+        return new Value(engine, r.principal(), context, program.sheet().output(), messages);
     }
 
     /** {@code Q{uri}local}, or a local name in no namespace. */
@@ -55,11 +82,20 @@ final class Raw {
     static final class Value {
         private final Engine engine;
         private final Sequence value;
+        private final Item context;
+        private final Params output;
+        private final List<Value> messages;
 
-        Value(Engine engine, Sequence value) {
+        Value(Engine engine, Sequence value, Item context, Params output, List<Value> messages) {
             this.engine = engine;
             this.value = value;
+            this.context = context;
+            this.output = output;
+            this.messages = messages;
         }
+
+        /** The messages of a stylesheet's run, each a document node. */
+        List<Value> messages() { return messages; }
 
         /**
          * The effective boolean value of {@code xpath} with {@code $result} bound to the value and each of {@code strings}
@@ -73,15 +109,15 @@ final class Raw {
                 Map<QName, Function<Run, Sequence>> values = new LinkedHashMap<>();
                 values.put(QName.of("", "result"), run -> value);
                 strings.forEach((k, v) -> values.put(QName.of("", k), run -> StringValue.of(v)));
-                return truth(p, values);
+                return truth(p, context, values);
             } catch (RuntimeException e) {
                 return false;
             }
         }
 
-        /** The effective boolean value of {@code p} run with {@code values}: its errors as they are. */
-        private static boolean truth(Program p, Map<QName, Function<Run, Sequence>> values) {
-            return Values.ebv(p.value(Input.absent(), Bindings.none(), values).iterate(), -1);
+        /** The effective boolean value of {@code p} run on {@code item} with {@code values}: its errors as they are. */
+        private static boolean truth(Program p, Item item, Map<QName, Function<Run, Sequence>> values) {
+            return Values.ebv(p.value(item, values).iterate(), -1);
         }
 
         /** The value serialized as a run's result is, as text. Errors as {@link Program#run}. */
@@ -89,7 +125,7 @@ final class Raw {
             Program p = compile(engine, "()", Map.of(), List.of());
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
             try {
-                Serializer.write(value.iterate(), Program.OUTPUT, out, Long.MAX_VALUE, p.start());
+                Serializer.write(value.iterate(), output, out, Long.MAX_VALUE, p.start());
             } catch (RuntimeException e) {
                 throw p.error(e);
             }
@@ -112,7 +148,7 @@ final class Raw {
                 Map<QName, Function<Run, Sequence>> values = new LinkedHashMap<>();
                 values.put(QName.of("", "result"), run -> value);
                 values.put(QName.of("", "expected"), run -> NodeItem.of(parsed.tree(engine.xml(), run), 0));
-                return truth(p, values);
+                return truth(p, null, values);
             } catch (RuntimeException e) {
                 return false;
             }

@@ -6,13 +6,18 @@ import dev.rail8.xslt.run.Limit;
 import dev.rail8.xslt.run.Run;
 import dev.rail8.xslt.xdm.XdmError;
 import dev.rail8.xslt.xml.XmlRuntime;
+import dev.rail8.xslt.xsl.Build;
+import dev.rail8.xslt.xsl.Sheet;
+import dev.rail8.xslt.xsl.StaticError;
 import dev.rail8.xslt.xpath.Ast;
 import dev.rail8.xslt.xpath.StaticContext;
 import dev.rail8.xslt.xpath.XPathParser;
 
 import javax.xml.namespace.QName;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 
@@ -40,10 +45,49 @@ public final class Engine {
      * {@link UnsupportedOperationException}.
      */
     public Program compile(Source source) {
-        XPathSource xpath = switch (source) {
-            case XPathSource s -> s;
+        return switch (source) {
+            case XPathSource s -> compile(s, List.of());
+            case StylesheetSource s -> compile(s);
         };
-        return compile(xpath, List.of());
+    }
+
+    /** The program of a stylesheet. */
+    private Program compile(StylesheetSource source) {
+        if (!source.documents().names().isEmpty()) {
+            throw new UnsupportedOperationException("listed documents are not read yet");
+        }
+        Limits lowered = limits.lower(source.options().limits());
+        Where start = new Where(source.principal(), 1, 1);
+        long begin = nanos();
+        long budget = lowered.compileTime().toNanos();
+        Runnable check = () -> {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new BuildError(engineCode("CANCELLED"), start, "the compile was cancelled", List.of());
+            }
+            if (nanos() - begin > budget) {
+                throw new BuildError(engineCode("LIMIT-COMPILE"), start,
+                        "the compile took longer than " + budget / 1_000_000 + " ms", List.of());
+            }
+        };
+        Supplier<Run> folds = () -> new Run(host.clock(), lowered.fuel(),
+                Math.max(0, Math.min(lowered.deadline().toNanos(), budget - (nanos() - begin))), lowered.frames(),
+                lowered.builtBytes(), lowered.ioStall().toNanos(), RegexLimits.defaults());
+        Map<dev.rail8.xslt.xdm.QName, String> statics = new LinkedHashMap<>();
+        source.options().staticParams().forEach((k, v) -> statics.put(Program.eqName(k), v));
+        try {
+            Sheet sheet = Build.compile(source.principal(), source.modules(), statics, xml, folds, check, lowered.sourceBytes());
+            return new Program(this, sheet, lowered);
+        } catch (StaticError e) {
+            dev.rail8.xslt.xdm.QName code = e.code();
+            throw new BuildError(new QName(code.uri(), code.local()), e.where() == null ? start : e.where(), e.getMessage(), List.of());
+        } catch (XdmError e) {
+            dev.rail8.xslt.xdm.QName code = e.code();
+            throw new BuildError(new QName(code.uri(), code.local()), start, e.getMessage(), List.of());
+        } catch (Limit l) {
+            throw new BuildError(engineCode(l.code()), start, l.getMessage(), List.of());
+        } catch (StackOverflowError e) {
+            throw new BuildError(engineCode("LIMIT-DEPTH"), start, "the stylesheet nests deeper than the thread's stack allows", List.of());
+        }
     }
 
     /** The program of {@code xpath}, whose free variables may be {@code externals}, bound at each run. */
