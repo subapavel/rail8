@@ -10,6 +10,7 @@ import dev.rail8.jq.oracle.diff.Outcome;
 import dev.rail8.jq.oracle.diff.Recording;
 import dev.rail8.jq.oracle.gen.BuiltinsMathV1;
 import dev.rail8.jq.oracle.gen.CoreV1;
+import dev.rail8.jq.oracle.gen.OwnershipV1;
 import dev.rail8.jq.oracle.gen.PathsV1;
 import dev.rail8.jq.oracle.gen.ValuesV1;
 import java.io.ByteArrayOutputStream;
@@ -174,6 +175,26 @@ class RecorderTest {
     assertThat(Recording.read(diff.resolve("gen/paths-v1.rec"))).containsOnlyKeys("gen/paths-v1/7", "gen/paths-v1/9");
   }
 
+  /** {@code --generate ownership-v1} records ownership-v1's own blocks into its own family. */
+  @Test
+  void generateOwnershipV1WritesItsOwnFamily(@TempDir Path tmp) throws Exception {
+    Path diff = tmp.resolve("diff");
+    PrintStream out = System.out;
+    ByteArrayOutputStream captured = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(captured, true, UTF_8));
+    int rc;
+    try {
+      rc = Recorder.generate(List.of(OwnershipV1.NAME, "11", "14", diff.toString()), new Fake(c -> c.id().endsWith("/12") ? null : OK));
+    } finally {
+      System.setOut(out);
+    }
+
+    assertThat(rc).isZero();
+    assertThat(captured.toString(UTF_8)).isEqualTo("recorded 2 seeds of ownership-v1, dropped 1\n");
+    assertThat(Files.readString(diff.resolve("gen/ownership-v1.cases"))).isEqualTo(OwnershipV1.file(11, 14, Map.of(12L, "timeout")));
+    assertThat(Recording.read(diff.resolve("gen/ownership-v1.rec"))).containsOnlyKeys("gen/ownership-v1/11", "gen/ownership-v1/13");
+  }
+
   @Test
   void aMalformedGenerateIsAUsageError(@TempDir Path diff) throws Exception {
     String dir = diff.toString();
@@ -190,7 +211,7 @@ class RecorderTest {
     } finally {
       System.setErr(err);
     }
-    assertThat(captured.toString(UTF_8).lines()).hasSize(6).allMatch(l -> l.contains("--generate values-v1|core-v1|builtins-math-v1|paths-v1 <from> <to>"));
+    assertThat(captured.toString(UTF_8).lines()).hasSize(6).allMatch(l -> l.contains("--generate values-v1|core-v1|builtins-math-v1|paths-v1|ownership-v1 <from> <to>"));
     try (var left = Files.list(diff)) {
       assertThat(left).isEmpty();
     }

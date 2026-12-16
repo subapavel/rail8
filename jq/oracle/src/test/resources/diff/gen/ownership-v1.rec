@@ -1,0 +1,8401 @@
+# jq-1.8.2 sha256 b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
+
+case gen/ownership-v1/0
+def 148af827b719
+rc 0
+stdout "x[1]xx2x[1]xxx[1]xx"\n
+stderr
+end
+
+case gen/ownership-v1/1
+def 4e458e328dda
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/2
+def 380cfe010406
+rc 0
+stdout "a0"\n
+stderr
+end
+
+case gen/ownership-v1/3
+def dd4f04becf76
+rc 0
+stdout {"a":[0,0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/4
+def 890a7254dc74
+rc 0
+stdout [2]\n
+stderr
+end
+
+case gen/ownership-v1/5
+def 4161364bb206
+rc 0
+stdout [{"b":"x","s":"x","h":null},{"b":{"c":[null,1,1]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/6
+def fe6ba6eb6c20
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/7
+def 0cb42763324b
+rc 0
+stdout [{"a":[[1],1,true,[1],[1]],"h":{"a":[[1],1,true,[1]]}},{"a":[[1],1,true,[1],[1],1,1],"h":{"a":[[1],1,true,[1],[1],1],"h":{"a":[[1],1,true,[1]]}}},{"a":[[1],1,true,[1],[1],1,1,true,true],"h":{"a":[[1],1,true,[1],[1],1,1,true],"h":{"a":[[1],1,true,[1],[1],1],"h":{"a":[[1],1,true,[1]]}}}}]\n
+stderr
+end
+
+case gen/ownership-v1/8
+def a37472990f67
+rc 0
+stdout [1,2,1,2,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/9
+def 93abfa57fe78
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/10
+def b2e7fdc0c079
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [[null],0,0,0,[0,2,0],0,[0,null,0,[0,2,0],0]]\n
+end
+
+case gen/ownership-v1/11
+def 427ffb5a49c9
+rc 0
+stdout [[{"a":0},2,1],[{"a":0},3,1]]\n
+stderr
+end
+
+case gen/ownership-v1/12
+def ae9715af9ef8
+rc 0
+stdout "bcbbcbcbbbcbcbbcbcbbb"\n
+stderr
+end
+
+case gen/ownership-v1/13
+def ae309ea2f660
+rc 0
+stdout ["c"]\n
+stderr
+end
+
+case gen/ownership-v1/14
+def 22d9c4fd4cb1
+rc 0
+stdout [null,[1],null,null,null,[1],null,null,[1],null,null,null,[1],null,null,[1],null]\n
+stderr
+end
+
+case gen/ownership-v1/15
+def 36c9e5c07f6a
+rc 0
+stdout [[0],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/16
+def 681f58ee5af7
+rc 0
+stdout [[1],1]\n
+stderr
+end
+
+case gen/ownership-v1/17
+def a2a4649e52c5
+rc 0
+stdout [[1,1,2],[1,2,1,0,1,2,0,1,2]]\n
+stderr
+end
+
+case gen/ownership-v1/18
+def 9628deecfa09
+rc 0
+stdout {"a":[[1]],"h":null}\n
+stderr
+end
+
+case gen/ownership-v1/19
+def df9959dbb404
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/20
+def c6803c08861d
+rc 0
+stdout [3,"x",2]\n
+stderr
+end
+
+case gen/ownership-v1/21
+def 2003bc7e4dde
+rc 0
+stdout {"a":[0],"b":[],"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/22
+def 8326809f829b
+rc 0
+stdout [3,3,2,"x"]\n
+stderr
+end
+
+case gen/ownership-v1/23
+def fcc6b6527062
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/24
+def 01846a18bab8
+rc 0
+stdout [3,1,1,1,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/25
+def b9e8f0c716b4
+rc 0
+stdout [{"a":[]},{"a":[]}]\n
+stderr
+end
+
+case gen/ownership-v1/26
+def 33df572d3780
+rc 0
+stdout [[0],[3]]\n
+stderr
+end
+
+case gen/ownership-v1/27
+def 87204aaef269
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/28
+def cde7568a3cd8
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/29
+def 054fef1a1a83
+rc 0
+stdout ["x"]\n
+stderr
+end
+
+case gen/ownership-v1/30
+def b61eb3db70f1
+rc 0
+stdout ["x"]\n
+stderr
+end
+
+case gen/ownership-v1/31
+def 43cbec58e5f6
+rc 0
+stdout [{"a":[[null],2],"s":"2"},{"a":[[null],2],"s":"2"},{"a":[[null],2],"s":"2"},{"a":[[null],2],"s":"2"}]\n
+stderr
+end
+
+case gen/ownership-v1/32
+def 5f8183c4f67a
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/33
+def ee1d8e746ee5
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":["xcc","xcccc","xcccccc"]}\n
+stderr
+end
+
+case gen/ownership-v1/34
+def fb23fdfff762
+rc 0
+stdout [[0],[1],[0]]\n
+stderr
+end
+
+case gen/ownership-v1/35
+def 238a320f9f0e
+rc 0
+stdout [{"a":[[2],1,[1]],"b":{"c":[{"a":2},1,0,0]},"s":"x"},{"a":[],"b":{"c":[{"a":2},1,0,0]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/36
+def 374b0082b00b
+rc 0
+stdout [0,0]\n
+stderr
+end
+
+case gen/ownership-v1/37
+def b1f40054b022
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/38
+def ac4bebb87c12
+rc 0
+stdout {"a":[1,2],"s":"12"}\n
+stderr
+end
+
+case gen/ownership-v1/39
+def 2069b3609004
+rc 0
+stdout {"a":[0],"b":{"c":[[1,1],[1,1]]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/40
+def a7644725f588
+rc 0
+stdout [""]\n
+stderr
+end
+
+case gen/ownership-v1/41
+def 53303b53867a
+rc 0
+stdout [{"a":["x",0],"b":{"c":[[2],3,"a"]},"s":"x"},{"a":["x",0,["x",0],{"c":[[2],3,"a"]},"x"],"b":{"c":[[2],3,"a"]},"s":"x","h":["x",0,["x",0],{"c":[[2],3,"a"]}]}]\n
+stderr
+end
+
+case gen/ownership-v1/42
+def 1682baed6efd
+rc 0
+stdout [{"a":1},"b","a",true]\n
+stderr
+end
+
+case gen/ownership-v1/43
+def f6f064cc9f36
+rc 0
+stdout [["a",[1],[0]],["b",[1],[0],"a"]]\n
+stderr
+end
+
+case gen/ownership-v1/44
+def 168bdd360bf3
+rc 0
+stdout [[],{"a":[]},[],{"a":[]},2,[],[],{"a":[]},{"a":1},[]]\n
+stderr
+end
+
+case gen/ownership-v1/45
+def c4b0949f4055
+rc 0
+stdout {"a":[0,{"a":2},3,[3]],"b":{"c":[1],"h":[3]},"s":"x{\\"a\\":2}3[3]"}\n
+stderr
+end
+
+case gen/ownership-v1/46
+def 41bb3657e09f
+rc 0
+stdout [[0],2,"x"]\n
+stderr
+end
+
+case gen/ownership-v1/47
+def b68afb09de61
+rc 0
+stdout [[3],[[3],2,[1,[3]]]]\n
+stderr
+end
+
+case gen/ownership-v1/48
+def d57cb8f4119b
+rc 0
+stdout {"b":{"c":[1]},"s":"x","a":[3]}\n
+stderr
+end
+
+case gen/ownership-v1/49
+def e60598c6ec37
+rc 0
+stdout [["a",3,1,["a",3],["a",3,1,["a",3]]],["a",3,1,["a",3],["a",3,1,["a",3]]],["a",3,2,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]],["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]]]],["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]],2,["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]]]],["a",3,3,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]],2,["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]]],1,["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]],2,["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]]]],["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]],2,["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]]],1,["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]],2,["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]]]]]],["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]],2,["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]]],1,["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]],2,["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]]]],3,["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]],2,["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]]],1,["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]],2,["a",3,1,["a",3],["a",3,1,["a",3]],1,["a",3,1,["a",3],["a",3,1,["a",3]]]]]]]]\n
+stderr
+end
+
+case gen/ownership-v1/50
+def cb593d50247e
+rc 0
+stdout [[0],[1],1,2,1,2,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/51
+def 1f64c2b531df
+rc 0
+stdout [[0],{"c":[1],"b":[null]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/52
+def b3479236d6ad
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): []\n
+end
+
+case gen/ownership-v1/53
+def f7db34d8a242
+rc 0
+stdout ["x","x"]\n
+stderr
+end
+
+case gen/ownership-v1/54
+def cd576ff89204
+rc 0
+stdout "a1aaaa1a2a1aaaa1a"\n
+stderr
+end
+
+case gen/ownership-v1/55
+def 0e7e6bdf4690
+rc 0
+stdout [{"a":[],"b":{"c":[1]},"s":"x"},{"a":[0,1],"b":{"c":[1]},"s":"x"},{"a":[1],"b":{"c":[1]},"s":"x"},{"a":[0,1,2],"b":{"c":[1]},"s":"x"},{"a":[1,2],"b":{"c":[1]},"s":"x"},{"a":[0,1,2,3],"b":{"c":[1]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/56
+def b1819850899b
+rc 0
+stdout [[],{"a":[]},[],[],{"a":[]},{"a":[]}]\n
+stderr
+end
+
+case gen/ownership-v1/57
+def f947282ab1dc
+rc 0
+stdout {"a":[0,3],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/58
+def 2665f82581ae
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [0,{"a":0},{"a":2},3]\n
+end
+
+case gen/ownership-v1/59
+def 616875e89eb6
+rc 0
+stdout ["ab","ab0ab1ab0ab2ab0ab1ab0ab"]\n
+stderr
+end
+
+case gen/ownership-v1/60
+def d100bbaf982d
+rc 0
+stdout [1,true,1,1,1,1,2,1,3,1]\n
+stderr
+end
+
+case gen/ownership-v1/61
+def 1abf1057448e
+rc 0
+stdout [{"a":[0],"b":{"c":[1],"h":3},"s":"x"},{"a":[0],"b":{"c":[1],"h":3},"s":"x"},{"a":[0],"b":{"c":[1],"h":3},"s":"x"},{"a":[0],"b":{"c":[1],"h":{"a":0}},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/62
+def 5831563fc416
+rc 0
+stdout [[0],[1],1,2]\n
+stderr
+end
+
+case gen/ownership-v1/63
+def 53cb5d1fbb67
+rc 0
+stdout [[0,"b","a",[],0,["a",[],0],0],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/64
+def c998ee4a1a4c
+rc 0
+stdout [[{"a":[]},3],[3,{"a":2}]]\n
+stderr
+end
+
+case gen/ownership-v1/65
+def 3397fb48961d
+rc 0
+stdout [{"a":[{"a":2},[3],"a"],"b":{"c":[null,0,2]},"s":"x"},{"a":[{"a":2},[3],"a",0,0,1,1,2,2],"b":{"c":[null,0,2],"h":2},"s":"x012"}]\n
+stderr
+end
+
+case gen/ownership-v1/66
+def a855db6e07de
+rc 0
+stdout "a"\n
+stderr
+end
+
+case gen/ownership-v1/67
+def 469cb79158ed
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/68
+def 4187bf621758
+rc 0
+stdout {"1":1,"2":1}\n
+stderr
+end
+
+case gen/ownership-v1/69
+def 1ef0a94b3f0e
+rc 0
+stdout [{"a":3},{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/70
+def 1de07b8921a8
+rc 0
+stdout [{"a":[0],"b":{"c":[1],"h":[1]},"s":"x","[1]":[1]}]\n
+stderr
+end
+
+case gen/ownership-v1/71
+def 0974e5a0140e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): string ("a") and array ([1]) cannot be added\n
+end
+
+case gen/ownership-v1/72
+def ad2a534fc0b3
+rc 0
+stdout [[0],[1],"a","b"]\n
+stderr
+end
+
+case gen/ownership-v1/73
+def d1cda2464bcf
+rc 0
+stdout [[[1],1],[[1],1],[1,2],[1,2],[2,3],[2,3]]\n
+stderr
+end
+
+case gen/ownership-v1/74
+def c1bee75f2213
+rc 0
+stdout [[1],"a",[3],[1],"a",[3]]\n
+stderr
+end
+
+case gen/ownership-v1/75
+def 249ba5a684fb
+rc 0
+stdout {"a":[0,"b","a"],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/76
+def c0c72dd34270
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/77
+def 6ca6cbd4ee8d
+rc 0
+stdout [[[0],2],[[0],2],[[0],2],{"a":[[0],2],"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/78
+def b80f5fe85c65
+rc 0
+stdout "011001220110012"\n
+stderr
+end
+
+case gen/ownership-v1/79
+def 6b446f5ad5a1
+rc 0
+stdout [[1],[1,null,3],[1,null,2]]\n
+stderr
+end
+
+case gen/ownership-v1/80
+def ec78189d37cc
+rc 0
+stdout "b"\n
+stderr
+end
+
+case gen/ownership-v1/81
+def 45237920d7c9
+rc 0
+stdout {"a":[0],"b":{"c":[[1,3],[1,2,3],[1,3],[1]]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/82
+def 105c75b43912
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/83
+def 110eedc1d360
+rc 0
+stdout [[[2],2],[[2],2,0,[2],1,[2],2,[2]]]\n
+stderr
+end
+
+case gen/ownership-v1/84
+def 531efa81cc89
+rc 0
+stdout [[1,1,2,2],[0],[1],{"a":1,"h":1},[[0],[1],{"a":1,"h":1}],[[0],[1],{"a":1,"h":1},[[0],[1],{"a":1,"h":1}]]]\n
+stderr
+end
+
+case gen/ownership-v1/85
+def ae924cbf1ad1
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/86
+def 1e5e1bcda348
+rc 0
+stdout [0,0,0]\n
+stderr
+end
+
+case gen/ownership-v1/87
+def 12adca4e7cd2
+rc 0
+stdout {"a":[{"a":3},"x",2,{"a":3}],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/88
+def ae92d977c59b
+rc 0
+stdout ["c","2","2c","22","22c","22[1]"]\n
+stderr
+end
+
+case gen/ownership-v1/89
+def 1586480ad6c9
+rc 0
+stdout [[[0,null,0],[0,null,0]],[[0,null,null],[0,null,null]],[0,null]]\n
+stderr
+end
+
+case gen/ownership-v1/90
+def 8227c2c37e4c
+rc 0
+stdout [{"a":[]},[]]\n
+stderr
+end
+
+case gen/ownership-v1/91
+def 25cb65572496
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/92
+def 5b1d30cfb140
+rc 0
+stdout [[[0],[1],[0],[1]],[[0],[1],[0],[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/93
+def 39d148862deb
+rc 0
+stdout [[0],{"c":[1],"a":[3],"s":"123","b":[null,2,3]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/94
+def 4b24434d7864
+rc 0
+stdout [[[0],[1],1,1],[[0],[1],1,1,2,2]]\n
+stderr
+end
+
+case gen/ownership-v1/95
+def 2b3239086999
+rc 0
+stdout [{"a":[0,1,3,true,[0,1,3,true],{"c":[1,3]}],"b":{"c":[1,3]}},{"a":[0,1,3,true],"b":{"c":[1,3]}}]\n
+stderr
+end
+
+case gen/ownership-v1/96
+def af980c824235
+rc 0
+stdout {"a":[]}\n
+stderr
+end
+
+case gen/ownership-v1/97
+def 36d207b30f1e
+rc 0
+stdout [3,3]\n
+stderr
+end
+
+case gen/ownership-v1/98
+def 66f0710787fa
+rc 0
+stdout "ab"\n
+stderr
+end
+
+case gen/ownership-v1/99
+def 14d044b63a62
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (1) and array ([[1]]) cannot be added\n
+end
+
+case gen/ownership-v1/100
+def 097752beb294
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/101
+def 2c21b34ab07c
+rc 0
+stdout [{"a":[0,[0],"a",[1]]},{"a":[0,[0],"a",[1],2],"1":1,"h":[0,[0],"a",[1]]}]\n
+stderr
+end
+
+case gen/ownership-v1/102
+def a23b373cc714
+rc 0
+stdout {"s":"12"}\n
+stderr
+end
+
+case gen/ownership-v1/103
+def 29e9bbc7c748
+rc 0
+stdout ["{\\"a\\":3}","{\\"a\\":3}a\\"a\\":3}"]\n
+stderr
+end
+
+case gen/ownership-v1/104
+def 10135de51f38
+rc 0
+stdout "[3]aaxaa"\n
+stderr
+end
+
+case gen/ownership-v1/105
+def 4dd348d34add
+rc 0
+stdout [[],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/106
+def 949baaf9a3cc
+rc 0
+stdout ["[","["]\n
+stderr
+end
+
+case gen/ownership-v1/107
+def 32e24dadd1e8
+rc 0
+stdout [{"a":[null,"a",[2]],"b":{"c":[]}},{"a":[null,"a",[2],[null,"a",[2]],{"c":[]}],"b":{"c":[]},"s":"[null,\\"a\\",[2]]{\\"c\\":[]}"}]\n
+stderr
+end
+
+case gen/ownership-v1/108
+def f989ada7ad0c
+rc 0
+stdout {"a":[0,"x",{"a":3}],"b":{"c":[1]},"s":"x","h":[0,"x"],"x":1,"{\\"a\\":3}":1}\n
+stderr
+end
+
+case gen/ownership-v1/109
+def 506e9dad54f0
+rc 0
+stdout [[[[0,1],[1],1],[[0,1],[1],1]],[[[0,1,2],[1],1,2],[[0,1,2],[1],1,2]]]\n
+stderr
+end
+
+case gen/ownership-v1/110
+def 4434df533857
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/111
+def d93b04a6dfc8
+rc 0
+stdout {"a":[0],"b":{"c":[1,"a",[3],3],"h":3},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/112
+def 5fc617357a8a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [[[[0],0,2],[[0],0]],null,2]\n
+end
+
+case gen/ownership-v1/113
+def 16e002b4c231
+rc 0
+stdout ["ab1c2c","ab"]\n
+stderr
+end
+
+case gen/ownership-v1/114
+def bb69cd55302f
+rc 0
+stdout {"a":[[[0,"a"],[0],"b"],[[0,"a"],[0]]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/115
+def 35371da4d7c4
+rc 0
+stdout ["b","b","b"]\n
+stderr
+end
+
+case gen/ownership-v1/116
+def a5640705bad9
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/117
+def 781d25985955
+rc 0
+stdout [[0],{"c":[1]},[["1","1"],["2","2"],["3","3"]]]\n
+stderr
+end
+
+case gen/ownership-v1/118
+def 43a6eae12d99
+rc 0
+stdout [[1,{"a":1}],[1,1],[1,2,1,{"a":1}]]\n
+stderr
+end
+
+case gen/ownership-v1/119
+def 9ffee52e2cfe
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0)\n
+end
+
+case gen/ownership-v1/120
+def 64ccfd5fba71
+rc 0
+stdout [[0],[1],0,[[0],[1],0],0,[0],[[0],[1],0,[[0],[1],0],0,[0]],[0],{"a":2},[[0],[1],0,[[0],[1],0],0,[0],[[0],[1],0,[[0],[1],0],0,[0]],[0],{"a":2}],{"a":2},[0],[[0],[1],0,[[0],[1],0],0,[0],[[0],[1],0,[[0],[1],0],0,[0]],[0],{"a":2},[[0],[1],0,[[0],[1],0],0,[0],[[0],[1],0,[[0],[1],0],0,[0]],[0],{"a":2}],{"a":2},[0]],[0]]\n
+stderr
+end
+
+case gen/ownership-v1/121
+def a2702c9e6f31
+rc 0
+stdout [{"a":[0],"b":{"c":[1],"h":1},"s":"x"},{"a":[0],"b":{"c":[1],"h":2},"s":"x"},{"a":[0],"b":{"c":[1],"h":3},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/122
+def 51694240bafa
+rc 0
+stdout ""\n
+stderr
+end
+
+case gen/ownership-v1/123
+def 123f9b0bbba2
+rc 0
+stdout [[[[0,1],[0],2],[[0,1],[0]]],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/124
+def 18b9885e41c3
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [[[null,3]],3,[],3,[]]\n
+end
+
+case gen/ownership-v1/125
+def 5829478c278b
+rc 0
+stdout ["ab"]\n
+stderr
+end
+
+case gen/ownership-v1/126
+def b296cab58c3c
+rc 0
+stdout [[2],[2]]\n
+stderr
+end
+
+case gen/ownership-v1/127
+def afeb0a425c43
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/128
+def 268eb40cc00c
+rc 0
+stdout {"a":[]}\n
+stderr
+end
+
+case gen/ownership-v1/129
+def 7afeaea56eff
+rc 0
+stdout [[0],{"c":[1]},2]\n
+stderr
+end
+
+case gen/ownership-v1/130
+def 032e7cb68bf5
+rc 0
+stdout [[0],[1],[2]]\n
+stderr
+end
+
+case gen/ownership-v1/131
+def bc92e39b57df
+rc 0
+stdout [{"a":[2,2,"x"],"b":{"c":[[0]]},"s":"x"},{"a":[2,2,"x",[2,2,"x"],{"c":[[0]]},"x"],"b":{"c":[[0]]},"s":"x","h":{"a":[2,2,"x",[2,2,"x"],{"c":[[0]]}],"b":{"c":[[0]]},"s":"x","h":{"a":[2,2,"x",[2,2,"x"]],"b":{"c":[[0]]},"s":"x","h":{"a":[2,2,"x"],"b":{"c":[[0]]},"s":"x"}}}}]\n
+stderr
+end
+
+case gen/ownership-v1/132
+def f3649edfda40
+rc 0
+stdout [null,null]\n
+stderr
+end
+
+case gen/ownership-v1/133
+def 90546ab6c27a
+rc 0
+stdout [[{"b":1,"h":{}},{"b":1,"h":{}}],[{"a":[1],"b":1,"h":{"a":[1]}},{"a":[1],"b":1,"h":{"a":[1]}}],[{"a":[],"b":2,"h":{"a":[],"b":1,"h":{"a":[1]}}},{"a":[],"b":2,"h":{"a":[],"b":1,"h":{"a":[1]}}}],[{"a":[2],"b":2,"h":{"a":[2],"b":1,"h":{"a":[1]}}},{"a":[2],"b":2,"h":{"a":[2],"b":1,"h":{"a":[1]}}}],[{"a":[],"b":3,"h":{"a":[],"b":2,"h":{"a":[2],"b":1,"h":{"a":[1]}}}},{"a":[],"b":3,"h":{"a":[],"b":2,"h":{"a":[2],"b":1,"h":{"a":[1]}}}}],[{"a":[3],"b":3,"h":{"a":[3],"b":2,"h":{"a":[2],"b":1,"h":{"a":[1]}}}},{"a":[3],"b":3,"h":{"a":[3],"b":2,"h":{"a":[2],"b":1,"h":{"a":[1]}}}}]]\n
+stderr
+end
+
+case gen/ownership-v1/134
+def 92b28f495428
+rc 0
+stdout [[],[]]\n
+stderr
+end
+
+case gen/ownership-v1/135
+def a91f8033ce2a
+rc 0
+stdout {"a":[0,0,[0],1,[0,0,[0]],2,[0,0,[0],1,[0,0,[0]]]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/136
+def bbd2e3db20f2
+rc 0
+stdout ["a"]\n
+stderr
+end
+
+case gen/ownership-v1/137
+def ffbac61cdd99
+rc 0
+stdout [{"a":["a"],"b":{"c":["a",3,{"a":0}]}},{"b":{"c":["a",3,{"a":0}]},"h":{"b":["a"],"h":{"a":["a"],"b":{"c":["a",3,{"a":0}]}}}}]\n
+stderr
+end
+
+case gen/ownership-v1/138
+def 6f027d1294b8
+rc 0
+stdout [null,"x",[],[null,1,[]]]\n
+stderr
+end
+
+case gen/ownership-v1/139
+def bb7c7bc6e74e
+rc 0
+stdout [[[0,1],[1,1]]]\n
+stderr
+end
+
+case gen/ownership-v1/140
+def dc65de3fe611
+rc 0
+stdout ["a",[3],1,2,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/141
+def 9fae79c8c1cc
+rc 0
+stdout {"a":[0],"b":{"c":3},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/142
+def 539319a5c281
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (0) and array ([2]) cannot be added\n
+end
+
+case gen/ownership-v1/143
+def 47aecdd74d19
+rc 0
+stdout [["x",3,1,"x",1,3,"x",1,3],["x",1,3]]\n
+stderr
+end
+
+case gen/ownership-v1/144
+def 15956ae599a4
+rc 0
+stdout [{"a":1},[],{"a":2},[{"a":1},[]]]\n
+stderr
+end
+
+case gen/ownership-v1/145
+def 0a07cc495c88
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/146
+def 837989b6e294
+rc 0
+stdout [null,null,"a",null,null,"b"]\n
+stderr
+end
+
+case gen/ownership-v1/147
+def ace95a03d16e
+rc 0
+stdout {"a":[0],"b":{"c":[1],"a":[true],"h":{"c":[1]}},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/148
+def 40ddf3b260b4
+rc 0
+stdout "aaaaaaaa"\n
+stderr
+end
+
+case gen/ownership-v1/149
+def 37ad5860ff10
+rc 0
+stdout [{"a":[[0],1,[0]],"b":{"c":["x",[1],"a"]}},{"a":[[0],1,[0]],"b":{"c":["x",[1],"a"],"h":{"c":["x",[1],"a"]}},"h":{"a":[[0],1,[0]],"b":{"c":["x",[1],"a"],"h":[[0],1,[0]]},"h":{"a":[[0],1,[0]],"b":{"c":["x",[1],"a"]}}}}]\n
+stderr
+end
+
+case gen/ownership-v1/150
+def 19dd7fe5788e
+rc 0
+stdout [3]\n
+stderr
+end
+
+case gen/ownership-v1/151
+def 80fad6a3a91c
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/152
+def 8e07416f1188
+rc 0
+stdout [[[[2],2],[1],1,2],[[[2],2],[1],2,2],[[[2],2],[1],3,2]]\n
+stderr
+end
+
+case gen/ownership-v1/153
+def 5c1050123f9a
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/154
+def f00aa3cbc83d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [{"p":[0],"q":0}]\n
+end
+
+case gen/ownership-v1/155
+def 55f0c77197c0
+rc 0
+stdout [[],[]]\n
+stderr
+end
+
+case gen/ownership-v1/156
+def 81ca2b97937a
+rc 0
+stdout ["a",null,true]\n
+stderr
+end
+
+case gen/ownership-v1/157
+def d6072810220b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"a":2}) and array ([{"a":2}]) cannot be added\n
+end
+
+case gen/ownership-v1/158
+def e6f0c151fb2b
+rc 0
+stdout [2,{"a":1},[1],{"a":1},0,2,0,2,{"a":1},1,2,1,2,{"a":1},2,2,2,2,{"a":1}]\n
+stderr
+end
+
+case gen/ownership-v1/159
+def 7b0f1fcc1b87
+rc 0
+stdout [[[[[0,1],[0],2],[[0,1],[0]],3],[[[0,1],[0],2],[[0,1],[0]]]],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/160
+def f46b977c6024
+rc 0
+stdout {"a":[0,0],"b":{"c":[1],"h":0},"s":"x0"}\n
+stderr
+end
+
+case gen/ownership-v1/161
+def 6bd962c22962
+rc 0
+stdout [[[[["xx","x","x"],["xx","x"],{"a":3}],[["xx","x","x"],["xx","x"]]],"x",{"a":3},"x","x",{"a":3}],["x","x",{"a":3}]]\n
+stderr
+end
+
+case gen/ownership-v1/162
+def 0622183667a6
+rc 0
+stdout [null,1,2,3]\n
+stderr
+end
+
+case gen/ownership-v1/163
+def f4b4793e28bf
+rc 0
+stdout [[[],3,{"a":[]},[]],[[],{"a":3},3,{"a":[]},[],[]],[[],"a",{"a":3},3,{"a":[]},[],[],[]]]\n
+stderr
+end
+
+case gen/ownership-v1/164
+def 6be000e9864b
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/165
+def 4c73fe771e55
+rc 0
+stdout [[[[0,0,[0]],[0,0,[0]]]],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/166
+def 5b77382ee3a2
+rc 0
+stdout {"a":[2],"s":"12"}\n
+stderr
+end
+
+case gen/ownership-v1/167
+def f67434de7a1b
+rc 0
+stdout [{"a":[1,[0],{"a":0},{"a":3}],"b":{"c":["x",[3],1,3]},"s":"x"},{"a":[1,[0],{"a":0},{"a":3}],"b":"xx","s":"x","h":{"a":[1,[0],{"a":0},{"a":3}],"b":"x","s":"x","h":{"a":[1,[0],{"a":0},{"a":3}],"b":{"c":["x",[3],1,3]},"s":"x","h":{"a":[1,[0],{"a":0},{"a":3}],"b":[1,[0],{"a":0},{"a":3}],"s":"x"}}}}]\n
+stderr
+end
+
+case gen/ownership-v1/168
+def 619ec2de4ba0
+rc 0
+stdout {"a":["a","b"],"b":[null,"a","b"]}\n
+stderr
+end
+
+case gen/ownership-v1/169
+def 423457ee8583
+rc 0
+stdout [[{"p":[0],"q":0},1],[{"p":{"p":[0],"q":0,"h":2},"q":{"p":[0],"q":0}},2,1],[{"p":{"p":{"p":[0],"q":0,"h":2},"q":{"p":[0],"q":0},"h":3},"q":{"p":{"p":[0],"q":0,"h":2},"q":{"p":[0],"q":0}}},3,2,1]]\n
+stderr
+end
+
+case gen/ownership-v1/170
+def d2ab89f64f59
+rc 0
+stdout [[0],[1],0,0,0,0,0,0]\n
+stderr
+end
+
+case gen/ownership-v1/171
+def af02d4af6cc2
+rc 0
+stdout [[0],{"c":[1]},"x0b1b2b"]\n
+stderr
+end
+
+case gen/ownership-v1/172
+def aaecbdd08a40
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"a":[],"1":1}\n
+end
+
+case gen/ownership-v1/173
+def 0114e0c9aa82
+rc 0
+stdout [[{"p":{"p":{"a":0,"h":1},"q":{"a":0},"h":2},"q":{"p":{"a":0,"h":1},"q":{"a":0}}},2,3,3],[{"a":0},2,3,3]]\n
+stderr
+end
+
+case gen/ownership-v1/174
+def fd60397a104d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (0) and array (["x"]) cannot be added\n
+end
+
+case gen/ownership-v1/175
+def 4a96636c4627
+rc 0
+stdout [3,3]\n
+stderr
+end
+
+case gen/ownership-v1/176
+def b59aa662ddfe
+rc 0
+stdout [[1],[1],[],null,[0]]\n
+stderr
+end
+
+case gen/ownership-v1/177
+def 19f430604a3d
+rc 0
+stdout [[0],{"c":[1],"a":[3],"h":{"c":[1],"a":[2],"h":{"c":[1],"a":[1],"h":{"c":[1]}}}},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/178
+def b72748c5e051
+rc 0
+stdout ["0","0"]\n
+stderr
+end
+
+case gen/ownership-v1/179
+def 84680597a744
+rc 0
+stdout [[[1,0],{"a":3},0,[[1],{"a":3}]],[[1,0,1],{"a":3},0,[[1],{"a":3}],1,[[1,0],{"a":3},0,[[1],{"a":3}]]],[[1,0,1,2],{"a":3},0,[[1],{"a":3}],1,[[1,0],{"a":3},0,[[1],{"a":3}]],2,[[1,0,1],{"a":3},0,[[1],{"a":3}],1,[[1,0],{"a":3},0,[[1],{"a":3}]]]],[[1],{"a":3}]]\n
+stderr
+end
+
+case gen/ownership-v1/180
+def 60f46c17ce10
+rc 0
+stdout {"a":[],"b":[3]}\n
+stderr
+end
+
+case gen/ownership-v1/181
+def 6e90c0501521
+rc 0
+stdout ["ab","abb"]\n
+stderr
+end
+
+case gen/ownership-v1/182
+def af699aa55aa9
+rc 0
+stdout ["0","0","0"]\n
+stderr
+end
+
+case gen/ownership-v1/183
+def a0a9fcf8f9f0
+rc 0
+stdout {"a":[0],"b":{"c":[1],"a":"a","h":null,"b":"b"},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/184
+def 8b3c63328c39
+rc 0
+stdout ["a","a"]\n
+stderr
+end
+
+case gen/ownership-v1/185
+def eb3e51a054bd
+rc 0
+stdout [{"a":["a"],"s":"x","b":[null],"0":1,"h":{"a":["a"],"s":"x","b":[null]}},{"a":["a"],"s":"x","0":1,"h":{"a":["a"],"s":"x","0":1}},{"a":["a"],"s":"x","0":1,"h":{"a":["a"],"s":"x","0":1,"h":{"a":["a"],"s":"x","0":1},"b":[null]},"b":[null],"1":1},{"a":["a"],"s":"x","0":1,"h":{"a":["a"],"s":"x","0":1,"h":{"a":["a"],"s":"x","0":1},"1":1},"1":1},{"a":["a"],"s":"x","0":1,"h":{"a":["a"],"s":"x","0":1,"h":{"a":["a"],"s":"x","0":1,"h":{"a":["a"],"s":"x","0":1},"1":1},"1":1,"b":[null]},"1":1,"b":[null],"2":1},{"a":["a"],"s":"x","0":1,"h":{"a":["a"],"s":"x","0":1,"h":{"a":["a"],"s":"x","0":1,"h":{"a":["a"],"s":"x","0":1},"1":1},"1":1,"2":1},"1":1,"2":1},{"a":["a"],"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/186
+def 40c3cb802c8a
+rc 0
+stdout {"a":[[[[]]]]}\n
+stderr
+end
+
+case gen/ownership-v1/187
+def 9e410133074a
+rc 0
+stdout [[0,"x","a",1]]\n
+stderr
+end
+
+case gen/ownership-v1/188
+def d0d6490e55fc
+rc 0
+stdout ""\n
+stderr
+end
+
+case gen/ownership-v1/189
+def 24f955865257
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/190
+def 31432b81bf01
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/191
+def 8376c7575be6
+rc 0
+stdout [[null,{"a":3},"x"],[null,{"a":3},"x",null,{"a":3},"x"]]\n
+stderr
+end
+
+case gen/ownership-v1/192
+def ae3815908e56
+rc 0
+stdout {"null":null,"h":null,"{\\"a\\":2}":{"a":2},"2":2}\n
+stderr
+end
+
+case gen/ownership-v1/193
+def adf65700f1bb
+rc 0
+stdout [[1],null,[1],[1],null,[1],[2],null,[2],[2],null,[2],[3],null,[3],[3],null,[3]]\n
+stderr
+end
+
+case gen/ownership-v1/194
+def 3059fb54ad8f
+rc 0
+stdout [[0],[1],1,1,2,2]\n
+stderr
+end
+
+case gen/ownership-v1/195
+def bd27fbb268c2
+rc 0
+stdout {"a":[0,1,2,3],"b":{"c":[1]},"s":"x","h":[0,1,2]}\n
+stderr
+end
+
+case gen/ownership-v1/196
+def 7e406cba676c
+rc 0
+stdout [{"a":[[1],[]],"b":[null]}]\n
+stderr
+end
+
+case gen/ownership-v1/197
+def 1391272f21f2
+rc 0
+stdout [{"b":{"c":[{"a":3},0,2,"x"]},"s":"x","a":[{"c":[{"a":3},0,2,"x"]},"x"],"h":[{"c":[{"a":3},0,2,"x"]},"x"],"{\\"c\\":[{\\"a\\":3},0,2,\\"x\\"]}":1,"x":1},{"b":{"c":[{"a":3},0,2,"x"]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/198
+def e615ef40d775
+rc 0
+stdout {"a":[],"b":[null,1,2],"h":{"a":[],"b":[null,1],"h":{"a":[],"b":[null],"h":{"a":[]}}}}\n
+stderr
+end
+
+case gen/ownership-v1/199
+def 2c94c7e753e4
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/200
+def 6782a14df5fd
+rc 0
+stdout {"a":[{"c":[1]}],"b":{"c":[1]},"s":"x","h":{"a":[[{"c":[1]}]],"b":{"c":[1]},"s":"x","h":{"a":[{"c":[1]}],"b":{"c":[1]},"s":"x","h":{"a":[[0]],"b":{"c":[1]},"s":"x","h":{"a":[0],"b":{"c":[1]},"s":"x"}}}}}\n
+stderr
+end
+
+case gen/ownership-v1/201
+def bc4d4d03b066
+rc 0
+stdout [[0],[],"x"]\n
+stderr
+end
+
+case gen/ownership-v1/202
+def e28d38f8fdee
+rc 0
+stdout ["c","cc"]\n
+stderr
+end
+
+case gen/ownership-v1/203
+def ff8bb19ee425
+rc 0
+stdout [[{"a":3},2],[[[{"a":3,"h":{"a":3}},{"a":3},2],[{"a":3,"h":{"a":3}},{"a":3}]],2,{"a":3}]]\n
+stderr
+end
+
+case gen/ownership-v1/204
+def ea60634c4bcf
+rc 0
+stdout [[2,[2],2],[2,2]]\n
+stderr
+end
+
+case gen/ownership-v1/205
+def 40c7f9fbcb01
+rc 0
+stdout [[[[null,1]],1,{"a":[]},1],[[[null,1,2,2]],2,1,{"a":[]},1,2]]\n
+stderr
+end
+
+case gen/ownership-v1/206
+def a54a75ceda85
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/207
+def e5a69b94785e
+rc 0
+stdout {"a":[0,2,{"a":2},[0],0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/208
+def f5dbb24f63dc
+rc 0
+stdout [null]\n
+stderr
+end
+
+case gen/ownership-v1/209
+def fd4b3b011d95
+rc 0
+stdout [["a",{"a":1}],[{"a":1},{"a":1}],[[3],"a"]]\n
+stderr
+end
+
+case gen/ownership-v1/210
+def 980923e9d4e4
+rc 0
+stdout [[0,0,1,2],[1],0,[[1],0],1,[[1],0,[[1],0],1],2,[[1],0,[[1],0],1,[[1],0,[[1],0],1],2]]\n
+stderr
+end
+
+case gen/ownership-v1/211
+def 4477fa0f0004
+rc 0
+stdout ["aa","a0a0","0a010a01","a010a01xa010a01x"]\n
+stderr
+end
+
+case gen/ownership-v1/212
+def 38d625660926
+rc 0
+stdout ""\n
+stderr
+end
+
+case gen/ownership-v1/213
+def 0af336b74122
+rc 0
+stdout {"a":[[0,1,1],[0,1,1],[0,1,1],[0,1,1],[0,2,1,1,2],[0,1,1,2,2],[0,2,1,1,2],[0,1,1,2,2],[0,3,1,1,2,2,3],[0,1,1,2,2,3,3],[0,3,1,1,2,2,3],[0,1,1,2,2,3,3]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/214
+def 5977644fdeb0
+rc 0
+stdout "aaaaabbaaaaab"\n
+stderr
+end
+
+case gen/ownership-v1/215
+def a0c58920d6ba
+rc 0
+stdout [["a"],["a","a","a"]]\n
+stderr
+end
+
+case gen/ownership-v1/216
+def fa2ddee2525a
+rc 0
+stdout {"h":null}\n
+stderr
+end
+
+case gen/ownership-v1/217
+def 901e39fdd06e
+rc 0
+stdout ["a",null,"n",null]\n
+stderr
+end
+
+case gen/ownership-v1/218
+def e685752c0a8a
+rc 0
+stdout [[0],[1]]\n
+stderr
+end
+
+case gen/ownership-v1/219
+def 8cff3c236d78
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"xcnullc3"}\n
+stderr
+end
+
+case gen/ownership-v1/220
+def 247cb15f4c4c
+rc 0
+stdout ["a1","1"]\n
+stderr
+end
+
+case gen/ownership-v1/221
+def 66835c32b976
+rc 0
+stdout [{"a":[3,[2],[2]],"b":{"c":[2]}},{"a":[3,[2],[2]],"b":{"c":[2],"h":2},"h":{"a":[3,[2],[2]],"b":{"c":[2],"h":2},"h":{"a":[3,[2],[2]],"b":{"c":[2],"h":1}}}}]\n
+stderr
+end
+
+case gen/ownership-v1/222
+def 9d01b1a6da97
+rc 0
+stdout {"s":"{\\"a\\":3}3[3][0]"}\n
+stderr
+end
+
+case gen/ownership-v1/223
+def 4b83e5729e46
+rc 0
+stdout [[{},{}],[{"b":0},{"b":0}],[{"b":0},{"b":0}],[{"b":1},{"b":1}],[{"b":1},{"b":1}],[{"b":2},{"b":2}]]\n
+stderr
+end
+
+case gen/ownership-v1/224
+def eda07510c17d
+rc 0
+stdout [[],[],[]]\n
+stderr
+end
+
+case gen/ownership-v1/225
+def 1f86b4bf5beb
+rc 0
+stdout [[0,0],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/226
+def e495e70c8c92
+rc 0
+stdout [["1","1"],["1211","1211"]]\n
+stderr
+end
+
+case gen/ownership-v1/227
+def 643117642a80
+rc 0
+stdout [[2,2,0,2]]\n
+stderr
+end
+
+case gen/ownership-v1/228
+def 10fd03451871
+rc 0
+stdout {"a":[0,"a","b"],"b":{"c":[1],"h":"b"},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/229
+def 1399fd210ef5
+rc 0
+stdout [[1],[1]]\n
+stderr
+end
+
+case gen/ownership-v1/230
+def 886417f6653f
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/231
+def 821cb9f73b30
+rc 0
+stdout [[0,2,1,0,0,0,0],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/232
+def cf62cd241221
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [[0],[1],0]\n
+end
+
+case gen/ownership-v1/233
+def eff3f55f3997
+rc 0
+stdout [{"a":[[2],"x","x",0,1,2],"b":{"c":[0,{"a":2},null,0]},"s":"x","h":{"a":[[2],"x","x",0,1],"b":{"c":[0,{"a":2},null,0]},"s":"x","h":{"a":[[2],"x","x",0],"b":{"c":[0,{"a":2},null,0]},"s":"x","h":{"a":[[2],"x","x"],"b":{"c":[0,{"a":2},null,0]},"s":"x"}}}},{"a":[[2],"x","x"],"b":{"c":[0,{"a":2},null,0]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/234
+def b4f99f13733f
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/235
+def dec816bb29ed
+rc 0
+stdout [["a{\\"a\\":3}a{\\"a\\":3}","a{\\"a\\":3}a{\\"a\\":3}"],["a{\\"a\\":3}a{\\"a\\":3}nulla{\\"a\\":3}a{\\"a\\":3}null","a{\\"a\\":3}a{\\"a\\":3}nulla{\\"a\\":3}a{\\"a\\":3}null"],["a{\\"a\\":3}a{\\"a\\":3}nulla{\\"a\\":3}a{\\"a\\":3}nullnulla{\\"a\\":3}a{\\"a\\":3}nulla{\\"a\\":3}a{\\"a\\":3}nullnull","a{\\"a\\":3}a{\\"a\\":3}nulla{\\"a\\":3}a{\\"a\\":3}nullnulla{\\"a\\":3}a{\\"a\\":3}nulla{\\"a\\":3}a{\\"a\\":3}nullnull"]]\n
+stderr
+end
+
+case gen/ownership-v1/236
+def f95dd61ab11b
+rc 0
+stdout [[],{"a":[]},[],{"a":[]},[],{"a":[]},[],{"a":[]}]\n
+stderr
+end
+
+case gen/ownership-v1/237
+def ce3a57d5b2ed
+rc 0
+stdout [[0,[1],1,[1],2],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/238
+def 09abb982ad4a
+rc 0
+stdout [1,1]\n
+stderr
+end
+
+case gen/ownership-v1/239
+def 447616e9545c
+rc 0
+stdout [{"a":[],"b":{"c":[null,1,0]},"s":"x"},{"a":[[],{"c":[null,1,0]},"x"],"b":{"c":[null,1,0]},"s":"x","h":{"a":[[],{"c":[null,1,0]}],"b":{"c":[null,1,0]},"s":"x","h":{"a":[[]],"b":{"c":[null,1,0]},"s":"x","h":{"a":[],"b":{"c":[null,1,0]},"s":"x"}}}}]\n
+stderr
+end
+
+case gen/ownership-v1/240
+def 59bda6f95f43
+rc 0
+stdout [0,0,0,0,0]\n
+stderr
+end
+
+case gen/ownership-v1/241
+def 9e7857fe065a
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/242
+def 995951e7f9ed
+rc 0
+stdout "c"\n
+stderr
+end
+
+case gen/ownership-v1/243
+def 9e6a6eae3608
+rc 0
+stdout {"a":[[[[0,0],[0],1],[[0,0],[0]],2],[[[0,0],[0],1],[[0,0],[0]]]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/244
+def bfbe3236da3e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): 0\n
+end
+
+case gen/ownership-v1/245
+def cb62f5858231
+rc 0
+stdout [{"b":{"c":["x",3]},"s":"x"},{"b":{"c":["x",3]},"s":"x","a":[{"c":["x",3]},"x"]}]\n
+stderr
+end
+
+case gen/ownership-v1/246
+def c167d5f51c0a
+rc 0
+stdout "null"\n
+stderr
+end
+
+case gen/ownership-v1/247
+def 8e7cd4aa25a1
+rc 0
+stdout ["ab","abb","abbb"]\n
+stderr
+end
+
+case gen/ownership-v1/248
+def 0c0b522e8248
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/249
+def 5f260afa7fa3
+rc 0
+stdout {"a":[0],"b":{"c":[]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/250
+def 105364b36d88
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): bc\n
+end
+
+case gen/ownership-v1/251
+def e641aaad320b
+rc 0
+stdout [{"a":[2,1,[2,1]],"s":"x[2,1]","b":"x"},{"a":[2,1],"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/252
+def 28ef3bfca320
+rc 0
+stdout ["x","x"]\n
+stderr
+end
+
+case gen/ownership-v1/253
+def 1abfdbdd157d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (1) and array ([3]) cannot be added\n
+end
+
+case gen/ownership-v1/254
+def ab6dab22424c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/ownership-v1/255
+def 4af9a973d7c9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (0) and array ([1]) cannot be added\n
+end
+
+case gen/ownership-v1/256
+def 555650d3dc0c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"1":1,"b":[null]}\n
+end
+
+case gen/ownership-v1/257
+def 0f5d5812c002
+rc 0
+stdout [[],[{"a":2},[3],"a",[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/258
+def 6bb76746f964
+rc 0
+stdout [[0],2,[0],[0],[0]]\n
+stderr
+end
+
+case gen/ownership-v1/259
+def b9773fd3821b
+rc 0
+stdout [[[[1],1],[[1],1]],[[[1],[2]],[[1],[2]]],[[[2],3],[[2],3]]]\n
+stderr
+end
+
+case gen/ownership-v1/260
+def 2308b4159063
+rc 0
+stdout {"a":[],"b":2}\n
+stderr
+end
+
+case gen/ownership-v1/261
+def 0744b69fd2a7
+rc 0
+stdout [[[0,"a","b","b"]],"b","a",{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/262
+def 0c78e9851b60
+rc 0
+stdout [[0],[0,0],[0,0,0],[0,0,0,0]]\n
+stderr
+end
+
+case gen/ownership-v1/263
+def c5edb2d0e055
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (0) and array ([0]) cannot be added\n
+end
+
+case gen/ownership-v1/264
+def 7996aeb0d988
+rc 0
+stdout [2,[1],[[0],[1]],[1,[1],[[0],[1]]]]\n
+stderr
+end
+
+case gen/ownership-v1/265
+def 864a9df8d544
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/266
+def 2e1d6c869e4a
+rc 0
+stdout [[[[{"a":3,"h":1},{"a":3},2],[{"a":3,"h":1},{"a":3}],3],[[{"a":3,"h":1},{"a":3},2],[{"a":3,"h":1},{"a":3}]]],3,2,1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]],1,[[{"a":3,"h":1},{"a":3}],1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]]],2,[[{"a":3,"h":1},{"a":3}],1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]],1,[[{"a":3,"h":1},{"a":3}],1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]]]],1,[[[{"a":3,"h":1},{"a":3},2],[{"a":3,"h":1},{"a":3}]],2,1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]],1,[[{"a":3,"h":1},{"a":3}],1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]]],2,[[{"a":3,"h":1},{"a":3}],1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]],1,[[{"a":3,"h":1},{"a":3}],1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]]]]],2,[[[{"a":3,"h":1},{"a":3},2],[{"a":3,"h":1},{"a":3}]],2,1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]],1,[[{"a":3,"h":1},{"a":3}],1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]]],2,[[{"a":3,"h":1},{"a":3}],1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]],1,[[{"a":3,"h":1},{"a":3}],1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]]]],1,[[[{"a":3,"h":1},{"a":3},2],[{"a":3,"h":1},{"a":3}]],2,1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]],1,[[{"a":3,"h":1},{"a":3}],1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]]],2,[[{"a":3,"h":1},{"a":3}],1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]],1,[[{"a":3,"h":1},{"a":3}],1,1,2,{"a":0},1,[{"a":3},1,2,{"a":0}],2,[{"a":3},1,2,{"a":0},1,[{"a":3},1,2,{"a":0}]]]]]]]\n
+stderr
+end
+
+case gen/ownership-v1/267
+def 1422e793ef7b
+rc 0
+stdout {"a":[0],"b":{"c":[1,{"a":1},2],"h":2},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/268
+def 6c64743bd315
+rc 0
+stdout [{}]\n
+stderr
+end
+
+case gen/ownership-v1/269
+def 749c3fd4ee84
+rc 0
+stdout [{"a":[],"b":{"c":["x",[0],0]},"s":"x"},{"a":[],"b":2,"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/270
+def c3f67c2abc8a
+rc 0
+stdout [{"p":{"p":["a"],"q":[],"h":"b"},"q":{"p":["a"],"q":[]}},{"a":[]}]\n
+stderr
+end
+
+case gen/ownership-v1/271
+def d66df990f12c
+rc 0
+stdout ["[1]","1]{\\"a\\":2}","]{\\"a\\":2}a","{\\"a\\":2}a3"]\n
+stderr
+end
+
+case gen/ownership-v1/272
+def 094017080a50
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/273
+def 0529743bb523
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/274
+def 574a69945772
+rc 0
+stdout [4,6]\n
+stderr
+end
+
+case gen/ownership-v1/275
+def d78f289f8746
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (2) and array ([2]) cannot be added\n
+end
+
+case gen/ownership-v1/276
+def 80b7cc0994f7
+rc 0
+stdout "bcbc"\n
+stderr
+end
+
+case gen/ownership-v1/277
+def 612b5f8e9ac6
+rc 0
+stdout [null,null]\n
+stderr
+end
+
+case gen/ownership-v1/278
+def e6c1520bc39d
+rc 0
+stdout [[0],[1],[1],[0],1,[0]]\n
+stderr
+end
+
+case gen/ownership-v1/279
+def 09e4202a7fc4
+rc 0
+stdout {"a":[0,1,2,3],"b":{"c":[1],"h":3},"s":"x123"}\n
+stderr
+end
+
+case gen/ownership-v1/280
+def f2e5fab032ec
+rc 0
+stdout "c"\n
+stderr
+end
+
+case gen/ownership-v1/281
+def f9cd9f7657ec
+rc 0
+stdout [[3,"x",1,2],[3,"x"]]\n
+stderr
+end
+
+case gen/ownership-v1/282
+def f2129000d8a4
+rc 0
+stdout {"a":[],"b":3}\n
+stderr
+end
+
+case gen/ownership-v1/283
+def 4ab7b059991e
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/284
+def dd22434edcd7
+rc 0
+stdout [null,2,2]\n
+stderr
+end
+
+case gen/ownership-v1/285
+def c57e8947e594
+rc 0
+stdout [[0],{"c":[1,1,2,3]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/286
+def 4a389f93af1f
+rc 0
+stdout [null]\n
+stderr
+end
+
+case gen/ownership-v1/287
+def 738c70b2049a
+rc 0
+stdout [[],[]]\n
+stderr
+end
+
+case gen/ownership-v1/288
+def d46d3c9d9af4
+rc 0
+stdout [0,{"a":0},{"a":3},{"a":2},0,[0,{"a":0},{"a":3},{"a":2},0],0,{"a":0},[0,{"a":0},{"a":3},{"a":2},0,[0,{"a":0},{"a":3},{"a":2},0],0,{"a":0}],0,{"a":3},[0,{"a":0},{"a":3},{"a":2},0,[0,{"a":0},{"a":3},{"a":2},0],0,{"a":0},[0,{"a":0},{"a":3},{"a":2},0,[0,{"a":0},{"a":3},{"a":2},0],0,{"a":0}],0,{"a":3}],0,{"a":2},[0,{"a":0},{"a":3},{"a":2},0,[0,{"a":0},{"a":3},{"a":2},0],0,{"a":0},[0,{"a":0},{"a":3},{"a":2},0,[0,{"a":0},{"a":3},{"a":2},0],0,{"a":0}],0,{"a":3},[0,{"a":0},{"a":3},{"a":2},0,[0,{"a":0},{"a":3},{"a":2},0],0,{"a":0},[0,{"a":0},{"a":3},{"a":2},0,[0,{"a":0},{"a":3},{"a":2},0],0,{"a":0}],0,{"a":3}],0,{"a":2}],0]\n
+stderr
+end
+
+case gen/ownership-v1/289
+def bb3f520bf890
+rc 0
+stdout [{"a":[1],"h":null},{"a":[2],"h":null},{"a":[3],"h":null}]\n
+stderr
+end
+
+case gen/ownership-v1/290
+def b92d919729cd
+rc 0
+stdout {"a":[3],"h":[3]}\n
+stderr
+end
+
+case gen/ownership-v1/291
+def 8cebbb3ba040
+rc 0
+stdout [[0,"a","b"],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/292
+def d384291b9f4d
+rc 0
+stdout [[1,[]],[[],2,[1,[]]],[2,[1,[]],3,[[],2,[1,[]]]]]\n
+stderr
+end
+
+case gen/ownership-v1/293
+def 18778a04a059
+rc 0
+stdout ["ab"]\n
+stderr
+end
+
+case gen/ownership-v1/294
+def 41a4f9635f62
+rc 0
+stdout [[1],{"a":[]},[]]\n
+stderr
+end
+
+case gen/ownership-v1/295
+def 9a2992d52738
+rc 0
+stdout [{},{},{},{}]\n
+stderr
+end
+
+case gen/ownership-v1/296
+def 4ca8e4236364
+rc 0
+stdout {"a":[[0,{"c":[1]},[[0,{"c":[1]}],[0],{"c":[1]},0],{"c":[1,0],"h":0},[[0,{"c":[1]},[[0,{"c":[1]}],[0],{"c":[1]},0],{"c":[1,0],"h":0}],[0],{"c":[1]},0,[[0,{"c":[1]}],[0],{"c":[1]},0],{"c":[1,0],"h":0},1],{"c":[1,0,1],"h":1}],[0],{"c":[1]},0,[[0,{"c":[1]}],[0],{"c":[1]},0],{"c":[1,0],"h":0},1,[[0,{"c":[1]},[[0,{"c":[1]}],[0],{"c":[1]},0],{"c":[1,0],"h":0}],[0],{"c":[1]},0,[[0,{"c":[1]}],[0],{"c":[1]},0],{"c":[1,0],"h":0},1],{"c":[1,0,1],"h":1},2],"b":{"c":[1,0,1,2],"h":2},"s":"x[0]{\\"c\\":[1]}0[[0,{\\"c\\":[1]}],[0],{\\"c\\":[1]},0]{\\"c\\":[1,0],\\"h\\":0}1[[0,{\\"c\\":[1]},[[0,{\\"c\\":[1]}],[0],{\\"c\\":[1]},0],{\\"c\\":[1,0],\\"h\\":0}],[0],{\\"c\\":[1]},0,[[0,{\\"c\\":[1]}],[0],{\\"c\\":[1]},0],{\\"c\\":[1,0],\\"h\\":0},1]{\\"c\\":[1,0,1],\\"h\\":1}2"}\n
+stderr
+end
+
+case gen/ownership-v1/297
+def c2ebbf79fdcd
+rc 0
+stdout [[0],{"c":[1]},["x","x","x"]]\n
+stderr
+end
+
+case gen/ownership-v1/298
+def 8000859e80a3
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/299
+def 7a417c44d817
+rc 0
+stdout [{"a":[1,null,{"a":0},3],"b":{"c":[[1]]},"s":"x"},{"a":[1,null,{"a":0},3],"b":{"c":[[1]]},"s":"x","[1,null,{\\"a\\":0},3]":1,"{\\"c\\":[[1]]}":1,"x":1}]\n
+stderr
+end
+
+case gen/ownership-v1/300
+def 1a06d9429af9
+rc 0
+stdout [{"a":2},{"a":0},[1],[3],"a","a","b","b"]\n
+stderr
+end
+
+case gen/ownership-v1/301
+def 28a522012fa1
+rc 0
+stdout [{"a":[],"b":{"c":[1]},"s":"x","1":1},{"a":[],"b":{"c":[1]},"s":"x","1":1,"2":1},{"a":[],"b":{"c":[1]},"s":"x","1":1,"2":1,"3":1}]\n
+stderr
+end
+
+case gen/ownership-v1/302
+def 3f1833b41f31
+rc 0
+stdout "a\\":3}{\\"a\\":3}{\\"a\\":3}{\\"a\\":3}{\\"a\\":3}333\\"a\\":3}{\\"a\\":3}{\\"a\\":3}{\\"a\\":3}{\\"a\\":3}33"\n
+stderr
+end
+
+case gen/ownership-v1/303
+def 5c92c533ff6f
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"xaaa"}\n
+stderr
+end
+
+case gen/ownership-v1/304
+def 770389601b53
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [[],1,{"a":[]},1]\n
+end
+
+case gen/ownership-v1/305
+def 66746cf44351
+rc 0
+stdout [[[2],{"a":1},0],[[2],{"a":1},0,[2],[2],[2],[{"a":1},0,[2]],{"a":1},{"a":1},[2],[{"a":1},0,[2],[2],[2],[{"a":1},0,[2]],{"a":1}],0,0,[2],[{"a":1},0,[2],[2],[2],[{"a":1},0,[2]],{"a":1},{"a":1},[2],[{"a":1},0,[2],[2],[2],[{"a":1},0,[2]],{"a":1}],0]]]\n
+stderr
+end
+
+case gen/ownership-v1/306
+def 614e5773a6f6
+rc 0
+stdout [1,2]\n
+stderr
+end
+
+case gen/ownership-v1/307
+def adbd6ba3e398
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/308
+def 1adf48ad82bb
+rc 0
+stdout "bbb"\n
+stderr
+end
+
+case gen/ownership-v1/309
+def 0b6404342830
+rc 0
+stdout [[2,3,[1],2,[1,[1],2],3,[2,[1],2,[1,[1],2],3]],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/310
+def 0b5b12264a09
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/311
+def 8a35ac3ad1b7
+rc 0
+stdout [{"a":[[3],"a",1]},{"a":[[[3],"a",1,[[3],"a",1],[[3],"a",1]],[[3],"a",1,[[3],"a",1]]]}]\n
+stderr
+end
+
+case gen/ownership-v1/312
+def 633a4db82d04
+rc 0
+stdout [1,1,2,2,3,3]\n
+stderr
+end
+
+case gen/ownership-v1/313
+def 717018373aa4
+rc 0
+stdout [["a","a"]]\n
+stderr
+end
+
+case gen/ownership-v1/314
+def a9c471fe2421
+rc 0
+stdout {"b":[3,[3]]}\n
+stderr
+end
+
+case gen/ownership-v1/315
+def 7b2ef9185c6f
+rc 0
+stdout [[0,1,2,3],{"c":[1],"h":3},"x123"]\n
+stderr
+end
+
+case gen/ownership-v1/316
+def d67e5079b174
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/317
+def 58656cfb7fc8
+rc 0
+stdout [[null,"x"],[]]\n
+stderr
+end
+
+case gen/ownership-v1/318
+def 40e5733f0616
+rc 0
+stdout [1,[0],2,[1]]\n
+stderr
+end
+
+case gen/ownership-v1/319
+def 45765d6c1abf
+rc 0
+stdout [[{"a":[null],"h":{"a":[]}},{"a":[null],"h":{"a":[]}}]]\n
+stderr
+end
+
+case gen/ownership-v1/320
+def 696f26b946ef
+rc 0
+stdout {"a":["b","b"],"b":"bb"}\n
+stderr
+end
+
+case gen/ownership-v1/321
+def 821eedeba7f6
+rc 0
+stdout [[0,{"a":1},[0],0,{"a":1},[0,{"a":1},[0],0],1,{"a":1},[0,{"a":1},[0],0,{"a":1},[0,{"a":1},[0],0],1],2],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/322
+def 22c6327d264b
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/323
+def 57c99fbded98
+rc 0
+stdout [[0],[0,0]]\n
+stderr
+end
+
+case gen/ownership-v1/324
+def 59b6ed3a56e5
+rc 0
+stdout [0,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/325
+def 3ce586283334
+rc 0
+stdout ["x","x","x0","0","0[1]","0[1]"]\n
+stderr
+end
+
+case gen/ownership-v1/326
+def 41bad860f532
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (0) and array ([0]) cannot be added\n
+end
+
+case gen/ownership-v1/327
+def 034684c3e329
+rc 0
+stdout [[0,1,2],{"c":[1],"h":2},"x12"]\n
+stderr
+end
+
+case gen/ownership-v1/328
+def 816a19750e17
+rc 0
+stdout [[[[0,0],"x",0],[1]],[[[0,0,0],"x",0,0],[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/329
+def 14f284646c85
+rc 0
+stdout [[null,2,"a","a"],[null,2,0,"a"]]\n
+stderr
+end
+
+case gen/ownership-v1/330
+def 348cd71bc4d2
+rc 0
+stdout [3,[3]]\n
+stderr
+end
+
+case gen/ownership-v1/331
+def 281ecba94579
+rc 0
+stdout [{"a":[],"0":0,"h":{"a":[]},"s":"0"},{"a":[],"0":0,"h":{"a":[],"0":0,"h":{"a":[]},"s":"0"},"s":"01","1":1},{"a":[],"0":0,"h":{"a":[],"0":0,"h":{"a":[],"0":0,"h":{"a":[]},"s":"0"},"s":"01","1":1},"s":"012","1":1,"2":2}]\n
+stderr
+end
+
+case gen/ownership-v1/332
+def 7701c4b1a426
+rc 0
+stdout [2,[2],[[2]]]\n
+stderr
+end
+
+case gen/ownership-v1/333
+def 04689bce8528
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/334
+def 9689b01ff835
+rc 0
+stdout [["a0","a0"],["a0","a0"]]\n
+stderr
+end
+
+case gen/ownership-v1/335
+def 80f24817e264
+rc 0
+stdout [[1],[1]]\n
+stderr
+end
+
+case gen/ownership-v1/336
+def f120ec8d12c0
+rc 0
+stdout "aaa"\n
+stderr
+end
+
+case gen/ownership-v1/337
+def 74057e9bfcd7
+rc 0
+stdout [[1,1],[1,1,2,2],[1,1,2,2,3,3]]\n
+stderr
+end
+
+case gen/ownership-v1/338
+def ad83adc8bc9e
+rc 0
+stdout [[0],[1],[0],[1]]\n
+stderr
+end
+
+case gen/ownership-v1/339
+def bf44965df579
+rc 0
+stdout {"a":[0],"b":[],"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/340
+def b88c00fa5852
+rc 0
+stdout [{"a":[2,0,[0],"a",1],"1":1}]\n
+stderr
+end
+
+case gen/ownership-v1/341
+def 8f238699389b
+rc 0
+stdout [[0,0,1,0,[0,0],"a",2,0,[0,0,1,0,[0,0],"a"],"a"],[0,0]]\n
+stderr
+end
+
+case gen/ownership-v1/342
+def 758ccf37be16
+rc 0
+stdout [[0],[1],"a","b"]\n
+stderr
+end
+
+case gen/ownership-v1/343
+def 829328654fcd
+rc 0
+stdout [["a"],["b"]]\n
+stderr
+end
+
+case gen/ownership-v1/344
+def b8564ff67d58
+rc 0
+stdout {"h":{"h":null,"b":[null]},"b":[null],"a":[2]}\n
+stderr
+end
+
+case gen/ownership-v1/345
+def 727c273bcc38
+rc 0
+stdout {"a":[0],"b":{"c":[1,"x",[1]]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/346
+def 7a9904e94f86
+rc 0
+stdout [[[0],[1],1],[[0],[1],1,2],[[0],[1],1,2,3]]\n
+stderr
+end
+
+case gen/ownership-v1/347
+def 97d7508c7c88
+rc 0
+stdout [{"b":{"c":[{"a":3},1]},"s":"x","{\\"c\\":[{\\"a\\":3},1]}":{"c":[{"a":3},1]},"h":{"b":{"c":[{"a":3},1]},"s":"x","{\\"c\\":[{\\"a\\":3},1]}":{"c":[{"a":3},1]},"h":{"b":{"c":[{"a":3},1]},"s":"x"}},"x":"x"},{"b":{"c":[{"a":3},1]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/348
+def 80fde88bc4f8
+rc 0
+stdout {"1":1,"2":2,"3":3}\n
+stderr
+end
+
+case gen/ownership-v1/349
+def 448043d377f6
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/ownership-v1/350
+def 74da08cc57b2
+rc 0
+stdout [0,1,2,1,2,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/351
+def 0e1cd3d94734
+rc 0
+stdout [[0],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/352
+def fe6b42a58993
+rc 0
+stdout [5,6,7]\n
+stderr
+end
+
+case gen/ownership-v1/353
+def c3d0b94b07ae
+rc 0
+stdout [[{"p":[2],"q":2},{"a":2},true,[2]],[{"p":{"p":[2],"q":2,"h":1},"q":{"p":[2],"q":2}},{"a":2},true,[2]],[{"p":{"p":{"p":[2],"q":2,"h":1},"q":{"p":[2],"q":2},"h":2},"q":{"p":{"p":[2],"q":2,"h":1},"q":{"p":[2],"q":2}}},{"a":2},true,[2]],[2,{"a":2},true,[2]]]\n
+stderr
+end
+
+case gen/ownership-v1/354
+def b9be5fea5894
+rc 0
+stdout {"a":[2],"b":{"c":[1],"h":2},"s":"x","h":[1]}\n
+stderr
+end
+
+case gen/ownership-v1/355
+def 804e504a8a75
+rc 0
+stdout [[{"p":["a"],"q":[]},{"a":[]}],[{"p":{"p":["a"],"q":[],"h":"b"},"q":{"p":["a"],"q":[]}},{"a":[]}]]\n
+stderr
+end
+
+case gen/ownership-v1/356
+def 2dfac00beb82
+rc 0
+stdout [null]\n
+stderr
+end
+
+case gen/ownership-v1/357
+def 88f66f3a2e6a
+rc 0
+stdout [[0,1,2],{"c":[1],"h":2},"x12"]\n
+stderr
+end
+
+case gen/ownership-v1/358
+def 42782c0f2735
+rc 0
+stdout [0,"a",[0],"b",[0,"a",[0]]]\n
+stderr
+end
+
+case gen/ownership-v1/359
+def 9b77e0b2a1fa
+rc 0
+stdout [{"a":[[1],2,"a",1],"b":{"c":[[0],"a",0]},"s":"x"},{"a":["x",2,"a",1],"b":{"c":[[0],"a",0]},"s":"x[[1],2,\\"a\\",1]{\\"c\\":[[0],\\"a\\",0]}x","h":[[0],"a",0]}]\n
+stderr
+end
+
+case gen/ownership-v1/360
+def bb7f4b82cda2
+rc 0
+stdout [0,"b","a"]\n
+stderr
+end
+
+case gen/ownership-v1/361
+def 7c78eba5574c
+rc 0
+stdout [[[1,3,1],[1,3,1]],[[2,3,1,2],[2,3,1,2]],[[3,3,1,2,3],[3,3,1,2,3]]]\n
+stderr
+end
+
+case gen/ownership-v1/362
+def 895bb7bbf04e
+rc 0
+stdout [[0],null,null,[0],[3],1,2,1,2,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/363
+def 456a1c0f61fa
+rc 0
+stdout {"a":[0],"b":{"c":[1,"a","b"]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/364
+def ad57dfad61fa
+rc 0
+stdout [[0]]\n
+stderr
+end
+
+case gen/ownership-v1/365
+def 3c49629a08c0
+rc 0
+stdout [[[[[[0,[0]],[0],[0]],[[0,[0]],[0]],[1]],[[[0,[0]],[0],[0]],[[0,[0]],[0]]]],[0],[1],[0],[0],[1]],[[0],[0],[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/366
+def 7b7543461bef
+rc 0
+stdout [[0],2,2,1,[1],[1]]\n
+stderr
+end
+
+case gen/ownership-v1/367
+def 671162074d8b
+rc 0
+stdout [{"a":[3],"b":{"c":[1]},"s":"x"},{"a":[1],"b":{"c":[1]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/368
+def dcd8249ed7a9
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/369
+def bae9e29b0e88
+rc 0
+stdout {"a":[[0,2],1,2],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/370
+def c57bb6e99a04
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/371
+def fb024e09764a
+rc 0
+stdout [[]]\n
+stderr
+end
+
+case gen/ownership-v1/372
+def d364c205b21f
+rc 0
+stdout [1,2]\n
+stderr
+end
+
+case gen/ownership-v1/373
+def 8e78d6b1b0bb
+rc 0
+stdout [[[0,3,0,[3],0],[0,3,0,[3],0]],[[0,3,0,[3],0],[0,3,0,[3],0]],[[0,3,0,[3],0,3],[0,3,0,[3],0,3]],[[0,3,0,[3],0,3],[0,3,0,[3],0,3]],[[0,3,0,[3],0,3,0],[0,3,0,[3],0,3,0]],[[0,3,0,[3],0,3,0],[0,3,0,[3],0,3,0]],[[0,3,0,[3],0,3,0,[3]],[0,3,0,[3],0,3,0,[3]]],[[0,3,0,[3],0,3,0,[3]],[0,3,0,[3],0,3,0,[3]]]]\n
+stderr
+end
+
+case gen/ownership-v1/374
+def dc6649e64962
+rc 0
+stdout {"a":[0,0,null,0],"b":0,"s":"null0"}\n
+stderr
+end
+
+case gen/ownership-v1/375
+def 1c730cf9f47c
+rc 0
+stdout {"a":[[[[0,0],[0],1],[[0,0],[0]],2],[[[0,0],[0],1],[[0,0],[0]]]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/376
+def eada9123bbbd
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/377
+def 309d2c82a3be
+rc 0
+stdout [[[[[[1],1,2],[[1],1],[3]],[[[1],1,2],[[1],1]]],2,[3]],[1,2,[3]]]\n
+stderr
+end
+
+case gen/ownership-v1/378
+def 34f0c921a38b
+rc 0
+stdout {"a":[0,0,1,1,2,2]}\n
+stderr
+end
+
+case gen/ownership-v1/379
+def 073963e3a685
+rc 0
+stdout [{"a":[0],"b":1,"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/380
+def bc7e4e4c3870
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/381
+def f02b5bb3b302
+rc 0
+stdout [[0],{"c":[1]},["x12","x123"]]\n
+stderr
+end
+
+case gen/ownership-v1/382
+def 6aacaf59623b
+rc 0
+stdout [[],{"a":[]},"a",[],"b",[]]\n
+stderr
+end
+
+case gen/ownership-v1/383
+def 7b6d4d4d07d6
+rc 0
+stdout [[3],[3,1]]\n
+stderr
+end
+
+case gen/ownership-v1/384
+def 4c5d3e6ba394
+rc 0
+stdout "aaaaaba"\n
+stderr
+end
+
+case gen/ownership-v1/385
+def b8c92ecbd200
+rc 0
+stdout [[{"a":"a","b":{"c":[1]},"s":"x","h":{"a":[0],"b":{"c":[1]},"s":"x"}},{"a":"a","b":{"c":[1]},"s":"x","h":{"a":[0],"b":{"c":[1]},"s":"x"}}]]\n
+stderr
+end
+
+case gen/ownership-v1/386
+def f7551016ee91
+rc 0
+stdout ["acc"]\n
+stderr
+end
+
+case gen/ownership-v1/387
+def d1bc0aef3d0e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/388
+def 9a990f70f56a
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/389
+def f98802f029fd
+rc 0
+stdout ["xcxcxcx","x"]\n
+stderr
+end
+
+case gen/ownership-v1/390
+def 980f7153f575
+rc 0
+stdout {"a":[],"b":[null,"b"],"h":{"a":[],"b":[null],"h":{"a":[]}}}\n
+stderr
+end
+
+case gen/ownership-v1/391
+def 3f133b4063be
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/392
+def 104aa2385ac5
+rc 0
+stdout [3]\n
+stderr
+end
+
+case gen/ownership-v1/393
+def 8b38368a8600
+rc 0
+stdout {"a":[0],"b":{"c":[[]]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/394
+def 27751fac43bd
+rc 0
+stdout {"a":["x",0]}\n
+stderr
+end
+
+case gen/ownership-v1/395
+def a3422a1eeeff
+rc 0
+stdout [[[2],[2]],[[2]]]\n
+stderr
+end
+
+case gen/ownership-v1/396
+def e246c7371ad5
+rc 0
+stdout {"a":[]}\n
+stderr
+end
+
+case gen/ownership-v1/397
+def 27079e13748f
+rc 0
+stdout ["aa","aaaa"]\n
+stderr
+end
+
+case gen/ownership-v1/398
+def 4358f0f872e5
+rc 0
+stdout [[0],[1]]\n
+stderr
+end
+
+case gen/ownership-v1/399
+def 2bec3d9dd554
+rc 0
+stdout {"a":[0],"b":{"c":[1,1,1,1,2,1,2,3,1,3]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/400
+def 84b39604bf52
+rc 0
+stdout [{"h":null,"a":[null],"s":"0"}]\n
+stderr
+end
+
+case gen/ownership-v1/401
+def ac8d806a57f3
+rc 0
+stdout [{"b":{"c":[2]},"s":"x","h":{"b":{"c":[2]},"s":"x","h":{"b":{"c":[2]},"s":"x","h":{"b":{"c":[2]},"s":"x"}}}},{"b":{"c":[2]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/402
+def 367780e29aaf
+rc 0
+stdout "ccc"\n
+stderr
+end
+
+case gen/ownership-v1/403
+def f5779d4837cd
+rc 0
+stdout ["[0]","[0][0]","[0][0]{\\"a\\":0}","[0][0]{\\"a\\":0}a"]\n
+stderr
+end
+
+case gen/ownership-v1/404
+def 655b0e2c3228
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/405
+def 2466965ac1a3
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (1) and array ([{"a":2}]) cannot be added\n
+end
+
+case gen/ownership-v1/406
+def 31c1c231d256
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/407
+def b5476143ff39
+rc 0
+stdout [{"a":[],"s":"x"},{"a":["a",{"a":3}],"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/408
+def 140bde895fb5
+rc 0
+stdout [[],{"a":0},{"a":0},[]]\n
+stderr
+end
+
+case gen/ownership-v1/409
+def 1d27f7d0652d
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/410
+def 32396bedaa85
+rc 0
+stdout {"a":[0,"x"],"b":{"c":[1],"h":2},"s":"x","h":{"a":[0],"b":{"c":[1],"h":2},"s":"x"}}\n
+stderr
+end
+
+case gen/ownership-v1/411
+def 6c010196fe6d
+rc 0
+stdout {"a":[0],"b":{"c":[1,1,[1],2,[1,1,[1]],3,[1,1,[1],2,[1,1,[1]]]]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/412
+def 33fcc55b5691
+rc 0
+stdout [{"a":[],"s":"0"}]\n
+stderr
+end
+
+case gen/ownership-v1/413
+def a3349af677bf
+rc 0
+stdout [[2,2],[[2,2],2,[2],[2,2]]]\n
+stderr
+end
+
+case gen/ownership-v1/414
+def e8f78be8abbc
+rc 0
+stdout [2,[1],1,2]\n
+stderr
+end
+
+case gen/ownership-v1/415
+def da8420a0f7ae
+rc 0
+stdout [{"a":[0],"b":true,"s":"xtrue","h":{"a":[0],"b":{"c":[1]},"s":"xtrue"}},{"a":[0],"b":"x","s":"xtruex","h":{"a":[0],"b":true,"s":"xtruex","h":{"a":[0],"b":{"c":[1]},"s":"xtrue"}}}]\n
+stderr
+end
+
+case gen/ownership-v1/416
+def a2da56c575c1
+rc 0
+stdout [[0],[1],[0],[1],[0],[1],[0],[0],"a",[[0],[1],[0],[1],[0],[0]],[0],[0],"b",[[0],[1],[0],[1],[0],[1],[0],[0],"a",[[0],[1],[0],[1],[0],[0]],[0],[0]]]\n
+stderr
+end
+
+case gen/ownership-v1/417
+def ae39bf421d3e
+rc 0
+stdout {"a":[[0,2,3],1,2,3],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/418
+def 8b1d4311c6b7
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/419
+def 7ae77d3da8fa
+rc 0
+stdout [{"a":[0],"b":{"c":[[3],null]},"s":"x"},{"a":[0,0,1,2],"b":{"c":[[3],null]},"s":"x","h":[0,0,1]}]\n
+stderr
+end
+
+case gen/ownership-v1/420
+def e8cc2cee5d48
+rc 0
+stdout [{"a":2},3,3]\n
+stderr
+end
+
+case gen/ownership-v1/421
+def f24e6cf77245
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/422
+def 94362cdb7c10
+rc 0
+stdout [[0],[1],3]\n
+stderr
+end
+
+case gen/ownership-v1/423
+def 8b7248d9fcee
+rc 0
+stdout [[0,2,0,"x",[1]],{"c":[1],"h":[1]},"x20x[1]"]\n
+stderr
+end
+
+case gen/ownership-v1/424
+def cd15088d51ac
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {}\n
+end
+
+case gen/ownership-v1/425
+def 5006e165f1da
+rc 0
+stdout [[[0],3,true,[3]],[[[0,3,true,[3]],[0],3,true,[3]],3,true,[3]]]\n
+stderr
+end
+
+case gen/ownership-v1/426
+def 5c6a39bd3a16
+rc 0
+stdout {"a":[[null,1,2],0,1,2],"b":2}\n
+stderr
+end
+
+case gen/ownership-v1/427
+def 44841b04055d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/428
+def 14b0603a3e30
+rc 0
+stdout [12,20,28,36]\n
+stderr
+end
+
+case gen/ownership-v1/429
+def 492d85db8c4d
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/430
+def a9086eb80ba0
+rc 0
+stdout [{"a":[1],"b":1}]\n
+stderr
+end
+
+case gen/ownership-v1/431
+def e0cc6f8f2f65
+rc 0
+stdout [["x","x",["x","x"],"x",["x","x",["x","x"]]],["x"]]\n
+stderr
+end
+
+case gen/ownership-v1/432
+def fadf4e1e37cf
+rc 0
+stdout [{"p":{"p":{"p":{"p":[0,[0]],"q":[0],"h":{"a":0}},"q":{"p":[0,[0]],"q":[0]},"h":0},"q":{"p":{"p":[0,[0]],"q":[0],"h":{"a":0}},"q":{"p":[0,[0]],"q":[0]}},"h":1},"q":{"p":{"p":{"p":[0,[0]],"q":[0],"h":{"a":0}},"q":{"p":[0,[0]],"q":[0]},"h":0},"q":{"p":{"p":[0,[0]],"q":[0],"h":{"a":0}},"q":{"p":[0,[0]],"q":[0]}}}},[1],[0],[[0],[1]],[[0],[1]],{"a":0},[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]],[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]],0,[{"p":{"p":[0,[0]],"q":[0],"h":{"a":0}},"q":{"p":[0,[0]],"q":[0]}},[1],[0],[[0],[1]],[[0],[1]],{"a":0},[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]],[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]]],[{"p":{"p":[0,[0]],"q":[0],"h":{"a":0}},"q":{"p":[0,[0]],"q":[0]}},[1],[0],[[0],[1]],[[0],[1]],{"a":0},[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]],[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]]],1,[{"p":{"p":{"p":[0,[0]],"q":[0],"h":{"a":0}},"q":{"p":[0,[0]],"q":[0]},"h":0},"q":{"p":{"p":[0,[0]],"q":[0],"h":{"a":0}},"q":{"p":[0,[0]],"q":[0]}}},[1],[0],[[0],[1]],[[0],[1]],{"a":0},[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]],[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]],0,[{"p":{"p":[0,[0]],"q":[0],"h":{"a":0}},"q":{"p":[0,[0]],"q":[0]}},[1],[0],[[0],[1]],[[0],[1]],{"a":0},[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]],[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]]],[{"p":{"p":[0,[0]],"q":[0],"h":{"a":0}},"q":{"p":[0,[0]],"q":[0]}},[1],[0],[[0],[1]],[[0],[1]],{"a":0},[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]],[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]]]],[{"p":{"p":{"p":[0,[0]],"q":[0],"h":{"a":0}},"q":{"p":[0,[0]],"q":[0]},"h":0},"q":{"p":{"p":[0,[0]],"q":[0],"h":{"a":0}},"q":{"p":[0,[0]],"q":[0]}}},[1],[0],[[0],[1]],[[0],[1]],{"a":0},[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]],[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]],0,[{"p":{"p":[0,[0]],"q":[0],"h":{"a":0}},"q":{"p":[0,[0]],"q":[0]}},[1],[0],[[0],[1]],[[0],[1]],{"a":0},[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]],[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]]],[{"p":{"p":[0,[0]],"q":[0],"h":{"a":0}},"q":{"p":[0,[0]],"q":[0]}},[1],[0],[[0],[1]],[[0],[1]],{"a":0},[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]],[{"p":[0,[0]],"q":[0]},[1],[0],[[0],[1]],[[0],[1]]]]]]\n
+stderr
+end
+
+case gen/ownership-v1/433
+def 0b0eff5701b7
+rc 0
+stdout [{"s":"0"},{"s":"01"},{"s":"012"}]\n
+stderr
+end
+
+case gen/ownership-v1/434
+def 1eeeacfacfc4
+rc 0
+stdout [[],{"a":[]},[],{"a":[]},2,{"a":[]},1,2]\n
+stderr
+end
+
+case gen/ownership-v1/435
+def ff3666c1eedf
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/436
+def 38d0932460a6
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [1,[]]\n
+end
+
+case gen/ownership-v1/437
+def 11a43cd7d4d7
+rc 0
+stdout [{"a":[1],"b":{"c":[3]}},{"a":[1],"b":{"c":[3]},"s":"[1]{\\"c\\":[3]}","h":{"a":[1],"b":{"c":[3]},"s":"[1]","h":{"a":[1],"b":{"c":[3]}},"[1]":[1]},"[1]":[1],"{\\"c\\":[3]}":{"c":[3]}}]\n
+stderr
+end
+
+case gen/ownership-v1/438
+def b76535875510
+rc 0
+stdout [null]\n
+stderr
+end
+
+case gen/ownership-v1/439
+def 2826cd2d10d4
+rc 0
+stdout [{"a":[2,2,"x"],"b":1},{"a":[2,2,"x"],"b":2},{"a":[2,2,"x"],"b":3}]\n
+stderr
+end
+
+case gen/ownership-v1/440
+def 3182e2f4a9bd
+rc 0
+stdout [[],{"a":[]},[],{"a":[]}]\n
+stderr
+end
+
+case gen/ownership-v1/441
+def 474705df43f2
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":[]}\n
+stderr
+end
+
+case gen/ownership-v1/442
+def 9d5d1ff1a2cb
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): a0\n
+end
+
+case gen/ownership-v1/443
+def c13309305d47
+rc 0
+stdout [{"a":[true],"b":{"c":[null],"h":[true]}},{"a":[true]}]\n
+stderr
+end
+
+case gen/ownership-v1/444
+def d559fca8cb98
+rc 0
+stdout [3]\n
+stderr
+end
+
+case gen/ownership-v1/445
+def 60db8a3b473c
+rc 0
+stdout [[{"a":[[2]],"s":"[2]"},{"a":[[2]],"s":"[2]"}]]\n
+stderr
+end
+
+case gen/ownership-v1/446
+def a7d8523c851f
+rc 0
+stdout [{"a":2},3,{"a":2},3,{"a":2},3]\n
+stderr
+end
+
+case gen/ownership-v1/447
+def 57f2ae78f2d0
+rc 0
+stdout {"a":[0],"b":{"c":[[1,1],[1]]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/448
+def c8f5cac275a8
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/449
+def 36d49b59b814
+rc 0
+stdout [[[0],0,[0],[1]],[2,[0],[0,0],[1,0],1,2]]\n
+stderr
+end
+
+case gen/ownership-v1/450
+def 1da3fd961969
+rc 0
+stdout {"a":[2,2,"a"],"1":1,"h":{"a":[2,2,"a"],"1":1,"h":{"a":[2,2,"a"]},"s":"1"},"s":"12","2":1}\n
+stderr
+end
+
+case gen/ownership-v1/451
+def d3bddc43afcf
+rc 0
+stdout [[[],0],[[],1],[[],2]]\n
+stderr
+end
+
+case gen/ownership-v1/452
+def 1f8f914a75e0
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/453
+def ee1873a82254
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/454
+def ff385c65b332
+rc 0
+stdout [5,8]\n
+stderr
+end
+
+case gen/ownership-v1/455
+def db696c1662cc
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0)\n
+end
+
+case gen/ownership-v1/456
+def 6f864ef0b0df
+rc 0
+stdout [[0],[1],1,2]\n
+stderr
+end
+
+case gen/ownership-v1/457
+def 1ec3a8f195a8
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index array with string ("c")\n
+end
+
+case gen/ownership-v1/458
+def cd2020bbf834
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/459
+def 82fb9df883ae
+rc 0
+stdout {"a":[0],"b":{"c":[1],"x":1,"a":1},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/460
+def 4715dde08d8b
+rc 0
+stdout [[2,3]]\n
+stderr
+end
+
+case gen/ownership-v1/461
+def 3103a53906aa
+rc 0
+stdout ["ab","ab"]\n
+stderr
+end
+
+case gen/ownership-v1/462
+def 6f9886f2b357
+rc 0
+stdout "aaaa"\n
+stderr
+end
+
+case gen/ownership-v1/463
+def 922dbfd3275a
+rc 0
+stdout [{"a":["a",2],"1":1,"h":["a",2],"b":1},{"a":["a",2],"1":1,"h":["a",2],"b":2,"2":2}]\n
+stderr
+end
+
+case gen/ownership-v1/464
+def ace4828f1d67
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/465
+def 3d3b915c6220
+rc 0
+stdout {"a":[0,"a","b"],"b":{"c":[1]},"s":"x","h":[0,"a"]}\n
+stderr
+end
+
+case gen/ownership-v1/466
+def e2729ea5927c
+rc 0
+stdout {"a":[0]}\n
+stderr
+end
+
+case gen/ownership-v1/467
+def a7cf48a1035f
+rc 0
+stdout [{"s":"x"},{"s":"x","b":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/468
+def 1962e74a76b8
+rc 0
+stdout [[2],"a"]\n
+stderr
+end
+
+case gen/ownership-v1/469
+def 916b6904337a
+rc 0
+stdout [[[0],[1],[1]],[[0],[1],[1],[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/470
+def 82a20ad53ecb
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/471
+def 47f70a75934e
+rc 0
+stdout [[0],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/472
+def 3dca57e50cbd
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/473
+def f1268ef001a4
+rc 0
+stdout ["ab","ab1a2a"]\n
+stderr
+end
+
+case gen/ownership-v1/474
+def cecfe0e83296
+rc 0
+stdout {"a":[],"[3]":1,"h":null,"3":1,"2":1}\n
+stderr
+end
+
+case gen/ownership-v1/475
+def cb44ee3a8d35
+rc 0
+stdout [2,3,3,4,4,5]\n
+stderr
+end
+
+case gen/ownership-v1/476
+def 48b3f0db9f19
+rc 0
+stdout [1,[],2,[1,[]]]\n
+stderr
+end
+
+case gen/ownership-v1/477
+def cddd0b04f290
+rc 0
+stdout [[0],{"c":[1],"h":null},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/478
+def 9c95b8cfe318
+rc 0
+stdout [[null,null],["1","1"]]\n
+stderr
+end
+
+case gen/ownership-v1/479
+def c79efe485db3
+rc 0
+stdout [{"b":{"c":[{"a":1},1,0]},"s":"x","h":null,"[2]":[2],"{\\"c\\":[{\\"a\\":1},1,0]}":{"c":[{"a":1},1,0]},"x":"x"},{"a":[2],"b":{"c":[{"a":1},1,0]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/480
+def 0828476634ca
+rc 0
+stdout {"a":[2],"b":2,"h":{"a":[1],"b":1,"h":{"a":[0],"b":0,"h":{"a":[]}}}}\n
+stderr
+end
+
+case gen/ownership-v1/481
+def 59dab2787e17
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/482
+def f15b84ed5bfc
+rc 0
+stdout {"a":[[1],[2]],"b":[[1],[2]]}\n
+stderr
+end
+
+case gen/ownership-v1/483
+def b9edee7864a6
+rc 0
+stdout {"a":[0],"b":[[[null],null],[[[null],null,2],[[null],null]],[[[[null],null,2],[[null],null],3],[[[null],null,2],[[null],null]]]],"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/484
+def 70af53349f70
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/485
+def 9cc57b4b6e5b
+rc 0
+stdout ["ab","ab12"]\n
+stderr
+end
+
+case gen/ownership-v1/486
+def 91cec3161108
+rc 0
+stdout "2"\n
+stderr
+end
+
+case gen/ownership-v1/487
+def 72a0a29b57ec
+rc 0
+stdout [[[[0,2]],2,[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/488
+def 1a58e062f554
+rc 0
+stdout [{"a":{"a":[0,0,3,"a"]},"s":"[0,0,3,\\"a\\"]"},{"a":{"a":{"a":[0,0,3,"a"]},"s":"[0,0,3,\\"a\\"]"},"s":"{\\"a\\":[0,0,3,\\"a\\"]}[0,0,3,\\"a\\"]"},{"a":{"a":{"a":{"a":[0,0,3,"a"]},"s":"[0,0,3,\\"a\\"]"},"s":"{\\"a\\":[0,0,3,\\"a\\"]}[0,0,3,\\"a\\"]"},"s":"{\\"a\\":{\\"a\\":[0,0,3,\\"a\\"]},\\"s\\":\\"[0,0,3,\\\\\\"a\\\\\\"]\\"}{\\"a\\":[0,0,3,\\"a\\"]}[0,0,3,\\"a\\"]"},{"a":{"a":{"a":{"a":{"a":[0,0,3,"a"]},"s":"[0,0,3,\\"a\\"]"},"s":"{\\"a\\":[0,0,3,\\"a\\"]}[0,0,3,\\"a\\"]"},"s":"{\\"a\\":{\\"a\\":[0,0,3,\\"a\\"]},\\"s\\":\\"[0,0,3,\\\\\\"a\\\\\\"]\\"}{\\"a\\":[0,0,3,\\"a\\"]}[0,0,3,\\"a\\"]"},"s":"{\\"a\\":{\\"a\\":{\\"a\\":[0,0,3,\\"a\\"]},\\"s\\":\\"[0,0,3,\\\\\\"a\\\\\\"]\\"},\\"s\\":\\"{\\\\\\"a\\\\\\":[0,0,3,\\\\\\"a\\\\\\"]}[0,0,3,\\\\\\"a\\\\\\"]\\"}{\\"a\\":{\\"a\\":[0,0,3,\\"a\\"]},\\"s\\":\\"[0,0,3,\\\\\\"a\\\\\\"]\\"}{\\"a\\":[0,0,3,\\"a\\"]}[0,0,3,\\"a\\"]"}]\n
+stderr
+end
+
+case gen/ownership-v1/489
+def f1eae6f90487
+rc 0
+stdout {"a":[null,1,2,[null,1,[[],null,1]],[null,1,2,[null,1,[[],null,1]]]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/490
+def 127f170f98f9
+rc 0
+stdout ["aa"]\n
+stderr
+end
+
+case gen/ownership-v1/491
+def 62b2de6326eb
+rc 0
+stdout [[],[]]\n
+stderr
+end
+
+case gen/ownership-v1/492
+def 2ae799688cd1
+rc 0
+stdout {"a":[],"s":"0","b":2}\n
+stderr
+end
+
+case gen/ownership-v1/493
+def 30140a908bc8
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/494
+def a0bfd950f236
+rc 0
+stdout [[],[],[]]\n
+stderr
+end
+
+case gen/ownership-v1/495
+def 5a21d52d71a2
+rc 0
+stdout {"a":[0],"b":{"c":["b"]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/496
+def 798d9e387bce
+rc 0
+stdout [[[{"a":0,"h":1},{"a":0}],{"a":3},3,[1],[[{"a":0,"h":1},{"a":0}],{"a":3},3,[1]]]]\n
+stderr
+end
+
+case gen/ownership-v1/497
+def cc4dc05fd234
+rc 0
+stdout [[[3],true,"a"]]\n
+stderr
+end
+
+case gen/ownership-v1/498
+def 5a947314f06d
+rc 0
+stdout "aab"\n
+stderr
+end
+
+case gen/ownership-v1/499
+def fdf56aace9e4
+rc 0
+stdout [2,12,72]\n
+stderr
+end
+
+case gen/ownership-v1/500
+def 342cc2e4e2ec
+rc 0
+stdout [0,2,1,2,1,2,1,1,0,2,0,3,0]\n
+stderr
+end
+
+case gen/ownership-v1/501
+def c35bb052427b
+rc 0
+stdout {"a":[0],"b":{"c":[1,3]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/502
+def bcea2d154d6a
+rc 0
+stdout [[1,[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/503
+def ee6db74ec4ef
+rc 0
+stdout [{"a":[[3],[2],[2],[0]],"b":{"c":[[1],[3],3]},"s":"x"},{"a":[[3],[2],[2],[0],[[3],[2],[2],[0]],{"c":[[1],[3],3]},"x"],"b":{"c":[[1],[3],3]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/504
+def 16c9af222d06
+rc 0
+stdout [3,"b",1]\n
+stderr
+end
+
+case gen/ownership-v1/505
+def c8690c3d5fe9
+rc 0
+stdout [{},{},{}]\n
+stderr
+end
+
+case gen/ownership-v1/506
+def 231b5612f5b6
+rc 0
+stdout [[0],[1]]\n
+stderr
+end
+
+case gen/ownership-v1/507
+def 68e28cf6a3a0
+rc 0
+stdout {"a":[0,null,null],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/508
+def 7d01a4f94cf7
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"a":[1]}\n
+end
+
+case gen/ownership-v1/509
+def 2c88303ebb1a
+rc 0
+stdout [["x",1,"x","x"],["x",1]]\n
+stderr
+end
+
+case gen/ownership-v1/510
+def 321b97a99115
+rc 0
+stdout {"a":[1,2,3],"h":{"a":[1,2],"h":{"a":[1],"h":{"a":[]}}}}\n
+stderr
+end
+
+case gen/ownership-v1/511
+def 37891a20a7b7
+rc 0
+stdout ["c","cc","ccc"]\n
+stderr
+end
+
+case gen/ownership-v1/512
+def 8f0036d2a642
+rc 0
+stdout "1212111212"\n
+stderr
+end
+
+case gen/ownership-v1/513
+def 2544f5cb66db
+rc 0
+stdout [[[[[0,1],[0],2],[[0,1],[0]],3],[[[0,1],[0],2],[[0,1],[0]]]],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/514
+def be097a3eed0c
+rc 0
+stdout [1,3,2,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/515
+def ab62f2fea75c
+rc 0
+stdout [{"b":{"c":[[2],null,1]}},{"b":{"c":[[2],null,1]}}]\n
+stderr
+end
+
+case gen/ownership-v1/516
+def a7d324eabeb3
+rc 0
+stdout [[0],[1]]\n
+stderr
+end
+
+case gen/ownership-v1/517
+def e8a61d2d6d46
+rc 0
+stdout [[null,1,1],[null,1,1],[null,2,2,1,1],[null,2,2,1,1],[null,3,3,2,2,1,1],[null,3,3,2,2,1,1]]\n
+stderr
+end
+
+case gen/ownership-v1/518
+def ffbc3a24c791
+rc 0
+stdout "2"\n
+stderr
+end
+
+case gen/ownership-v1/519
+def ca783dd60373
+rc 0
+stdout [[0],2,"x"]\n
+stderr
+end
+
+case gen/ownership-v1/520
+def af9b31bf7cce
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/521
+def 71f994ba1c98
+rc 0
+stdout [{"b":{"c":[[1],"a","x"]},"s":"x"},{"b":{"c":[[1],"a","x"]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/522
+def 832671fb9fc2
+rc 0
+stdout {"a":[0],"b":0,"s":"x","h":{"a":[0],"b":{"a":0},"s":"x","h":{"a":[0],"b":1,"s":"x","h":{"a":[0],"b":{"c":[1]},"s":"x"}}}}\n
+stderr
+end
+
+case gen/ownership-v1/523
+def ad93266107b4
+rc 0
+stdout [[0,null]]\n
+stderr
+end
+
+case gen/ownership-v1/524
+def 9f80184f7d96
+rc 0
+stdout [[["aa","a","b"],["aa","a"]],"a","b","b"]\n
+stderr
+end
+
+case gen/ownership-v1/525
+def 8b6d3b6fbb35
+rc 0
+stdout {"a":[0],"b":[],"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/526
+def 83ddaa19e496
+rc 0
+stdout [[[[null,1],1,1]]]\n
+stderr
+end
+
+case gen/ownership-v1/527
+def 79075081ec7a
+rc 0
+stdout [{"a":[3,"x"],"b":{"c":[[0]]},"s":"x"},{"a":[3,"x",0,1,2],"b":{"c":[[0]]},"s":"x","0":0,"1":1,"2":2}]\n
+stderr
+end
+
+case gen/ownership-v1/528
+def e9df893e5b81
+rc 0
+stdout "12"\n
+stderr
+end
+
+case gen/ownership-v1/529
+def 685d74cd2e1f
+rc 0
+stdout ["2","2x","2xax"]\n
+stderr
+end
+
+case gen/ownership-v1/530
+def 45f970aeb8a3
+rc 0
+stdout {"a":[1,1,2,2],"h":{"a":[1,1,2],"h":{"a":[1]}}}\n
+stderr
+end
+
+case gen/ownership-v1/531
+def a934d0eb603a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/532
+def 68a778b6a3f5
+rc 0
+stdout ["0c","cc"]\n
+stderr
+end
+
+case gen/ownership-v1/533
+def 756de75c2691
+rc 0
+stdout [[2,{"a":2},[2],2],[{"p":{"p":{"p":{"p":[2],"q":2,"h":{"a":2}},"q":{"p":[2],"q":2},"h":[2]},"q":{"p":{"p":[2],"q":2,"h":{"a":2}},"q":{"p":[2],"q":2}},"h":2},"q":{"p":{"p":{"p":[2],"q":2,"h":{"a":2}},"q":{"p":[2],"q":2},"h":[2]},"q":{"p":{"p":[2],"q":2,"h":{"a":2}},"q":{"p":[2],"q":2}}}},{"a":2},[2],2]]\n
+stderr
+end
+
+case gen/ownership-v1/534
+def 8df22eb74093
+rc 0
+stdout {"[3]":1,"h":null}\n
+stderr
+end
+
+case gen/ownership-v1/535
+def fa68ccae73cc
+rc 0
+stdout [[0,1],[0,1,2]]\n
+stderr
+end
+
+case gen/ownership-v1/536
+def 48a0ba3a86d0
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/537
+def 611324eeac59
+rc 0
+stdout {"a":[0],"b":{"c":[1,{"a":3},[1]],"h":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/538
+def aad9cec72095
+rc 0
+stdout [[[[[0]],[]],{"a":[]},null,[{"a":[]}]]]\n
+stderr
+end
+
+case gen/ownership-v1/539
+def 731ae05a139b
+rc 0
+stdout ["x"]\n
+stderr
+end
+
+case gen/ownership-v1/540
+def 86ddca4beac5
+rc 0
+stdout {"a":[0],"b":{"c":[1,[2],[2],3,"x"],"h":"x"},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/541
+def c7ddfecfcb15
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/542
+def 020c50bf5fa6
+rc 0
+stdout {"a":["x","a","a"],"h":null}\n
+stderr
+end
+
+case gen/ownership-v1/543
+def 31ef42b3a48a
+rc 0
+stdout [[[0],[0],[0]],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/544
+def 0f3626e7a4eb
+rc 0
+stdout [{"a":[[0],0],"b":{"c":[1]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/545
+def a6c7e3183354
+rc 0
+stdout [[{"a":3},[3],1],[{"a":3},[3],1,{"a":3},[3],1]]\n
+stderr
+end
+
+case gen/ownership-v1/546
+def ec451c6878b9
+rc 0
+stdout {"a":[0,"x",[3]],"0":1,"x":1,"[3]":1}\n
+stderr
+end
+
+case gen/ownership-v1/547
+def 6f05a9224ebc
+rc 0
+stdout [[[0],1,1],[[0],2,1],[[0],3,1]]\n
+stderr
+end
+
+case gen/ownership-v1/548
+def eee67b04510e
+rc 0
+stdout "cccccc"\n
+stderr
+end
+
+case gen/ownership-v1/549
+def 815dbaeb18d2
+rc 0
+stdout [[0],{"c":[1,1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/550
+def 8e3586b8c11a
+rc 0
+stdout [[[],{"a":[]},1]]\n
+stderr
+end
+
+case gen/ownership-v1/551
+def bd3dc35242f1
+rc 0
+stdout ["x","x"]\n
+stderr
+end
+
+case gen/ownership-v1/552
+def e9ac16f450d1
+rc 0
+stdout [0,{"a":1},"x",null]\n
+stderr
+end
+
+case gen/ownership-v1/553
+def 053727bec4ef
+rc 0
+stdout [[]]\n
+stderr
+end
+
+case gen/ownership-v1/554
+def 7f30bfd99d89
+rc 0
+stdout [1,2]\n
+stderr
+end
+
+case gen/ownership-v1/555
+def c8406ecafbb8
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":[]}\n
+stderr
+end
+
+case gen/ownership-v1/556
+def d5033138315b
+rc 0
+stdout [[[0,"x","x",["x"]],[0,"x","x",["x"]]],[[0,[0],"x","x",["x"],[0],["x","x",["x"],[0]]],[0,[0],"x","x",["x"],[0],["x","x",["x"],[0]]]],[[0,2,[0],"x","x",["x"],[0],["x","x",["x"],[0]],2,[[0],"x","x",["x"],[0],["x","x",["x"],[0]],2]],[0,2,[0],"x","x",["x"],[0],["x","x",["x"],[0]],2,[[0],"x","x",["x"],[0],["x","x",["x"],[0]],2]]]]\n
+stderr
+end
+
+case gen/ownership-v1/557
+def 39de2dd914e9
+rc 0
+stdout [[2,null],[2,null,2,null]]\n
+stderr
+end
+
+case gen/ownership-v1/558
+def 5cf0e3f776fb
+rc 0
+stdout [[0],[0],0,0,[0]]\n
+stderr
+end
+
+case gen/ownership-v1/559
+def 4b8dc0c56237
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (1) and array ([2]) cannot be added\n
+end
+
+case gen/ownership-v1/560
+def e3b0820a1d2d
+rc 0
+stdout {"a":[0],"b":2,"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/561
+def bbeb6093cb94
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): string ("number (1) and array ([1...") and array ([1]) cannot be added\n
+end
+
+case gen/ownership-v1/562
+def 0ce4b279a52c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [[3],null,null,[3],1,[[3],null,null,[3]],null,[[3],null,null,[3],1,[[3],null,null,[3]]]]\n
+end
+
+case gen/ownership-v1/563
+def 562f12eda2c5
+rc 0
+stdout ["ab","ab"]\n
+stderr
+end
+
+case gen/ownership-v1/564
+def 6c4822398421
+rc 0
+stdout {"a":[1],"b":3}\n
+stderr
+end
+
+case gen/ownership-v1/565
+def 237d5f320651
+rc 0
+stdout [[[[1],0,[0]],[[1],0,[0]]],[[0,[0],1,[1]],[0,[0],1,[1]]],[[[0],1,[1],2,0],[[0],1,[1],2,0]]]\n
+stderr
+end
+
+case gen/ownership-v1/566
+def 5fbebcd5bcee
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/567
+def 07934b7d507f
+rc 0
+stdout {"a":[0,1,[0,1],2,[0,1,[0,1],2],3,[0,1,[0,1],2,[0,1,[0,1],2],3]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/568
+def b10993c8dd65
+rc 0
+stdout {"a":[],"b":[null,2,3]}\n
+stderr
+end
+
+case gen/ownership-v1/569
+def 08ad08c310ed
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"a":2}) and array ([{"a":2}]) cannot be added\n
+end
+
+case gen/ownership-v1/570
+def fd44f2d3f2a1
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/571
+def 584d09bf56e1
+rc 0
+stdout [null,[1],[1],[1,2],[1,2],[1,2,3]]\n
+stderr
+end
+
+case gen/ownership-v1/572
+def fb198b91a39e
+rc 0
+stdout [[0,[0],[1],[0,[0],[1]],[1,[0],[1]]],[1,[0],[1],[0,[0],[1]],[1,[0],[1]]],[1,[1],[0,[0],[1]],[1,[0],[1]]],[0,[0],[1],[0,[0],[1]],[1,[0],[1]]],[0,[0],[1],[0,[0],[1]],[1,[0],[1]]],[1,[1],[0,[0],[1]],[1,[0],[1]]],[0,[0],[1],[0,[0],[1]],[1,[0],[1]]],[2,[1,[0],[1]]],[0,[0],[1],[0,[0],[1]],[1,[0],[1]]],[0,[0],[1],[0,[0],[1]],[1,[0],[1]]],[1,[0],[1],[1,[0],[1]]],[0,[0],[1],[0,[0],[1]],[1,[0],[1]]]]\n
+stderr
+end
+
+case gen/ownership-v1/573
+def cc02645c7eca
+rc 0
+stdout [[0,1,2,3],{"c":[1],"h":3},"x123"]\n
+stderr
+end
+
+case gen/ownership-v1/574
+def 92d1e3585e17
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with string ("c")\n
+end
+
+case gen/ownership-v1/575
+def d8b0457f34ab
+rc 0
+stdout [[1,"a"],[[1,"a"],"a1a"]]\n
+stderr
+end
+
+case gen/ownership-v1/576
+def fbba07a32c6c
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/577
+def ee9c74ab0a1f
+rc 0
+stdout [[[0],1,[1],[1],[[0],[1],[1]]],[[0],2,1,[1],[1],[[0],[1],[1]],[1],[[0],1,[1],[1],[[0],[1],[1]],[1]]]]\n
+stderr
+end
+
+case gen/ownership-v1/578
+def a1ceecc92c25
+rc 0
+stdout [1,null,2,2,1,2,1,2,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/579
+def 8b38ea819c24
+rc 0
+stdout [[0],{"c":[[1],[2],[3]]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/580
+def 087e4c39a3c5
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/581
+def e0b6656710cc
+rc 0
+stdout [[2,{"a":2},1,[[0],2,{"a":2},1],2,[2,{"a":2},1,[[0],2,{"a":2},1],2]],[3,[0],2,{"a":2}]]\n
+stderr
+end
+
+case gen/ownership-v1/582
+def 092e8515a88c
+rc 0
+stdout "012"\n
+stderr
+end
+
+case gen/ownership-v1/583
+def b31614a79b7e
+rc 0
+stdout [{"a":[0,"a","a"],"b":{"c":[1]},"s":"x","h":{"a":[0,"a"],"b":{"c":[1]},"s":"x"}},{"a":[0,"a","a",[0],[0]],"b":{"c":[1]},"s":"x","h":{"a":[0,"a","a",[0]],"b":{"c":[1]},"s":"x","h":{"a":[0,"a"],"b":{"c":[1]},"s":"x"}}},{"a":[0,"a","a",[0],[0],1,1],"b":{"c":[1]},"s":"x","h":{"a":[0,"a","a",[0],[0],1],"b":{"c":[1]},"s":"x","h":{"a":[0,"a","a",[0]],"b":{"c":[1]},"s":"x","h":{"a":[0,"a"],"b":{"c":[1]},"s":"x"}}}}]\n
+stderr
+end
+
+case gen/ownership-v1/584
+def 689994dfa091
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/585
+def 0a0775d8551b
+rc 0
+stdout {"a":[4],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/586
+def f3cfd21a9c77
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [3,[3],{"a":0},"x",3,[3,[3],{"a":0},"x"]]\n
+end
+
+case gen/ownership-v1/587
+def 92dd803b5ebe
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (0) and array ([1]) cannot be added\n
+end
+
+case gen/ownership-v1/588
+def 622338c105a6
+rc 0
+stdout [[[0,{"a":0},{"a":0}],[0,{"a":0}]],[1],[0]]\n
+stderr
+end
+
+case gen/ownership-v1/589
+def f0c3d317c8cb
+rc 0
+stdout [1,1,2,1,2,1]\n
+stderr
+end
+
+case gen/ownership-v1/590
+def add4fee92bf2
+rc 0
+stdout [[[0],[1],2],[[0],[1],2,1],[[0],[1],2,1,[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/591
+def 544bcf74aef1
+rc 0
+stdout [[0,0,0],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/592
+def a76e3905acc3
+rc 0
+stdout [{"a":[1],"1":1}]\n
+stderr
+end
+
+case gen/ownership-v1/593
+def 70df23b9b947
+rc 0
+stdout ["x"]\n
+stderr
+end
+
+case gen/ownership-v1/594
+def 1fc4b97e707e
+rc 0
+stdout [[],{"a":[]},0,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/595
+def 3fb112ee767c
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/596
+def eef52f8083ca
+rc 0
+stdout [[[[0],[1],[0],[1],[1],[1]],[[0],[1],[0],[1],[1],[1]]],[[[0],[1],[0],[1],[1],[1],[0],[1],[1],[1]],[[0],[1],[0],[1],[1],[1],[0],[1],[1],[1]]],[[[0],[1],[0],[1],[1],[1],[0],[1],[1],[1],[0],[1],[1],[1]],[[0],[1],[0],[1],[1],[1],[0],[1],[1],[1],[0],[1],[1],[1]]]]\n
+stderr
+end
+
+case gen/ownership-v1/597
+def ba1f02c31214
+rc 0
+stdout [[[[[[0,{"a":1}],[0],"x"],[[0,{"a":1}],[0]],true],[[[0,{"a":1}],[0],"x"],[[0,{"a":1}],[0]]],true],[[[[0,{"a":1}],[0],"x"],[[0,{"a":1}],[0]],true],[[[0,{"a":1}],[0],"x"],[[0,{"a":1}],[0]]]]],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/598
+def b90f07f066ee
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (1) and array (["a"]) cannot be added\n
+end
+
+case gen/ownership-v1/599
+def ac174d5bf0d6
+rc 0
+stdout [{"b":{"c":[{"a":0},0,{"a":2}]},"s":"x"},{"b":{"c":[{"a":0},0,{"a":2}]},"s":"x","h":[1],"a":[2]}]\n
+stderr
+end
+
+case gen/ownership-v1/600
+def 27c8cd2ec115
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/ownership-v1/601
+def fbbf8523b7ac
+rc 0
+stdout [[0,1,0,0,[1,0]],[0,1,0,0,[1,0]],[0,1,1,0,[1,0],1,[1,1,0,[1,0]]],[0,1,0,0,[1,0],1,1,[1,0,0,[1,0],1]]]\n
+stderr
+end
+
+case gen/ownership-v1/602
+def c0d1bc202361
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/603
+def 5ac54463fe8f
+rc 0
+stdout {"a":[0],"b":{"c":[[1],[1],[2]]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/604
+def 2a2817d660ea
+rc 0
+stdout [[{"p":[0],"q":0},[]]]\n
+stderr
+end
+
+case gen/ownership-v1/605
+def e5451d8ad9c5
+rc 0
+stdout [["a",true],[true,true]]\n
+stderr
+end
+
+case gen/ownership-v1/606
+def 4cbdac499fc2
+rc 0
+stdout {"h":{"h":{"h":{"h":{"h":{"a":[],"h":{"a":[]}}}}}}}\n
+stderr
+end
+
+case gen/ownership-v1/607
+def ec75446865d8
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/608
+def f68603f1d310
+rc 0
+stdout [6,6]\n
+stderr
+end
+
+case gen/ownership-v1/609
+def 428027f53562
+rc 0
+stdout {"a":[0,0,0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/610
+def 2f722c7e990f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (0) and array ([1]) cannot be added\n
+end
+
+case gen/ownership-v1/611
+def a19a0709557a
+rc 0
+stdout ["x","x"]\n
+stderr
+end
+
+case gen/ownership-v1/612
+def 2790e34b0b74
+rc 0
+stdout [[0,3,"a","a",true,true],[1,"a",true],[3,true]]\n
+stderr
+end
+
+case gen/ownership-v1/613
+def 48c17547abaf
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/614
+def b251e832acc4
+rc 0
+stdout "{\\"a\\":1}{\\"a\\":1}[0][0]"\n
+stderr
+end
+
+case gen/ownership-v1/615
+def 535902b0b8c1
+rc 0
+stdout {"a":3,"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/616
+def 5bca6fcd270b
+rc 0
+stdout [[0,1]]\n
+stderr
+end
+
+case gen/ownership-v1/617
+def 37bb801f1cc2
+rc 0
+stdout [[[3]],[[3],[3],[]]]\n
+stderr
+end
+
+case gen/ownership-v1/618
+def 1360eac2fd5e
+rc 0
+stdout [[0],2,1,[1]]\n
+stderr
+end
+
+case gen/ownership-v1/619
+def 2ae6c98eb69e
+rc 0
+stdout [{"a":[0],"b":{"c":[1]},"s":"x","1":1},{"a":[0],"b":{"c":[1]},"s":"x","1":1,"2":2},{"a":[0],"b":{"c":[1]},"s":"x","1":1,"2":2,"3":3}]\n
+stderr
+end
+
+case gen/ownership-v1/620
+def 2b53091e85e3
+rc 0
+stdout [[1,2],[2,2],[1],[2]]\n
+stderr
+end
+
+case gen/ownership-v1/621
+def c9822898441f
+rc 0
+stdout [[0],{"c":[]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/622
+def c3537e414546
+rc 0
+stdout [[0,1]]\n
+stderr
+end
+
+case gen/ownership-v1/623
+def b270eb58f368
+rc 0
+stdout [[3],[2,0,1,3]]\n
+stderr
+end
+
+case gen/ownership-v1/624
+def baab8fe59c59
+rc 0
+stdout {"a":[2],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/625
+def 8587f25c7a3d
+rc 0
+stdout [[null,null,1],[null,null,2]]\n
+stderr
+end
+
+case gen/ownership-v1/626
+def bfa7d8c5b400
+rc 0
+stdout {"a":[null,0,[1],[2],1,2]}\n
+stderr
+end
+
+case gen/ownership-v1/627
+def e88d0eff4672
+rc 0
+stdout {"a":[[2],[[2],[2]],[3],[[2],[[2],[2]],[3]]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/628
+def 10454749ecb7
+rc 0
+stdout [[1],[1,2]]\n
+stderr
+end
+
+case gen/ownership-v1/629
+def cb957412ac14
+rc 0
+stdout [{"a":[2,0,[0],"a"],"b":{"c":[2]},"s":"x"},{"a":[2,0,[0],"a"],"b":{"c":[2]},"s":"x","[2,0,[0],\\"a\\"]":[2,0,[0],"a"],"{\\"c\\":[2]}":{"c":[2]},"x":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/630
+def 570d50fbeb61
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/631
+def 3057f3a748c2
+rc 0
+stdout [0,0,0]\n
+stderr
+end
+
+case gen/ownership-v1/632
+def 49b83dc870ea
+rc 0
+stdout "1cnullcac"\n
+stderr
+end
+
+case gen/ownership-v1/633
+def 1c897df2e867
+rc 0
+stdout [[0],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/634
+def bb57b39ea9a4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [0]\n
+end
+
+case gen/ownership-v1/635
+def b8aa729b375a
+rc 0
+stdout [{"b":{"c":[true,null,{"a":1},0],"h":1},"s":"x1","2":1},{"b":{"c":[true,null,{"a":1},0]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/636
+def 78315b735535
+rc 0
+stdout [0,2,0,3]\n
+stderr
+end
+
+case gen/ownership-v1/637
+def 20e98d0f2d6e
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/638
+def 99aba73163a2
+rc 0
+stdout {"a":[2,1,2],"b":[null,1,2],"h":{"a":[0,1],"b":[null,1],"h":{"a":[0],"b":[null],"h":{"a":[]}},"1":1},"1":1}\n
+stderr
+end
+
+case gen/ownership-v1/639
+def 38fa56df0811
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x[0]b"}\n
+stderr
+end
+
+case gen/ownership-v1/640
+def 6651a1bcfb09
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/641
+def dc6f23b91ce8
+rc 0
+stdout [3,3,3,{"a":[2,[0]],"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/642
+def 3c84c25d0168
+rc 0
+stdout {"a":["x",0,[0],0],"b":[null,"b"]}\n
+stderr
+end
+
+case gen/ownership-v1/643
+def e7d37027b8a7
+rc 0
+stdout [[[null]],[1,1,null],[1,2,null,[1,1,null]],[1,2,1,null,2,[1,1,null]],[2,3,1,null,2,[1,1,null],[1,2,1,null,2,[1,1,null]]],[1,3,2,1,null,2,[1,1,null],3,[1,2,1,null,2,[1,1,null]]]]\n
+stderr
+end
+
+case gen/ownership-v1/644
+def 5ec9da11d468
+rc 0
+stdout "aaaaaa"\n
+stderr
+end
+
+case gen/ownership-v1/645
+def 0709e1303d3f
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x1ax1a2a3a"}\n
+stderr
+end
+
+case gen/ownership-v1/646
+def e43d28d6fca2
+rc 0
+stdout ["0"]\n
+stderr
+end
+
+case gen/ownership-v1/647
+def 9c6a53787dd2
+rc 0
+stdout [[],[]]\n
+stderr
+end
+
+case gen/ownership-v1/648
+def 1d73668c0ff7
+rc 0
+stdout {"h":{"h":{"h":{"h":{"a":[]}},"a":"a"}},"b":"b"}\n
+stderr
+end
+
+case gen/ownership-v1/649
+def adef7515c92c
+rc 0
+stdout [null,null,null]\n
+stderr
+end
+
+case gen/ownership-v1/650
+def 99a393f08995
+rc 0
+stdout [[],[],[]]\n
+stderr
+end
+
+case gen/ownership-v1/651
+def 11d7c631863c
+rc 0
+stdout {"a":[],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/652
+def 3c4752d53241
+rc 0
+stdout [3,5,7]\n
+stderr
+end
+
+case gen/ownership-v1/653
+def 85c3f6c62fa2
+rc 0
+stdout [[[[null,null]],null,"a","x",1],[[[null,null,"a","a"]],"a",null,"a","x",1],[[[null,null,"a","a","x","x"]],"x","a",null,"a","x",1],[[[null,null,"a","a","x","x",1,1]],1,"x","a",null,"a","x",1],[null,"a","x",1]]\n
+stderr
+end
+
+case gen/ownership-v1/654
+def 99a7e66911a4
+rc 0
+stdout {"b":{"c":[1]},"s":"x","h":{"b":{"c":[1]},"s":"x","h":{"b":{"c":[1]},"s":"x","h":{"b":{"c":[1]},"s":"x"}}},"a":[2]}\n
+stderr
+end
+
+case gen/ownership-v1/655
+def 3bb2a2c1c65b
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/656
+def 73181e59de2c
+rc 0
+stdout "a"\n
+stderr
+end
+
+case gen/ownership-v1/657
+def e864ff29a6cf
+rc 0
+stdout [[[0],0,[0]],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/658
+def b4ca4e0621e1
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/659
+def 614631772df3
+rc 0
+stdout [null,null,{"a":[null,[3],2,[3]],"b":{"c":["a"]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/660
+def 2b656d18cac6
+rc 0
+stdout [[],{"a":[]}]\n
+stderr
+end
+
+case gen/ownership-v1/661
+def 4b2e4335ec30
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/662
+def f851826a294f
+rc 0
+stdout {"a":[]}\n
+stderr
+end
+
+case gen/ownership-v1/663
+def 27dc980e2d12
+rc 0
+stdout {"a":[[[[[0],0,2],[[0],0],3],[[[0],0,2],[[0],0]]],[1],[[[0],0]],[1],[[[[0],0,2],[[0],0]],[1],[[[0],0]]],[1],[[[[[0],0,2],[[0],0],3],[[[0],0,2],[[0],0]]],[1],[[[0],0]],[1],[[[[0],0,2],[[0],0]],[1],[[[0],0]]]]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/664
+def 96f0042a017a
+rc 0
+stdout [[],{"a":[],"b":[null,0]}]\n
+stderr
+end
+
+case gen/ownership-v1/665
+def eae75c947152
+rc 0
+stdout ["1ab1b1ab2b1ab1b1ab21ab1b1ab2b1ab1b1ab","ab"]\n
+stderr
+end
+
+case gen/ownership-v1/666
+def 5ede374eee1a
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/667
+def 587e706a5ada
+rc 0
+stdout [[[[],0,{"a":[]}],[[],0,{"a":[]}]],[[[],{"a":[]},0],[[],{"a":[]},0]],[[[],1,{"a":[]},0],[[],1,{"a":[]},0]],[[[],{"a":[]},0,1],[[],{"a":[]},0,1]],[[[],"a",{"a":[]},0,1],[[],"a",{"a":[]},0,1]],[[[],{"a":[]},0,1,"a"],[[],{"a":[]},0,1,"a"]],[[[],true,{"a":[]},0,1,"a"],[[],true,{"a":[]},0,1,"a"]],[[[],{"a":[]},0,1,"a",true],[[],{"a":[]},0,1,"a",true]]]\n
+stderr
+end
+
+case gen/ownership-v1/668
+def 329ae50ac91a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"a":[]}) and array ([1]) cannot be added\n
+end
+
+case gen/ownership-v1/669
+def 341b81dcc6f2
+rc 0
+stdout [[0],{"c":[1],"h":{"c":[1],"h":{"c":[1]}}},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/670
+def 0316e6a2440f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"a":[1,1],"h":{}}\n
+end
+
+case gen/ownership-v1/671
+def 540b3f329278
+rc 0
+stdout [{"b":{"c":["a",[2],"x"]},"a":[{"c":["a",[2],"x"]}]},{"b":{"c":["a",[2],"x"]}}]\n
+stderr
+end
+
+case gen/ownership-v1/672
+def 2bc743be35cc
+rc 0
+stdout [{"a":0},[0],"a","a",{"a":0}]\n
+stderr
+end
+
+case gen/ownership-v1/673
+def f1acb3612cea
+rc 0
+stdout [{"b":{"c":[null],"h":1}},{"b":{"c":[null,2],"h":2}},{"b":{"c":[null,2,3],"h":3}}]\n
+stderr
+end
+
+case gen/ownership-v1/674
+def a2ff0e557970
+rc 0
+stdout {"a":[0,[0],{"c":[1]},[0,[0],{"c":[1]}],{"c":[1]},[0,[0],{"c":[1]},[0,[0],{"c":[1]}],{"c":[1]}],{"c":[1]}],"b":{"c":[1]},"s":"x","h":[0,[0],{"c":[1]},[0,[0],{"c":[1]}],{"c":[1]},[0,[0],{"c":[1]},[0,[0],{"c":[1]}],{"c":[1]}]]}\n
+stderr
+end
+
+case gen/ownership-v1/675
+def fb7dd3b1cf72
+rc 0
+stdout [[0],{"c":2},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/676
+def 8c0986208cd5
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [[]]\n
+end
+
+case gen/ownership-v1/677
+def f692255f3b0c
+rc 0
+stdout [{"a":[2]},{"a":[2,[2]]}]\n
+stderr
+end
+
+case gen/ownership-v1/678
+def 741daff1ec06
+rc 0
+stdout [0,"a",[0],"a","b",[0,"a",[0],"a"],"b"]\n
+stderr
+end
+
+case gen/ownership-v1/679
+def da72fbff02a3
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/680
+def b3ec313ff716
+rc 0
+stdout [2,[1],0,[0],1,[2,[1],0,[0]],2,[2,[1],0,[0],1,[2,[1],0,[0]]]]\n
+stderr
+end
+
+case gen/ownership-v1/681
+def b32af0a07c29
+rc 0
+stdout [{"p":{"p":{"p":[0,1],"q":[0],"h":2},"q":{"p":[0,1],"q":[0]},"h":3},"q":{"p":{"p":[0,1],"q":[0],"h":2},"q":{"p":[0,1],"q":[0]}}},{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/682
+def ca8e69c0b623
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/683
+def 3340d8f02b5c
+rc 0
+stdout [[],[]]\n
+stderr
+end
+
+case gen/ownership-v1/684
+def 70fee515d254
+rc 0
+stdout {"a":[[3],"x",3,[0]],"b":[null,1,2]}\n
+stderr
+end
+
+case gen/ownership-v1/685
+def 3178b96afa45
+rc 0
+stdout ["1","1","1"]\n
+stderr
+end
+
+case gen/ownership-v1/686
+def 0cce48732e9d
+rc 0
+stdout [[[3],"a",{"a":1},"a","a"],[[3],"a",{"a":1},"a","a","a","a"],[[3],"a",{"a":1},"a","a","a","a","a","a"]]\n
+stderr
+end
+
+case gen/ownership-v1/687
+def 3158d433ced8
+rc 0
+stdout [[{"p":{"p":{"p":[0],"q":0,"h":2},"q":{"p":[0],"q":0},"h":3},"q":{"p":{"p":[0],"q":0,"h":2},"q":{"p":[0],"q":0}}},1,{"p":[0],"q":0},2,{"p":{"p":[0],"q":0,"h":2},"q":{"p":[0],"q":0}},3,{"p":{"p":{"p":[0],"q":0,"h":2},"q":{"p":[0],"q":0},"h":3},"q":{"p":{"p":[0],"q":0,"h":2},"q":{"p":[0],"q":0}}}],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/688
+def 52235413cb26
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/689
+def bd961586496d
+rc 0
+stdout [[[1],[0],{"a":3},null],[[1,1,2],[0],{"a":3},null]]\n
+stderr
+end
+
+case gen/ownership-v1/690
+def 59580788404f
+rc 0
+stdout [null,3,2,3,2,1,null,null,null]\n
+stderr
+end
+
+case gen/ownership-v1/691
+def 2e022941e6a8
+rc 0
+stdout [[[0],[1],{"a":1}],[[0],[1],{"a":1},{"a":1}],[[0],[1],{"a":1},{"a":1},{"a":1}]]\n
+stderr
+end
+
+case gen/ownership-v1/692
+def 038600ebde98
+rc 0
+stdout [0,0,"x"]\n
+stderr
+end
+
+case gen/ownership-v1/693
+def de18be4758f4
+rc 0
+stdout {"a":[[0]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/694
+def 6decd00864e4
+rc 0
+stdout [[[0],[1],1]]\n
+stderr
+end
+
+case gen/ownership-v1/695
+def 9e789a138652
+rc 0
+stdout ["ab","ab"]\n
+stderr
+end
+
+case gen/ownership-v1/696
+def 75bb2b262ad6
+rc 0
+stdout {"b":[null,0,1,3]}\n
+stderr
+end
+
+case gen/ownership-v1/697
+def 9d6fd1f91cb8
+rc 0
+stdout [{"a":[]}]\n
+stderr
+end
+
+case gen/ownership-v1/698
+def c9a102933b26
+rc 0
+stdout {"a":[1,2,1,2]}\n
+stderr
+end
+
+case gen/ownership-v1/699
+def 1889b6c24411
+rc 0
+stdout [[0],{"c":[1],"[1]":1},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/700
+def 94f5243a8605
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"h":{}}\n
+end
+
+case gen/ownership-v1/701
+def e9a6a0626004
+rc 0
+stdout [[1],[1,{"a":1}]]\n
+stderr
+end
+
+case gen/ownership-v1/702
+def 6335ddeb0b56
+rc 0
+stdout ["a",[0]]\n
+stderr
+end
+
+case gen/ownership-v1/703
+def 64daa32c5eb7
+rc 0
+stdout [[[1],0,0],[[0],[1],0,0],[[1],0,0,1,1],[[0],[1],0,0,1,1],[[1],0,0,1,1,2,2],[[0],[1],0,0,1,1,2,2]]\n
+stderr
+end
+
+case gen/ownership-v1/704
+def 4f776224a791
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/705
+def 02d5c85e75a4
+rc 0
+stdout {"a":[[0,0,0],[0,0,0]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/706
+def d2d3a221dba0
+rc 0
+stdout ["bbb"]\n
+stderr
+end
+
+case gen/ownership-v1/707
+def 7fc69ff7a322
+rc 0
+stdout ["x01","x"]\n
+stderr
+end
+
+case gen/ownership-v1/708
+def d1e8f6ceefde
+rc 0
+stdout "ab0ab1ab2a"\n
+stderr
+end
+
+case gen/ownership-v1/709
+def d43c4ed5e9a8
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/710
+def fe9c97aaca3b
+rc 0
+stdout [[],2,{"a":[]},3,[1,[],2,{"a":[]}]]\n
+stderr
+end
+
+case gen/ownership-v1/711
+def 72731af161eb
+rc 0
+stdout {"a":[0,[0]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/712
+def 16f57ab158ae
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/713
+def 20436f75fca6
+rc 0
+stdout ["ab","ab"]\n
+stderr
+end
+
+case gen/ownership-v1/714
+def a6ab6df0ade9
+rc 0
+stdout {"a":[0,[2],{"a":0},"x",1],"b":{"c":[1]},"s":"x","[2]":[2],"{\\"a\\":0}":{"a":0},"x":"x","1":1}\n
+stderr
+end
+
+case gen/ownership-v1/715
+def 822132d7f7b8
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (1) and array ([2]) cannot be added\n
+end
+
+case gen/ownership-v1/716
+def ca79de74b04b
+rc 0
+stdout [[0,0],[0,1],[0,2]]\n
+stderr
+end
+
+case gen/ownership-v1/717
+def 91b5ef044afc
+rc 0
+stdout [[0],{"c":0},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/718
+def 98020e9f50fd
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (0)\n
+end
+
+case gen/ownership-v1/719
+def 0604ccd3765e
+rc 0
+stdout ["x","x"]\n
+stderr
+end
+
+case gen/ownership-v1/720
+def 66c35c497c85
+rc 0
+stdout [[0],2,[[1]],[[1]],[1,[[1]],[[1]]],[1,[[1]],[[1]]]]\n
+stderr
+end
+
+case gen/ownership-v1/721
+def 082780b0a0dc
+rc 0
+stdout ["aa","aabaab"]\n
+stderr
+end
+
+case gen/ownership-v1/722
+def f9aaa7c226d9
+rc 0
+stdout [[],3]\n
+stderr
+end
+
+case gen/ownership-v1/723
+def c0aa4ea41882
+rc 0
+stdout {"a":[0],"b":{"c":{"a":1}},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/724
+def 8ea9a46ffbf4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"b":[0],"a":[0]}\n
+end
+
+case gen/ownership-v1/725
+def ba04e4e4b7ab
+rc 0
+stdout ["ab","ab"]\n
+stderr
+end
+
+case gen/ownership-v1/726
+def 4f0153196bea
+rc 0
+stdout {"a":[0,"a","b"],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/727
+def fcb1e78bd6d9
+rc 0
+stdout ["b","1","1b","12","12b","123"]\n
+stderr
+end
+
+case gen/ownership-v1/728
+def 1a0cd9a2f231
+rc 0
+stdout [[],{"a":[]},{"a":[]}]\n
+stderr
+end
+
+case gen/ownership-v1/729
+def 2acf7a64fc04
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"b"}\n
+stderr
+end
+
+case gen/ownership-v1/730
+def c0188551e506
+rc 0
+stdout ["x"]\n
+stderr
+end
+
+case gen/ownership-v1/731
+def affb16a953d7
+rc 0
+stdout [{"a":[{"a":3},3,[3]],"b":{"c":[null,"a"]},"s":"x"},{"a":[{"a":3},3,[3]],"b":{"c":[null,"a"]},"s":"x","[{\\"a\\":3},3,[3]]":1,"{\\"c\\":[null,\\"a\\"]}":1,"x":1}]\n
+stderr
+end
+
+case gen/ownership-v1/732
+def 5ff524d63d23
+rc 0
+stdout [0,1,2,3]\n
+stderr
+end
+
+case gen/ownership-v1/733
+def 03dc69e52219
+rc 0
+stdout [[[[1],[],1],[[1],[],1]],[[[1,2],[],1,[[1],[],1],2],[[1,2],[],1,[[1],[],1],2]]]\n
+stderr
+end
+
+case gen/ownership-v1/734
+def 32f495601b28
+rc 0
+stdout [[0],[1],2]\n
+stderr
+end
+
+case gen/ownership-v1/735
+def 255d1331cde5
+rc 0
+stdout [[0],{"c":[1]},[]]\n
+stderr
+end
+
+case gen/ownership-v1/736
+def 9690623d23c1
+rc 0
+stdout {"a":[[0],[0],[0],null,null,null,null,null,null]}\n
+stderr
+end
+
+case gen/ownership-v1/737
+def f7fe48c5be9e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (3) and array ([1]) cannot be added\n
+end
+
+case gen/ownership-v1/738
+def e3d72c8fc3fc
+rc 0
+stdout {"a":[{"a":2},[0],"x",1],"b":3,"h":{"a":[{"a":2},[0],"x",1],"b":2,"h":{"a":[{"a":2},[0],"x",1],"b":1,"h":{"a":[{"a":2},[0],"x",1]}}}}\n
+stderr
+end
+
+case gen/ownership-v1/739
+def 375699ad0500
+rc 0
+stdout [[0],[],[3],[],[1],[]]\n
+stderr
+end
+
+case gen/ownership-v1/740
+def efe1699a01b3
+rc 0
+stdout "abb"\n
+stderr
+end
+
+case gen/ownership-v1/741
+def 375933006f37
+rc 0
+stdout {"a":[0],"b":{"c":[1],"a":[[null,2,3],1,2,3],"1":1,"b":[null,2,3],"2":2,"3":3},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/742
+def f9d50494dce8
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [[0],1,[1],[[0],1,[1]]]\n
+end
+
+case gen/ownership-v1/743
+def 0b346463dde7
+rc 0
+stdout [["a","a",null,[0]],["a12","a12",[null,2],[0,1,2]]]\n
+stderr
+end
+
+case gen/ownership-v1/744
+def 0924c4d23122
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/745
+def d6028019e991
+rc 0
+stdout [2,3]\n
+stderr
+end
+
+case gen/ownership-v1/746
+def 3dad51e2bf1d
+rc 0
+stdout {"b":3,"1":1,"a":[],"2":1,"3":1}\n
+stderr
+end
+
+case gen/ownership-v1/747
+def 7ad469988f6e
+rc 0
+stdout [[0,2,2],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/748
+def ac6b040c6082
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/749
+def 54be52049ee7
+rc 0
+stdout [{"a":[[0],{"a":0},"a",[1]],"b":{"c":[{"a":2}]},"s":"x"},{"a":["a",[1],1,2],"b":{"c":[{"a":2}]},"s":"x","h":{"a":["a",[1],1],"b":{"c":[{"a":2}]},"s":"x","h":{"a":[{"a":0},"a",[1]],"b":{"c":[{"a":2}]},"s":"x"}}}]\n
+stderr
+end
+
+case gen/ownership-v1/750
+def f8aa47cf1414
+rc 0
+stdout [[[[[0],0,2],[[0],0],3],[[[0],0,2],[[0],0]]],1,2,3]\n
+stderr
+end
+
+case gen/ownership-v1/751
+def 087d41eb0e89
+rc 0
+stdout [[{"b":{"c":[null],"h":"x"}},{"b":{"c":[null],"h":"x"}}],[{"b":{"c":[null,null],"h":null}},{"b":{"c":[null,null],"h":null}}],[{"b":{"c":[null,null,"a"],"h":"a"}},{"b":{"c":[null,null,"a"],"h":"a"}}],[{"b":{"c":[null,null,"a",2],"h":2}},{"b":{"c":[null,null,"a",2],"h":2}}]]\n
+stderr
+end
+
+case gen/ownership-v1/752
+def 0e0818a33ac0
+rc 0
+stdout {"a":[[0]]}\n
+stderr
+end
+
+case gen/ownership-v1/753
+def 2f46e1a018c7
+rc 0
+stdout [[[0,"b"],"a","b"],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/754
+def c9821bf1bbd7
+rc 0
+stdout {"a":[2],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/755
+def 88f8685f068b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (0)\n
+end
+
+case gen/ownership-v1/756
+def 87fe995b08a1
+rc 0
+stdout [[[0],[1]],0,1,[[1],0,[[0],[1]],0],1,2,[0,[[0],[1]],0,1,[[1],0,[[0],[1]],0],1],2]\n
+stderr
+end
+
+case gen/ownership-v1/757
+def dfdfb204c5ff
+rc 0
+stdout [{"a":[],"b":0},{"a":[],"b":1},{"a":[],"b":2}]\n
+stderr
+end
+
+case gen/ownership-v1/758
+def 41b461f50232
+rc 0
+stdout [[0],[1],1,2,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/759
+def 053314970370
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (0) and array ([1]) cannot be added\n
+end
+
+case gen/ownership-v1/760
+def 3564f8f531aa
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [1]\n
+end
+
+case gen/ownership-v1/761
+def 515923777aec
+rc 0
+stdout [2,[1]]\n
+stderr
+end
+
+case gen/ownership-v1/762
+def ea517c83c2ef
+rc 0
+stdout {"a":[[3],"a",0,3,[3],"a",0,3],"h":{"a":[[3],"a",0,3,[3],"a",0],"h":{"a":[[3],"a",0,3,[3],"a"],"h":{"a":[[3],"a",0,3,[3]],"h":{"a":[[3],"a",0,3]}}}}}\n
+stderr
+end
+
+case gen/ownership-v1/763
+def 3573fa704e59
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/764
+def a80610483026
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/ownership-v1/765
+def 45b6fa2a427a
+rc 0
+stdout [[0,1,0,1,[0,1,0],2,[0,1,0],2,[0,1,0,1,[0,1,0],2,[0,1,0]],3,[0,1,0,1,[0,1,0],2,[0,1,0]],3,[0,1,0,1,[0,1,0],2,[0,1,0],2,[0,1,0,1,[0,1,0],2,[0,1,0]],3,[0,1,0,1,[0,1,0],2,[0,1,0]]]],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/766
+def ba435e69ba7f
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/767
+def 7f524b458fdc
+rc 0
+stdout ["x","xaxaxax"]\n
+stderr
+end
+
+case gen/ownership-v1/768
+def 307d004f0227
+rc 0
+stdout [[0,[1],null],[1],null]\n
+stderr
+end
+
+case gen/ownership-v1/769
+def 1f41b506389d
+rc 0
+stdout ["aba","abababa"]\n
+stderr
+end
+
+case gen/ownership-v1/770
+def 6c0506f54a4a
+rc 0
+stdout [[[],{"a":[]},0],[[],{"a":[]},0,1],[[],{"a":[]},0,1,2]]\n
+stderr
+end
+
+case gen/ownership-v1/771
+def d53292a4bbae
+rc 0
+stdout {"a":[0,"a","b"],"b":{"c":[1],"h":"b"},"s":"xab"}\n
+stderr
+end
+
+case gen/ownership-v1/772
+def 97fa342531d9
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/773
+def 6cc0ed1cbc4f
+rc 0
+stdout [[3,"x",{"a":1}],[{"a":1},"x",{"a":1}]]\n
+stderr
+end
+
+case gen/ownership-v1/774
+def 459878d36c5f
+rc 0
+stdout [true,null,0,{"a":3},1,2,3]\n
+stderr
+end
+
+case gen/ownership-v1/775
+def 6ba59d414e56
+rc 0
+stdout [{"a":[],"s":"a","0":1}]\n
+stderr
+end
+
+case gen/ownership-v1/776
+def 8dcb2d920d26
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/777
+def a6971dff267e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (1) and array ([1]) cannot be added\n
+end
+
+case gen/ownership-v1/778
+def c3ada9762fb1
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"h":null,"a":[1]}\n
+end
+
+case gen/ownership-v1/779
+def 81ba2a4d93fd
+rc 0
+stdout ["ab","ab"]\n
+stderr
+end
+
+case gen/ownership-v1/780
+def d2694683dcae
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/781
+def 46a55130d2c8
+rc 0
+stdout [[null,"a"],[null,[3]]]\n
+stderr
+end
+
+case gen/ownership-v1/782
+def 38ae69596533
+rc 0
+stdout {"a":1,"s":"ab","h":{"a":1,"s":"a","h":{"a":[]}},"b":1}\n
+stderr
+end
+
+case gen/ownership-v1/783
+def 80d7f96d3caa
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/784
+def 27a68979865f
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/785
+def 2a0682121943
+rc 0
+stdout [[[0],"a",[0],"a"],[[[0,1,2,2]],2,1,"a",[0],"a"]]\n
+stderr
+end
+
+case gen/ownership-v1/786
+def ef3befac1d72
+rc 0
+stdout {"a":[2,[0]],"b":{"c":[1]},"s":"x","h":{"a":[[0,2],[0]],"b":{"c":[1]},"s":"x"}}\n
+stderr
+end
+
+case gen/ownership-v1/787
+def fa0b92cd2b10
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/788
+def b8c550d2d3b0
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/789
+def 64df06d18c8c
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":[]}\n
+stderr
+end
+
+case gen/ownership-v1/790
+def 0dac33012d30
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [[],{"a":[]},2,[{"a":[]}]]\n
+end
+
+case gen/ownership-v1/791
+def 4ff05d98e352
+rc 0
+stdout [[[[null,1,2,2]],2,1,1,2],[null]]\n
+stderr
+end
+
+case gen/ownership-v1/792
+def fbb343e4c6da
+rc 0
+stdout [[0,1],[1],0,0,1,1,2,2]\n
+stderr
+end
+
+case gen/ownership-v1/793
+def 7b1570563628
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/794
+def a8291070eb62
+rc 0
+stdout [[[],[]],[[[1]],[[1]]]]\n
+stderr
+end
+
+case gen/ownership-v1/795
+def 21577008b4a6
+rc 0
+stdout {"a":[0,"a",1,"a",2],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/796
+def d06234a91a48
+rc 0
+stdout [[],[]]\n
+stderr
+end
+
+case gen/ownership-v1/797
+def a3594881baa3
+rc 0
+stdout [[3,true,1],[true,1,[true,1]]]\n
+stderr
+end
+
+case gen/ownership-v1/798
+def dcd065a48a63
+rc 0
+stdout [[0],[1],1,2,3]\n
+stderr
+end
+
+case gen/ownership-v1/799
+def 159580845de0
+rc 0
+stdout [{"a":[true],"true":true},{"a":[],"true":true},{"a":[true],"b":true},{"a":[],"b":true},{"a":["x"],"b":true,"x":"x"},{"a":[],"b":true,"x":"x"},{"a":["x"],"b":"x"},{"a":[],"b":"x"},{"a":[3],"b":"x","3":3},{"a":[],"b":"x","3":3},{"a":[3],"b":3},{"a":[],"b":3}]\n
+stderr
+end
+
+case gen/ownership-v1/800
+def 3aaea02c7c17
+rc 0
+stdout {"a":[]}\n
+stderr
+end
+
+case gen/ownership-v1/801
+def 9916365347eb
+rc 0
+stdout [[0],{"c":[1],"a":[[null,2,3],1,2,3],"b":{"c":[null,2,3],"h":3}},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/802
+def 3e0f0925fb35
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/803
+def 790af16430fb
+rc 0
+stdout [{"a":[{"a":1},1,2],"s":"x","b":[{"a":1},1,2],"h":{"a":[{"a":1},1,2],"s":"x"}},{"a":[{"a":1},1,2],"s":"x","b":"x","h":{"a":[{"a":1},1,2],"s":"x","b":[{"a":1},1,2],"h":{"a":[{"a":1},1,2],"s":"x"}}},{"a":[{"a":1},1,2],"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/804
+def aaa408a0a380
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/805
+def d784ef7b8e10
+rc 0
+stdout [3,4,5,6]\n
+stderr
+end
+
+case gen/ownership-v1/806
+def b7d8d5a192ba
+rc 0
+stdout {"a":[[],[[]],null],"h":null}\n
+stderr
+end
+
+case gen/ownership-v1/807
+def c46cf6941f09
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":2}\n
+stderr
+end
+
+case gen/ownership-v1/808
+def ed12a8f89840
+rc 0
+stdout [[[null],0],[[null,[0]],0,[0]]]\n
+stderr
+end
+
+case gen/ownership-v1/809
+def baad14792e59
+rc 0
+stdout [[3,1,{"a":2},3,[3,1,{"a":2}]],[3,1,{"a":2},3,[3,1,{"a":2}],1,[3,1,{"a":2},3,[3,1,{"a":2}]]],[3,1,{"a":2},3,[3,1,{"a":2}],1,[3,1,{"a":2},3,[3,1,{"a":2}]],{"a":2},[3,1,{"a":2},3,[3,1,{"a":2}],1,[3,1,{"a":2},3,[3,1,{"a":2}]]]],[3,1,{"a":2}]]\n
+stderr
+end
+
+case gen/ownership-v1/810
+def 81d36a3306ca
+rc 0
+stdout [0,1,[],2,[1,[]],3,[1,[],2,[1,[]]]]\n
+stderr
+end
+
+case gen/ownership-v1/811
+def 8b166ee2a42a
+rc 0
+stdout [[[[null,0,1,1]],1,0],[[[null,0,1,1,2,2]],2,1,0]]\n
+stderr
+end
+
+case gen/ownership-v1/812
+def 547603e9c294
+rc 0
+stdout {"s":"12"}\n
+stderr
+end
+
+case gen/ownership-v1/813
+def c0b997b2b94b
+rc 0
+stdout [[0],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/814
+def b3a4c1cda26a
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [[[null],null],[[[null],null]]]\n
+end
+
+case gen/ownership-v1/815
+def aede9769c76d
+rc 0
+stdout [{"a":[0,{"a":1},[3],[0,{"a":1},[3]],{"c":[0,2]},"x"],"b":{"c":[0,2],"h":"x"},"s":"x[0,{\\"a\\":1},[3]]{\\"c\\":[0,2]}x"},{"a":[0,{"a":1},[3]],"b":{"c":[0,2]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/816
+def 666229897761
+rc 0
+stdout {"h":null}\n
+stderr
+end
+
+case gen/ownership-v1/817
+def d655278f35bf
+rc 0
+stdout [[[],{"a":[]},1,[]],[[],{"a":[]},1,[],2,[]],[[],{"a":[]},1,[],2,[],3,[]]]\n
+stderr
+end
+
+case gen/ownership-v1/818
+def 3db4d4b80bd5
+rc 0
+stdout {"a":[{"a":1},[3]]}\n
+stderr
+end
+
+case gen/ownership-v1/819
+def 4dbecf52efc9
+rc 0
+stdout [[[0,2],1,2],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/820
+def f811ed2f870f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"a":[0],"h":{}}\n
+end
+
+case gen/ownership-v1/821
+def dc7a885902df
+rc 0
+stdout [{"a":["a",2,"x"],"b":{"c":[[0],2]},"s":"x"},{"a":["a",2,"x"],"b":{"c":[[0],2]},"s":"x001122"}]\n
+stderr
+end
+
+case gen/ownership-v1/822
+def b94500e2313a
+rc 0
+stdout {"a":[0,1,1,2,2,3,3],"b":{"c":[1]},"s":"x","h":{"a":[0,1,1,2,2],"b":{"c":[1]},"s":"x","h":{"a":[0,1,1],"b":{"c":[1]},"s":"x","h":{"a":[0],"b":{"c":[1]},"s":"x"}}}}\n
+stderr
+end
+
+case gen/ownership-v1/823
+def 0cce406ec48f
+rc 0
+stdout [[[{"p":[0,"a"],"q":[0]},[1],"a"],[{"p":[0,"a"],"q":[0]},[1],"a"]],[[{"p":{"p":[0,"a"],"q":[0],"h":"b"},"q":{"p":[0,"a"],"q":[0]}},[1],"a","b"],[{"p":{"p":[0,"a"],"q":[0],"h":"b"},"q":{"p":[0,"a"],"q":[0]}},[1],"a","b"]]]\n
+stderr
+end
+
+case gen/ownership-v1/824
+def 7e75d4656922
+rc 0
+stdout {"a":[],"b":[null,[],[null],[],[null,[],[null]]]}\n
+stderr
+end
+
+case gen/ownership-v1/825
+def 06f5a235a8bf
+rc 0
+stdout {"a":[[1,[1]]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/826
+def 2c667bd8d003
+rc 0
+stdout [1,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/827
+def d3d62fc1c7d8
+rc 0
+stdout [[{"a":3}],[{"a":3},3,"x",2]]\n
+stderr
+end
+
+case gen/ownership-v1/828
+def 211355fa0c4e
+rc 0
+stdout [null,null,"b"]\n
+stderr
+end
+
+case gen/ownership-v1/829
+def 927ce72cf96c
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/830
+def 9c2640651798
+rc 0
+stdout [[0],null,2,3,"a",[1],"a",3,2,null]\n
+stderr
+end
+
+case gen/ownership-v1/831
+def d43ec2bc8d62
+rc 0
+stdout [[0],{"c":[1]},["x","x","x"]]\n
+stderr
+end
+
+case gen/ownership-v1/832
+def f8efb168a9a0
+rc 0
+stdout [2,2,2]\n
+stderr
+end
+
+case gen/ownership-v1/833
+def 9686a8fe0741
+rc 0
+stdout [["x","x","x",["x","x"],"x",["x","x","x",["x","x"]]],["x","x"]]\n
+stderr
+end
+
+case gen/ownership-v1/834
+def d36fa28b741b
+rc 0
+stdout "b"\n
+stderr
+end
+
+case gen/ownership-v1/835
+def a869b7118ad7
+rc 0
+stdout [{"b":[0],"h":null},{"b":1,"h":null}]\n
+stderr
+end
+
+case gen/ownership-v1/836
+def 542a6eab63ef
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/837
+def ebd95d1e0304
+rc 0
+stdout {"a":[0],"b":{"c":[1],"b":2,"a":[[null,2],1,2]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/838
+def 4e46356ca83f
+rc 0
+stdout {"a":[["aa","a","b"],["aa","a"]],"b":"b"}\n
+stderr
+end
+
+case gen/ownership-v1/839
+def 49e992fbc7c6
+rc 0
+stdout ["x","x"]\n
+stderr
+end
+
+case gen/ownership-v1/840
+def a641af939b16
+rc 0
+stdout [[0],[1],null,null,null]\n
+stderr
+end
+
+case gen/ownership-v1/841
+def c7dd636d34e6
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/842
+def a492e2674ca1
+rc 0
+stdout [0,"a",0,"a",1,"a",2]\n
+stderr
+end
+
+case gen/ownership-v1/843
+def df425a868e84
+rc 0
+stdout [[0,2],{"c":[1],"h":2},"x2"]\n
+stderr
+end
+
+case gen/ownership-v1/844
+def e36fd940eb03
+rc 0
+stdout [[],{"a":[]},1,"x","a","a"]\n
+stderr
+end
+
+case gen/ownership-v1/845
+def ba3877b558b8
+rc 0
+stdout [[{"a":1},{"a":1},[1]],[{"a":1}]]\n
+stderr
+end
+
+case gen/ownership-v1/846
+def e0712ddc32b7
+rc 0
+stdout {"s":"12","b":2}\n
+stderr
+end
+
+case gen/ownership-v1/847
+def f0b08ac7b2be
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): string ("a") and array (["b"]) cannot be added\n
+end
+
+case gen/ownership-v1/848
+def 58d32a053a18
+rc 0
+stdout "121112121211121112111212121112121211121212111211121112121211121"\n
+stderr
+end
+
+case gen/ownership-v1/849
+def bbb859c35ae2
+rc 0
+stdout [[0,1,2,3],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/850
+def 2012a837c8e8
+rc 0
+stdout [[[1],0,[1],[1]],[[1],0,[1],[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/851
+def 6251b4ae6a7a
+rc 0
+stdout [[3],[3,3]]\n
+stderr
+end
+
+case gen/ownership-v1/852
+def 77bd5f61f3e9
+rc 0
+stdout {"a":[]}\n
+stderr
+end
+
+case gen/ownership-v1/853
+def 9e3f8818bca9
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/854
+def 0c1de6fd2f28
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/855
+def ab1962c8a2f4
+rc 0
+stdout [{"p":{"p":[0,1],"q":[0],"h":2},"q":{"p":[0,1],"q":[0]}},{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/856
+def e28602e8ad92
+rc 0
+stdout [[1,null]]\n
+stderr
+end
+
+case gen/ownership-v1/857
+def 95a628763b6a
+rc 0
+stdout [[],[]]\n
+stderr
+end
+
+case gen/ownership-v1/858
+def 699d0c5dd5b9
+rc 0
+stdout [[0],[1],{"a":1},[[0],[1]],"a",[[0],[1],{"a":1},[[0],[1]]]]\n
+stderr
+end
+
+case gen/ownership-v1/859
+def 58ecde482f75
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/860
+def 447a33fd0c15
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/861
+def d549a4baae10
+rc 0
+stdout {"a":[0,true,0,2,0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/862
+def c382b62f2a54
+rc 0
+stdout {"a":[0,"a","b"],"b":{"c":[1],"h":"b"},"s":"xab"}\n
+stderr
+end
+
+case gen/ownership-v1/863
+def caf88662906e
+rc 0
+stdout [{"a":[],"b":{"c":[2,"a"]}},{"a":[],"b":{"c":[2,"a"]}}]\n
+stderr
+end
+
+case gen/ownership-v1/864
+def af33a5b49ca2
+rc 0
+stdout {"a":[1,2],"h":{"a":[1],"h":{}}}\n
+stderr
+end
+
+case gen/ownership-v1/865
+def fcf845c9a196
+rc 0
+stdout [{"a":[0,1,1],"b":{"c":[1]},"s":"x","h":{"a":[0,1,1],"b":{"c":[1]},"s":"x"}},{"a":[0,1,1,2,2],"b":{"c":[1]},"s":"x","h":{"a":[0,1,1],"b":{"c":[1]},"s":"x"}}]\n
+stderr
+end
+
+case gen/ownership-v1/866
+def 9e5a88511516
+rc 0
+stdout [1,2]\n
+stderr
+end
+
+case gen/ownership-v1/867
+def dd829226099f
+rc 0
+stdout {"a":[0],"b":{"c":[1,1,[]]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/868
+def 74acbd89b40e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): ac\n
+end
+
+case gen/ownership-v1/869
+def 6bec1268df39
+rc 0
+stdout [{"b":{"c":["a",[1],[0],"a"]},"s":"x","a":[{"c":["a",[1],[0],"a"]},"x"],"h":{"b":{"c":["a",[1],[0],"a"]},"s":"x","a":[{"c":["a",[1],[0],"a"]}],"h":{"b":{"c":["a",[1],[0],"a"]},"s":"x"}}},{"b":{"c":["a",[1],[0],"a"]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/870
+def 2661f6621eac
+rc 0
+stdout "cc"\n
+stderr
+end
+
+case gen/ownership-v1/871
+def f52210935b56
+rc 0
+stdout ["a","a","a","a"]\n
+stderr
+end
+
+case gen/ownership-v1/872
+def b1b35b056ee1
+rc 0
+stdout [{"p":{"p":[2],"q":2,"h":2},"q":{"p":[2],"q":2}},2]\n
+stderr
+end
+
+case gen/ownership-v1/873
+def 37e9d25443ec
+rc 0
+stdout [[0,1,2,3],{"c":[1],"h":3},"x123"]\n
+stderr
+end
+
+case gen/ownership-v1/874
+def d0ab1dbe278c
+rc 0
+stdout ["a"]\n
+stderr
+end
+
+case gen/ownership-v1/875
+def 3977e05078e0
+rc 0
+stdout [["x"],["x",1,["x",1],2,["x",1,["x",1],2]]]\n
+stderr
+end
+
+case gen/ownership-v1/876
+def 44422a727ada
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with number (0)\n
+end
+
+case gen/ownership-v1/877
+def 2d47d035ba39
+rc 0
+stdout [2,3,4,5]\n
+stderr
+end
+
+case gen/ownership-v1/878
+def c9fe95a489b6
+rc 0
+stdout {"a":[]}\n
+stderr
+end
+
+case gen/ownership-v1/879
+def 1831c89c83e2
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/880
+def 4ea9dd5447ea
+rc 0
+stdout [[3,3]]\n
+stderr
+end
+
+case gen/ownership-v1/881
+def 7e4889b4c2e0
+rc 0
+stdout [{"a":[{"a":2}],"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/882
+def 664242297238
+rc 0
+stdout {"a":[0,[1],0,2],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/883
+def 474c97b373a2
+rc 0
+stdout [0,0]\n
+stderr
+end
+
+case gen/ownership-v1/884
+def ed2803ecacf9
+rc 0
+stdout {"a":[[[[1],[],2],[[1],[]],3],[[[1],[],2],[[1],[]]]],"b":[null,2,3]}\n
+stderr
+end
+
+case gen/ownership-v1/885
+def c5f6deb8312e
+rc 0
+stdout [[0],{"c":2},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/886
+def 54540523e7e8
+rc 0
+stdout "b"\n
+stderr
+end
+
+case gen/ownership-v1/887
+def 2ee2c8e84277
+rc 0
+stdout [["a",[0],[1],{"a":1}],["a",[0],[1],{"a":1},"a",[0],[1],{"a":1}]]\n
+stderr
+end
+
+case gen/ownership-v1/888
+def 2fba13a66b00
+rc 0
+stdout {"a":[2],"0":1,"1":1,"2":1}\n
+stderr
+end
+
+case gen/ownership-v1/889
+def a0529a7fc1f1
+rc 0
+stdout [[[0],null]]\n
+stderr
+end
+
+case gen/ownership-v1/890
+def de89e020ce99
+rc 0
+stdout ["[","b","b","b"]\n
+stderr
+end
+
+case gen/ownership-v1/891
+def 114de6349c65
+rc 0
+stdout [[0],{"c":[1],"a":[]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/892
+def ebef9a47afce
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"b":[null]}\n
+end
+
+case gen/ownership-v1/893
+def ad4e4e4f16b5
+rc 0
+stdout [{"b":{"c":[{"a":0}]},"s":"x"},{"b":{"c":[{"a":0}]},"s":"x012","a":[0,1,2],"h":{"b":{"c":[{"a":0}]},"s":"x01","a":[0,1],"h":{"b":{"c":[{"a":0}]},"s":"x0","a":[0],"h":{"b":{"c":[{"a":0}]},"s":"x"}}}}]\n
+stderr
+end
+
+case gen/ownership-v1/894
+def af5af4f2efe2
+rc 0
+stdout ["a","b"]\n
+stderr
+end
+
+case gen/ownership-v1/895
+def 554e65ca770a
+rc 0
+stdout [null,null]\n
+stderr
+end
+
+case gen/ownership-v1/896
+def 016090b6be0a
+rc 0
+stdout [3,0,2,0,1,3]\n
+stderr
+end
+
+case gen/ownership-v1/897
+def 83936bacd738
+rc 0
+stdout {"a":[[[[0]],[1,[[0]]]],[[1,[[0]]],2,[[[0]],[1,[[0]]]]],3,[2,[[[0]],[1,[[0]]]],[[1,[[0]]],2,[[[0]],[1,[[0]]]]]]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/898
+def 0ca930330f7d
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/899
+def 29d8280fce3e
+rc 0
+stdout [{"b":{"c":[3,{"a":2},"a"]},"s":"x","a":["x"]},{"b":{"c":[3,{"a":2},"a"]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/900
+def f630b07f9e49
+rc 0
+stdout "a"\n
+stderr
+end
+
+case gen/ownership-v1/901
+def ef21766cb322
+rc 0
+stdout [{},{}]\n
+stderr
+end
+
+case gen/ownership-v1/902
+def 5c999555266d
+rc 0
+stdout ["a",[],{"a":[]},"a"]\n
+stderr
+end
+
+case gen/ownership-v1/903
+def 20eadd7b5279
+rc 0
+stdout [[0],{"c":[1]},"xaaaa"]\n
+stderr
+end
+
+case gen/ownership-v1/904
+def c3072bf963c0
+rc 0
+stdout {"a":[3,1],"b":{"c":[1],"h":1},"s":"x1"}\n
+stderr
+end
+
+case gen/ownership-v1/905
+def e62118d4a8f1
+rc 0
+stdout [[[3],2],[[3],2],[[3],2],[[3],2],[[3],2],[[3],2],{"a":[[3],2],"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/906
+def 00e4a5dcfd29
+rc 0
+stdout [[3],[3],[[3]]]\n
+stderr
+end
+
+case gen/ownership-v1/907
+def 364c56fbd2a7
+rc 0
+stdout [{"a":[3,true,"a",{"a":1}],"b":[null]},{"a":[3,true,"a",{"a":1}],"b":[null,2]}]\n
+stderr
+end
+
+case gen/ownership-v1/908
+def 99afaa5666c1
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/909
+def 15ed3127a3b9
+rc 0
+stdout {"a":[0],"b":{"c":[2]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/910
+def e5190a7a1051
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"a":[],"b":[null]}\n
+end
+
+case gen/ownership-v1/911
+def b4f3fd1e3a46
+rc 0
+stdout [{"a":["a",{"a":2}],"b":{"c":[[0],3]},"s":"x"},{"a":["a",{"a":2}],"b":"x","s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/912
+def 7fe5edf698ff
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/913
+def ffdefa1eac9d
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/914
+def ad5e52f22964
+rc 0
+stdout {"a":[]}\n
+stderr
+end
+
+case gen/ownership-v1/915
+def bc6cbab326eb
+rc 0
+stdout [[0,"a",[0]],{"c":[1],"h":[0]},"xa[0]"]\n
+stderr
+end
+
+case gen/ownership-v1/916
+def 3b59c98bc7a3
+rc 0
+stdout [[[0],[1],[1]],[[0],[3],[1],[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/917
+def 1ef658136c8c
+rc 0
+stdout [{"b":{"c":["a",0,3]}},{"b":{"c":["a",0,3]}}]\n
+stderr
+end
+
+case gen/ownership-v1/918
+def 3afabc2729db
+rc 0
+stdout "11211231121123"\n
+stderr
+end
+
+case gen/ownership-v1/919
+def 878f6e04d643
+rc 0
+stdout [[[0],0,[1],[1]],[[0],[3],0,[1],[1],[1]],[[0],1,[3],0,[1],[1],[1],[1]],[[0],"a",1,[3],0,[1],[1],[1],[1],[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/920
+def d5b75ec9f219
+rc 0
+stdout {"a":[{"c":[1]}],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/921
+def 914b7ae782cc
+rc 0
+stdout {"a":[0],"b":{"c":[[[[[1],1,1],[[1],1],2],[[[1],1,1],[[1],1]]],"a",[1],1,[[[1],1],"a",[1]],2,[[[[1],1,1],[[1],1]],"a",[1],1,[[[1],1],"a",[1]]]]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/922
+def 6b81be47ee17
+rc 0
+stdout [2,2]\n
+stderr
+end
+
+case gen/ownership-v1/923
+def 27c2730294ef
+rc 0
+stdout [{"a":[],"s":"x"},{"a":[],"s":"x[]x","h":{"a":[],"s":"x[]x","h":{"a":[],"s":"x[]"}}}]\n
+stderr
+end
+
+case gen/ownership-v1/924
+def ab316a48c1d9
+rc 0
+stdout [3,3,3]\n
+stderr
+end
+
+case gen/ownership-v1/925
+def 1316619d3ec2
+rc 0
+stdout [{"a":[]},{"a":[]}]\n
+stderr
+end
+
+case gen/ownership-v1/926
+def c4c8f4cfd336
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/927
+def d102ae4178fa
+rc 0
+stdout [[null,null,null,2,null,2,null,3,null,3,null],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/928
+def e7fe3f66362b
+rc 0
+stdout [[1],null]\n
+stderr
+end
+
+case gen/ownership-v1/929
+def 396cabb7a8c7
+rc 0
+stdout [[[1],2,1,[3],0,3,1,2],[[1],[3],0,3]]\n
+stderr
+end
+
+case gen/ownership-v1/930
+def 8c49bb9e7fae
+rc 0
+stdout "ab"\n
+stderr
+end
+
+case gen/ownership-v1/931
+def 0cc06ba52bf2
+rc 0
+stdout ["a1","a12"]\n
+stderr
+end
+
+case gen/ownership-v1/932
+def 9a105a50ca28
+rc 0
+stdout [2,{"a":[]},0,[],0,1,0,1,2,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/933
+def 237270c2c85c
+rc 0
+stdout [[1],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/934
+def aaa0494155a6
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"a":[],"1":1}\n
+end
+
+case gen/ownership-v1/935
+def c302342874eb
+rc 0
+stdout [[[0],null,"x","x"],[[[0,null,"x","x"],[0],null,"x","x"],null,"x","x"]]\n
+stderr
+end
+
+case gen/ownership-v1/936
+def c54edef9b517
+rc 0
+stdout [[0],[1],1,"a",1,"b"]\n
+stderr
+end
+
+case gen/ownership-v1/937
+def 73a31cf28d2a
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/938
+def f110da9c6c79
+rc 0
+stdout [0,[1],true,1,2,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/939
+def c805dfa73060
+rc 0
+stdout {"a":[2,0,1],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/940
+def 1e8c22a9498f
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [1,[]]\n
+end
+
+case gen/ownership-v1/941
+def 207f5e9cd2ba
+rc 0
+stdout ["ab","ab"]\n
+stderr
+end
+
+case gen/ownership-v1/942
+def 2268b19d11fb
+rc 0
+stdout [{"p":[3],"q":3}]\n
+stderr
+end
+
+case gen/ownership-v1/943
+def d952b07a3775
+rc 0
+stdout [4,4,3,3]\n
+stderr
+end
+
+case gen/ownership-v1/944
+def 866e06369e15
+rc 0
+stdout ""\n
+stderr
+end
+
+case gen/ownership-v1/945
+def 32241efefe17
+rc 0
+stdout [[[0,0,1,1,2,2]],2,1,0,{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/946
+def a93c60cbd78a
+rc 0
+stdout [[[],{"a":[]},[{"a":[]}]]]\n
+stderr
+end
+
+case gen/ownership-v1/947
+def 428ee0cbf74b
+rc 0
+stdout [["a",1],["a",1,2]]\n
+stderr
+end
+
+case gen/ownership-v1/948
+def e1cd2aa6f0d6
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x","1":1,"h":{"c":[1]},"0":0}\n
+stderr
+end
+
+case gen/ownership-v1/949
+def 74e43c310700
+rc 0
+stdout [{"1":1,"h":{"1":1}}]\n
+stderr
+end
+
+case gen/ownership-v1/950
+def c2b960eb5cef
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/951
+def d57abd8d2be9
+rc 0
+stdout [[[0,{"a":1},{"a":1}],0,{"a":1},{"a":1}],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/952
+def 63daf0ccfbf9
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (0) and array ([1]) cannot be added\n
+end
+
+case gen/ownership-v1/953
+def 5bbf4436619a
+rc 0
+stdout [{"b":{"c":[1,{"a":3},true]},"s":"x","1":1},{"b":{"c":[1,{"a":3},true],"h":1},"s":"x","h":{"b":{"c":[1,{"a":3},true]},"s":"x"}},{"b":{"c":[1,{"a":3},true],"h":1},"s":"x","h":{"b":{"c":[1,{"a":3},true]},"s":"x"},"2":1},{"b":{"c":[1,{"a":3},true],"h":2},"s":"x","h":{"b":{"c":[1,{"a":3},true],"h":1},"s":"x","h":{"b":{"c":[1,{"a":3},true]},"s":"x"}}},{"b":{"c":[1,{"a":3},true]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/954
+def 0eccf35870a9
+rc 0
+stdout [[3],[0],1]\n
+stderr
+end
+
+case gen/ownership-v1/955
+def 5cf4253ee977
+rc 0
+stdout [[[],{"a":[]},2,[]]]\n
+stderr
+end
+
+case gen/ownership-v1/956
+def cd6698a00e70
+rc 0
+stdout {"a":[]}\n
+stderr
+end
+
+case gen/ownership-v1/957
+def 5f8ccd884ed6
+rc 0
+stdout {"a":[[0,2],1,2],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/958
+def a690ecf785da
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/959
+def 8898d5ea8b42
+rc 0
+stdout [{"a":[{"a":0},0,[0]],"b":{"c":[{"a":1},"a",3,"a"]},"s":"x"},{"a":[],"b":{"c":[{"a":1},"a",3,"a"]},"s":"x","h":{"a":[[0]],"b":{"c":[{"a":1},"a",3,"a"]},"s":"x","h":{"a":[0,[0]],"b":{"c":[{"a":1},"a",3,"a"]},"s":"x","h":{"a":[{"a":0},0,[0]],"b":{"c":[{"a":1},"a",3,"a"]},"s":"x"}}}}]\n
+stderr
+end
+
+case gen/ownership-v1/960
+def 3eeb3a8336ac
+rc 0
+stdout "aaaaaaaaaaaaaaa"\n
+stderr
+end
+
+case gen/ownership-v1/961
+def 85c466866203
+rc 0
+stdout ["bx","xbbxb3","bbxb3bxbbxb3bx"]\n
+stderr
+end
+
+case gen/ownership-v1/962
+def 8207e02204ec
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index object with number (0)\n
+end
+
+case gen/ownership-v1/963
+def 5172215df3eb
+rc 0
+stdout {"a":2,"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/964
+def 611c08684c88
+rc 0
+stdout [[[0],[1],0],[[0],[1],0,1],[[0],[1],0,1,2]]\n
+stderr
+end
+
+case gen/ownership-v1/965
+def 603318a7a080
+rc 0
+stdout [{"a":[null,true,[3],[2]],"s":"x"},{"a":[null,true,[3],[2],[null,true,[3],[2]],[null,true,[3],[2]],"x","x"],"s":"x","h":null}]\n
+stderr
+end
+
+case gen/ownership-v1/966
+def f74ef1b0d389
+rc 0
+stdout [[1,2,3],{"a":[]},3,[1],[1,2],[1,2,3]]\n
+stderr
+end
+
+case gen/ownership-v1/967
+def 8bb113b549de
+rc 0
+stdout [null,null,null,null]\n
+stderr
+end
+
+case gen/ownership-v1/968
+def 9361c64f7735
+rc 0
+stdout {"a":[],"b":2}\n
+stderr
+end
+
+case gen/ownership-v1/969
+def 2059bd84ba20
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":2}\n
+stderr
+end
+
+case gen/ownership-v1/970
+def df1dc6ff78cf
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [0,0,0]\n
+end
+
+case gen/ownership-v1/971
+def 2249fa03f692
+rc 0
+stdout ["ab","ab"]\n
+stderr
+end
+
+case gen/ownership-v1/972
+def 8c15f5ea59d9
+rc 0
+stdout {"a":[2],"h":null}\n
+stderr
+end
+
+case gen/ownership-v1/973
+def cb6b26a11a61
+rc 0
+stdout [[[[null,{"a":1},[1],[1],[2],[2],1,1]],1,[2],[1],{"a":1}]]\n
+stderr
+end
+
+case gen/ownership-v1/974
+def 043fdbcd6c6a
+rc 0
+stdout [0,0,0]\n
+stderr
+end
+
+case gen/ownership-v1/975
+def e8d397bf3beb
+rc 0
+stdout [[0],{"c":[1,1,2,3]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/976
+def 68e1bc11034b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [{"a":[]},1]\n
+end
+
+case gen/ownership-v1/977
+def 422c6da4a0b8
+rc 0
+stdout [[[3]]]\n
+stderr
+end
+
+case gen/ownership-v1/978
+def f51e306ac276
+rc 0
+stdout {"h":null}\n
+stderr
+end
+
+case gen/ownership-v1/979
+def acc90fad0438
+rc 0
+stdout [[0,[0],1],[0,1,[0,[0],1],1],[0,[0,[0],1],1,[0,1,[0,[0],1],1],1],[0,1,[0,1,[0,[0],1],1],1,[0,[0,[0],1],1,[0,1,[0,[0],1],1],1],1]]\n
+stderr
+end
+
+case gen/ownership-v1/980
+def 4db8be6faae9
+rc 0
+stdout [1,1,2,1,1,1,2,1,1,1,2,1]\n
+stderr
+end
+
+case gen/ownership-v1/981
+def fb36e18512de
+rc 0
+stdout {"a":[0],"b":{"c":[1,1,2,3]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/982
+def d3be54cb7189
+rc 0
+stdout [[],[],[]]\n
+stderr
+end
+
+case gen/ownership-v1/983
+def be34bd313b84
+rc 0
+stdout [{"a":[{"c":[]},"x"],"b":{"c":[]},"h":{"a":[{"c":[]},"x"],"b":{"c":[]},"h":{"a":[[{"a":0},"x"],"x"],"b":{"c":[]}},"[{\\"a\\":0},\\"x\\"]":[{"a":0},"x"]},"[{\\"a\\":0},\\"x\\"]":[{"a":0},"x"],"{\\"c\\":[]}":{"c":[]}},{"a":[{"a":0},"x"],"b":{"c":[]}}]\n
+stderr
+end
+
+case gen/ownership-v1/984
+def cccb48223cbc
+rc 0
+stdout {"a":[0],"b":[0],"s":"x","h":{"a":[0],"b":[0],"s":"x","h":{"a":[0],"b":null,"s":"x","h":{"a":[0],"b":"a","s":"x"}}}}\n
+stderr
+end
+
+case gen/ownership-v1/985
+def 21d9b3df2b90
+rc 0
+stdout [{"b":null}]\n
+stderr
+end
+
+case gen/ownership-v1/986
+def 742402a6ade6
+rc 0
+stdout {"h":null}\n
+stderr
+end
+
+case gen/ownership-v1/987
+def 57933bcadb12
+rc 0
+stdout [[0],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/988
+def ef1d9b7abd9c
+rc 0
+stdout [[1],[1,2]]\n
+stderr
+end
+
+case gen/ownership-v1/989
+def 266bec67aa14
+rc 0
+stdout [[],[]]\n
+stderr
+end
+
+case gen/ownership-v1/990
+def 3df9532f7799
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/991
+def 1de6073300dd
+rc 0
+stdout [[0,[2],[2],[2]],[0,2,[2],[2],[2],2,2],[0,0,2,[2],[2],[2],2,2,0,0],[0,{"a":1},0,2,[2],[2],[2],2,2,0,0,{"a":1},{"a":1}]]\n
+stderr
+end
+
+case gen/ownership-v1/992
+def eedd7b2d1e8f
+rc 0
+stdout [0,[3],"x"]\n
+stderr
+end
+
+case gen/ownership-v1/993
+def bc766429e4b2
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/994
+def a1f1cea6dbe8
+rc 0
+stdout [[true]]\n
+stderr
+end
+
+case gen/ownership-v1/995
+def 6d508173a2ed
+rc 0
+stdout [[3,{"a":0},{"a":0}],[3,2,{"a":0}]]\n
+stderr
+end
+
+case gen/ownership-v1/996
+def 7ac2d2590ee8
+rc 0
+stdout {"a":[],"1":1,"2":2}\n
+stderr
+end
+
+case gen/ownership-v1/997
+def 56f8cdf7241c
+rc 0
+stdout [{"a":[1],"b":1}]\n
+stderr
+end
+
+case gen/ownership-v1/998
+def 722735106787
+rc 0
+stdout {"a":[],"1":1,"b":1,"h":{"a":[],"1":1}}\n
+stderr
+end
+
+case gen/ownership-v1/999
+def 4888c9336343
+rc 0
+stdout {"a":[[[[[[[[0],0,0],[[0],0],1],[[[0],0,0],[[0],0]],1],[[[[0],0,0],[[0],0],1],[[[0],0,0],[[0],0]]],2],[[[[[0],0,0],[[0],0],1],[[[0],0,0],[[0],0]],1],[[[[0],0,0],[[0],0],1],[[[0],0,0],[[0],0]]]],2],[[[[[[0],0,0],[[0],0],1],[[[0],0,0],[[0],0]],1],[[[[0],0,0],[[0],0],1],[[[0],0,0],[[0],0]]],2],[[[[[0],0,0],[[0],0],1],[[[0],0,0],[[0],0]],1],[[[[0],0,0],[[0],0],1],[[[0],0,0],[[0],0]]]]]]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1000
+def 2d2989dc866e
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): ["a",[1],["x",1,"a",[1]],1]\n
+end
+
+case gen/ownership-v1/1001
+def a68cbe233c67
+rc 0
+stdout [[3],[3,3,[3]]]\n
+stderr
+end
+
+case gen/ownership-v1/1002
+def c2d3c6dd779b
+rc 0
+stdout [3,[1]]\n
+stderr
+end
+
+case gen/ownership-v1/1003
+def f992b81a7596
+rc 0
+stdout [null,null,null,null]\n
+stderr
+end
+
+case gen/ownership-v1/1004
+def 5439898ef01d
+rc 0
+stdout [[1,2,1,2,1,2],null,[1],[1,2],[1,2,1],[1,2,1,2],[1,2,1,2,1]]\n
+stderr
+end
+
+case gen/ownership-v1/1005
+def 62ff9ff7d24d
+rc 0
+stdout {"a":[0,1,[0],2,[0,1,[0]],3,[0,1,[0],2,[0,1,[0]]]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1006
+def d2c4a93101a1
+rc 0
+stdout ["a2a","a2a"]\n
+stderr
+end
+
+case gen/ownership-v1/1007
+def 215587767ecc
+rc 0
+stdout [[[1],0,3,[0]],[[1],0,3,[0],1,[1],2,[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/1008
+def 0b7b4acc1dd9
+rc 0
+stdout {"a":[[[[["x"],[],"x",[0]],[["x"],[],"x"],[0],3],[[["x"],[],"x",[0]],[["x"],[],"x"],[0]],3,2],[[[["x"],[],"x",[0]],[["x"],[],"x"],[0],3],[[["x"],[],"x",[0]],[["x"],[],"x"],[0]],3],2]}\n
+stderr
+end
+
+case gen/ownership-v1/1009
+def 2fd31e82e900
+rc 0
+stdout [null,null]\n
+stderr
+end
+
+case gen/ownership-v1/1010
+def a8b5470f9e3c
+rc 0
+stdout [[],{"a":[]}]\n
+stderr
+end
+
+case gen/ownership-v1/1011
+def 7327c2943c06
+rc 0
+stdout {"a":[0,0,[],1,[0,[]],2,[0,[],1,[0,[]]]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1012
+def 2c48370bf713
+rc 0
+stdout [[2,{"a":0},0,3,1,[{"a":0},0,3],1]]\n
+stderr
+end
+
+case gen/ownership-v1/1013
+def 3b358bad9a5c
+rc 0
+stdout [[{"a":3},{"a":3},[{"a":3}],{"a":3},{"a":3},{"a":3}],[{"a":3},null,{"a":3},[{"a":3}],{"a":3},{"a":3},{"a":3}],[{"a":3}]]\n
+stderr
+end
+
+case gen/ownership-v1/1014
+def 5c17c722551d
+rc 0
+stdout {"a":[0,1,2,3],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1015
+def e6ea531f4542
+rc 0
+stdout [[[],{"a":[]},"a"],[[],{"a":[]},"a"],[[],{"a":[]},"a","a"],[[],{"a":[]},"a","a"]]\n
+stderr
+end
+
+case gen/ownership-v1/1016
+def 7149d4b28260
+rc 0
+stdout {"a":[0],"b":{"c":[1],"h":"b"},"s":"x","h":{"a":[0],"b":{"c":[1],"h":"a"},"s":"x","h":{"a":[0],"b":{"c":[1]},"s":"x"}}}\n
+stderr
+end
+
+case gen/ownership-v1/1017
+def 375e473b4b34
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/1018
+def 11e175948d6f
+rc 0
+stdout [1,[0]]\n
+stderr
+end
+
+case gen/ownership-v1/1019
+def 2dbc20b134e3
+rc 0
+stdout [{"a":[null,2],"b":{"c":[3,[3],null,{"a":3}]},"s":"x"},{"a":[],"b":{"c":[3,[3],null,{"a":3}]},"s":"x","h":{"a":[],"b":{"c":[3,[3],null,{"a":3}]},"s":"x","h":{"a":[2],"b":{"c":[3,[3],null,{"a":3}]},"s":"x","h":{"a":[null,2],"b":{"c":[3,[3],null,{"a":3}]},"s":"x"}}}}]\n
+stderr
+end
+
+case gen/ownership-v1/1020
+def 64824dcccbab
+rc 0
+stdout "bbbbbbb"\n
+stderr
+end
+
+case gen/ownership-v1/1021
+def d88558e5bf09
+rc 0
+stdout [[[0],[1],1],[[0],[1],1,2],[[0],[1],1,2,3]]\n
+stderr
+end
+
+case gen/ownership-v1/1022
+def d806d7e8fe24
+rc 0
+stdout [1,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/1023
+def a883f4b6f73d
+rc 0
+stdout {"a":[0,0,0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1024
+def dfc8a6616af0
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"a":[1,1],"h":null}\n
+end
+
+case gen/ownership-v1/1025
+def 9deccca4ea68
+rc 0
+stdout [[0,3,"a",1,2],[0,3,"a"]]\n
+stderr
+end
+
+case gen/ownership-v1/1026
+def 744683dfac56
+rc 0
+stdout [null,null,3,null,1,[null,null,1,null,1],null,2,[null,null,2,null,1,[null,null,1,null,1],null,2],null,3,[null,null,3,null,1,[null,null,1,null,1],null,2,[null,null,2,null,1,[null,null,1,null,1],null,2],null,3]]\n
+stderr
+end
+
+case gen/ownership-v1/1027
+def 9fa430c6c735
+rc 0
+stdout ["0"]\n
+stderr
+end
+
+case gen/ownership-v1/1028
+def e402dcf37a3c
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1029
+def a0d786f397b9
+rc 0
+stdout [[0],[[{"c":[1],"1":1},{"c":[1],"1":1}],[{"c":[1],"1":1,"b":2,"2":1},{"c":[1],"1":1,"b":2,"2":1}],[{"c":[1],"1":1,"b":3,"2":1,"3":1},{"c":[1],"1":1,"b":3,"2":1,"3":1}]],"x"]\n
+stderr
+end
+
+case gen/ownership-v1/1030
+def 0ae2c8862dc6
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1031
+def 4edef8fbd7c6
+rc 0
+stdout [[[2],[2]],[[2]]]\n
+stderr
+end
+
+case gen/ownership-v1/1032
+def 6c4e8adc91ad
+rc 0
+stdout {"a":[3,0],"h":{"a":[2,0],"h":{"a":[1,0],"h":{"a":[{"a":0},0]}}}}\n
+stderr
+end
+
+case gen/ownership-v1/1033
+def fd38f6c5139c
+rc 0
+stdout [[{"a":[3,"a",0,0,3]},{"a":[3,"a",0,0,3]}],[{"a":[3,"a",0,0,3,"a"]},{"a":[3,"a",0,0,3,"a"]}],[{"a":[3,"a",0,0,3,"a",0]},{"a":[3,"a",0,0,3,"a",0]}],[{"a":[3,"a",0,0,3,"a",0,0]},{"a":[3,"a",0,0,3,"a",0,0]}]]\n
+stderr
+end
+
+case gen/ownership-v1/1034
+def cfe0e751e467
+rc 0
+stdout ""\n
+stderr
+end
+
+case gen/ownership-v1/1035
+def 4e7200a9f085
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":[]}\n
+stderr
+end
+
+case gen/ownership-v1/1036
+def f69d39701197
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [[0],[1],"a",[[0],[1]],0]\n
+end
+
+case gen/ownership-v1/1037
+def 84df5439ce0c
+rc 0
+stdout [[{"a":0},[0],"x"],[]]\n
+stderr
+end
+
+case gen/ownership-v1/1038
+def fd6ec6751377
+rc 0
+stdout ["a","a"]\n
+stderr
+end
+
+case gen/ownership-v1/1039
+def 17f8984746c3
+rc 0
+stdout [2,2,2]\n
+stderr
+end
+
+case gen/ownership-v1/1040
+def 99269410a692
+rc 0
+stdout [0,2,{"a":2},2,"x",2,[1],1,2,1,2,1,2]\n
+stderr
+end
+
+case gen/ownership-v1/1041
+def 052945e05bf5
+rc 0
+stdout {"a":[[0,3],[1,3],[1,3],[0,1,2,3],[2],[[0],[1],[1],[0,1,2],3],3,[[0,3],[1,3],[1,3],[0,1,2,3],[2],[[0],[1],[1],[0,1,2],3]]],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1042
+def 290631aef44f
+rc 0
+stdout {"h":null}\n
+stderr
+end
+
+case gen/ownership-v1/1043
+def a07d3cc46bd7
+rc 0
+stdout ["1122","ab"]\n
+stderr
+end
+
+case gen/ownership-v1/1044
+def 1beb61b055b8
+rc 0
+stdout null\n
+stderr
+end
+
+case gen/ownership-v1/1045
+def 1f405f7a528f
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1046
+def b7b2935ee6c2
+rc 0
+stdout [[1],1,[[0],[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/1047
+def 580074a2d3d5
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1048
+def 75286b20fd85
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1049
+def 51ba9cb6fa3f
+rc 0
+stdout [{"b":{"c":[0]},"a":[1]},{"b":{"c":[0]},"a":[1],"s":"2"},{"b":{"c":[0]}}]\n
+stderr
+end
+
+case gen/ownership-v1/1050
+def 4153691ce6b3
+rc 0
+stdout {"a":[[0,2,3],1,2,3],"b":{"c":[1]},"s":"x","h":[1]}\n
+stderr
+end
+
+case gen/ownership-v1/1051
+def 8015c810447d
+rc 0
+stdout ["b","b","b","b","b","b","b","b","b","b","b","b"]\n
+stderr
+end
+
+case gen/ownership-v1/1052
+def d59dc5a24161
+rc 0
+stdout "0c"\n
+stderr
+end
+
+case gen/ownership-v1/1053
+def 95d581cb8498
+rc 0
+stdout [[0],[2],"x"]\n
+stderr
+end
+
+case gen/ownership-v1/1054
+def 8bd90ce36ba0
+rc 0
+stdout [{"b":{"a":3},"{\\"a\\":3}":1}]\n
+stderr
+end
+
+case gen/ownership-v1/1055
+def 95912b390dfa
+rc 0
+stdout [[0,"a",{"a":3},[2]],[0,[0,"a",{"a":3},[2]],0,"a",["a",{"a":3},[2],0,[0,"a",{"a":3},[2]],0],"a",{"a":3},[{"a":3},[2],0,[0,"a",{"a":3},[2]],0,"a",["a",{"a":3},[2],0,[0,"a",{"a":3},[2]],0],"a"],{"a":3},[2],[[2],0,[0,"a",{"a":3},[2]],0,"a",["a",{"a":3},[2],0,[0,"a",{"a":3},[2]],0],"a",{"a":3},[{"a":3},[2],0,[0,"a",{"a":3},[2]],0,"a",["a",{"a":3},[2],0,[0,"a",{"a":3},[2]],0],"a"],{"a":3}],[2]]]\n
+stderr
+end
+
+case gen/ownership-v1/1056
+def 4c0983c7167b
+rc 0
+stdout [0,null,null,[1],[0,null,[1]],"x",[0,null,"x",[1],[0,null,[1]]],null,[0,null,null,[1],[0,null,[1]],"x",[0,null,"x",[1],[0,null,[1]]]]]\n
+stderr
+end
+
+case gen/ownership-v1/1057
+def 968049f68d40
+rc 0
+stdout ["c","cc","ccc"]\n
+stderr
+end
+
+case gen/ownership-v1/1058
+def 75eff884528f
+rc 0
+stdout [[],{"a":[]}]\n
+stderr
+end
+
+case gen/ownership-v1/1059
+def 0712049fadb0
+rc 0
+stdout [[0],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/1060
+def d398e884e8bf
+rc 0
+stdout ["1a"]\n
+stderr
+end
+
+case gen/ownership-v1/1061
+def b312446e0c1c
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): object ({"a":1}) and array ([0]) cannot be added\n
+end
+
+case gen/ownership-v1/1062
+def 6008b736bf82
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/1063
+def da493216aa34
+rc 0
+stdout [[{"p":[0],"q":0},1],[{"p":[0],"q":0},1],[{"p":{"p":[0],"q":0,"h":2},"q":{"p":[0],"q":0}},1,2],[{"p":{"p":[0],"q":0,"h":2},"q":{"p":[0],"q":0}},1,2]]\n
+stderr
+end
+
+case gen/ownership-v1/1064
+def 5197e08490eb
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/1065
+def 8999022ff3c6
+rc 0
+stdout {"a":[0],"b":[null,null,null],"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1066
+def 53d2ed6e1c1a
+rc 0
+stdout [1,1]\n
+stderr
+end
+
+case gen/ownership-v1/1067
+def e27e27e74662
+rc 0
+stdout [{"a":["x",2,1],"b":2,"s":"x"},{"a":["x",2,1],"b":{"c":["a",{"a":0}]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/1068
+def c13352c53630
+rc 0
+stdout "ccccccccccccccc"\n
+stderr
+end
+
+case gen/ownership-v1/1069
+def 04763d18523e
+rc 0
+stdout [{},{}]\n
+stderr
+end
+
+case gen/ownership-v1/1070
+def 336723073c8d
+rc 0
+stdout [{"b":{"c":[1]},"s":"x","h":[0],"a":[1]},{"b":{"c":[1]},"s":"x","h":[0],"a":[2]},{"b":{"c":[1]},"s":"x","h":[0],"a":[3]}]\n
+stderr
+end
+
+case gen/ownership-v1/1071
+def f1e52cf0ffed
+rc 0
+stdout {"a":[0,0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1072
+def 4f50bef67375
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"s":"x1","h":{"s":"x","h":{}}}\n
+end
+
+case gen/ownership-v1/1073
+def 34ed59ef6d70
+rc 0
+stdout [{"a":["x"],"s":"x","h":{"a":[],"s":"x","h":{"a":[],"s":"x"}}},{"a":["x"],"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/1074
+def 337e891a0512
+rc 0
+stdout {"a":[3,{"a":0},3],"b":[null,"b"]}\n
+stderr
+end
+
+case gen/ownership-v1/1075
+def 893476a8cbf6
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1076
+def 609c0d11397b
+rc 0
+stdout {"a":{"a":{"a":[0],"b":{"c":[1]},"s":"x"}}}\n
+stderr
+end
+
+case gen/ownership-v1/1077
+def abe6b8e205d7
+rc 0
+stdout [[0,1,2],{"c":[1],"h":2},"x12"]\n
+stderr
+end
+
+case gen/ownership-v1/1078
+def 0673cd46d8e9
+rc 0
+stdout [{"a":[1],"b":{"c":[1]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/1079
+def f97df0011681
+rc 0
+stdout [{"b":{"c":[0,"x",3]},"s":"x"},{"b":{"c":[0,"x",3]},"s":"x","a":[{"c":[0,"x",3]},{"c":[0,"x",3]},"x","x"],"h":{"b":{"c":[0,"x",3]},"s":"x","a":[{"c":[0,"x",3]},{"c":[0,"x",3]}],"h":{"b":{"c":[0,"x",3]},"s":"x"}}}]\n
+stderr
+end
+
+case gen/ownership-v1/1080
+def e044d2aab967
+rc 0
+stdout "[3]"\n
+stderr
+end
+
+case gen/ownership-v1/1081
+def 976f81d82b7a
+rc 0
+stdout [null,null,null,null,null]\n
+stderr
+end
+
+case gen/ownership-v1/1082
+def 701d822d800b
+rc 0
+stdout {"a":[],"[]":1,"1":1}\n
+stderr
+end
+
+case gen/ownership-v1/1083
+def d659a5035bce
+rc 0
+stdout [[[1,1],[2,2],[2,1,2],[3,2,3],[3,1,2,3]],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/1084
+def 5579b350fd56
+rc 0
+stdout [[[0,"x"],[1,"x"],"xx"]]\n
+stderr
+end
+
+case gen/ownership-v1/1085
+def 9817401b33de
+rc 0
+stdout ["x","x1x2x1x"]\n
+stderr
+end
+
+case gen/ownership-v1/1086
+def 86179e63afa6
+rc 0
+stdout {"a":[],"1":1,"2":2,"3":3}\n
+stderr
+end
+
+case gen/ownership-v1/1087
+def 718ac6fa8d36
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1088
+def 00a57c9bdb0e
+rc 0
+stdout [2,[0],1,[2,[1],1,[1,[0],2,[1]],2,[0]],2,[1],1,[1,[1,[0],2,[1]],2,[0],1,[2,[1],1,[1,[0],2,[1]],2,[0]],2,[1]],2,[1,[0],2,[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/1089
+def ef67c9043a15
+rc 0
+stdout {"a":["a"],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1090
+def 4621e7bb1778
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1091
+def 8356324f46a3
+rc 0
+stdout [[null],[null,[1]]]\n
+stderr
+end
+
+case gen/ownership-v1/1092
+def c53129e69d47
+rc 0
+stdout {"a":[0],"b":{"c":[1,3,0],"h":0},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1093
+def 5914d91949d4
+rc 0
+stdout [[0,0],[0,3,0],[0,null,3,0]]\n
+stderr
+end
+
+case gen/ownership-v1/1094
+def dae968ff1bd8
+rc 0
+stdout ""\n
+stderr
+end
+
+case gen/ownership-v1/1095
+def 58b42338d390
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): string ("number (0) and array ([1...") and array (["number (0) and array ([...]) cannot be added\n
+end
+
+case gen/ownership-v1/1096
+def 06d210b037dc
+rc 0
+stdout [[],[]]\n
+stderr
+end
+
+case gen/ownership-v1/1097
+def 2d82f27757db
+rc 0
+stdout [[1,"x",{"a":0},0,1],[1,"x",{"a":0},0,1,"x"],[1,"x",{"a":0},0,1,"x",{"a":0}],[1,"x",{"a":0},0,1,"x",{"a":0},0],[1,"x",{"a":0},0]]\n
+stderr
+end
+
+case gen/ownership-v1/1098
+def e67796ad8c27
+rc 0
+stdout {"a":[],"1":1,"h":{"a":[],"1":1,"h":{"a":[],"1":1,"h":{"a":[]},"s":"1"},"s":"12","2":2},"s":"123","2":2,"3":3}\n
+stderr
+end
+
+case gen/ownership-v1/1099
+def 3f40d7ec0d14
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1100
+def aabc1d20e83b
+rc 0
+stdout {"a":[],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1101
+def 265d354f6314
+rc 0
+stdout {"a":[0,[0,2,[0],[0]],0,2,[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0,2,[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0]],0,[3],[0,[0],[0,2,[0],[0]],0,2,[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0,2,[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0]],0],[0,[0],[0,2,[0],[0]],0,2,[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0,2,[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0]],0],[0,[0],[0,2,[0],[0]],0,2,[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0,2,[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0]],0,[3],[0,[0],[0,2,[0],[0]],0,2,[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0,2,[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0]],0],[0,[0],[0,2,[0],[0]],0,2,[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0,2,[0,[0],[0],[0,2,[0],[0]],0],[0,[0],[0],[0,2,[0],[0]],0]],0]],0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1102
+def ee89753e14e0
+rc 0
+stdout [{}]\n
+stderr
+end
+
+case gen/ownership-v1/1103
+def 72df9db0c54e
+rc 0
+stdout [{"b":{"c":[[2],1]},"s":"x","a":[0]},{"b":{"c":[[2],1]},"s":"x","a":[0,1]},{"b":{"c":[[2],1]},"s":"x","a":[0,1,2]},{"b":{"c":[[2],1]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/1104
+def 39c8933df7f1
+rc 0
+stdout "a"\n
+stderr
+end
+
+case gen/ownership-v1/1105
+def 95ba380cdc0e
+rc 0
+stdout ["aaa"]\n
+stderr
+end
+
+case gen/ownership-v1/1106
+def 397e34db8069
+rc 0
+stdout [[0],[1]]\n
+stderr
+end
+
+case gen/ownership-v1/1107
+def a9cba01ef974
+rc 0
+stdout {"a":[],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1108
+def 8c24f77a9032
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"a":[[0],"a",{"a":0},[3],1],"b":1}\n
+end
+
+case gen/ownership-v1/1109
+def 22ac28816b1b
+rc 0
+stdout [[3,0,null,[0],3,0,null,[0]],[3,0,null,[0]]]\n
+stderr
+end
+
+case gen/ownership-v1/1110
+def 4c52094abf93
+rc 0
+stdout [1,2]\n
+stderr
+end
+
+case gen/ownership-v1/1111
+def 0165d8de2950
+rc 0
+stdout [[[0],[1],1,[[1]]],[[0],[1],1,[[1]],2,[[1],1,[[1]]]],[[0],[1],1,[[1]],2,[[1],1,[[1]]],3,[[1],1,[[1]],2,[[1],1,[[1]]]]]]\n
+stderr
+end
+
+case gen/ownership-v1/1112
+def 4f10648b6894
+rc 0
+stdout [[[null,true,{"a":1},{"a":1},null,null,0,0]],0,null,{"a":1},true,1,1,[[[null,true]],true,1]]\n
+stderr
+end
+
+case gen/ownership-v1/1113
+def ba52b87d6594
+rc 0
+stdout {"a":[0,1,2,3],"b":{"c":[1],"h":3},"s":"x123"}\n
+stderr
+end
+
+case gen/ownership-v1/1114
+def f5911f4fb498
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1115
+def fb85093292f9
+rc 0
+stdout [[2,"x",[2,"x"]],["x","x",[2,"x"],[2,"x",[2,"x"]]],[2,"x"]]\n
+stderr
+end
+
+case gen/ownership-v1/1116
+def 792ec46f3342
+rc 0
+stdout {"a":[0,"a",0,true,0],"b":{"c":[1]},"s":"xa0true0","h":{"a":[0,"a",0,true],"b":{"c":[1]},"s":"xa0true0","h":{"a":[0,"a",0],"b":{"c":[1]},"s":"xa0true","h":{"a":[0,"a"],"b":{"c":[1]},"s":"xa0","h":{"a":[0],"b":{"c":[1]},"s":"xa"}}}}}\n
+stderr
+end
+
+case gen/ownership-v1/1117
+def 34c6082d106b
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1118
+def c84ecc8b33af
+rc 0
+stdout [1,2,3]\n
+stderr
+end
+
+case gen/ownership-v1/1119
+def bad505c76fe3
+rc 0
+stdout [[0],[],"x"]\n
+stderr
+end
+
+case gen/ownership-v1/1120
+def fd5ba80db8ce
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"a":[[0,1],1,1],"b":{"c":[1]},"s":"x"}\n
+end
+
+case gen/ownership-v1/1121
+def fec813ebf692
+rc 0
+stdout [null,"x"]\n
+stderr
+end
+
+case gen/ownership-v1/1122
+def a6a7cd32c1b2
+rc 0
+stdout [[1,"x"],{"a":[]},[[],{"a":[]}],[[1],{"a":[]},[[],{"a":[]}]]]\n
+stderr
+end
+
+case gen/ownership-v1/1123
+def 062ec315e711
+rc 0
+stdout [null,null,null,null]\n
+stderr
+end
+
+case gen/ownership-v1/1124
+def 56d8a8f6a713
+rc 0
+stdout [[1],[1],[0],2,2,null]\n
+stderr
+end
+
+case gen/ownership-v1/1125
+def a2aae87097b2
+rc 0
+stdout [[0],{"c":[1]},"b"]\n
+stderr
+end
+
+case gen/ownership-v1/1126
+def cf84bfd0d7ae
+rc 0
+stdout [[null,null],[null,null]]\n
+stderr
+end
+
+case gen/ownership-v1/1127
+def 8e2d82c5a3b4
+rc 0
+stdout [{"a":[],"b":{"c":[1,[3]]}},{"a":[],"b":{"c":[1,[3]]}}]\n
+stderr
+end
+
+case gen/ownership-v1/1128
+def b4a9f0f55340
+rc 0
+stdout "true"\n
+stderr
+end
+
+case gen/ownership-v1/1129
+def b4f5dfba4354
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1130
+def 9382f6d30d6e
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1131
+def 3d2e5d028d87
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1132
+def 8395eb22c024
+rc 0
+stdout [{"a":[[0]]}]\n
+stderr
+end
+
+case gen/ownership-v1/1133
+def 0fb640c912a6
+rc 0
+stdout [{"a":3},{"a":3},[{"a":3},[2],[0],0]]\n
+stderr
+end
+
+case gen/ownership-v1/1134
+def eab089a5b315
+rc 0
+stdout [{"p":{"p":{"p":[0,1],"q":[0],"h":2},"q":{"p":[0,1],"q":[0]},"h":3},"q":{"p":{"p":[0,1],"q":[0],"h":2},"q":{"p":[0,1],"q":[0]}}},[1],1,[0],2,{"p":[0,1],"q":[0]},3,{"p":{"p":[0,1],"q":[0],"h":2},"q":{"p":[0,1],"q":[0]}}]\n
+stderr
+end
+
+case gen/ownership-v1/1135
+def 1c31d326be54
+rc 0
+stdout [[{"p":[2],"q":2},{"a":3},{"a":3},0],[{"p":{"p":[2],"q":2,"h":1},"q":{"p":[2],"q":2}},{"a":3},{"a":3},0,1],[{"p":{"p":{"p":[2],"q":2,"h":1},"q":{"p":[2],"q":2},"h":2},"q":{"p":{"p":[2],"q":2,"h":1},"q":{"p":[2],"q":2}}},{"a":3},{"a":3},0,1,2]]\n
+stderr
+end
+
+case gen/ownership-v1/1136
+def 927e850e966b
+rc 0
+stdout {"a":["a","b"],"b":2,"h":["a","b"]}\n
+stderr
+end
+
+case gen/ownership-v1/1137
+def e1ae1f5e9660
+rc 0
+stdout [[1,1,2,2],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/1138
+def 848474c748e1
+rc 0
+stdout [[1,0]]\n
+stderr
+end
+
+case gen/ownership-v1/1139
+def 6a403421cd5d
+rc 0
+stdout [[{"a":0,"h":2},[1,2],[true,2],[1]],[{"a":0},1,true]]\n
+stderr
+end
+
+case gen/ownership-v1/1140
+def be92aa05038c
+rc 0
+stdout [1,[],2,[1,[]]]\n
+stderr
+end
+
+case gen/ownership-v1/1141
+def 63e5113499de
+rc 0
+stdout [[[0],[1],3],[[0],[1],3,"x"]]\n
+stderr
+end
+
+case gen/ownership-v1/1142
+def a840c145fea4
+rc 0
+stdout {"a":[1]}\n
+stderr
+end
+
+case gen/ownership-v1/1143
+def a0b9b7d1d999
+rc 0
+stdout {"a":[0,"a","x",0],"b":{"c":[1]},"s":"x","h":[0,"a","x"]}\n
+stderr
+end
+
+case gen/ownership-v1/1144
+def 159cc94b4705
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): {"a":[[null],null]}\n
+end
+
+case gen/ownership-v1/1145
+def 9e92a98b16c6
+rc 0
+stdout [["x",[1],0,3],["x"]]\n
+stderr
+end
+
+case gen/ownership-v1/1146
+def f5647ad59fdf
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): number (0) and array ([0]) cannot be added\n
+end
+
+case gen/ownership-v1/1147
+def c1eeea73e70e
+rc 0
+stdout [{"a":[[null],{"a":1}]},{"a":[[null,true],{"a":1},true]}]\n
+stderr
+end
+
+case gen/ownership-v1/1148
+def 2abbb7d8c17b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/1149
+def c29c0fd5c7a5
+rc 0
+stdout {"a":[0],"b":{"c":[[2],"a",[2]]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1150
+def 64017bc000d4
+rc 5
+stdout
+stderr jq: error (at <stdin>:1) (not a string): [[0],[0]]\n
+end
+
+case gen/ownership-v1/1151
+def 491ab734bd1f
+rc 0
+stdout [[[0],[0],[0],1,[0],[0],2,[0]],[[0],{"a":2}]]\n
+stderr
+end
+
+case gen/ownership-v1/1152
+def 17346a0c65a7
+rc 0
+stdout {"a":[],"[2]":1}\n
+stderr
+end
+
+case gen/ownership-v1/1153
+def dd17a55cd61b
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/1154
+def 3b10e38ab094
+rc 0
+stdout {"a":[1,2,1,2,1,2]}\n
+stderr
+end
+
+case gen/ownership-v1/1155
+def 374a65d611ff
+rc 0
+stdout [[0],{"c":[1]},"[2]null"]\n
+stderr
+end
+
+case gen/ownership-v1/1156
+def a4e912c5d9f7
+rc 0
+stdout [{"a":["x","x",3,1],"x":1,"b":3,"3":1}]\n
+stderr
+end
+
+case gen/ownership-v1/1157
+def b69b848d7374
+rc 0
+stdout [{"a":[1,{"a":1},[3],null],"b":{"c":[0,{"a":2},1]},"s":"x"},{"a":[1,{"a":1},[3],null],"b":"x","s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/1158
+def a2a8be11a35a
+rc 0
+stdout [3,{"a":[]},[],1,2]\n
+stderr
+end
+
+case gen/ownership-v1/1159
+def fbdaaa019071
+rc 0
+stdout ["ab","abb","abbb"]\n
+stderr
+end
+
+case gen/ownership-v1/1160
+def 946123df9b6f
+rc 0
+stdout {"a":[],"b":[]}\n
+stderr
+end
+
+case gen/ownership-v1/1161
+def c70eb49ee4df
+rc 0
+stdout [[0],[2,2,2],"x"]\n
+stderr
+end
+
+case gen/ownership-v1/1162
+def 49b6e7019c90
+rc 0
+stdout [[],{"a":[]},1,2]\n
+stderr
+end
+
+case gen/ownership-v1/1163
+def 77baf9b547e4
+rc 0
+stdout [[null,{"a":2},[null,{"a":2}],[]],[{"a":2}]]\n
+stderr
+end
+
+case gen/ownership-v1/1164
+def b751a113ff63
+rc 0
+stdout "[3]"\n
+stderr
+end
+
+case gen/ownership-v1/1165
+def 6dcfc2ef8ece
+rc 0
+stdout [{"h":{}},{"h":{"h":{}}}]\n
+stderr
+end
+
+case gen/ownership-v1/1166
+def d8e9f24f8bed
+rc 0
+stdout [[0],2,3,[0]]\n
+stderr
+end
+
+case gen/ownership-v1/1167
+def 9c3e8931c644
+rc 0
+stdout [[0,0,1,2],{"c":[1],"h":2},"x012"]\n
+stderr
+end
+
+case gen/ownership-v1/1168
+def 9c4e718753c6
+rc 0
+stdout {}\n
+stderr
+end
+
+case gen/ownership-v1/1169
+def aaaffe2315fa
+rc 0
+stdout [{"a":[null,0],"b":"x","s":"x","h":{"a":[null,0],"b":{"c":[[1],2,true,3]},"s":"x","h":{"a":[null,0],"b":[null,0],"s":"x","h":{"a":[null,0],"b":{"c":[[1],2,true,3]},"s":"x"}}}},{"a":[null,0],"b":{"c":[[1],2,true,3]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/1170
+def 380f2d1e9bfa
+rc 0
+stdout {"a":[],"b":{"a":3},"h":{"a":[],"b":0,"h":{"a":[]}}}\n
+stderr
+end
+
+case gen/ownership-v1/1171
+def 8154b5f168af
+rc 0
+stdout [{"a":[1],"s":"1","h":[]},{"s":"1","h":null,"a":[2]},{"s":"1","h":null,"a":[3]}]\n
+stderr
+end
+
+case gen/ownership-v1/1172
+def 110340155ceb
+rc 0
+stdout ""\n
+stderr
+end
+
+case gen/ownership-v1/1173
+def 8563abb162b8
+rc 0
+stdout {"a":[0],"b":{"c":[1],"a":[[1]]},"s":"x"}\n
+stderr
+end
+
+case gen/ownership-v1/1174
+def 93118ac88e47
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1175
+def 7af78193baac
+rc 0
+stdout ["x012","x"]\n
+stderr
+end
+
+case gen/ownership-v1/1176
+def c8da97d9cb81
+rc 0
+stdout {"b":3,"h":{"b":[2],"h":{"b":[1],"h":{"b":[null]}}}}\n
+stderr
+end
+
+case gen/ownership-v1/1177
+def 53a2aa2470f8
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1178
+def 0f564b36cde0
+rc 0
+stdout {"a":[0],"b":{"c":[1],"h":2},"s":"x","1":1,"h":{"a":[0],"b":{"c":[1],"h":1},"s":"x","1":1,"h":{"a":[0],"b":{"c":[1]},"s":"x"}},"2":2}\n
+stderr
+end
+
+case gen/ownership-v1/1179
+def ca2eff4b98d9
+rc 0
+stdout [[0,1,2],{"c":[1],"h":2},"x12"]\n
+stderr
+end
+
+case gen/ownership-v1/1180
+def d3018c736bfc
+rc 0
+stdout [[null,0,[]]]\n
+stderr
+end
+
+case gen/ownership-v1/1181
+def bb981042d7fe
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/1182
+def ee2038f55b1f
+rc 0
+stdout "a2a23a2a23aa2a23a2a23a[1]a2a23a2a23aa2a23a2a23a[1]"\n
+stderr
+end
+
+case gen/ownership-v1/1183
+def ce5dd349e291
+rc 0
+stdout [[{"a":[1],"b":{"c":[1]},"s":"x","h":{"c":[1]}},{"a":[1],"b":{"c":[1]},"s":"x","h":{"c":[1]}}],[{"a":[2],"b":{"c":[1]},"s":"x","h":{"c":[1]}},{"a":[2],"b":{"c":[1]},"s":"x","h":{"c":[1]}}],[{"a":[3],"b":{"c":[1]},"s":"x","h":{"c":[1]}},{"a":[3],"b":{"c":[1]},"s":"x","h":{"c":[1]}}]]\n
+stderr
+end
+
+case gen/ownership-v1/1184
+def 64205d5ac6fe
+rc 0
+stdout [[0],[1]]\n
+stderr
+end
+
+case gen/ownership-v1/1185
+def 86b951a14e1e
+rc 0
+stdout [[[0,1,1,[0,1],[0,1]],[0,1,1,[0,1],[0,1]],[0,2,1,1,[0,1],[0,1],2,[0,2,1,1,[0,1],[0,1]],[0,2,1,1,[0,1],[0,1]]],[0,1,1,[0,1],[0,1],2,2,[0,1,1,[0,1],[0,1],2],[0,1,1,[0,1],[0,1],2]],[0,3,1,1,[0,1],[0,1],2,2,[0,1,1,[0,1],[0,1],2],[0,1,1,[0,1],[0,1],2],3,[0,3,1,1,[0,1],[0,1],2,2,[0,1,1,[0,1],[0,1],2],[0,1,1,[0,1],[0,1],2]],[0,3,1,1,[0,1],[0,1],2,2,[0,1,1,[0,1],[0,1],2],[0,1,1,[0,1],[0,1],2]]],[0,1,1,[0,1],[0,1],2,2,[0,1,1,[0,1],[0,1],2],[0,1,1,[0,1],[0,1],2],3,3,[0,1,1,[0,1],[0,1],2,2,[0,1,1,[0,1],[0,1],2],[0,1,1,[0,1],[0,1],2],3],[0,1,1,[0,1],[0,1],2,2,[0,1,1,[0,1],[0,1],2],[0,1,1,[0,1],[0,1],2],3]]],{"c":[1]},"x"]\n
+stderr
+end
+
+case gen/ownership-v1/1186
+def 5d427fb539af
+rc 0
+stdout ["cc"]\n
+stderr
+end
+
+case gen/ownership-v1/1187
+def cfc0659621af
+rc 0
+stdout [{"b":2,"s":"x012"},{"b":{"c":[3,1]},"s":"x"}]\n
+stderr
+end
+
+case gen/ownership-v1/1188
+def 4dd887fe1530
+rc 0
+stdout ["a",null,"a","a"]\n
+stderr
+end
+
+case gen/ownership-v1/1189
+def ab5fe33303aa
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index string with string ("b")\n
+end
+
+case gen/ownership-v1/1190
+def cd1a3c2a5fa0
+rc 0
+stdout {"a":[],"s":"123"}\n
+stderr
+end
+
+case gen/ownership-v1/1191
+def 2f57674bd13d
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
+end
+
+case gen/ownership-v1/1192
+def fae034fd3f2c
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1193
+def 260bfabfdddd
+rc 5
+stdout
+stderr jq: error (at <stdin>:1): boolean (true) has no length\n
+end
+
+case gen/ownership-v1/1194
+def 440bfd10f912
+rc 0
+stdout "cc"\n
+stderr
+end
+
+case gen/ownership-v1/1195
+def f608244f619c
+rc 0
+stdout []\n
+stderr
+end
+
+case gen/ownership-v1/1196
+def 1e291e639944
+rc 0
+stdout ["a","a"]\n
+stderr
+end
+
+case gen/ownership-v1/1197
+def 3bb219cadf9d
+rc 0
+stdout {"a":[0],"b":{"c":[1]},"s":["xcc","xccc"]}\n
+stderr
+end
+
+case gen/ownership-v1/1198
+def 8e8c2ef45a7c
+rc 0
+stdout {"a":[]}\n
+stderr
+end
+
+case gen/ownership-v1/1199
+def d7ab5c7f20ce
+rc 0
+stdout [[0,0],[0,0,0,0],[0,0,0,0,0],[0,0,0]]\n
+stderr
+end
