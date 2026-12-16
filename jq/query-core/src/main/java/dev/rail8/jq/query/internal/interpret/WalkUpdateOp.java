@@ -253,25 +253,34 @@ public final class WalkUpdateOp extends Op {
   @Override
   public boolean run(RunState state, Object[] slots, Object in, Sink out) {
     Walk w = new Walk(state, slots, in);
-    while (w.next()) {
-      Object r = first(state, slots, w.pending, w.input, w);
-      if (r == BROKE) {
-        w.clear();
-        return false;
+    Object result;
+    try {
+      while (w.next()) {
+        Object r = first(state, slots, w.pending, w.input, w);
+        if (r == BROKE) {
+          return false;
+        }
+        w.feed(r);
       }
-      w.feed(r);
+      result = w.finish();
+    } finally {
+      w.clear();
     }
-    return out.emit(w.finish());
+    return out.emit(result);
   }
 
   /** The result after the walk: a value-form Update may not break out, so no sub-run breaks. */
   @Override
   public Object eval(RunState state, Object[] slots, Object in) {
     Walk w = new Walk(state, slots, in);
-    while (w.next()) {
-      w.feed(first(state, slots, w.pending, w.input, w));
+    try {
+      while (w.next()) {
+        w.feed(first(state, slots, w.pending, w.input, w));
+      }
+      return w.finish();
+    } finally {
+      w.clear();
     }
-    return w.finish();
   }
 
   /** The first result of {@code op} on {@code in}, {@link CallForm#NONE} for none, or {@link #BROKE} for a break. */
@@ -422,17 +431,13 @@ public final class WalkUpdateOp extends Op {
       }
     }
 
-    /** The result: the root with the kept paths deleted, under the run's owner; every cell is then written null. */
+    /** The result: the root with the kept paths deleted, under the run's owner. */
     Object finish() {
       Object o = slots[base];
-      try {
-        return paths.end(state, o == null ? Owner.NONE : (Owner) o, root, slots[base + 1]);
-      } finally {
-        clear();
-      }
+      return paths.end(state, o == null ? Owner.NONE : (Owner) o, root, slots[base + 1]);
     }
 
-    /** Writes every hidden cell null, so the frame keeps no value of this run. */
+    /** Writes every hidden cell null, so the frame keeps no value of this run, however it ended. */
     void clear() {
       Arrays.fill(slots, base, base + cells, null);
     }
@@ -657,13 +662,22 @@ public final class WalkUpdateOp extends Op {
       this.out = out;
     }
 
+    /** Runs the walk on to its next sub-run, started above this form, or to its end, emitted; a throw clears the cells. */
     void go(Trampoline t) {
-      if (walk.next()) {
-        first = CallForm.NONE;
-        t.start(walk.pending, this, walk.slots, walk.input, this);
-        return;
+      Object result;
+      try {
+        if (walk.next()) {
+          first = CallForm.NONE;
+          t.start(walk.pending, this, walk.slots, walk.input, this);
+          return;
+        }
+        result = walk.finish();
+      } catch (RuntimeException e) {
+        walk.clear();
+        throw e;
       }
-      t.emit(out, under, walk.finish());
+      walk.clear();
+      t.emit(out, under, result);
     }
 
     @Override
@@ -683,6 +697,13 @@ public final class WalkUpdateOp extends Op {
       }
       walk.feed(r);
       go(t);
+    }
+
+    /** An error of a sub-run or of the walk itself leaves the walk: its cells are written null, and the error passes on. */
+    @Override
+    void fail(Trampoline t, FilterException e) {
+      walk.clear();
+      t.raise(under, e);
     }
   }
 }
