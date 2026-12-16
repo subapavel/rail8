@@ -4,6 +4,7 @@ import dev.rail8.xslt.oracle.Canon;
 import dev.rail8.xslt.oracle.Outcome;
 import dev.rail8.xslt.oracle.Side;
 import dev.rail8.xslt.run.Run;
+import dev.rail8.xslt.run.Unavailable;
 import dev.rail8.xslt.tree.Tree;
 import dev.rail8.xslt.xdm.ArrayItem;
 import dev.rail8.xslt.xdm.AtomicValue;
@@ -44,7 +45,7 @@ public final class EngineSide implements Side {
             p = engine.compile(Source.xpath(text, namespaces, Files.none(), Options.defaults()));
         } catch (XmlError e) {
             return new Outcome.Raised(code(e));
-        } catch (UnsupportedOperationException e) {
+        } catch (Unavailable e) {
             return new Outcome.Cannot(String.valueOf(e.getMessage()));
         }
         Input input = Input.of(() -> new ByteArrayInputStream(context), context.length, context.length);
@@ -59,7 +60,7 @@ public final class EngineSide implements Side {
             String truth = part(() -> String.valueOf(p.run(input, Want.truth(), Bindings.none())));
             String strings = part(() -> Canon.strings(p.run(input, Want.strings(Canon.STRINGS), Bindings.none())));
             return Canon.outcome(value, truth, strings);
-        } catch (UnsupportedOperationException e) {
+        } catch (Unavailable e) {
             return new Outcome.Cannot(String.valueOf(e.getMessage()));
         }
     }
@@ -75,7 +76,7 @@ public final class EngineSide implements Side {
             return p.get();
         } catch (XmlError e) {
             return Canon.raised(code(e));
-        } catch (UnsupportedOperationException e) {
+        } catch (Unavailable e) {
             throw e;
         } catch (RuntimeException e) {
             // a failure inside the engine, with no error of its contract: a divergence from any answer
