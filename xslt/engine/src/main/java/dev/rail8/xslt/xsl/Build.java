@@ -1557,6 +1557,14 @@ public final class Build {
         QName name = qname(e, "name");
         if (name.uri().isEmpty()) throw err(e, "XTSE0740", "a stylesheet function's name needs a prefix");
         if (reserved(name.uri())) throw err(e, "XTSE0080", "the namespace of " + name.lexical() + " is reserved");
+        boolean override = yes(e, "override-extension-function", true);
+        if (e.attr("override") != null && e.attr("override-extension-function") != null && yes(e, "override", true) != override) {
+            throw err(e, "XTSE0020", "override and override-extension-function differ");
+        }
+        yes(e, "override", true);
+        yes(e, "cache", false);
+        String each = e.attr("new-each-time");
+        if (each != null && !each.trim().equals("maybe")) yes(e, "new-each-time", false);
         List<SequenceType> params = new ArrayList<>();
         Set<QName> seen = new HashSet<>();
         for (XElem c : e.elements()) {
@@ -1577,6 +1585,10 @@ public final class Build {
         String as = e.attr("as");
         SequenceType result = as == null ? SequenceType.ANY : type(e, as);
         UserFunction f = new UserFunction(name, params, result, e.compat(), x -> ((XCtx) x).bare());
+        boolean cache = yes(e, "cache", false);
+        f.memoize(each != null && each.trim().equals("maybe") ? (cache ? UserFunction.Memo.ALL : UserFunction.Memo.NONE)
+                : !yes(e, "new-each-time", true) ? UserFunction.Memo.ALL
+                : cache ? UserFunction.Memo.VALUES : UserFunction.Memo.NONE);
         String key = Sheet.key(name, params.size());
         Integer p = functionPrecedence.get(key);
         if (p != null && p == d.precedence()) {

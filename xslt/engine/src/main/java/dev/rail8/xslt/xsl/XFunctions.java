@@ -40,7 +40,7 @@ final class XFunctions {
 
     private static final String FN = Names.FN;
 
-    /** The XSLT elements an implementation of this version knows, for {@code element-available}. */
+    /** The XSLT instructions; with the declarations and the other elements, what {@code element-available} knows. */
     static final Set<String> INSTRUCTIONS = Set.of("analyze-string", "apply-imports", "apply-templates", "assert",
             "attribute", "break", "call-template", "choose", "comment", "copy", "copy-of", "document", "element",
             "evaluate", "fallback", "for-each", "for-each-group", "fork", "if", "iterate", "map", "map-entry", "merge",
@@ -48,10 +48,16 @@ final class XFunctions {
             "perform-sort", "processing-instruction", "result-document", "sequence", "source-document", "text", "try",
             "value-of", "variable", "where-populated");
 
+    /** The XSLT declarations and the elements a stylesheet module or package starts with. */
     static final Set<String> DECLARATIONS = Set.of("accumulator", "attribute-set", "character-map", "decimal-format",
             "function", "global-context-item", "import", "import-schema", "include", "key", "mode", "namespace-alias",
             "output", "param", "preserve-space", "strip-space", "template", "use-package", "variable", "expose",
             "accept", "override", "package", "stylesheet", "transform");
+
+    /** The XSLT elements that are neither instructions nor declarations. */
+    static final Set<String> OTHER_ELEMENTS = Set.of("accumulator-rule", "catch", "context-item", "matching-substring",
+            "merge-action", "merge-key", "merge-source", "non-matching-substring", "on-completion", "otherwise",
+            "output-character", "sort", "when", "with-param");
 
     private static final Map<String, String> PROPERTIES = Map.ofEntries(
             Map.entry("version", "3.0"),
@@ -189,9 +195,11 @@ final class XFunctions {
     }
 
     static boolean elementAvailable(String lexical, Scope scope, int at) {
-        QName n = name(lexical, scope, at, "XTDE1440");
+        String s = lexical.strip();
+        QName n = s.startsWith("Q{") || s.indexOf(':') >= 0 ? name(s, scope, at, "XTDE1440")
+                : QName.of(scope.namespaces.getOrDefault("", ""), s);
         if (!Names.XSL.equals(n.uri())) return false;
-        return INSTRUCTIONS.contains(n.local());
+        return INSTRUCTIONS.contains(n.local()) || DECLARATIONS.contains(n.local()) || OTHER_ELEMENTS.contains(n.local());
     }
 
     static boolean typeAvailable(String lexical, Scope scope, int at) {

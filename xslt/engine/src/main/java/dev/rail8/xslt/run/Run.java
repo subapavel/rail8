@@ -7,6 +7,8 @@ import dev.rail8.xslt.tree.Tree;
 import dev.rail8.xslt.xml.Checkpoint;
 
 import java.time.InstantSource;
+import dev.rail8.xslt.xdm.Sequence;
+
 import java.util.IdentityHashMap;
 
 /**
@@ -45,6 +47,10 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
     private RegexRun regexRun;
     private IdentityHashMap<Tree, Integer> documents;
     private java.util.Set<Tree> indexed;
+    private java.util.HashMap<Object, Sequence> remembered;
+
+    /** The most function results a run remembers; past it, calls are evaluated anew. */
+    static final int MAX_REMEMBERED = 1 << 16;
 
     /**
      * A run that starts now on {@code clock}: at most {@code fuel} units of fuel, {@code timeLimitNanos} of time not
@@ -153,6 +159,17 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
             documents.put(t, n = documents.size() + 1);
         }
         return n;
+    }
+
+    /** The result remembered for {@code key}, or null. */
+    Sequence remembered(Object key) { return remembered == null ? null : remembered.get(key); }
+
+    /** Remembers {@code value} for {@code key}, its {@code bytes} built, unless the run already remembers its most. */
+    void remember(Object key, Sequence value, long bytes) {
+        if (remembered == null) remembered = new java.util.HashMap<>();
+        if (remembered.size() >= MAX_REMEMBERED) return;
+        chargeBuilt(bytes);
+        remembered.put(key, value);
     }
 
     /** The index of the IDs of {@code t}: its bytes and one unit of fuel per attribute charged on the run's first use. */
