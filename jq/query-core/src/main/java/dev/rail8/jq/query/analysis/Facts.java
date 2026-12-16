@@ -86,7 +86,7 @@ public final class Facts {
 
   /** The in-place licence of node {@code id} of the body {@code body}, -1 for the main tree: NONE for a node that has none. */
   public Licence licence(int body, int id) {
-    byte[] table = licences.licences()[body + 1];
+    byte[] table = licences.licences() == null ? null : licences.licences()[body + 1];
     return table == null ? Licence.NONE : LicenceAnalysis.licence(table[id]);
   }
 
@@ -95,7 +95,7 @@ public final class Facts {
    * licensed on the old leaf.
    */
   public boolean rhsSole(int body, int id) {
-    byte[] table = licences.licences()[body + 1];
+    byte[] table = licences.licences() == null ? null : licences.licences()[body + 1];
     return table != null && (table[id] & LicenceAnalysis.RHS_SOLE) != 0;
   }
 
@@ -104,7 +104,7 @@ public final class Facts {
    * main tree, uses, else -1: an OWNS loop's own id, and for an INHERITS Reduce the OWNS loop it shares.
    */
   public int activation(int body, int id) {
-    int[] table = licences.activations()[body + 1];
+    int[] table = licences.activations() == null ? null : licences.activations()[body + 1];
     return table == null ? -1 : table[id];
   }
 
@@ -113,7 +113,7 @@ public final class Facts {
    * escaped, else -1: its kind names the rule that refused the licence.
    */
   public int escape(int body, int id) {
-    int[] table = licences.escapes()[body + 1];
+    int[] table = licences.escapes() == null ? null : licences.escapes()[body + 1];
     return table == null ? -1 : table[id];
   }
 }
