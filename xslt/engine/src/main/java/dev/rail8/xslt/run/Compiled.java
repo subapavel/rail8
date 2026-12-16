@@ -56,14 +56,15 @@ public final class Compiled {
      *
      * @param globals the external variables the expression may read, in the order of their values at a run
      * @param names   the names of the engine's trees
+     * @param regexLimits the bounds the expression's patterns are compiled and matched under
      */
     public static Compiled xpath(Ast ast, String text, StaticContext context, List<QName> globals, Names names,
-                                 XmlRuntime xml, Supplier<Run> folds, Runnable check) {
+                                 XmlRuntime xml, RegexLimits regexLimits, Supplier<Run> folds, Runnable check) {
         Lower lower = new Lower(Library.INSTANCE::lookup, globals, check);
         Expr e = lower.lower(ast);
         check.run();
         UnaryOperator<String> namespaces = p -> p.isEmpty() ? context.defaultElementNamespace() : context.namespace(p);
-        Regexes regexes = new Regexes(RegexLimits.defaults());
+        Regexes regexes = new Regexes(regexLimits);
         Compiler compiler = new Compiler(names, namespaces, context.backwardsCompatible(), check, regexes);
         Env env = new Env(new Sequence[0], BUILD_INSTANT, DateTimeValue.NO_TIMEZONE, null, xml);
         e = new Optimizer(x -> fold(x, compiler, env, folds, check), check).optimize(e);

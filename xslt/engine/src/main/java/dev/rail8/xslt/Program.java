@@ -1,7 +1,6 @@
 package dev.rail8.xslt;
 
 import dev.rail8.xslt.regex.RegexLimit;
-import dev.rail8.xslt.regex.RegexLimits;
 import dev.rail8.xslt.regex.Regexes;
 import dev.rail8.xslt.run.Compiled;
 import dev.rail8.xslt.run.Ctx;
@@ -47,10 +46,11 @@ public final class Program {
     /** The compiled stylesheet, or null for an XPath program. */
     private final Sheet sheet;
     /** The patterns this object's runs compute, kept between its runs. */
-    private final Regexes computed = new Regexes(RegexLimits.defaults());
+    private final Regexes computed;
 
     Program(Engine engine, Compiled compiled, String text, Limits limits) {
         this.engine = engine;
+        this.computed = new Regexes(engine.regexLimits());
         this.compiled = compiled;
         this.text = text;
         this.limits = limits;
@@ -264,7 +264,7 @@ public final class Program {
         try {
             StaticContext context = StaticContext.xpath(Map.of());
             Compiled value = Compiled.xpath(XPathParser.parse(expression, context), expression, context, List.of(),
-                    engine.xml().names(), engine.xml(), () -> run, run::check);
+                    engine.xml().names(), engine.xml(), engine.regexLimits(), () -> run, run::check);
             Ctx c = value.context(run, env, item);
             return c.hold(value.iterate(c));
         } catch (XdmError x) {
