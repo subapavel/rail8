@@ -12,7 +12,7 @@ import java.util.function.UnaryOperator;
 /**
  * A function a stylesheet declares ({@code xsl:function}): its signature, and its body, defined once every function of
  * the stylesheet is known so that bodies may call each other. A call has a frame of its own and no focus; its arguments
- * are converted to the parameters' types (XTTE0790), its result to the declared type (XTTE0780). A call in the tail
+ * are converted to the parameters' types (XPTY0004), its result to the declared type (XTTE0780). A call in the tail
  * position of a body is made in place of it.
  */
 public final class UserFunction extends Fn implements Callable {
@@ -63,7 +63,7 @@ public final class UserFunction extends Fn implements Callable {
     Sequence once(Ctx c, Sequence[] args, int at) {
         Ctx f = c.frame(frameSize);
         f.xsl = enter.apply(c.xsl);
-        for (int i = 0; i < conv.length; i++) f.slots[i] = c.hold(conv[i].apply(args[i], c, "XTTE0790", at));
+        for (int i = 0; i < conv.length; i++) f.slots[i] = c.hold(conv[i].apply(args[i], c, "XPTY0004", at));
         if (resultConv.none()) {
             Sequence r = body.tails() ? body.tail(f) : body.eval(f);
             return r instanceof TailCall ? r : c.hold(r);

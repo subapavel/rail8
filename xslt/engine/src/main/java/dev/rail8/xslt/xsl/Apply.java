@@ -62,16 +62,22 @@ final class Apply {
         /** The mode, or null for the current mode. */
         final Mode mode;
         final WithParams params;
+        /** Whether {@code select} is the default, the children of the context node, which must then be a node. */
+        final boolean children;
 
-        Templates(int at, Code select, Mode mode, WithParams params) {
+        Templates(int at, Code select, Mode mode, WithParams params, boolean children) {
             super(at);
             this.select = select;
             this.mode = mode;
             this.params = params;
+            this.children = children;
         }
 
         @Override
         void push(Ctx c, Emit out) {
+            if (children && c.item != null && !(c.item instanceof NodeItem)) {
+                throw XdmError.at("XTTE0510", "xsl:apply-templates with no select needs a context node", at);
+            }
             XCtx x = XCtx.of(c);
             Mode m = mode != null ? mode : x.mode != null ? x.mode : x.run.defaultMode();
             XCtx.Args args = params.args(c);
@@ -200,15 +206,7 @@ final class Apply {
         @Override
         void push(Ctx c, Emit out) {
             XCtx x = XCtx.of(c);
-            Template tpl = template;
-            Item item = tpl.contextAbsent ? null : c.item;
-            if (tpl.contextRequired && !tpl.contextAbsent && c.item == null) {
-                throw XdmError.at("XTDE3055", "the template " + tpl.name.lexical() + " needs a context item", at);
-            }
-            if (tpl.contextType != null && item != null && !tpl.contextType.matches(item)) {
-                throw XdmError.at("XTTE3090", "the context item is not of the type the template " + tpl.name.lexical() + " requires", at);
-            }
-            tpl.invoke(c, item, c.pos, c.size, x.rule, x.mode, params.args(c), params.tunnel(c, x.tunnel), out, at);
+            template.invoke(c, c.item, c.pos, c.size, x.rule, x.mode, params.args(c), params.tunnel(c, x.tunnel), out, at);
         }
     }
 

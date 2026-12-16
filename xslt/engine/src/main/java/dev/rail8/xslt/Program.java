@@ -150,7 +150,7 @@ public final class Program {
             Sequence g = evaluate("global-context-item", b.globalContextItem(), run, base);
             global = g.count() == 0 ? null : g.itemAt(0);
         }
-        if (template == null && function == null && selection == null) template = Sheet.INITIAL_TEMPLATE;
+        if (template == null && function == null && selection == null && mode == null) template = Sheet.INITIAL_TEMPLATE;
         Sheet.Start start = new Sheet.Start(template, mode, function, args, selection, global, params, templateParams, tunnelParams);
         return sheet.run(run, base, start, engine.host().diagnostics());
     }

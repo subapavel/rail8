@@ -58,6 +58,9 @@ public final class Sheet {
     final Map<QName, Template> named = new HashMap<>();
     final Map<String, UserFunction> functions = new HashMap<>();
     Global[] globals = new Global[0];
+    /** Whether the global context item is required, optional or absent, and its type, or null for any item. */
+    String globalItemUse = "optional";
+    Convert globalItemType;
     final Map<QName, Integer> globalIndex = new HashMap<>();
     /** The serialization parameters a stylesheet has when its xsl:output says nothing. */
     static final Params XSLT_DEFAULTS = Params.DEFAULTS.with("method", null).with("indent", null);
@@ -118,15 +121,27 @@ public final class Sheet {
     /** The name of {@code xsl:initial-template}. */
     public static final QName INITIAL_TEMPLATE = Names.INITIAL_TEMPLATE;
 
+    /** The global context item of a run given {@code supplied}, as {@code xsl:global-context-item} declares it. */
+    private Item globalItem(Item supplied, Ctx c) {
+        if (globalItemUse.equals("absent")) return null;
+        if (supplied == null) {
+            if (globalItemUse.equals("required")) throw XdmError.at("XTDE3086", "the stylesheet requires a global context item", -1);
+            return null;
+        }
+        if (globalItemType == null) return supplied;
+        return globalItemType.apply(supplied, c, "XTTE0590", -1).iterate().next();
+    }
+
     /** Whether the stylesheet declares a template named {@code name}. */
     public boolean hasTemplate(QName name) { return named.containsKey(name); }
 
     /** Runs the stylesheet in {@code run}, its environment's clock and zone those of {@code env}. */
     public Result run(Run run, Env env, Start s, Diagnostics diagnostics) {
-        XRun xr = new XRun(this, s.globalItem(), diagnostics);
         Sequence[] values = new Sequence[globals.length];
         Env e = new Env(values, env.now(), env.implicitZone(), baseUri, env.xml());
         Ctx c = new Ctx(run, e, new Sequence[0]);
+        Item item = globalItem(s.globalItem(), c);
+        XRun xr = new XRun(this, item, diagnostics);
         c.xsl = xr.bare;
         for (int i = 0; i < globals.length; i++) {
             Global g = globals[i];
@@ -137,7 +152,6 @@ public final class Sheet {
                 throw XdmError.at("XTDE0050", "no value is given for the required parameter $" + g.name.lexical(), g.at);
             } else values[i] = new XRun.Global(g, xr);
         }
-        Item item = s.globalItem();
         if (item != null) {
             c.item = item;
             c.pos = 1;
@@ -157,14 +171,12 @@ public final class Sheet {
         } else if (s.template() != null) {
             Template t = named.get(s.template());
             if (t == null) throw XdmError.at("XTDE0040", "the stylesheet has no template " + s.template().eqName(), -1);
-            if (t.contextRequired && !t.contextAbsent && item == null) {
-                throw XdmError.at("XTDE3055", "the initial template needs a context item", t.at);
-            }
-            t.invoke(c, t.contextAbsent ? null : item, 1, 1, null, defaultMode, args, tunnel, out, -1);
+            t.invoke(c, item, 1, 1, null, defaultMode, args, tunnel, out, -1);
         } else {
             Mode m = s.mode() == null ? defaultMode : modes.get(s.mode());
             if (m == null) throw XdmError.at("XTDE0045", "the stylesheet has no mode " + s.mode().eqName(), -1);
-            Sequence selection = s.selection() == null ? Items.EMPTY : s.selection();
+            if (s.selection() == null) throw XdmError.at("XTDE0044", "an initial mode needs an initial match selection", -1);
+            Sequence selection = s.selection();
             Apply.apply(c, selection.iterate(), m, args, tunnel, out, -1);
         }
         Sequence principal = out instanceof Emit.Content t ? NodeItem.of(t.finish(null), 0) : ((Emit.Collect) out).result();

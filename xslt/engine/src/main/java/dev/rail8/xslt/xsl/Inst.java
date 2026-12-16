@@ -428,7 +428,8 @@ abstract class Inst extends Code {
             if (prefix.equals("xmlns")) throw XdmError.at("XTDE0920", "the prefix xmlns", at);
             String uri = select != null ? simple(select.iterate(c), " ", at) : body == null ? "" : string(body, c, " ", at);
             if (uri.isEmpty()) throw XdmError.at("XTDE0930", "a namespace node binding a prefix to the zero-length URI", at);
-            if (prefix.equals("xml") != uri.equals(Names.XML_NS) || uri.equals(Names.XMLNS)) {
+            if (uri.equals(Names.XMLNS)) throw XdmError.at("XTDE0905", "a namespace node binding \"" + prefix + "\" to " + uri, at);
+            if (prefix.equals("xml") != uri.equals(Names.XML_NS)) {
                 throw XdmError.at("XTDE0925", "the namespace node binds \"" + prefix + "\" to " + uri, at);
             }
             out.namespace(prefix, uri, at);
@@ -478,8 +479,10 @@ abstract class Inst extends Code {
             Item item;
             Ctx f = c;
             if (select != null) {
-                item = select.one(c);
+                SequenceIterator it = select.iterate(c);
+                item = it.next();
                 if (item == null) return;
+                if (it.next() != null) throw XdmError.at("XTTE3180", "xsl:copy selects more than one item", at);
                 f = c.focus();
                 f.item = item;
                 f.pos = 1;
@@ -508,6 +511,10 @@ abstract class Inst extends Code {
                         Emit.Content t = new Emit.Content(f, true);
                         body.push(f, t);
                         out.item(NodeItem.of(t.finish(n.tree().baseUri), 0), at);
+                    } else if (out instanceof Emit.Content t) {
+                        int saved = t.openDocument();
+                        body.push(f, out);
+                        t.closeDocument(saved);
                     } else {
                         body.push(f, out);
                     }
@@ -596,7 +603,7 @@ abstract class Inst extends Code {
         }
     }
 
-    /** {@code xsl:for-each}. */
+    /** {@code xsl:for-each}: its body runs with no current template rule. */
     static final class ForEach extends Inst {
         final Code select;
         final Inst body;
@@ -612,6 +619,8 @@ abstract class Inst extends Code {
         @Override
         void push(Ctx c, Emit out) {
             Ctx f = c.focus();
+            XCtx x = XCtx.of(c);
+            if (x.rule != null) f.xsl = new XCtx(x.run, null, x.mode, x.tunnel);
             if (usesLast) {
                 Sequence s = c.hold(select.iterate(c));
                 long n = s.count();

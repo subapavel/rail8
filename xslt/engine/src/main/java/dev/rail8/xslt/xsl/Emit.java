@@ -79,6 +79,8 @@ abstract class Emit {
         /** Whether anything was written at the current level since its start. */
         private boolean any;
         private int depth;
+        /** The depth where the content of a copied document node starts, or -1. */
+        private int documentDepth = -1;
         private final boolean document;
 
         private static final class Pending {
@@ -138,10 +140,23 @@ abstract class Emit {
             any = true;
         }
 
+        /**
+         * Starts the content of a document node copied into the element being built: its start tag is closed, and an
+         * attribute or namespace node at this depth is an error. Gives what {@link #closeDocument} restores.
+         */
+        int openDocument() {
+            flushPending();
+            int saved = documentDepth;
+            documentDepth = depth;
+            return saved;
+        }
+
+        void closeDocument(int saved) { documentDepth = saved; }
+
         @Override
         void attribute(QName name, String value, int at) {
             if (pending == null) {
-                if (depth == 0) throw XdmError.at(document ? "XTDE0420" : "XTDE0420", "an attribute in the content of a document node", at);
+                if (depth == 0 || depth == documentDepth) throw XdmError.at("XTDE0420", "an attribute in the content of a document node", at);
                 throw XdmError.at("XTDE0410", "an attribute after the children of its element", at);
             }
             if (Names.XMLNS.equals(name.uri()) || (name.uri().isEmpty() && name.local().equals("xmlns"))) {
@@ -155,7 +170,7 @@ abstract class Emit {
         @Override
         void namespace(String prefix, String uri, int at) {
             if (pending == null) {
-                if (depth == 0) throw XdmError.at("XTDE0420", "a namespace node in the content of a document node", at);
+                if (depth == 0 || depth == documentDepth) throw XdmError.at("XTDE0420", "a namespace node in the content of a document node", at);
                 throw XdmError.at("XTDE0420", "a namespace node after the children of its element", at);
             }
             String had = pending.ns.get(prefix);
