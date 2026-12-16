@@ -28,11 +28,15 @@ final class Mode {
     final QName name;
     NoMatch onNoMatch = NoMatch.TEXT_ONLY_COPY;
     boolean failOnMultiple;
-    /** The type every item it is applied to must be, or null. */
+    /** Whether every element and attribute it is applied to must be typed ({@code typed="yes"}, strict or lax). */
     boolean typed;
     final List<Rule> rules = new ArrayList<>();
     /** Whether an xsl:mode declares it. */
     boolean declared;
+    /** The visibility its xsl:mode declarations give it, or null. */
+    String visibility;
+    /** The highest import precedence of its rules: those a using package adds in an override rank above it. */
+    int top;
 
     /** The largest frame a pattern of this mode needs for its predicates. */
     int patternFrame;

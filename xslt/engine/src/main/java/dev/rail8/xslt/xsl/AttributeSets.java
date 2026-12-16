@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * The attribute sets an element constructor uses ({@code use-attribute-sets}), in order: each set's attributes are
- * written, the sets it uses first, with the focus of the element constructor.
+ * written, the sets it uses first, with the focus and the current mode of the element constructor.
  */
 final class AttributeSets {
 
@@ -30,7 +30,8 @@ final class AttributeSets {
                 f.pos = c.pos;
                 f.size = c.size;
                 f.current = c.item;
-                f.xsl = XCtx.of(c).bare();
+                XCtx x = XCtx.of(c);
+                f.xsl = x.mode == null ? x.bare() : new XCtx(x.run, null, x.mode, null);
                 p.body.push(f, out);
             }
         }

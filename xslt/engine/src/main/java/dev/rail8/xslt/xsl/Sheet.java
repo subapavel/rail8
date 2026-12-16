@@ -39,6 +39,8 @@ public final class Sheet {
         int frameSize;
         /** The value of a static variable or parameter, fixed at build; null for any other. */
         Sequence constant;
+        /** Whether a library package declares it: its value cannot see the global context item. */
+        boolean library;
         final int at;
 
         Global(QName name, boolean param, boolean required, Convert as, int at) {

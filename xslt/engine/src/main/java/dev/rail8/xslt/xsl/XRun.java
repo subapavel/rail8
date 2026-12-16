@@ -58,7 +58,7 @@ final class XRun {
             busy = true;
             try {
                 Ctx f = new Ctx(c.run, c.env, new Sequence[g.frameSize]);
-                Item item = run.globalItem;
+                Item item = g.library ? null : run.globalItem;
                 if (item != null) {
                     f.item = item;
                     f.pos = 1;

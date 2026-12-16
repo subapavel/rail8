@@ -79,6 +79,7 @@ final class Template {
             f.current = item;
             XCtx x = XCtx.of(caller);
             f.xsl = new XCtx(x.run, rule, mode, tunnel);
+            if (body instanceof Inst.Abstract) body.push(f, out);
             bind(f, args, tunnel, callAt);
             if (result == null || result.none()) {
                 body.push(f, out);

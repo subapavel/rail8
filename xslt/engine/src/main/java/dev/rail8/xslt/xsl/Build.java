@@ -59,14 +59,29 @@ public final class Build {
     private final Supplier<Run> folds;
     private final Runnable check;
     private final long maxModuleBytes;
-    private final Positions positions = new Positions();
-    private final Sheet sheet = new Sheet(positions);
+    // shared by the packages of one stylesheet
+    private final Positions positions;
+    private final Sheet sheet;
+    private final Map<String, Tree> trees;
+    private final List<Sheet.Global> globals;
+    /** Where each global variable's value is among a run's values. */
+    private final Map<Sheet.Global, Integer> slots;
+    /** Each component a using package overrides, to the component that overrides it. */
+    private final Map<Object, Object> overriddenBy;
+    /** The packages' builds, each used package before the packages that use it. */
+    private final List<Build> packages;
+    /** The build of the package that uses this one, or null for the top-level package. */
+    private final Build user;
+
+    // the package's named templates, functions and modes: its own and those it accepts
+    private final Map<QName, Template> named = new HashMap<>();
+    private final Map<String, UserFunction> functions = new HashMap<>();
+    private final Map<QName, Mode> modes = new HashMap<>();
 
     // the static phase
     private final Map<QName, Integer> staticIndex = new HashMap<>();
     private final List<Sequence> staticValues = new ArrayList<>();
     private final Map<XElem, Sequence> staticConst = new IdentityHashMap<>();
-    private final Map<String, Tree> trees = new HashMap<>();
     private int order;
 
     // what an expression being compiled is in
@@ -77,7 +92,6 @@ public final class Build {
     // declarations
     private final List<Decl> decls = new ArrayList<>();
     private final Map<QName, Integer> globalIndex = new HashMap<>();
-    private final List<Sheet.Global> globals = new ArrayList<>();
     private final Map<Sheet.Global, Decl> globalDecls = new IdentityHashMap<>();
     private final Map<QName, Integer> globalPrecedence = new HashMap<>();
     private final Map<String, Integer> functionPrecedence = new HashMap<>();
@@ -103,6 +117,32 @@ public final class Build {
         this.folds = folds;
         this.check = check;
         this.maxModuleBytes = maxModuleBytes;
+        this.positions = new Positions();
+        this.sheet = new Sheet(positions);
+        this.trees = new HashMap<>();
+        this.globals = new ArrayList<>();
+        this.slots = new IdentityHashMap<>();
+        this.overriddenBy = new IdentityHashMap<>();
+        this.packages = new ArrayList<>();
+        this.user = null;
+    }
+
+    /** The build of a package that {@code user} uses. */
+    private Build(Build user) {
+        this.xml = user.xml;
+        this.files = user.files;
+        this.staticParams = user.staticParams;
+        this.folds = user.folds;
+        this.check = user.check;
+        this.maxModuleBytes = user.maxModuleBytes;
+        this.positions = user.positions;
+        this.sheet = user.sheet;
+        this.trees = user.trees;
+        this.globals = user.globals;
+        this.slots = user.slots;
+        this.overriddenBy = user.overriddenBy;
+        this.packages = user.packages;
+        this.user = user;
     }
 
     /**
@@ -136,19 +176,30 @@ public final class Build {
         int precedence() { return level.precedence; }
     }
 
+    /** The root of the package's principal module: {@code xsl:package}, or {@code xsl:stylesheet} for the top level. */
+    private XElem packageRoot;
+    /** The package's top level of imports, which holds its principal module. */
+    private Level top;
+
     private Sheet build(String principal) {
-        Level top = new Level();
-        XElem root = load(principal, null);
         Deque<String> chain = new ArrayDeque<>();
         chain.push(principal);
+        sheet.baseUri = principal;
+        readPackage(load(principal, null), chain);
+        for (Build b : packages) b.compileAll();
+        for (Build b : packages) b.link();
+        publish();
+        return sheet;
+    }
+
+    /** Reads this package from its principal module's root {@code root}, the packages it uses first, and declares it. */
+    private void readPackage(XElem root, Deque<String> chain) {
+        top = new Level();
         readModule(root, top, chain);
         number(top, new int[] {0});
-        sheet.baseUri = principal;
         flatten(top);
         declare();
-        compileAll();
-        link();
-        return sheet;
+        packages.add(this);
     }
 
     private void number(Level l, int[] counter) {
@@ -190,6 +241,8 @@ public final class Build {
         return new StaticError(code, message, e.where());
     }
 
+    static StaticError error(XElem e, String code, String message) { return err(e, code, message); }
+
     /** Reads the module whose root is {@code root} into {@code level}: its declarations, includes and imports. */
     private void readModule(XElem root, Level level, Deque<String> chain) {
         if (!root.isXsl()) {
@@ -201,10 +254,19 @@ public final class Build {
         if (!root.is("stylesheet") && !root.is("transform") && !root.is("package")) {
             throw err(root, "XTSE0165", "the module's root is " + root.name.lexical() + ", not xsl:stylesheet");
         }
+        boolean principal = packageRoot == null;
+        if (principal) packageRoot = root;
+        else if (root.is("package")) throw err(root, "XTSE0165", "an included or imported module is an xsl:package");
         if (!stat(root)) return;
         if (root.attr("version") == null && !root.is("package")) throw err(root, "XTSE0010", "xsl:stylesheet needs a version attribute");
         checkAttributes(root);
-        if (root.is("package") && "yes".equals(trim(root.attr("declared-modes")))) declaredModes = true;
+        if (principal) {
+            if (root.is("package")) {
+                declaredModes = yes(root, "declared-modes", true);
+                String v = root.attr("package-version");
+                if (v != null && !Versions.valid(v)) throw err(root, "XTSE0020", "\"" + v + "\" is not a package version");
+            }
+        }
         for (Object o : List.copyOf(root.children)) {
             check.run();
             if (o instanceof XElem.Text t) {
@@ -238,7 +300,10 @@ public final class Build {
                     readModule(load(uri, e), level, chain);
                     chain.pop();
                 }
-                case "use-package" -> usePackage(e, level, chain);
+                case "use-package" -> {
+                    if (level != top) throw err(e, "XTSE3008", "xsl:use-package is in a module the package imports");
+                    usePackage(e, level, chain);
+                }
                 default -> {
                     if (!TOP_LEVEL.contains(e.name.local())) {
                         if (e.forwards()) continue;
@@ -246,6 +311,7 @@ public final class Build {
                     }
                     checkAttributes(e);
                     descend(e);
+                    scanModes(e);
                     if ((e.is("variable") || e.is("param")) && yes(e, "static", false)) staticDecl(e);
                     level.decls.add(new Decl(e, level, order++));
                 }
@@ -263,39 +329,80 @@ public final class Build {
         return Uris.resolve(h, e.base);
     }
 
-    /** {@code xsl:use-package}: the package's modules as a level imported below the using one. */
+    /** One {@code xsl:use-package}: the package it uses, its {@code xsl:accept} elements and its overriding declarations. */
+    private static final class Use {
+        final XElem e;
+        final Build pkg;
+        final Exposure accepts = new Exposure();
+        final List<XElem> overrides = new ArrayList<>();
+
+        Use(XElem e, Build pkg) {
+            this.e = e;
+            this.pkg = pkg;
+        }
+    }
+
+    private final List<Use> uses = new ArrayList<>();
+    /** The use each declaration inside an {@code xsl:override} belongs to. */
+    private final Map<XElem, Use> overrideOf = new IdentityHashMap<>();
+
+    private static final Set<String> OVERRIDABLE = Set.of("template", "function", "variable", "param", "attribute-set");
+
+    /** {@code xsl:use-package}: reads and declares the package it names, then its accept and override children. */
     private void usePackage(XElem e, Level level, Deque<String> chain) {
+        checkAttributes(e);
         String name = e.attr("name");
         if (name == null) throw err(e, "XTSE0010", "xsl:use-package needs a name attribute");
         String version = e.attr("package-version");
+        if (version != null && !Versions.validRange(version)) throw err(e, "XTSE0020", "\"" + version + "\" is not a version range");
         String found = null;
         for (String spelling : packageCandidates(e.module.spelling)) {
-            if (chain.contains(spelling)) continue;
             XElem r;
             try {
                 r = load(spelling, e);
             } catch (StaticError x) {
                 continue;
             }
-            if (!r.is("package") || !name.trim().equals(trim(r.attr("name")))) continue;
-            if (version != null && !versionMatches(version.trim(), trim(r.attr("package-version")))) continue;
+            if (!r.is("package")) continue;
+            new Build(this).shadows(r);
+            if (!name.trim().equals(trim(r.attr("name")))) continue;
+            String have = trim(r.attr("package-version"));
+            if (have == null) have = "1";
+            if (!Versions.valid(have) || version != null && !Versions.matches(version, have)) continue;
+            if (chain.contains(spelling)) throw err(e, "XTSE3005", "the package " + name + " uses itself");
             found = spelling;
             break;
         }
         if (found == null) throw err(e, "XTSE3000", "no package " + name + " is listed");
-        Level sub = new Level();
-        level.imports.add(sub);
+        Build pkg = new Build(this);
         chain.push(found);
-        readModule(load(found, e), sub, chain);
+        pkg.readPackage(load(found, e), chain);
         chain.pop();
+        Use u = new Use(e, pkg);
+        uses.add(u);
+        if (hasText(e)) throw err(e, "XTSE0010", "xsl:use-package holds no text");
         for (XElem c : e.elements()) {
             if (!stat(c)) continue;
             if (c.is("override")) {
+                checkAttributes(c);
+                if (hasText(c)) throw err(c, "XTSE0010", "xsl:override holds no text");
                 for (XElem d : c.elements()) {
                     if (!stat(d)) continue;
+                    if (!d.isXsl() || !OVERRIDABLE.contains(d.name.local())) {
+                        throw err(d, "XTSE0010", "xsl:override holds no " + d.name.lexical());
+                    }
+                    checkAttributes(d);
                     descend(d);
+                    scanModes(d);
                     level.decls.add(new Decl(d, level, order++));
+                    u.overrides.add(d);
+                    overrideOf.put(d, u);
                 }
+            } else if (c.is("accept")) {
+                checkAttributes(c);
+                u.accepts.add(c, Set.of("public", "private", "final", "abstract", "hidden"), "XTSE3032");
+            } else {
+                throw err(c, "XTSE0010", "xsl:use-package holds no " + c.name.lexical());
             }
         }
     }
@@ -306,6 +413,7 @@ public final class Build {
      * unparsed.
      */
     private List<String> packageCandidates(String from) {
+        if (user != null) return user.packageCandidates(from);
         if (packageCandidates == null) {
             packageCandidates = new ArrayList<>();
             for (String spelling : new java.util.TreeSet<>(files.names())) {
@@ -340,13 +448,6 @@ public final class Build {
         }
     }
 
-    private static boolean versionMatches(String wanted, String have) {
-        if (wanted.equals("*")) return true;
-        if (have == null) have = "1";
-        if (wanted.endsWith(".*")) return have.startsWith(wanted.substring(0, wanted.length() - 1)) || have.equals(wanted.substring(0, wanted.length() - 2));
-        if (wanted.contains(" to ")) return true;
-        return wanted.equals(have);
-    }
 
     /** A literal result element as a stylesheet: one template rule for the root, whose body it is. */
     private XElem simplified(XElem root) {
@@ -436,6 +537,7 @@ public final class Build {
         if (t != null) e.expandText = bool(e, "expand-text", t);
         String m = e.std("default-mode");
         if (m != null) {
+            defaultModeRefs.add(e);
             String s = m.trim();
             e.defaultMode = s.equals("#unnamed") ? s : Names.eqName(s, e.namespaces(), at(e), "XTSE0020").eqName();
         }
@@ -584,7 +686,7 @@ public final class Build {
             Expr x = lower.lower(ast);
             StaticContext sc = context(e);
             return Compiled.code(x, xml.names(), p -> p.isEmpty() ? sc.defaultElementNamespace() : sc.namespace(p),
-                    e.compat(), xml, folds, check, (n, a) -> function(e, isStatic, n, a));
+                    e.compat(), xml, folds, check, (n, a) -> n.uri().equals(Names.XSL) && n.local().equals("original") ? null : function(e, isStatic, n, a));
         } finally {
             scope = savedScope;
             scopeStatic = savedStatic;
@@ -596,14 +698,19 @@ public final class Build {
 
     /** The function {@code name#arity} as the element {@code e} sees it, in a static expression when {@code isStatic}. */
     private Callable function(XElem e, boolean isStatic, QName name, int arity) {
+        if (!isStatic && name.uri().equals(Names.XSL) && name.local().equals("original") && e != null) {
+            Comp o = original(e);
+            return o != null && o.kind.equals("function") && o.arity == arity ? (Callable) o.target : null;
+        }
         XFunctions.Scope s = new XFunctions.Scope(e == null ? Map.of() : e.namespaces(), isStatic,
-                (n, a) -> sheet.functions.containsKey(Sheet.key(n, a)), e == null ? null : e.base);
+                (n, a) -> functions.containsKey(Sheet.key(n, a)), e == null ? null : e.base);
         Callable c = XFunctions.lookup(name, arity, s);
         if (c != null) return c;
         c = Library.INSTANCE.lookup(name, arity);
         if (c != null) return c;
         if (isStatic) return null;
-        return sheet.functions.get(Sheet.key(name, arity));
+        UserFunction f = functions.get(Sheet.key(name, arity));
+        return f == null ? null : (Callable) resolve(f);
     }
 
     private SequenceType type(XElem e, String text) {
@@ -804,6 +911,7 @@ public final class Build {
 
     private void declare() {
         mode(Names.UNNAMED);
+        for (Use u : uses) accept(u);
         for (Decl d : decls) {
             check.run();
             XElem e = d.e();
@@ -813,7 +921,10 @@ public final class Build {
                 case "variable", "param" -> declareGlobal(d);
                 case "attribute-set" -> {
                     QName n = qname(e, "name");
-                    attributeSets.computeIfAbsent(n, AttributeSets.Set::new);
+                    owned(e, "attribute-set", n, 0);
+                    AttributeSets.Set set = attributeSetDecls.containsKey(n) ? attributeSets.get(n) : new AttributeSets.Set(n);
+                    attributeSets.put(n, set);
+                    declOf.put(set, e);
                     attributeSetDecls.computeIfAbsent(n, k -> new ArrayList<>()).add(d);
                 }
                 case "mode" -> declareMode(d);
@@ -826,28 +937,436 @@ public final class Build {
             }
         }
         resolveModes();
-        String dm = decls.isEmpty() ? "#unnamed" : principalDefaultMode();
-        sheet.defaultMode = dm.equals("#unnamed") ? sheet.modes.get(Names.UNNAMED) : mode(eqName(dm));
-        sheet.globals = globals.toArray(new Sheet.Global[0]);
-        sheet.globalIndex.putAll(globalIndex);
-    }
-
-    private String principalDefaultMode() {
-        XElem e = decls.getLast().e();
-        while (e.parent != null) e = e.parent;
-        // the principal module's root, read last of all its level's modules
-        for (Decl d : decls) if (d.level().precedence == maxPrecedence()) {
-            XElem r = d.e();
-            while (r.parent != null) r = r.parent;
-            return r.defaultMode;
+        for (QName n : modeNames) mode(n);
+        for (Mode m : modes.values()) if (!acceptedModes.contains(m)) m.top = top.precedence;
+        components();
+        for (Use u : uses) overrides(u);
+        for (Exposure.Rule r : expose().rules) {
+            for (Exposure.Token t : r.tokens()) {
+                if (t.kind() != Exposure.EXPLICIT) continue;
+                boolean any = false;
+                for (Comp c : comps.values()) any |= !c.param && (r.kind() == null || r.kind().equals(c.kind)) && t.matches(c.name, c.arity);
+                if (!any) throw err(r.e(), "XTSE3020", "no component of the package is named " + t.text());
+            }
         }
-        return e.defaultMode;
+        if (user == null) {
+            for (Comp c : comps.values()) {
+                if (c.visibility.equals("abstract")) {
+                    throw err(c.decl, "XTSE3080", "the stylesheet's " + c.kind + " " + c.name.lexical() + " is abstract");
+                }
+            }
+        }
+        if (declaredModes) {
+            for (XElem e : defaultModeRefs) {
+                Mode m = e.defaultMode.equals("#unnamed") ? modes.get(Names.UNNAMED) : modes.get(eqName(e.defaultMode));
+                if (m == null || !m.declared && !acceptedModes.contains(m)) {
+                    throw err(e, "XTSE3085", "the default mode " + e.defaultMode + " is not declared");
+                }
+            }
+        }
     }
 
-    private int maxPrecedence() {
-        int m = 0;
-        for (Decl d : decls) m = Math.max(m, d.precedence());
-        return m;
+    // ================================================================== packages
+
+    /** A component this package holds: its kind, name and arity, what implements it, its visibility here. */
+    private record Comp(String kind, QName name, int arity, Object target, String visibility, XElem decl, boolean param) {
+        String key() { return Build.key(kind, name, arity); }
+    }
+
+    private static String key(String kind, QName name, int arity) {
+        return kind + " " + name.eqName() + (kind.equals("function") ? "#" + arity : "");
+    }
+
+    /** The package's components that are not hidden, by kind, name and arity: its own and those it accepts. */
+    private final Map<String, Comp> comps = new LinkedHashMap<>();
+    /** The keys of the components the package accepts from the packages it uses. */
+    private final Set<String> acceptedKeys = new HashSet<>();
+    private final Set<Mode> acceptedModes = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+    /** The declaration of each of the package's own components. */
+    private final Map<Object, XElem> declOf = new IdentityHashMap<>();
+    /** How many declarations of the package name each component: an overriding one must be the only one. */
+    private final Map<String, Integer> declCount = new HashMap<>();
+    /** Each overriding declaration, to the component of the used package it overrides. */
+    private final Map<XElem, Comp> originals = new IdentityHashMap<>();
+    /** The elements whose {@code default-mode} names a mode, which a package with declared modes must declare. */
+    private final List<XElem> defaultModeRefs = new ArrayList<>();
+    /** The import precedence the template rules of this package's overrides have in each mode of a used package. */
+    private final Map<Mode, Integer> overridePrecedence = new IdentityHashMap<>();
+
+    /** Notes the modes that {@code e} and its descendants name, so that the package's modes are known when it is declared. */
+    private void scanModes(XElem e) {
+        if (e.isXsl() && (e.is("template") || e.is("apply-templates")) && e.attr("mode") != null) {
+            for (String t : e.attr("mode").trim().split("\\s+")) {
+                if (t.isEmpty() || t.startsWith("#")) continue;
+                try {
+                    QName n = Names.eqName(t, e.namespaces(), at(e), "XTSE0550");
+                    modeNames.add(n);
+                    if (e.is("template") && e.attr("match") != null) ruleModeNames.add(n);
+                } catch (RuntimeException x) {
+                    // compiling the element reports it
+                }
+            }
+        }
+        if (!e.defaultMode.equals("#unnamed")) modeNames.add(eqName(e.defaultMode));
+        for (XElem c : e.elements()) scanModes(c);
+    }
+
+    /** The mode names the package's declarations use, and those its template rules list. */
+    private final Set<QName> modeNames = new LinkedHashSet<>();
+    private final Set<QName> ruleModeNames = new HashSet<>();
+
+    /** The modes no {@code xsl:mode} declares whose visibility an {@code xsl:expose} sets. */
+    private final Set<Mode> exposedModes = new HashSet<>();
+
+    /** The kind of component a declaration declares. */
+    private static String kind(XElem e) {
+        return e.is("param") ? "variable" : e.name.local();
+    }
+
+    /** Notes an own declaration of a component: one the package accepts by the same name is XTSE3050. */
+    private void owned(XElem e, String kind, QName name, int arity) {
+        String k = key(kind, name, arity);
+        declCount.merge(k, 1, Integer::sum);
+        if (acceptedKeys.contains(k) && !overrideOf.containsKey(e)) {
+            throw err(e, "XTSE3050", "the package already accepts the " + kind + " " + name.lexical() + " from a package it uses");
+        }
+    }
+
+    /** The components a use accepts: each with the visibility its {@code xsl:accept} elements give, or private or hidden. */
+    private void accept(Use u) {
+        Set<String> overridden = new HashSet<>();
+        for (XElem d : u.overrides) {
+            if (d.is("template") && d.attr("name") == null) continue;
+            QName n = qname(d, "name");
+            overridden.add(key(kind(d), n, d.is("function") ? arity(d) : 0));
+        }
+        for (Exposure.Rule r : u.accepts.rules) {
+            for (Exposure.Token t : r.tokens()) {
+                if (t.kind() != Exposure.EXPLICIT) continue;
+                boolean any = false;
+                for (Comp c : u.pkg.comps.values()) {
+                    if (c.param || r.kind() != null && !r.kind().equals(c.kind) || !t.matches(c.name, c.arity)) continue;
+                    any = true;
+                    if (overridden.contains(c.key())) throw err(r.e(), "XTSE3051", "the " + c.kind + " " + t.text() + " is both accepted and overridden");
+                }
+                if (!any) throw err(r.e(), "XTSE3030", "the package used has no component named " + t.text());
+            }
+        }
+        for (Comp c : u.pkg.comps.values()) {
+            if (overridden.contains(c.key())) continue;
+            String v = accepted(u, c);
+            if (v.equals("hidden")) continue;
+            if (comps.containsKey(c.key())) {
+                throw err(u.e, "XTSE3050", "two packages used give the " + c.kind + " " + c.name.lexical());
+            }
+            Comp a = new Comp(c.kind, c.name, c.arity, c.target, v, c.decl, c.param);
+            comps.put(a.key(), a);
+            acceptedKeys.add(a.key());
+            switch (c.kind) {
+                case "template" -> named.put(c.name, (Template) c.target);
+                case "function" -> functions.put(Sheet.key(c.name, c.arity), (UserFunction) c.target);
+                case "variable" -> globalIndex.put(c.name, slots.get((Sheet.Global) c.target));
+                case "attribute-set" -> attributeSets.put(c.name, (AttributeSets.Set) c.target);
+                case "mode" -> {
+                    modes.put(c.name, (Mode) c.target);
+                    acceptedModes.add((Mode) c.target);
+                }
+                default -> throw new IllegalStateException(c.kind);
+            }
+        }
+    }
+
+    /** The visibility a use gives a component of the package it uses, by its {@code xsl:accept} elements or by default. */
+    private static String accepted(Use u, Comp c) {
+        if (c.param) return "public";
+        Exposure.Match m = u.accepts.match(c.kind, c.name, c.arity, Exposure.EXPLICIT, x -> true);
+        if (m != null) {
+            if (!acceptable(m.visibility(), c.visibility)) {
+                throw err(m.rule().e(), "XTSE3040", "the " + c.kind + " " + c.name.lexical() + " is " + c.visibility
+                        + " and cannot be accepted as " + m.visibility());
+            }
+            return m.visibility();
+        }
+        for (int how : new int[] {Exposure.PARTIAL, Exposure.ANY}) {
+            m = u.accepts.match(c.kind, c.name, c.arity, how, x -> acceptable(x.visibility(), c.visibility));
+            if (m != null) return m.visibility();
+        }
+        return c.visibility.equals("public") || c.visibility.equals("final") ? "private" : "hidden";
+    }
+
+    /** Whether {@code xsl:accept} may give visibility {@code given} to a component that is {@code used} in its package. */
+    private static boolean acceptable(String given, String used) {
+        return switch (given) {
+            case "public" -> used.equals("public");
+            case "private", "final" -> used.equals("public") || used.equals("final");
+            case "abstract" -> used.equals("abstract");
+            default -> !used.equals("private");
+        };
+    }
+
+    /** The package's {@code xsl:expose} declarations; a stylesheet exposes its templates and modes as public. */
+    private Exposure expose() {
+        if (exposure != null) return exposure;
+        exposure = new Exposure();
+        if (!packageRoot.is("package")) {
+            XElem t = packageRoot;
+            exposure.rules.add(new Exposure.Rule(t, "mode", List.of(new Exposure.Token(null, null, -1, "*")), "public"));
+            exposure.rules.add(new Exposure.Rule(t, "template", List.of(new Exposure.Token(null, null, -1, "*")), "public"));
+            return exposure;
+        }
+        for (Decl d : decls) {
+            if (d.e().is("expose") && d.e().parent == packageRoot) {
+                checkAttributes(d.e());
+                exposure.add(d.e(), Set.of("public", "private", "final", "abstract"), "XTSE3022");
+            }
+        }
+        return exposure;
+    }
+
+    private Exposure exposure;
+
+    /** The package's own components, each with its visibility: declared, or given by {@code xsl:expose}. */
+    private void components() {
+        List<Object[]> own = new ArrayList<>();
+        for (Map.Entry<QName, Template> t : named.entrySet()) own.add(new Object[] {"template", t.getKey(), 0, t.getValue()});
+        for (UserFunction f : functions.values()) own.add(new Object[] {"function", f.name(), f.arity(), f});
+        for (Map.Entry<QName, Integer> g : globalIndex.entrySet()) own.add(new Object[] {"variable", g.getKey(), 0, globals.get(g.getValue())});
+        for (Map.Entry<QName, AttributeSets.Set> a : attributeSets.entrySet()) own.add(new Object[] {"attribute-set", a.getKey(), 0, a.getValue()});
+        for (Map.Entry<QName, Mode> m : modes.entrySet()) {
+            if (!m.getKey().equals(Names.UNNAMED)) own.add(new Object[] {"mode", m.getKey(), 0, m.getValue()});
+        }
+        Exposure ex = expose();
+        for (Object[] o : own) {
+            Object target = o[3];
+            if (!declOf.containsKey(target) && !(target instanceof Mode && !acceptedModes.contains(target))) continue;
+            String kind = (String) o[0];
+            QName name = (QName) o[1];
+            int arity = (Integer) o[2];
+            XElem decl = declOf.get(target);
+            boolean param = target instanceof Sheet.Global g && g.param;
+            String declared = target instanceof Mode m ? m.visibility : decl == null ? null : trim(decl.attr("visibility"));
+            if (declared != null && !Set.of("public", "private", "final", "abstract").contains(declared)) {
+                throw err(decl, "XTSE0020", "visibility cannot be \"" + declared + "\"");
+            }
+            String v;
+            if (param) {
+                v = "public";
+            } else if (decl != null && overrideOf.containsKey(decl)) {
+                v = declared == null ? "private" : declared;
+            } else {
+                Exposure.Match m = ex.match(kind, name, arity, Exposure.EXPLICIT, x -> true);
+                if (m != null) {
+                    if (declared != null && !exposable(m.visibility(), declared)) {
+                        throw err(m.rule().e(), "XTSE3010", "the " + kind + " " + name.lexical() + " is declared " + declared
+                                + " and cannot be exposed as " + m.visibility());
+                    }
+                    v = m.visibility();
+                } else if (declared != null) {
+                    v = declared;
+                } else {
+                    m = ex.match(kind, name, arity, Exposure.PARTIAL, x -> true);
+                    if (m == null) m = ex.match(kind, name, arity, Exposure.ANY, x -> true);
+                    v = m == null ? "private" : m.visibility();
+                }
+                if (m != null && target instanceof Mode md) exposedModes.add(md);
+                if (v.equals("abstract") && !"abstract".equals(declared)) {
+                    throw err(m == null ? decl : m.rule().e(), "XTSE3025", "xsl:expose cannot make the " + kind + " " + name.lexical() + " abstract");
+                }
+            }
+            Comp c = new Comp(kind, name, arity, target, v, decl == null ? packageRoot : decl, param);
+            comps.put(c.key(), c);
+        }
+    }
+
+    /** Whether {@code xsl:expose} may give visibility {@code exposed} to a component declared {@code declared}. */
+    private static boolean exposable(String exposed, String declared) {
+        return switch (exposed) {
+            case "public" -> declared.equals("public");
+            case "private" -> !declared.equals("abstract");
+            case "final" -> declared.equals("public") || declared.equals("final");
+            default -> declared.equals("abstract");
+        };
+    }
+
+    /** Binds the components a use's overriding declarations override to them. */
+    private void overrides(Use u) {
+        for (XElem d : u.overrides) {
+            if (d.is("template") && d.attr("name") == null) continue;
+            QName n = qname(d, "name");
+            String kind = kind(d);
+            int arity = d.is("function") ? arity(d) : 0;
+            String k = key(kind, n, arity);
+            Comp c = u.pkg.comps.get(k);
+            if (c == null) throw err(d, "XTSE3058", "the package used has no " + kind + " " + n.lexical() + " to override");
+            if (!c.visibility.equals("public") && !c.visibility.equals("abstract")) {
+                throw err(d, "XTSE3060", "the " + kind + " " + n.lexical() + " is " + c.visibility + " and cannot be overridden");
+            }
+            if (declCount.getOrDefault(k, 0) > 1) {
+                throw err(d, "XTSE3055", "the package declares the overriding " + kind + " " + n.lexical() + " more than once");
+            }
+            Comp mine = comps.get(k);
+            compatible(d, c, mine);
+            overriddenBy.put(c.target, mine.target);
+            originals.put(d, c);
+        }
+    }
+
+    /** XTSE3070 unless overriding declaration {@code d} presents the same interface as the component {@code c} it overrides. */
+    private void compatible(XElem d, Comp c, Comp mine) {
+        XElem o = c.decl;
+        String why = null;
+        switch (c.kind) {
+            case "function" -> {
+                List<XElem> a = params(o);
+                List<XElem> b = params(d);
+                for (int i = 0; i < a.size() && why == null; i++) {
+                    if (!sameType(a.get(i), b.get(i))) why = "parameter " + (i + 1) + " has another type";
+                }
+                if (why == null && !sameType(o, d)) why = "its result has another type";
+                if (why == null && !determinism(o).equals(determinism(d))) why = "new-each-time differs";
+            }
+            case "template" -> {
+                if (!sameType(o, d)) why = "its result has another type";
+                List<XElem> mineParams = params(d);
+                for (XElem p : params(o)) {
+                    if (why != null) break;
+                    QName n = qname(p, "name");
+                    XElem q = null;
+                    for (XElem x : mineParams) if (qname(x, "name").equals(n)) q = x;
+                    boolean tunnel = yes(p, "tunnel", false);
+                    if (q == null) {
+                        if (!tunnel) why = "it has no parameter $" + n.lexical();
+                    } else if (yes(q, "tunnel", false) != tunnel || !sameType(p, q)
+                            || !tunnel && yes(p, "required", false) != yes(q, "required", false)) {
+                        why = "its parameter $" + n.lexical() + " differs";
+                    }
+                }
+                for (XElem q : mineParams) {
+                    if (why != null) break;
+                    QName n = qname(q, "name");
+                    boolean known = false;
+                    for (XElem p : params(o)) known |= qname(p, "name").equals(n);
+                    if (!known && yes(q, "required", false)) why = "its parameter $" + n.lexical() + " is required";
+                }
+                if (why == null && !sameContext(o, d)) why = "its context item differs";
+            }
+            case "variable" -> {
+                if (!sameType(o, d)) why = "it has another type";
+            }
+            default -> { }
+        }
+        if (why == null && yes(o, "streamable", false) && !yes(d, "streamable", false)) why = "it is not streamable";
+        if (why != null) throw err(d, "XTSE3070", "the " + c.kind + " " + c.name.lexical() + " cannot override the one it overrides: " + why);
+    }
+
+    /** A function's {@code new-each-time}: yes, no or maybe, the default. */
+    private String determinism(XElem f) {
+        String v = trim(f.attr("new-each-time"));
+        return v == null || v.equals("maybe") ? "maybe" : bool(f, "new-each-time", v) ? "yes" : "no";
+    }
+
+    private static List<XElem> params(XElem e) {
+        List<XElem> out = new ArrayList<>();
+        for (XElem c : e.elements()) if (c.is("param")) out.add(c);
+        return out;
+    }
+
+    /** Whether the {@code as} types of two declarations are identical: each a subtype of the other. */
+    private boolean sameType(XElem a, XElem b) {
+        SequenceType x = a.attr("as") == null ? SequenceType.ANY : type(a, a.attr("as"));
+        SequenceType y = b.attr("as") == null ? SequenceType.ANY : type(b, b.attr("as"));
+        return x.subtypeOf(y) && y.subtypeOf(x);
+    }
+
+    private static final SequenceType ITEM = new SequenceType(dev.rail8.xslt.xdm.ItemType.AnyItem.INSTANCE, dev.rail8.xslt.xdm.Occurrence.ONE);
+
+    /** Whether two named templates have equivalent {@code xsl:context-item} children. */
+    private boolean sameContext(XElem a, XElem b) {
+        XElem x = null;
+        XElem y = null;
+        for (XElem c : a.elements()) if (c.is("context-item")) x = c;
+        for (XElem c : b.elements()) if (c.is("context-item")) y = c;
+        String ux = x == null || x.attr("use") == null ? "optional" : x.attr("use").trim();
+        String uy = y == null || y.attr("use") == null ? "optional" : y.attr("use").trim();
+        if (!ux.equals(uy)) return false;
+        SequenceType tx = x == null || x.attr("as") == null ? ITEM : type(x, x.attr("as"));
+        SequenceType ty = y == null || y.attr("as") == null ? ITEM : type(y, y.attr("as"));
+        return tx.subtypeOf(ty) && ty.subtypeOf(tx);
+    }
+
+    /** Whether a declaration is abstract. */
+    private static boolean isAbstract(XElem e) {
+        return "abstract".equals(trim(e.attr("visibility")));
+    }
+
+    /** The number of parameters of function {@code f}. */
+    private static int arity(XElem f) {
+        int n = 0;
+        for (XElem c : f.elements()) if (c.is("param")) n++;
+        return n;
+    }
+
+    /** What implements a component, after the overrides of the packages that use its package. */
+    private Object resolve(Object o) {
+        Object r;
+        while ((r = overriddenBy.get(o)) != null) o = r;
+        return o;
+    }
+
+    /** The component that the overriding declaration enclosing {@code e} overrides, or null when there is none. */
+    private Comp original(XElem e) {
+        for (XElem x = e; x != null; x = x.parent) {
+            Comp c = originals.get(x);
+            if (c != null) {
+                if (c.visibility.equals("abstract")) throw err(e, "XTSE3075", "xsl:original names an abstract " + c.kind);
+                return c;
+            }
+        }
+        return null;
+    }
+
+    /** The global variables by name, as the package's expressions read them: at the slot of their final override. */
+    private Map<QName, Integer> globalNames() {
+        if (globalNames == null) {
+            globalNames = new HashMap<>();
+            for (Map.Entry<QName, Integer> g : globalIndex.entrySet()) {
+                globalNames.put(g.getKey(), slots.get((Sheet.Global) resolve(globals.get(g.getValue()))));
+            }
+        }
+        return globalNames;
+    }
+
+    private Map<QName, Integer> globalNames;
+
+    /** Fills the sheet with what a run may start with: the top-level package's public and final components. */
+    private void publish() {
+        sheet.globals = globals.toArray(new Sheet.Global[0]);
+        sheet.globalIndex.putAll(globalNames());
+        for (Comp c : comps.values()) {
+            if (!c.visibility.equals("public") && !c.visibility.equals("final")) continue;
+            switch (c.kind) {
+                case "template" -> sheet.named.put(c.name, (Template) resolve(c.target));
+                case "function" -> sheet.functions.put(Sheet.key(c.name, c.arity), (UserFunction) resolve(c.target));
+                case "mode" -> {
+                    Mode m = (Mode) c.target;
+                    if (m.declared || acceptedModes.contains(m) || !declaredModes && ruleModeNames.contains(c.name)) {
+                        sheet.modes.put(c.name, m);
+                    }
+                }
+                default -> { }
+            }
+        }
+        sheet.modes.put(Names.UNNAMED, modes.get(Names.UNNAMED));
+        if (!declaredModes) {
+            for (QName n : ruleModeNames) {
+                Mode m = modes.get(n);
+                if (!m.declared && !exposedModes.contains(m)) sheet.modes.put(n, m);
+            }
+        }
+        String dm = packageRoot.defaultMode;
+        sheet.defaultMode = dm.equals("#unnamed") ? modes.get(Names.UNNAMED) : modes.get(eqName(dm));
+        if (sheet.defaultMode == null) sheet.defaultMode = mode(eqName(dm));
+        if (!sheet.modes.containsValue(sheet.defaultMode)) sheet.modes.put(sheet.defaultMode.name, sheet.defaultMode);
     }
 
     private static QName eqName(String s) {
@@ -856,7 +1375,7 @@ public final class Build {
     }
 
     private Mode mode(QName name) {
-        return sheet.modes.computeIfAbsent(name, Mode::new);
+        return modes.computeIfAbsent(name, Mode::new);
     }
 
     private final List<Object[]> templates = new ArrayList<>();
@@ -869,17 +1388,20 @@ public final class Build {
         if (match == null && (e.attr("mode") != null || e.attr("priority") != null)) {
             throw err(e, "XTSE0500", "xsl:template with no match has no mode or priority");
         }
+        if (nameText == null && e.attr("visibility") != null) throw err(e, "XTSE0500", "xsl:template with no name has no visibility");
         QName name = nameText == null ? null : qname(e, "name");
         Template t = new Template(name, at(e), d.precedence(), d.order());
         t.importLow = d.level().low;
+        declOf.put(t, e);
         if (name != null) {
+            owned(e, "template", name, 0);
             Integer p = namedPrecedence.get(name);
             if (p != null && p == d.precedence()) {
                 throw err(e, "XTSE0660", "two templates of one import precedence are named " + name.lexical());
             }
             if (p == null || p < d.precedence()) {
                 namedPrecedence.put(name, d.precedence());
-                sheet.named.put(name, t);
+                named.put(name, t);
             }
         }
         templates.add(new Object[] {t, d});
@@ -909,15 +1431,17 @@ public final class Build {
         SequenceType result = as == null ? SequenceType.ANY : type(e, as);
         UserFunction f = new UserFunction(name, params, result, e.compat(), x -> ((XCtx) x).bare());
         String key = Sheet.key(name, params.size());
+        owned(e, "function", name, params.size());
+        declOf.put(f, e);
         Integer p = functionPrecedence.get(key);
         if (p != null && p == d.precedence()) {
             throw err(e, "XTSE0770", "two functions of one import precedence are named " + name.lexical() + "#" + params.size());
         }
         if (p == null || p < d.precedence()) {
-            UserFunction old = sheet.functions.get(key);
+            UserFunction old = functionPrecedence.containsKey(key) ? functions.get(key) : null;
             if (old != null) shadowedFunctions.add(Map.entry(old, functionDecls.get(old)));
             functionPrecedence.put(key, d.precedence());
-            sheet.functions.put(key, f);
+            functions.put(key, f);
             functionDecls.put(f, d);
         } else {
             shadowedFunctions.add(Map.entry(f, d));
@@ -941,8 +1465,11 @@ public final class Build {
         if (!param && e.attr("required") != null) throw err(e, "XTSE0090", "xsl:variable has no required attribute");
         if (e.attr("tunnel") != null && yes(e, "tunnel", false)) throw err(e, "XTSE0020", "a global parameter is not a tunnel parameter");
         Sheet.Global g = new Sheet.Global(name, param, required, as(e), at(e));
+        g.library = user != null;
         g.constant = staticConst.get(e);
         globalDecls.put(g, d);
+        owned(e, "variable", name, 0);
+        declOf.put(g, e);
         Integer p = globalPrecedence.get(name);
         if (p != null && p == d.precedence()) {
             boolean bothStatic = g.constant != null && globals.get(globalIndex.get(name)).constant != null;
@@ -951,10 +1478,12 @@ public final class Build {
         if (p == null) {
             globalPrecedence.put(name, d.precedence());
             globalIndex.put(name, globals.size());
+            slots.put(g, globals.size());
             globals.add(g);
         } else if (p < d.precedence()) {
             globalPrecedence.put(name, d.precedence());
             globals.set(globalIndex.get(name), g);
+            slots.put(g, globalIndex.get(name));
         }
     }
 
@@ -962,6 +1491,7 @@ public final class Build {
         XElem e = d.e();
         String n = e.attr("name");
         QName name = n == null ? Names.UNNAMED : qname(e, "name");
+        if (n != null) owned(e, "mode", name, 0);
         modeDecls.computeIfAbsent(name, k -> new ArrayList<>()).add(d);
         mode(name).declared = true;
     }
@@ -1033,11 +1563,13 @@ public final class Build {
             case "visibility" -> {
                 if (!Set.of("public", "private", "final").contains(v)) throw err(e, "XTSE0020", "visibility cannot be \"" + v + "\"");
                 if (e.attr("name") == null && !v.equals("private")) throw err(e, "XTSE0020", "the unnamed mode is always private");
+                m.visibility = v;
             }
             case "typed" -> {
                 if (!Set.of("yes", "no", "true", "false", "1", "0", "strict", "lax", "unspecified").contains(v)) {
                     throw err(e, "XTSE0020", "typed cannot be \"" + v + "\"");
                 }
+                m.typed = Set.of("yes", "true", "1", "strict", "lax").contains(v);
             }
             default -> { }
         }
@@ -1100,7 +1632,7 @@ public final class Build {
                 local = n.local();
                 priority = 0;
             }
-            sheet.space.add(new Sheet.Space(uri, local, strip, d.precedence(), priority));
+            if (user == null) sheet.space.add(new Sheet.Space(uri, local, strip, d.precedence(), priority));
         }
     }
 
@@ -1248,6 +1780,7 @@ public final class Build {
             Object[] bt = o.getValue().get("build-tree");
             boolean tree = bt != null ? (Boolean) bt[0]
                     : !"json".equals(p.method()) && !"adaptive".equals(p.method());
+            if (user != null) continue;
             if (o.getKey().equals(Names.UNNAMED)) {
                 sheet.output = p;
                 sheet.buildTree = tree;
@@ -1266,7 +1799,17 @@ public final class Build {
     private void compileGlobal(Sheet.Global g, Decl d) {
         if (g.constant != null) return;
         XElem e = d.e();
-        Lower lower = new Lower(this::function, globalIndex, check);
+        if (isAbstract(e)) {
+            g.value = new Inst.Abstract(at(e), "variable $" + g.name.lexical());
+            return;
+        }
+        Map<QName, Integer> names = globalNames();
+        Comp o = originals.get(e);
+        if (o != null) {
+            names = new HashMap<>(names);
+            if (!o.visibility.equals("abstract")) names.put(QName.of(Names.XSL, "original"), slots.get((Sheet.Global) o.target));
+        }
+        Lower lower = new Lower(this::function, names, check);
         g.value = value(e, lower, g.as, "XTTE0570");
         g.frameSize = lower.frameSize();
         if (g.required && g.value instanceof Inst.Value v && (v.select != null || v.body != null)) {
@@ -1288,7 +1831,11 @@ public final class Build {
 
     private void compileFunction(UserFunction f, Decl d) {
         XElem e = d.e();
-        Lower lower = new Lower(this::function, globalIndex, check);
+        if (isAbstract(e)) {
+            f.define(new Inst.Abstract(at(e), "function " + f.name().lexical() + "#" + f.arity()), f.arity());
+            return;
+        }
+        Lower lower = new Lower(this::function, globalNames(), check);
         int from = 0;
         int n = 0;
         for (Object o : e.children) {
@@ -1317,8 +1864,8 @@ public final class Build {
             for (XElem c : e.elements()) {
                 if (!c.is("attribute")) throw err(c, "XTSE0010", "an attribute set holds only xsl:attribute");
             }
-            Lower lower = new Lower(this::function, globalIndex, check);
-            part.body = body(e, 0, lower);
+            Lower lower = new Lower(this::function, globalNames(), check);
+            part.body = isAbstract(e) ? new Inst.Abstract(at(e), "attribute set " + name.lexical()) : body(e, 0, lower);
             part.frameSize = lower.frameSize();
             set.parts.add(part);
         }
@@ -1329,7 +1876,14 @@ public final class Build {
         for (String t : names.trim().split("\\s+")) {
             if (t.isEmpty()) continue;
             QName n = Names.eqName(t, e.namespaces(), at(e), "XTSE0710");
-            AttributeSets.Set s = attributeSets.get(n);
+            AttributeSets.Set s;
+            if (n.uri().equals(Names.XSL) && n.local().equals("original")) {
+                Comp o = original(e);
+                s = o != null && o.kind.equals("attribute-set") ? (AttributeSets.Set) o.target : null;
+            } else {
+                s = attributeSets.get(n);
+                if (s != null) s = (AttributeSets.Set) resolve(s);
+            }
             if (s == null) throw err(e, "XTSE0710", "there is no attribute set " + n.lexical());
             out.add(s);
         }
@@ -1338,7 +1892,7 @@ public final class Build {
 
     private void compileTemplate(Template t, Decl d) {
         XElem e = d.e();
-        Lower lower = new Lower(this::function, globalIndex, check);
+        Lower lower = new Lower(this::function, globalNames(), check);
         boolean savedLast = sawLast;
         sawLast = false;
         List<Template.Param> params = new ArrayList<>();
@@ -1382,7 +1936,7 @@ public final class Build {
             from = i + 1;
         }
         t.params = params.toArray(new Template.Param[0]);
-        t.body = body(e, from, lower);
+        t.body = isAbstract(e) ? new Inst.Abstract(at(e), "template " + t.name.lexical()) : body(e, from, lower);
         lower.unbind(bound);
         t.frameSize = lower.frameSize();
         t.result = as(e);
@@ -1390,7 +1944,7 @@ public final class Build {
         sawLast = savedLast;
         String match = e.attr("match");
         if (match == null) return;
-        Lower plower = new Lower(this::function, globalIndex, check);
+        Lower plower = new Lower(this::function, globalNames(), check);
         Pattern p = pattern(e, match, plower);
         String pr = e.attr("priority");
         Double priority = null;
@@ -1414,17 +1968,37 @@ public final class Build {
                 switch (m) {
                     case "#all" -> all = true;
                     case "#default" -> modes.add(defaultMode(e));
-                    case "#unnamed" -> modes.add(mode(Names.UNNAMED));
+                    case "#unnamed" -> modes.add(unnamedMode(e));
                     default -> modes.add(namedMode(e, m));
                 }
             }
             if (all && split.length > 1) throw err(e, "XTSE0550", "#all is listed with other modes");
+        }
+        Use over = overrideOf.get(e);
+        for (Mode m : modes) {
+            String mn = m.name.equals(Names.UNNAMED) ? "#unnamed" : m.name.lexical();
+            if (over != null) {
+                if (m.name.equals(Names.UNNAMED)) throw err(e, "XTSE3440", "a template rule in xsl:override is for the unnamed mode");
+                Comp c = over.pkg.comps.get(key("mode", m.name, 0));
+                if (c == null) throw err(e, "XTSE3058", "the package used has no mode " + mn + " to add template rules to");
+                if (!c.visibility.equals("public")) throw err(e, "XTSE3060", "the mode " + mn + " is " + c.visibility);
+                if (c.target != m) throw err(e, "XTSE3058", "the mode " + mn + " of the package used is not accepted");
+            } else if (acceptedModes.contains(m)) {
+                throw err(e, "XTSE3050", "a template rule for the mode " + mn + " of a used package is outside xsl:override");
+            }
         }
         List<Pattern> alternatives = new ArrayList<>();
         if (priority == null && p instanceof Pattern.Union u) alternatives.addAll(List.of(u.alternatives));
         else alternatives.add(p);
         for (Pattern a : alternatives) {
             double prio = priority != null ? priority : Pattern.priority(a);
+            if (over != null) {
+                for (Mode m : modes) {
+                    int precedence = overridePrecedence.computeIfAbsent(m, k -> ++k.top);
+                    m.rules.add(new Rule(t, a, prio, precedence, d.order(), plower.frameSize(), Patterns.name(a)));
+                }
+                continue;
+            }
             Rule r = new Rule(t, a, prio, d.precedence(), d.order(), plower.frameSize(), Patterns.name(a));
             if (all) allModeRules.add(r);
             for (Mode m : modes) m.rules.add(r);
@@ -1432,13 +2006,17 @@ public final class Build {
     }
 
     private Mode defaultMode(XElem e) {
-        return e.defaultMode.equals("#unnamed") ? mode(Names.UNNAMED) : mode(eqName(e.defaultMode));
+        Mode m = e.defaultMode.equals("#unnamed") ? mode(Names.UNNAMED) : mode(eqName(e.defaultMode));
+        if (declaredModes && !m.declared && !acceptedModes.contains(m)) {
+            throw err(e, "XTSE3085", "the mode " + e.defaultMode + " is not declared");
+        }
+        return m;
     }
 
     private Mode namedMode(XElem e, String lexical) {
         QName n = Names.eqName(lexical, e.namespaces(), at(e), "XTSE0550");
         Mode m = mode(n);
-        if (declaredModes && !m.declared) throw err(e, "XTSE3085", "the mode " + n.lexical() + " is not declared");
+        if (declaredModes && !m.declared && !acceptedModes.contains(m)) throw err(e, "XTSE3085", "the mode " + n.lexical() + " is not declared");
         return m;
     }
 
@@ -1789,9 +2367,16 @@ public final class Build {
         Mode mode;
         if (m == null || m.equals("#default")) mode = defaultMode(e);
         else if (m.equals("#current")) mode = null;
-        else if (m.equals("#unnamed")) mode = mode(Names.UNNAMED);
+        else if (m.equals("#unnamed")) mode = unnamedMode(e);
         else mode = namedMode(e, m);
         return new Apply.Templates(at(e), s, mode, withParams(e, lower, "XTSE0010"));
+    }
+
+    /** The unnamed mode, named explicitly by {@code e}: a package with {@code declared-modes} must declare it. */
+    private Mode unnamedMode(XElem e) {
+        Mode u = mode(Names.UNNAMED);
+        if (declaredModes && !u.declared) throw err(e, "XTSE3085", "the unnamed mode is not declared");
+        return u;
     }
 
     private Apply.WithParams withParams(XElem e, Lower lower, String other) {
@@ -1879,7 +2464,14 @@ public final class Build {
 
     private void link() {
         for (Apply.Call c : calls) {
-            Template t = sheet.named.get(c.name);
+            Template t;
+            if (c.name.uri().equals(Names.XSL) && c.name.local().equals("original")) {
+                Comp o = original(callSites.get(c));
+                t = o != null && o.kind.equals("template") ? (Template) o.target : null;
+            } else {
+                t = named.get(c.name);
+                if (t != null) t = (Template) resolve(t);
+            }
             if (t == null) throw err(callSites.get(c), "XTSE0650", "there is no template named " + c.name.lexical());
             c.template = t;
             for (Template.Param p : t.params) {
@@ -1902,8 +2494,8 @@ public final class Build {
             }
         }
         for (AttributeSets.Set s : attributeSets.values()) cycle(s);
-        for (Mode m : sheet.modes.values()) {
-            if (m != null) {
+        for (Mode m : modes.values()) {
+            if (m != null && !acceptedModes.contains(m)) {
                 m.rules.addAll(allModeRules);
                 for (Rule r : m.rules) {
                     m.patternFrame = Math.max(m.patternFrame, r.frameSize);
