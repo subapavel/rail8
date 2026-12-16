@@ -62,8 +62,12 @@ public final class Sheet {
     String globalItemUse = "optional";
     Convert globalItemType;
     final Map<QName, Integer> globalIndex = new HashMap<>();
-    /** The serialization parameters a stylesheet has when its xsl:output says nothing. */
-    static final Params XSLT_DEFAULTS = Params.DEFAULTS.with("method", null).with("indent", null);
+    /**
+     * The serialization parameters a stylesheet has when its xsl:output says nothing: the method and indent follow from
+     * the result, and the xml and xhtml methods write the XML declaration.
+     */
+    static final Params XSLT_DEFAULTS = Params.DEFAULTS.with("method", null).with("indent", null)
+            .with("omit-xml-declaration", false);
 
     /** An {@code xsl:strip-space} or {@code xsl:preserve-space} name test: a null part is a wildcard. */
     record Space(String uri, String local, boolean strip, int precedence, double priority) { }

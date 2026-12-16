@@ -984,13 +984,20 @@ public final class Build {
         if (allowed == null) return;
         for (QName n : e.attrs.keySet()) {
             if (n.uri().isEmpty()) {
-                if (!allowed.contains(n.local()) && !STANDARD.contains(n.local())) {
+                boolean local = (e.is("variable") || e.is("param")) && e.parent != null && !topLevel(e.parent)
+                        && (n.local().equals("static") || n.local().equals("visibility"));
+                if (local || !allowed.contains(n.local()) && !STANDARD.contains(n.local())) {
                     throw err(e, "XTSE0090", "xsl:" + e.name.local() + " has no attribute " + n.local());
                 }
             } else if (Names.XSL.equals(n.uri())) {
                 throw err(e, "XTSE0090", "xsl:" + e.name.local() + " has an attribute in the XSLT namespace: " + n.lexical());
             }
         }
+    }
+
+    /** Whether the children of {@code e} are declarations: a stylesheet module or xsl:override. */
+    private static boolean topLevel(XElem e) {
+        return e.isXsl() && (e.is("stylesheet") || e.is("transform") || e.is("package") || e.is("override"));
     }
 
     // ================================================================== declarations
@@ -1554,6 +1561,7 @@ public final class Build {
         Set<QName> seen = new HashSet<>();
         for (XElem c : e.elements()) {
             if (!c.is("param")) continue;
+            checkAttributes(c);
             QName pn = qname(c, "name");
             if (!seen.add(pn)) throw err(c, "XTSE0580", "two parameters are named " + pn.lexical());
             if (c.attr("select") != null || !c.elements().isEmpty() || hasText(c)) {
@@ -1860,6 +1868,19 @@ public final class Build {
             }
             case "normalization-form" -> v.trim();
             case "json-node-output-method" -> v.trim();
+            case "html-version" -> {
+                if (decimal(v) == null) throw err(e, "XTSE0020", "html-version cannot be \"" + v + "\"");
+                yield v.trim();
+            }
+            case "doctype-public" -> {
+                for (int i = 0; i < v.length(); i++) {
+                    char c = v.charAt(i);
+                    boolean pubid = c == ' ' || c == '\r' || c == '\n' || c < 0x80 && Character.isLetterOrDigit(c)
+                            || "-'()+,./:=?;!*#@$_%".indexOf(c) >= 0;
+                    if (!pubid) throw err(e, "XTSE0020", "doctype-public cannot hold the character " + c);
+                }
+                yield v;
+            }
             default -> v;
         };
     }
@@ -2088,6 +2109,7 @@ public final class Build {
             }
             first = false;
             if (!c.is("param")) break;
+            checkAttributes(c);
             QName pn = qname(c, "name");
             if (!seen.add(pn)) throw err(c, "XTSE0580", "two parameters are named " + pn.lexical());
             boolean required = yes(c, "required", false);

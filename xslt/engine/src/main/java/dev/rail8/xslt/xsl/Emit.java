@@ -3,6 +3,7 @@ package dev.rail8.xslt.xsl;
 import dev.rail8.xslt.run.Ctx;
 import dev.rail8.xslt.run.Values;
 import dev.rail8.xslt.tree.Tree;
+import dev.rail8.xslt.xdm.ArrayItem;
 import dev.rail8.xslt.xdm.AtomicValue;
 import dev.rail8.xslt.xdm.FunctionItem;
 import dev.rail8.xslt.xdm.Item;
@@ -228,6 +229,9 @@ abstract class Emit {
                     lastAtomic = true;
                 }
                 case NodeItem n -> node(n, at);
+                case ArrayItem a -> {
+                    for (var m = a.members(); m.hasNext(); ) items(m.next().iterate(), at);
+                }
                 case FunctionItem f -> throw XdmError.at("XTDE0450", "a function item in the content of a node", at);
                 default -> throw new IllegalStateException(item.getClass().getName());
             }
