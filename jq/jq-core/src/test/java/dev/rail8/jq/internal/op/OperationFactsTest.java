@@ -18,6 +18,7 @@ import dev.rail8.jq.internal.value.Members;
 import dev.rail8.jq.internal.value.ObjectView;
 import dev.rail8.jq.internal.value.StringView;
 import dev.rail8.jq.query.ir.Alternative;
+import dev.rail8.jq.query.ir.Facts;
 import dev.rail8.jq.query.ir.Function;
 import dev.rail8.jq.query.ir.Intrinsic;
 import dev.rail8.jq.query.ir.Node;
@@ -57,6 +58,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
@@ -70,7 +73,8 @@ import org.junit.jupiter.api.Test;
  * {@code flatten}, {@code keys}, {@code keys_unsorted} and {@code to_entries}, and {@code getpath}, {@code setpath} and
  * {@code delpaths}. The rest build their result afresh or give no container and no string, which
  * {@link #keepsArgsIsSound} checks on random inputs and arguments. The path rule of each operation is pinned too, by
- * the filters whose IR holds it.
+ * the filters whose IR holds it, and its {@code pure}, {@code reads} and {@code forwards} facts by name; {@link
+ * #forwardsIsSound} checks on random inputs and arguments that an operation that forwards gives its input itself.
  */
 class OperationFactsTest {
   /** A run of field steps long enough to be one fused step. */
@@ -193,6 +197,100 @@ class OperationFactsTest {
       expected.put(fresh, false);
     }
     assertThat(declared).as("keepsArgs of each operation").isEqualTo(expected);
+  }
+
+  /**
+   * Each operation's {@code pure} fact: whether its results and errors depend on its input and arguments alone, with
+   * nothing read from the host. The ones that are not pure read the host's clock ({@code now}) or its zone ({@code
+   * localtime}, {@code strflocaltime}, and {@code strftime} and {@code strptime} for {@code %s}).
+   */
+  @Test
+  void everyOperationDeclaresWhetherItIsPure() {
+    assertThat(declaring(Facts::pure, false)).as("the operations that declare pure false").containsExactlyInAnyOrder("now", "localtime", "strflocaltime", "strftime", "strptime");
+  }
+
+  /** Each operation's {@code reads} fact: only {@code input} reads the input stream, and no operation here is it. */
+  @Test
+  void onlyInputReads() {
+    assertThat(declaring(Facts::reads, true)).as("the operations that declare reads true").isEmpty();
+  }
+
+  /**
+   * Each operation's {@code forwards} fact: whether its one result is its input itself. The loop state gives its input
+   * as it is, and the object-key check gives its input back once the key is a string; {@link #forwardsIsSound} checks
+   * both on random inputs and arguments.
+   */
+  @Test
+  void everyOperationDeclaresWhetherItForwards() {
+    assertThat(declaring(Facts::forwards, true)).as("the operations that declare forwards true").containsExactlyInAnyOrder("_state", "object key");
+  }
+
+  /** The names of the operations of the corpus whose {@code fact} is {@code value}; both operations of a name agree. */
+  private static Set<String> declaring(Predicate<Facts> fact, boolean value) {
+    Map<String, Boolean> declared = new TreeMap<>();
+    for (Operation op : corpus().keySet()) {
+      boolean is = fact.test(op.facts());
+      Boolean before = declared.put(pinned(op), is);
+      assertThat(before == null || before == is).as("both operations named %s declare the same fact", pinned(op)).isTrue();
+    }
+    Set<String> names = new TreeSet<>();
+    declared.forEach((name, is) -> {
+      if (is == value) {
+        names.add(name);
+      }
+    });
+    return names;
+  }
+
+  @Test
+  void forwardsIsSound() {
+    List<String> violations = new ArrayList<>();
+    for (Map.Entry<Operation, Integer> e : corpus().entrySet()) {
+      if (e.getKey().facts().forwards()) {
+        violations.addAll(notForwarded(e.getKey(), e.getValue()));
+      }
+    }
+    assertThat(violations).as("calls of operations that declare forwards true, giving other than their input alone").isEmpty();
+  }
+
+  @Test
+  void theForwardsCheckFindsWhatAnOperationGivesInsteadOfItsInput() {
+    // Witnesses: tostring gives a new string for every input but a string, and .[] gives the members of its input.
+    assertThat(notForwarded(Basics.TOSTRING, 0)).as("what tostring gives").isNotEmpty();
+    assertThat(notForwarded(Iterate.PLAIN, 0)).as("what .[] gives").isNotEmpty();
+  }
+
+  /**
+   * The calls of {@code op}, with {@code argc} arguments on random inputs, that give more than one result or a result
+   * other than their input itself, each described, at most 20; one entry too when no call gave a result at all.
+   */
+  private static List<String> notForwarded(Operation op, int argc) {
+    List<String> violations = new ArrayList<>();
+    int answered = 0;
+    for (long seed = 0; seed < 2000 && violations.size() < 20; seed++) {
+      SplittableRandom r = new SplittableRandom(seed * 31 + op.name().hashCode());
+      JqValue in = value(r);
+      Object[] args = new Object[argc];
+      for (int i = 0; i < args.length; i++) {
+        args[i] = argument(r, in);
+      }
+      RunState state = new RunState();
+      Kept.of(state).begin(Long.MAX_VALUE, InstantSource.fixed(Instant.ofEpochSecond(1_700_000_000L)), ZoneOffset.UTC);
+      List<Object> results;
+      try {
+        results = results(state, op.form(), in, args);
+      } catch (FilterException | JqException noResult) {
+        continue;
+      }
+      answered += results.isEmpty() ? 0 : 1;
+      if (results.size() > 1 || (results.size() == 1 && results.getFirst() != in)) {
+        violations.add(op.name() + " on " + in.toJson() + " with " + List.of(args) + " gives " + results.stream().map(v -> ((JqValue) v).toJson()).toList());
+      }
+    }
+    if (answered == 0) {
+      violations.add(op.name() + " gives no result on any input");
+    }
+    return violations;
   }
 
   /**

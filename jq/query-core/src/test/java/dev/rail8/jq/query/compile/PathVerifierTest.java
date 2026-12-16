@@ -270,7 +270,7 @@ class PathVerifierTest {
       args.add(c());
     }
     try {
-      verify(new Intrinsic(AT, new Operation("op", form.form(), new Facts(rule, false, true)), args));
+      verify(new Intrinsic(AT, new Operation("op", form.form(), new Facts(rule, true, false, true, false)), args));
       return true;
     } catch (IllegalStateException e) {
       assertThat(e).as("the refusal of %s on %s", rule, form.name()).hasMessageContaining("path rule");
@@ -312,5 +312,8 @@ class PathVerifierTest {
   void anOperationWithoutFactsIsUntracked() {
     assertThat(new Operation("op", (Fn0) (state, in) -> in).facts()).isEqualTo(Facts.UNTRACKED);
     assertThat(Facts.UNTRACKED.path()).isEqualTo(PathRule.NONE);
+    assertThat(Facts.UNTRACKED.pure()).as("whether an operation that declares no facts is pure").isFalse();
+    assertThat(Facts.UNTRACKED.keepsArgs()).as("whether an operation that declares no facts keeps its arguments").isTrue();
+    assertThat(Facts.UNTRACKED.forwards()).as("whether an operation that declares no facts forwards its input").isFalse();
   }
 }
