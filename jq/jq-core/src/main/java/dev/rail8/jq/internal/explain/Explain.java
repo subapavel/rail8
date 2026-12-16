@@ -1,6 +1,7 @@
 package dev.rail8.jq.internal.explain;
 
 import dev.rail8.jq.query.analysis.Facts;
+import dev.rail8.jq.query.analysis.Licence;
 import dev.rail8.jq.query.analysis.Numbering;
 import dev.rail8.jq.query.compile.Executable;
 import dev.rail8.jq.query.compile.Frozen;
@@ -34,7 +35,11 @@ import java.util.Set;
  *       them. Then {@code callee=fn<place>}. A ParamCall shows {@code param=<j>}.
  *   <li>Every node line shows its cardinality, {@code card=<NONE|ONE|AT_MOST_ONE|MANY>}, then whether it may
  *       break out, {@code breaks=<true|false>}, then its run form, {@code form=<push|value>}. An Update or a PathOf
- *       then shows its path shape, {@code shape=<FIXED|WALK|TRACKED>}.
+ *       then shows its path shape, {@code shape=<FIXED|WALK|TRACKED>}. Then a node whose in-place licence is not NONE
+ *       shows it: {@code own=OWNS} or {@code own=OWN}, or {@code own=<INHERITS|SOLE|STRINGS|RETIRES>@<id>} with the
+ *       freeze id of the loop whose owner it uses; a SOLE MODIFY Update whose right side is licensed on the old leaf
+ *       then shows {@code rhs=SOLE}. A loop whose main walk failed shows {@code esc=<id>}, the first node the walk
+ *       escaped at.
  *   <li>Each function's lines follow its function line, {@code function fn<place> <name>/<arity> <start>..<end>
  *       closures=<n> values=<m> emitDepth=<d>}; a copy's line shows {@code copyOf=fn<o>}, the original it was made
  *       from, before its {@code emitDepth}, and has the original's name.
@@ -104,6 +109,18 @@ public final class Explain {
       text.append(" form=").append(executable.form(place, id).name().toLowerCase(Locale.ROOT));
       if (node instanceof Update || node instanceof PathOf) {
         text.append(" shape=").append(facts.shape(place, id));
+      }
+      Licence licence = facts.licence(place, id);
+      if (licence == Licence.OWNS || licence == Licence.OWN) {
+        text.append(" own=").append(licence);
+      } else if (licence != Licence.NONE) {
+        text.append(" own=").append(licence).append('@').append(facts.activation(place, id));
+      }
+      if (facts.rhsSole(place, id)) {
+        text.append(" rhs=SOLE");
+      }
+      if (facts.escape(place, id) >= 0) {
+        text.append(" esc=").append(facts.escape(place, id));
       }
       text.append('\n');
     }

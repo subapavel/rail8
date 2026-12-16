@@ -31,6 +31,7 @@ import dev.rail8.jq.internal.value.Members;
 import dev.rail8.jq.internal.value.Numbers;
 import dev.rail8.jq.internal.value.ObjectMerge;
 import dev.rail8.jq.query.run.Fn2;
+import dev.rail8.jq.query.run.InPlace;
 import dev.rail8.jq.query.run.RunState;
 import dev.rail8.jq.value.JqArray;
 import dev.rail8.jq.value.JqBool;
@@ -43,9 +44,15 @@ import dev.rail8.jq.value.JqValue;
 /**
  * jq 1.8.2's {@code l + r}: a null operand gives the other unchanged, the left one first; two numbers their double sum;
  * two strings, two arrays or two objects the concatenation, object {@code +} for objects; any other pair is jq's error.
+ * Its target is its left operand, argument 0; its input it never reads.
  */
-final class Plus implements Fn2 {
+final class Plus implements Fn2, InPlace {
   private static final String ERROR = "cannot be added";
+
+  @Override
+  public int target() {
+    return 0;
+  }
 
   @Override
   public Object apply(RunState state, Object in, Object l, Object r) {

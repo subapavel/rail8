@@ -31,6 +31,7 @@ import dev.rail8.jq.query.run.Fn0;
 import dev.rail8.jq.query.run.Fn1;
 import dev.rail8.jq.query.run.Fn2;
 import dev.rail8.jq.query.run.FnN;
+import dev.rail8.jq.query.run.InPlace;
 import dev.rail8.jq.query.run.Many;
 import dev.rail8.jq.query.run.RunState;
 import dev.rail8.jq.value.JqArray;
@@ -225,6 +226,16 @@ class OperationFactsTest {
     assertThat(declaring(Facts::forwards, true)).as("the operations that declare forwards true").containsExactlyInAnyOrder("_state", "object key");
   }
 
+  /**
+   * Each operation's {@code payload} fact: whether an error it raises may hold its input or an argument. Only {@code
+   * error} raises a value it was given; every other error is a message built afresh, which {@link #keepsArgsIsSound}
+   * checks on random inputs and arguments.
+   */
+  @Test
+  void onlyErrorRaisesWhatItWasGiven() {
+    assertThat(declaring(Facts::payload, true)).as("the operations that declare payload true").containsExactly("error");
+  }
+
   /** The names of the operations of the corpus whose {@code fact} is {@code value}; both operations of a name agree. */
   private static Set<String> declaring(Predicate<Facts> fact, boolean value) {
     Map<String, Boolean> declared = new TreeMap<>();
@@ -372,32 +383,78 @@ class OperationFactsTest {
     return ops;
   }
 
+  /**
+   * The operations that raise no error on any input and arguments, so that a check of what their errors hold has
+   * nothing to read: each gives a result, or none, for every value.
+   */
+  private static final Set<String> CANNOT_RAISE =
+      Set.of(
+          ".[]?", ".[a:b]?", ".[k]?", ".a?", "@base64", "@html", "@json", "@text", "@uri", "_state", "builtins", "empty",
+          "have_decnum", "have_literal_numbers", "infinite", "interpolation", "isinfinite", "isnan", "isnormal", "last",
+          "nan", "now", "tojson", "tostring", "type", "{...}");
+
+  /** Levels of an array nested past jq's depth limits of equality and ordering, 10 000. */
+  private static final int DEEP = 10_002;
+
+  /**
+   * Every operation of the corpus, driven on random inputs and arguments of every kind, wrong kinds among them: one
+   * that declares {@code keepsArgs} false gives no result that shares storage with an argument or the input; one that
+   * declares {@code payload} false raises no error whose value shares it, and raises at least once unless it is one of
+   * {@link #CANNOT_RAISE}; and an in-place one whose target is an argument gives the same answer whatever its input.
+   */
   @Test
   void keepsArgsIsSound() {
     List<String> violations = new ArrayList<>();
     for (Map.Entry<Operation, Integer> e : corpus().entrySet()) {
-      if (!e.getKey().facts().keepsArgs()) {
-        violations.addAll(shared(e.getKey(), e.getValue()));
-      }
+      violations.addAll(shared(e.getKey(), e.getValue()));
     }
-    assertThat(violations).as("results of operations that declare keepsArgs false, sharing storage with an argument or the input").isEmpty();
+    assertThat(violations).as("results and errors of operations that share storage with an argument or the input against their facts").isEmpty();
   }
 
   @Test
   void theSoundnessCheckFindsWhatAnOperationKeeps() {
-    // Witnesses: tostring gives a string input back, + gives one operand when the other is null, and getpath a part of
-    // its input.
-    assertThat(shared(Basics.TOSTRING, 0)).as("what tostring keeps").isNotEmpty();
-    assertThat(shared(Arithmetic.PLUS, 2)).as("what + keeps").isNotEmpty();
-    assertThat(shared(Paths.GETPATH, 1)).as("what getpath keeps").isNotEmpty();
+    // Witnesses: tostring gives a string input back, + gives one operand when the other is null, getpath a part of its
+    // input, and error raises its input; each is checked here as if it declared keepsArgs and payload false.
+    assertThat(shared(fresh(Basics.TOSTRING), 0)).as("what tostring keeps").isNotEmpty();
+    assertThat(shared(fresh(Arithmetic.PLUS), 2)).as("what + keeps").isNotEmpty();
+    assertThat(shared(fresh(Paths.GETPATH), 1)).as("what getpath keeps").isNotEmpty();
+    assertThat(shared(fresh(Raise.OP), 0)).as("what error raises").anyMatch(v -> v.contains("raises"));
+    // An operation that never raises is found when it is not pinned as one that cannot.
+    assertThat(shared(new Operation("quiet", (Fn0) (state, in) -> in, Declared.KEEPS), 0)).as("an operation that never raises").containsExactly("quiet never raises an error");
+    // An in-place form whose target is an argument and whose answer depends on its input.
+    assertThat(shared(new Operation("reads", new TargetsArgument((state, in, a) -> in), Declared.KEEPS), 1)).as("an in-place form that reads its input").anyMatch(v -> v.contains("whatever its input"));
+  }
+
+  /** {@code op} as if it declared that it keeps nothing and raises nothing it was given. */
+  private static Operation fresh(Operation op) {
+    return new Operation(op.name(), op.form(), new Facts(op.facts().path(), op.facts().pure(), op.facts().reads(), false, op.facts().forwards(), false));
+  }
+
+  /** A one-argument form that writes its argument 0 in place and answers as {@code form} does. */
+  private record TargetsArgument(Fn1 form) implements Fn1, InPlace {
+    @Override
+    public Object apply(RunState state, Object in, Object a) {
+      return form.apply(state, in, a);
+    }
+
+    @Override
+    public int target() {
+      return 0;
+    }
   }
 
   /**
-   * The results of {@code op}, called with {@code argc} arguments on random inputs, that share storage with an argument
-   * or the input, each described, at most 20.
+   * What {@code op}, called with {@code argc} arguments on random inputs, does against its facts, each described, at
+   * most 20: a result that shares storage with an argument or the input when it declares {@code keepsArgs} false; an
+   * error whose value shares it when it declares {@code payload} false, or no error at all when it is not one of {@link
+   * #CANNOT_RAISE}; and, for an in-place form whose target is an argument, an answer that changes with its input.
    */
   private static List<String> shared(Operation op, int argc) {
     List<String> violations = new ArrayList<>();
+    boolean keeps = op.facts().keepsArgs();
+    boolean payload = op.facts().payload();
+    boolean ignoresInput = op.form() instanceof InPlace p && p.target() >= 0;
+    int raised = 0;
     for (long seed = 0; seed < 2000 && violations.size() < 20; seed++) {
       SplittableRandom r = new SplittableRandom(seed * 31 + op.name().hashCode());
       JqValue in = value(r);
@@ -405,27 +462,93 @@ class OperationFactsTest {
       for (int i = 0; i < args.length; i++) {
         args[i] = argument(r, in);
       }
-      RunState state = new RunState();
-      Kept.of(state).begin(Long.MAX_VALUE, InstantSource.fixed(Instant.ofEpochSecond(1_700_000_000L)), ZoneOffset.UTC);
-      List<Object> results;
-      try {
-        results = results(state, op.form(), in, args);
-      } catch (FilterException | JqException noResult) {
-        continue;
-      }
       Storage held = new Storage();
       held.add(in);
       for (Object a : args) {
         held.add((JqValue) a);
       }
-      for (Object result : results) {
-        String shared = held.shared((JqValue) result);
-        if (shared != null) {
-          violations.add(op.name() + " on " + in.toJson() + " with " + List.of(args) + " gives " + ((JqValue) result).toJson() + ", which shares " + shared);
+      List<Object> results;
+      try {
+        results = results(state(), op.form(), in, args);
+      } catch (FilterException error) {
+        raised++;
+        String shared = error.value() instanceof JqValue v ? held.shared(v) : null;
+        if (!payload && shared != null) {
+          violations.add(op.name() + " on " + in.toJson() + " with " + List.of(args) + " raises " + ((JqValue) error.value()).toJson() + ", which shares " + shared);
+        }
+        results = null;
+      } catch (JqException | ClassCastException noResult) {
+        // A ClassCastException: a call no IR makes, with an argument of a kind the resolver checks before it.
+        results = null;
+      }
+      if (results != null && !keeps) {
+        for (Object result : results) {
+          String shared = held.shared((JqValue) result);
+          if (shared != null) {
+            violations.add(op.name() + " on " + in.toJson() + " with " + List.of(args) + " gives " + ((JqValue) result).toJson() + ", which shares " + shared);
+          }
+        }
+      }
+      if (ignoresInput) {
+        JqValue other = value(r);
+        String first = answer(op, in, args);
+        String second = answer(op, other, args);
+        if (!first.equals(second)) {
+          violations.add(op.name() + " with " + List.of(args) + " gives " + first + " on " + in.toJson() + " and " + second + " on " + other.toJson() + ": not the same whatever its input");
         }
       }
     }
+    // Equality and ordering raise only past their depth limits, which no random value reaches: two distinct deep
+    // arrays reach them.
+    JqValue deepIn = deep();
+    Storage deepHeld = new Storage();
+    deepHeld.add(deepIn);
+    Object[] deep = new Object[argc];
+    for (int i = 0; i < deep.length; i++) {
+      deep[i] = deep();
+      deepHeld.add((JqValue) deep[i]);
+    }
+    try {
+      results(state(), op.form(), deepIn, deep);
+    } catch (FilterException error) {
+      raised++;
+      if (!payload && error.value() instanceof JqValue v && deepHeld.shared(v) != null) {
+        violations.add(op.name() + " on deep arrays raises an error that holds one of them");
+      }
+    } catch (JqException | ClassCastException noResult) {
+      // As for a random call above.
+    }
+    if (!payload && raised == 0 && !CANNOT_RAISE.contains(op.name()) && !CANNOT_RAISE.contains(pinned(op))) {
+      violations.add(op.name() + " never raises an error");
+    }
     return violations;
+  }
+
+  /** A new array nested {@value #DEEP} levels deep around an empty one. */
+  private static JqValue deep() {
+    JqValue v = new BuiltArray(new Object[0], 0);
+    for (int i = 1; i < DEEP; i++) {
+      v = new BuiltArray(new Object[] {v}, 1);
+    }
+    return v;
+  }
+
+  /** The results of {@code op} on {@code in} and {@code args} as text, or its error's value. */
+  private static String answer(Operation op, JqValue in, Object[] args) {
+    try {
+      return results(state(), op.form(), in, args.clone()).stream().map(v -> ((JqValue) v).toJson()).toList().toString();
+    } catch (FilterException error) {
+      return "error " + (error.value() instanceof JqValue v ? v.toJson() : String.valueOf(error.value()));
+    } catch (JqException noResult) {
+      return "stopped " + noResult.getMessage();
+    }
+  }
+
+  /** A run state for one call: no step limit, a fixed clock and the UTC zone. */
+  private static RunState state() {
+    RunState state = new RunState();
+    Kept.of(state).begin(Long.MAX_VALUE, InstantSource.fixed(Instant.ofEpochSecond(1_700_000_000L)), ZoneOffset.UTC);
+    return state;
   }
 
   /** The results of {@code form} on {@code in} and {@code args}, at most 100 of a Many. */

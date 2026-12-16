@@ -1,6 +1,8 @@
 package dev.rail8.jq.internal.op;
 
+import dev.rail8.jq.query.ir.Facts;
 import dev.rail8.jq.query.ir.Operation;
+import dev.rail8.jq.query.ir.PathRule;
 import dev.rail8.jq.query.run.FilterException;
 import dev.rail8.jq.query.run.Fn0;
 import dev.rail8.jq.query.run.RunState;
@@ -10,8 +12,11 @@ import dev.rail8.jq.query.run.RunState;
  * builds nothing and charges nothing. {@code error(f)} is {@code f | error}, as builtin.jq defines it.
  */
 public final class Raise implements Fn0 {
-  /** {@code error}. */
-  public static final Operation OP = new Operation("error", new Raise(), Declared.FRESH);
+  /**
+   * {@code error}: pure, and it keeps nothing in a result, as it gives none; its error holds its input, so it declares
+   * {@code payload}.
+   */
+  public static final Operation OP = new Operation("error", new Raise(), new Facts(PathRule.NONE, true, false, false, false, true));
 
   private Raise() {}
 

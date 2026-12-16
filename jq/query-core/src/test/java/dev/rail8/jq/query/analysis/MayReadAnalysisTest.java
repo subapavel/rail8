@@ -30,7 +30,7 @@ class MayReadAnalysisTest {
 
   /** An operation of one result that reads input when {@code reads} holds. */
   private static Intrinsic op(boolean reads) {
-    return new Intrinsic(AT, new Operation(reads ? "reads" : "pure", (Fn0) (state, in) -> in, new Facts(PathRule.NONE, !reads, reads, true, false)), List.of());
+    return new Intrinsic(AT, new Operation(reads ? "reads" : "pure", (Fn0) (state, in) -> in, new Facts(PathRule.NONE, !reads, reads, true, false, true)), List.of());
   }
 
   private static Node c() {
