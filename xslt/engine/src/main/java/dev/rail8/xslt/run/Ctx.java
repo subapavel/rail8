@@ -29,6 +29,13 @@ public final class Ctx {
     public long pos;
     /** The context size. */
     public long size;
+    /** XSLT's current item: the context item outside the XPath expression being evaluated; null when absent. */
+    public Item current;
+    /**
+     * The dynamic context XSLT adds, which a stylesheet's code reads and the XPath evaluator carries along: the current
+     * template rule, mode and tunnel parameters. Null for an XPath source.
+     */
+    public Object xsl;
 
     public Ctx(Run run, Env env, Sequence[] slots) {
         this.run = run;
@@ -42,13 +49,17 @@ public final class Ctx {
         c.item = item;
         c.pos = pos;
         c.size = size;
+        c.current = current;
+        c.xsl = xsl;
         return c;
     }
 
     /** A context with a new frame of {@code n} slots and no focus. */
     public Ctx frame(int n) {
         run.chargeBuilt(16 + 8L * n);
-        return new Ctx(run, env, n == 0 ? NO_SLOTS : new Sequence[n]);
+        Ctx c = new Ctx(run, env, n == 0 ? NO_SLOTS : new Sequence[n]);
+        c.xsl = xsl;
+        return c;
     }
 
     private static final Sequence[] NO_SLOTS = new Sequence[0];

@@ -1,0 +1,463 @@
+package dev.rail8.xslt.xsl;
+
+import dev.rail8.xslt.run.Ctx;
+import dev.rail8.xslt.run.Values;
+import dev.rail8.xslt.tree.Tree;
+import dev.rail8.xslt.xdm.AtomicValue;
+import dev.rail8.xslt.xdm.FunctionItem;
+import dev.rail8.xslt.xdm.Item;
+import dev.rail8.xslt.xdm.Items;
+import dev.rail8.xslt.xdm.NodeItem;
+import dev.rail8.xslt.xdm.QName;
+import dev.rail8.xslt.xdm.Sequence;
+import dev.rail8.xslt.xdm.SequenceIterator;
+import dev.rail8.xslt.xdm.XdmError;
+import dev.rail8.xslt.xml.TreeWriter;
+import dev.rail8.xslt.xml.XmlRuntime;
+import dev.rail8.xslt.xml.XmlScanner;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Where instructions write what they make: nodes as events, and items. {@link Content} builds the content of a document
+ * or an element into a tree; {@link Collect} gathers a sequence of items, each node it is given the events of becoming a
+ * tree of its own.
+ */
+abstract class Emit {
+
+    abstract void startDocument(int at);
+
+    abstract void endDocument(String baseUri);
+
+    abstract void startElement(QName name, int at);
+
+    abstract void endElement(String baseUri);
+
+    abstract void attribute(QName name, String value, int at);
+
+    abstract void namespace(String prefix, String uri, int at);
+
+    abstract void text(CharSequence text);
+
+    abstract void comment(String text);
+
+    abstract void pi(String target, String data);
+
+    /** An item of the sequence being made: an atomic value, a node, or a function item. */
+    abstract void item(Item item, int at);
+
+    /** Each item of {@code it}, in order. */
+    final void items(SequenceIterator it, int at) {
+        for (Item i; (i = it.next()) != null; ) item(i, at);
+    }
+
+    /** Whether a text node written now would be dropped or merged: anything written yet at this level. */
+    abstract boolean wroteAny();
+
+    // ------------------------------------------------------------------ content of a tree
+
+    /**
+     * The content of a document or an element, written into one tree as XSLT §5.7.1 builds complex content: atomic values
+     * become text, adjacent ones separated by a space; document nodes stand for their children; adjacent text is one node
+     * and empty text none; attributes and namespaces come before any child. Namespaces are fixed up as each element starts:
+     * its name and its attributes' names get a binding, under a new prefix where theirs is taken.
+     */
+    static final class Content extends Emit {
+        private final TreeWriter w;
+        private final Ctx c;
+        private final StringBuilder text = new StringBuilder();
+        /** The namespaces in scope at each open element; [0] is the scope outside the root. */
+        private final ArrayList<Map<String, String>> scopes = new ArrayList<>();
+        private boolean lastAtomic;
+        /** The element whose start is not written yet, or null. */
+        private Pending pending;
+        /** Whether anything was written at the current level since its start. */
+        private boolean any;
+        private int depth;
+        private final boolean document;
+
+        private static final class Pending {
+            final QName name;
+            final LinkedHashMap<QName, String[]> attrs = new LinkedHashMap<>();
+            final LinkedHashMap<String, String> ns = new LinkedHashMap<>();
+
+            Pending(QName name) { this.name = name; }
+        }
+
+        /** A tree for a document node, or for one parentless element when {@code document} is false. */
+        Content(Ctx c, boolean document) {
+            this.c = c;
+            this.document = document;
+            XmlRuntime rt = c.env.xml();
+            this.w = TreeWriter.fresh(rt, rt.names().snapshot(), 64, c.run.xmlMeter());
+            Map<String, String> outer = new HashMap<>();
+            scopes.add(outer);
+            if (document) w.document();
+        }
+
+        /** The finished tree. */
+        Tree finish(String baseUri) {
+            flushText();
+            return w.finish(baseUri);
+        }
+
+        @Override
+        void startDocument(int at) {
+            // a document node inside content stands for its children
+            depthDocs++;
+        }
+
+        private int depthDocs;
+
+        @Override
+        void endDocument(String baseUri) { depthDocs--; }
+
+        @Override
+        void startElement(QName name, int at) {
+            flushPending();
+            flushText();
+            lastAtomic = false;
+            any = true;
+            pending = new Pending(name);
+            depth++;
+        }
+
+        @Override
+        void endElement(String baseUri) {
+            flushPending();
+            flushText();
+            lastAtomic = false;
+            w.endElement();
+            scopes.removeLast();
+            depth--;
+            any = true;
+        }
+
+        @Override
+        void attribute(QName name, String value, int at) {
+            if (pending == null) {
+                if (depth == 0) throw XdmError.at(document ? "XTDE0420" : "XTDE0420", "an attribute in the content of a document node", at);
+                throw XdmError.at("XTDE0410", "an attribute after the children of its element", at);
+            }
+            if (Names.XMLNS.equals(name.uri()) || (name.uri().isEmpty() && name.local().equals("xmlns"))) {
+                throw XdmError.at("XTDE0850", "an attribute named xmlns", at);
+            }
+            c.run.tick();
+            pending.attrs.remove(name);
+            pending.attrs.put(name, new String[] {name.prefix(), value});
+        }
+
+        @Override
+        void namespace(String prefix, String uri, int at) {
+            if (pending == null) {
+                if (depth == 0) throw XdmError.at("XTDE0420", "a namespace node in the content of a document node", at);
+                throw XdmError.at("XTDE0420", "a namespace node after the children of its element", at);
+            }
+            String had = pending.ns.get(prefix);
+            if (had != null && !had.equals(uri)) {
+                throw XdmError.at("XTDE0430", "two namespace nodes bind the prefix \"" + prefix + "\" to different URIs", at);
+            }
+            if (prefix.isEmpty() && pending.name.uri().isEmpty() && !uri.isEmpty()) {
+                throw XdmError.at("XTDE0440", "a default namespace on an element in no namespace", at);
+            }
+            pending.ns.put(prefix, uri);
+        }
+
+        @Override
+        void text(CharSequence t) {
+            flushPending();
+            lastAtomic = false;
+            if (t.length() == 0) return;
+            any = true;
+            text.append(t);
+        }
+
+        @Override
+        void comment(String t) {
+            flushPending();
+            flushText();
+            lastAtomic = false;
+            any = true;
+            byte[] b = t.getBytes(StandardCharsets.UTF_8);
+            w.comment(b, 0, b.length, ascii(t) ? XmlScanner.F_ASCII : 0);
+        }
+
+        @Override
+        void pi(String target, String data) {
+            flushPending();
+            flushText();
+            lastAtomic = false;
+            any = true;
+            byte[] n = target.getBytes(StandardCharsets.UTF_8);
+            byte[] b = data.getBytes(StandardCharsets.UTF_8);
+            w.pi(w.name(new byte[0], 0, 0, n, 0, n.length), b, 0, b.length);
+        }
+
+        @Override
+        boolean wroteAny() { return any; }
+
+        @Override
+        void item(Item item, int at) {
+            switch (item) {
+                case AtomicValue a -> {
+                    flushPending();
+                    if (lastAtomic) text.append(' ');
+                    String s = Values.string(a, at);
+                    text.append(s);
+                    any = true;
+                    lastAtomic = true;
+                }
+                case NodeItem n -> node(n, at);
+                case FunctionItem f -> throw XdmError.at("XTDE0450", "a function item in the content of a node", at);
+                default -> throw new IllegalStateException(item.getClass().getName());
+            }
+        }
+
+        private void node(NodeItem n, int at) {
+            switch (n.kind()) {
+                case NodeItem.DOCUMENT -> {
+                    lastAtomic = false;
+                    Tree t = n.tree();
+                    for (int k = 1; k < t.nodes; k = t.end[k]) node(NodeItem.of(t, k), at);
+                }
+                case NodeItem.ATTRIBUTE -> {
+                    lastAtomic = false;
+                    attribute(n.name(), n.stringValue(), at);
+                }
+                case NodeItem.NAMESPACE -> {
+                    lastAtomic = false;
+                    namespace(n.namespacePrefix(), n.namespaceBinding(), at);
+                }
+                case NodeItem.TEXT -> text(n.stringValue());
+                default -> {
+                    flushPending();
+                    flushText();
+                    lastAtomic = false;
+                    any = true;
+                    c.run.tick();
+                    w.copy(n.tree(), n.handle());
+                }
+            }
+        }
+
+        private void flushText() {
+            if (text.isEmpty()) return;
+            String s = text.toString();
+            text.setLength(0);
+            byte[] b = s.getBytes(StandardCharsets.UTF_8);
+            boolean ascii = b.length == s.length();
+            int flags = (ascii ? XmlScanner.F_ASCII : 0) | (whitespace(s) ? XmlScanner.F_WS : 0);
+            w.text(b, 0, b.length, flags, false);
+        }
+
+        private void flushPending() {
+            Pending p = pending;
+            if (p == null) return;
+            pending = null;
+            Map<String, String> outer = scopes.getLast();
+            LinkedHashMap<String, String> decl = new LinkedHashMap<>(p.ns);
+            String uri = p.name.uri();
+            String prefix = uri.isEmpty() ? "" : p.name.prefix();
+            if (uri.isEmpty()) {
+                String d = decl.containsKey("") ? decl.get("") : outer.getOrDefault("", "");
+                if (!d.isEmpty()) {
+                    if (decl.containsKey("")) throw XdmError.at("XTDE0440", "a default namespace on an element in no namespace", -1);
+                    decl.put("", "");
+                }
+            } else {
+                String bound = decl.containsKey(prefix) ? decl.get(prefix) : outer.get(prefix);
+                if (!uri.equals(bound)) {
+                    if (decl.containsKey(prefix)) prefix = fresh(uri, decl, outer, prefix);
+                    decl.put(prefix, uri);
+                }
+            }
+            List<Object[]> attrs = new ArrayList<>(p.attrs.size());
+            for (Map.Entry<QName, String[]> a : p.attrs.entrySet()) {
+                QName n = a.getKey();
+                String ap = "";
+                if (!n.uri().isEmpty()) {
+                    ap = a.getValue()[0];
+                    String bound = ap.isEmpty() ? null : decl.containsKey(ap) ? decl.get(ap) : outer.get(ap);
+                    if (!n.uri().equals(bound)) {
+                        if (ap.isEmpty() || bound != null && !bound.isEmpty() || decl.containsKey(ap)) ap = existing(n.uri(), decl, outer);
+                        if (ap == null) ap = fresh(n.uri(), decl, outer, a.getValue()[0].isEmpty() ? "ns" : a.getValue()[0]);
+                        decl.put(ap, n.uri());
+                    }
+                }
+                attrs.add(new Object[] {n, ap, a.getValue()[1]});
+            }
+            byte[] u = uri.getBytes(StandardCharsets.UTF_8);
+            byte[] l = p.name.local().getBytes(StandardCharsets.UTF_8);
+            int code = w.name(u, 0, u.length, l, 0, l.length);
+            byte[] pb = prefix.getBytes(StandardCharsets.UTF_8);
+            w.startElement(code, w.prefix(pb, 0, pb.length), 0);
+            for (Object[] a : attrs) {
+                QName n = (QName) a[0];
+                byte[] au = n.uri().getBytes(StandardCharsets.UTF_8);
+                byte[] al = n.local().getBytes(StandardCharsets.UTF_8);
+                byte[] ap = ((String) a[1]).getBytes(StandardCharsets.UTF_8);
+                String v = (String) a[2];
+                byte[] vb = v.getBytes(StandardCharsets.UTF_8);
+                w.attribute(w.name(au, 0, au.length, al, 0, al.length), w.prefix(ap, 0, ap.length), vb, 0, vb.length,
+                        vb.length == v.length() ? Tree.A_ASCII : 0);
+            }
+            Map<String, String> scope = outer;
+            if (!decl.isEmpty()) {
+                scope = new HashMap<>(outer);
+                for (Map.Entry<String, String> d : decl.entrySet()) {
+                    String dp = d.getKey();
+                    String du = d.getValue();
+                    if (du.equals(outer.getOrDefault(dp, dp.isEmpty() ? "" : null))) continue;
+                    if (du.isEmpty() && !dp.isEmpty()) continue;
+                    byte[] db = dp.getBytes(StandardCharsets.UTF_8);
+                    byte[] ub = du.getBytes(StandardCharsets.UTF_8);
+                    w.namespace(w.prefix(db, 0, db.length), du.isEmpty() ? 0 : w.uri(ub, 0, ub.length));
+                    if (du.isEmpty()) scope.remove(dp);
+                    else scope.put(dp, du);
+                }
+            }
+            scopes.add(scope);
+            any = false;
+        }
+
+        private static String existing(String uri, Map<String, String> decl, Map<String, String> outer) {
+            for (Map.Entry<String, String> d : decl.entrySet()) if (!d.getKey().isEmpty() && d.getValue().equals(uri)) return d.getKey();
+            for (Map.Entry<String, String> d : outer.entrySet()) {
+                if (!d.getKey().isEmpty() && d.getValue().equals(uri) && !decl.containsKey(d.getKey())) return d.getKey();
+            }
+            return null;
+        }
+
+        private static String fresh(String uri, Map<String, String> decl, Map<String, String> outer, String base) {
+            String stem = base.isEmpty() ? "ns" : base;
+            for (int i = 0; ; i++) {
+                String p = stem + "_" + i;
+                if (!decl.containsKey(p) && !outer.containsKey(p)) return p;
+            }
+        }
+    }
+
+    static boolean ascii(String s) {
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) >= 0x80) return false;
+        return true;
+    }
+
+    static boolean whitespace(CharSequence s) {
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch != ' ' && ch != '\t' && ch != '\n' && ch != '\r') return false;
+        }
+        return true;
+    }
+
+    // ------------------------------------------------------------------ a sequence of items
+
+    /**
+     * A sequence of items: atomic values and function items as they come, and each node made of events a tree of its own,
+     * a parentless element, text, comment or PI node, or a document node.
+     */
+    static final class Collect extends Emit {
+        private final Ctx c;
+        private final List<Item> items = new ArrayList<>();
+        private Content inner;
+        private int depth;
+
+        Collect(Ctx c) { this.c = c; }
+
+        Sequence result() {
+            if (items.isEmpty()) return Items.EMPTY;
+            if (items.size() == 1) return items.getFirst();
+            return c.hold(Items.of(items).iterate());
+        }
+
+        @Override
+        void startDocument(int at) {
+            if (depth++ == 0) inner = new Content(c, true);
+            else inner.startDocument(at);
+        }
+
+        @Override
+        void endDocument(String baseUri) {
+            if (--depth == 0) {
+                add(NodeItem.of(inner.finish(baseUri), 0));
+                inner = null;
+            } else inner.endDocument(baseUri);
+        }
+
+        @Override
+        void startElement(QName name, int at) {
+            if (depth++ == 0) inner = new Content(c, false);
+            inner.startElement(name, at);
+        }
+
+        @Override
+        void endElement(String baseUri) {
+            inner.endElement(baseUri);
+            if (--depth == 0) {
+                add(NodeItem.of(inner.finish(baseUri), 0));
+                inner = null;
+            }
+        }
+
+        @Override
+        void attribute(QName name, String value, int at) {
+            if (depth > 0) {
+                inner.attribute(name, value, at);
+                return;
+            }
+            if (Names.XMLNS.equals(name.uri()) || (name.uri().isEmpty() && name.local().equals("xmlns"))) {
+                throw XdmError.at("XTDE0850", "an attribute named xmlns", at);
+            }
+            add(Lone.attribute(c, name, value));
+        }
+
+        @Override
+        void namespace(String prefix, String uri, int at) {
+            if (depth > 0) {
+                inner.namespace(prefix, uri, at);
+                return;
+            }
+            add(Lone.namespace(c, prefix, uri));
+        }
+
+        @Override
+        void text(CharSequence t) {
+            if (depth > 0) {
+                inner.text(t);
+                return;
+            }
+            add(Lone.text(c, t.toString()));
+        }
+
+        @Override
+        void comment(String t) {
+            if (depth > 0) inner.comment(t);
+            else add(Lone.comment(c, t));
+        }
+
+        @Override
+        void pi(String target, String data) {
+            if (depth > 0) inner.pi(target, data);
+            else add(Lone.pi(c, target, data));
+        }
+
+        @Override
+        void item(Item item, int at) {
+            if (depth > 0) inner.item(item, at);
+            else add(item);
+        }
+
+        @Override
+        boolean wroteAny() { return depth > 0 ? inner.wroteAny() : !items.isEmpty(); }
+
+        private void add(Item i) {
+            c.run.tick();
+            items.add(i);
+        }
+    }
+}

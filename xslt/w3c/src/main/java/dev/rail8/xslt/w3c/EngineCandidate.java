@@ -6,27 +6,35 @@ import dev.rail8.xslt.EngineRuns;
 import dev.rail8.xslt.Host;
 import dev.rail8.xslt.Input;
 import dev.rail8.xslt.Limits;
+import dev.rail8.xslt.Options;
 import dev.rail8.xslt.Program;
+import dev.rail8.xslt.Source;
 import dev.rail8.xslt.XmlError;
 import org.w3c.dom.Element;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The engine as a candidate. A QT3 case's expression is compiled and run through the engine's public contract, its
  * environment's parameters bound as XPath text; the variables the environment declares, a document bound to one, and the
  * raw result the assertions query go through the engine's hook for the runner. A function the engine does not implement
- * yet makes the case {@link Outcome.Incapable}. Stylesheets and schemas are not run yet.
+ * yet makes the case {@link Outcome.Incapable}. An XSLT case's stylesheet is compiled from the suite's files, each spelled
+ * by its {@code file:} URI, and run with its environment's source, parameters and initial template, mode or function bound
+ * through the builder. Schemas are not run yet.
  */
 public final class EngineCandidate implements Candidate {
 
@@ -110,13 +118,134 @@ public final class EngineCandidate implements Candidate {
 
     /** A parameter's name as an EQName, its prefix resolved by the namespaces in scope on {@code owner}. */
     private static String eqName(String lexical, Element owner) {
+        if (lexical.startsWith("Q{") || lexical.startsWith("#")) return lexical;
         int colon = lexical.indexOf(':');
         if (colon < 0) return lexical;
         String uri = Catalog.namespaces(owner).get(lexical.substring(0, colon));
         return "Q{" + (uri == null ? "" : uri) + "}" + lexical.substring(colon + 1);
     }
 
-    @Override public Outcome xslt(Catalog.Case c) throws NotRun { throw new NotRun("the engine runs no stylesheet yet"); }
+    @Override
+    public Outcome xslt(Catalog.Case c) throws NotRun {
+        Element test = Catalog.child(c.element(), "test").orElseThrow(() -> new NotRun("no test element"));
+        Optional<Catalog.Environment> env = c.catalog().environment(c);
+        List<Element> parts = new ArrayList<>();
+        env.ifPresent(e -> parts.addAll(Catalog.children(e.element())));
+        parts.addAll(Catalog.children(test));
+        String principal = null;
+        Input source = Input.absent();
+        String select = null;
+        Map<String, String> statics = new LinkedHashMap<>();
+        Bindings.Builder bindings = Bindings.builder();
+        for (Element x : parts) {
+            Path base = x.getParentNode() == test ? c.setFile() : env.get().declaredIn();
+            switch (x.getLocalName()) {
+                case "description", "created", "modified", "output", "resource" -> { }
+                case "schema" -> { return new Outcome.Incapable("a schema: the engine validates nothing yet"); }
+                case "stylesheet" -> {
+                    if (!x.hasAttribute("file")) throw new NotRun("an inline stylesheet");
+                    if (!"secondary".equals(x.getAttribute("role"))) principal = spelling(base.resolveSibling(x.getAttribute("file")));
+                }
+                case "package" -> {
+                    if ("principal".equals(x.getAttribute("role"))) principal = spelling(base.resolveSibling(x.getAttribute("file")));
+                }
+                case "source" -> {
+                    String validation = x.getAttribute("validation");
+                    if (!validation.isEmpty() && !validation.equals("skip") && !validation.equals("strip")) {
+                        return new Outcome.Incapable("a validated source: the engine validates nothing yet");
+                    }
+                    if (x.getAttribute("role").equals(".")) {
+                        source = source(x, new Catalog.Environment(x, base));
+                        if (x.hasAttribute("select")) select = x.getAttribute("select");
+                    }
+                }
+                case "param" -> {
+                    String name = eqName(x.getAttribute("name"), x);
+                    String value = x.hasAttribute("select") ? x.getAttribute("select") : "()";
+                    if ("yes".equals(x.getAttribute("static")) || "true".equals(x.getAttribute("static"))) statics.put(name, text(value, x));
+                    else bindings.param(name, value);
+                }
+                case "initial-template" -> {
+                    bindings.initialTemplate(eqName(x.getAttribute("name"), x));
+                    templateParams(x, bindings);
+                }
+                case "initial-mode" -> {
+                    if (x.hasAttribute("name")) bindings.initialMode(eqName(x.getAttribute("name"), x));
+                    if (x.hasAttribute("select")) {
+                        if (select != null) throw new NotRun("an initial mode's selection over a selected source");
+                        select = x.getAttribute("select");
+                    }
+                    templateParams(x, bindings);
+                }
+                case "initial-function" -> {
+                    List<String> args = new ArrayList<>();
+                    for (Element p : Catalog.children(x, "param")) args.add(p.getAttribute("select"));
+                    bindings.initialFunction(eqName(x.getAttribute("name"), x), args);
+                }
+                default -> throw new NotRun("the runner does not set up the test's " + x.getLocalName() + " for the engine");
+            }
+        }
+        if (principal == null) throw new NotRun("no principal stylesheet");
+        try {
+            Program p = engine.compile(Source.stylesheet(principal, suiteFiles(c.catalog().root()), dev.rail8.xslt.Files.none(),
+                    Options.defaults().staticParams(statics)));
+            return EngineRuns.transform(p, source, bindings.build(), select);
+        } catch (XmlError e) {
+            return new Outcome.Raised(e.code().getLocalPart(), e.getMessage());
+        } catch (UnsupportedOperationException e) {
+            return new Outcome.Incapable(e.getMessage());
+        }
+    }
+
+    /** The string value of the expression {@code select}, the namespaces in scope on {@code owner} declared: a static parameter's text. */
+    private String text(String select, Element owner) {
+        Program p = EngineRuns.compile(engine, "string-join(" + select + ", ' ')", Catalog.namespaces(owner), List.of());
+        List<String> s = p.run(Input.absent(), dev.rail8.xslt.Want.strings(1), Bindings.none());
+        return s.isEmpty() ? "" : s.getFirst();
+    }
+
+    /** The parameters of the initial template or mode, from the param elements inside {@code x}. */
+    private static void templateParams(Element x, Bindings.Builder bindings) {
+        for (Element p : Catalog.children(x, "param")) {
+            boolean tunnel = "yes".equals(p.getAttribute("tunnel")) || "true".equals(p.getAttribute("tunnel"));
+            bindings.templateParam(eqName(p.getAttribute("name"), p), p.getAttribute("select"), tunnel);
+        }
+    }
+
+    /** A suite file's spelling: its absolute {@code file:} URI. */
+    private static String spelling(Path file) { return file.toAbsolutePath().normalize().toUri().toString(); }
+
+    private volatile dev.rail8.xslt.Files files;
+
+    /** Every file of the suite, spelled by its absolute {@code file:} URI, read when the engine opens it. */
+    private dev.rail8.xslt.Files suiteFiles(Path root) {
+        dev.rail8.xslt.Files f = files;
+        if (f != null) return f;
+        synchronized (this) {
+            if (files != null) return files;
+            Set<String> names = new HashSet<>();
+            try (var walk = java.nio.file.Files.walk(root)) {
+                walk.filter(java.nio.file.Files::isRegularFile).forEach(x -> names.add(spelling(x)));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            Set<String> all = Set.copyOf(names);
+            files = new dev.rail8.xslt.Files() {
+                @Override public Set<String> names() { return all; }
+
+                @Override
+                public Optional<InputStream> open(String spelling) {
+                    if (!all.contains(spelling)) return Optional.empty();
+                    try {
+                        return Optional.of(java.nio.file.Files.newInputStream(Path.of(URI.create(spelling))));
+                    } catch (IOException e) {
+                        return Optional.empty();
+                    }
+                }
+            };
+            return files;
+        }
+    }
 
     @Override public Outcome xsd(Catalog.Case c) throws NotRun { throw new NotRun("the engine validates nothing yet"); }
 

@@ -41,6 +41,32 @@ public final class Lower {
         for (QName g : globals) this.globals.putIfAbsent(g, this.globals.size());
     }
 
+    /**
+     * A lowering whose external variables are {@code globals}, by name to index, a map it reads and does not copy; for a
+     * stylesheet, whose many bodies share one set of global variables.
+     */
+    public Lower(BiFunction<QName, Integer, Callable> functions, Map<QName, Integer> globals, Runnable check) {
+        this.functions = functions;
+        this.check = check;
+        this.globals = globals;
+    }
+
+    private int base;
+
+    /**
+     * Adds {@code base} to every offset the next {@link #lower} records, so that offsets from many expressions of one
+     * stylesheet do not overlap; 0 by default.
+     */
+    public void base(int base) { this.base = base; }
+
+    private int o(int at) { return at < 0 ? at : at + base; }
+
+    /** Binds {@code name} to a new slot of the frame, in scope until {@link #unbind}; the slot. */
+    public int bind(QName name) { return frame.bind(name); }
+
+    /** Takes the {@code n} variables bound last out of scope. */
+    public void unbind(int n) { frame.unbind(n); }
+
     /** The number of slots the expression's own frame needs, once {@link #lower} has run. */
     public int frameSize() { return frame.size; }
 
@@ -104,32 +130,32 @@ public final class Lower {
     public Expr lower(Ast ast) {
         if (++nodes % CHECK_EVERY == 0) check.run();
         return switch (ast) {
-            case Ast.Literal l -> new Expr.Const(l.at(), l.value());
-            case Ast.VarRef v -> variable(v.at(), v.name());
-            case Ast.ContextItem c -> new Expr.ContextItem(c.at());
-            case Ast.Root r -> new Expr.Root(r.at());
-            case Ast.Step s -> new Expr.Step(s.at(), s.axis(), s.test(), all(s.predicates()));
+            case Ast.Literal l -> new Expr.Const(o(l.at()), l.value());
+            case Ast.VarRef v -> variable(o(v.at()), v.name());
+            case Ast.ContextItem c -> new Expr.ContextItem(o(c.at()));
+            case Ast.Root r -> new Expr.Root(o(r.at()));
+            case Ast.Step s -> new Expr.Step(o(s.at()), s.axis(), s.test(), all(s.predicates()));
             case Ast.Call c -> call(c);
             case Ast.Postfix p -> postfix(p);
             case Ast.Arrow a -> arrow(a);
-            case Ast.Placeholder p -> throw XdmError.at("XPST0003", "an argument placeholder outside an argument list", p.at());
+            case Ast.Placeholder p -> throw XdmError.at("XPST0003", "an argument placeholder outside an argument list", o(p.at()));
             case Ast.FunctionRef f -> functionRef(f);
             case Ast.InlineFunction f -> inline(f);
-            case Ast.MapConstructor m -> new Expr.MapConstructor(m.at(), all(m.keys()), all(m.values()));
-            case Ast.ArrayConstructor a -> new Expr.ArrayConstructor(a.at(), all(a.members()), a.curly());
-            case Ast.Lookup l -> new Expr.Lookup(l.at(), l.key() == null ? null : lower(l.key()));
-            case Ast.Comma c -> c.items().isEmpty() ? new Expr.Const(c.at(), Items.EMPTY) : new Expr.Seq(c.at(), all(c.items()));
-            case Ast.Binary b -> b.op() == Op.TO ? new Expr.Range(b.at(), lower(b.left()), lower(b.right()))
-                    : new Expr.Compare(b.at(), b.op(), lower(b.left()), lower(b.right()));
+            case Ast.MapConstructor m -> new Expr.MapConstructor(o(m.at()), all(m.keys()), all(m.values()));
+            case Ast.ArrayConstructor a -> new Expr.ArrayConstructor(o(a.at()), all(a.members()), a.curly());
+            case Ast.Lookup l -> new Expr.Lookup(o(l.at()), l.key() == null ? null : lower(l.key()));
+            case Ast.Comma c -> c.items().isEmpty() ? new Expr.Const(o(c.at()), Items.EMPTY) : new Expr.Seq(o(c.at()), all(c.items()));
+            case Ast.Binary b -> b.op() == Op.TO ? new Expr.Range(o(b.at()), lower(b.left()), lower(b.right()))
+                    : new Expr.Compare(o(b.at()), b.op(), lower(b.left()), lower(b.right()));
             case Ast.Chain c -> chain(c);
-            case Ast.Unary u -> new Expr.Negate(u.at(), u.minus(), lower(u.operand()));
+            case Ast.Unary u -> new Expr.Negate(o(u.at()), u.minus(), lower(u.operand()));
             case Ast.Flwor f -> flwor(f);
             case Ast.Quantified q -> quantified(q);
-            case Ast.If i -> new Expr.If(i.at(), lower(i.condition()), lower(i.then()), lower(i.otherwise()));
-            case Ast.InstanceOf i -> new Expr.InstanceOf(i.at(), lower(i.operand()), i.type());
-            case Ast.TreatAs t -> new Expr.Treat(t.at(), lower(t.operand()), t.type());
-            case Ast.CastableAs c -> new Expr.Castable(c.at(), lower(c.operand()), c.type(), c.optional());
-            case Ast.CastAs c -> new Expr.Cast(c.at(), lower(c.operand()), c.type(), c.optional());
+            case Ast.If i -> new Expr.If(o(i.at()), lower(i.condition()), lower(i.then()), lower(i.otherwise()));
+            case Ast.InstanceOf i -> new Expr.InstanceOf(o(i.at()), lower(i.operand()), i.type());
+            case Ast.TreatAs t -> new Expr.Treat(o(t.at()), lower(t.operand()), t.type());
+            case Ast.CastableAs c -> new Expr.Castable(o(c.at()), lower(c.operand()), c.type(), c.optional());
+            case Ast.CastAs c -> new Expr.Cast(o(c.at()), lower(c.operand()), c.type(), c.optional());
         };
     }
 
@@ -162,15 +188,15 @@ public final class Lower {
         for (Ast.Link l : c.rest()) {
             Expr e = lower(l.operand());
             operands.add(e);
-            links.add(new Expr.Link(l.at(), l.op(), e));
+            links.add(new Expr.Link(o(l.at()), l.op(), e));
         }
         return switch (op) {
-            case OR, AND -> new Expr.Logic(c.at(), op == Op.AND, prepend(first, operands));
-            case CONCAT -> new Expr.Concat(c.at(), prepend(first, operands));
-            case PLUS, MINUS, MULTIPLY, DIV, IDIV, MOD -> new Expr.Arith(c.at(), first, links);
-            case UNION, INTERSECT, EXCEPT -> new Expr.SetOp(c.at(), first, links);
-            case MAP -> new Expr.SimpleMap(c.at(), first, operands);
-            case SLASH -> new Expr.Path(c.at(), first, operands, true);
+            case OR, AND -> new Expr.Logic(o(c.at()), op == Op.AND, prepend(first, operands));
+            case CONCAT -> new Expr.Concat(o(c.at()), prepend(first, operands));
+            case PLUS, MINUS, MULTIPLY, DIV, IDIV, MOD -> new Expr.Arith(o(c.at()), first, links);
+            case UNION, INTERSECT, EXCEPT -> new Expr.SetOp(o(c.at()), first, links);
+            case MAP -> new Expr.SimpleMap(o(c.at()), first, operands);
+            case SLASH -> new Expr.Path(o(c.at()), first, operands, true);
             default -> throw new IllegalStateException("not a chain operator: " + op);
         };
     }
@@ -187,12 +213,12 @@ public final class Lower {
         List<Expr.Suffix> suffixes = new ArrayList<>(p.suffixes().size());
         for (Ast.Suffix s : p.suffixes()) {
             suffixes.add(switch (s) {
-                case Ast.Predicate pr -> new Expr.Filter(pr.at(), lower(pr.test()));
-                case Ast.Arguments a -> new Expr.DynamicCall(a.at(), args(a.args()));
-                case Ast.Lookup l -> new Expr.Lookup(l.at(), l.key() == null ? null : lower(l.key()));
+                case Ast.Predicate pr -> new Expr.Filter(o(pr.at()), lower(pr.test()));
+                case Ast.Arguments a -> new Expr.DynamicCall(o(a.at()), args(a.args()));
+                case Ast.Lookup l -> new Expr.Lookup(o(l.at()), l.key() == null ? null : lower(l.key()));
             });
         }
-        return new Expr.Postfix(p.at(), base, suffixes);
+        return new Expr.Postfix(o(p.at()), base, suffixes);
     }
 
     /** The built-in type a call or reference in the XML Schema namespace constructs, or null when it names none. */
@@ -212,23 +238,23 @@ public final class Lower {
     }
 
     private Expr call(Ast.Call c) {
-        BuiltInType t = constructor(c.name(), c.at());
+        BuiltInType t = constructor(c.name(), o(c.at()));
         if (t != null) {
-            if (c.args().size() != 1) throw XdmError.at("XPST0017", "a constructor function takes one argument", c.at());
+            if (c.args().size() != 1) throw XdmError.at("XPST0017", "a constructor function takes one argument", o(c.at()));
             Ast arg = c.args().getFirst();
-            if (arg instanceof Ast.Placeholder) return new Expr.ConstructorRef(c.at(), t);
-            return new Expr.Cast(c.at(), lower(arg), t, true);
+            if (arg instanceof Ast.Placeholder) return new Expr.ConstructorRef(o(c.at()), t);
+            return new Expr.Cast(o(c.at()), lower(arg), t, true);
         }
-        return new Expr.Call(c.at(), function(c.name(), c.args().size(), c.at()), args(c.args()));
+        return new Expr.Call(o(c.at()), function(c.name(), c.args().size(), o(c.at())), args(c.args()));
     }
 
     private Expr functionRef(Ast.FunctionRef f) {
-        BuiltInType t = constructor(f.name(), f.at());
+        BuiltInType t = constructor(f.name(), o(f.at()));
         if (t != null) {
-            if (f.arity() != 1) throw XdmError.at("XPST0017", "a constructor function takes one argument", f.at());
-            return new Expr.ConstructorRef(f.at(), t);
+            if (f.arity() != 1) throw XdmError.at("XPST0017", "a constructor function takes one argument", o(f.at()));
+            return new Expr.ConstructorRef(o(f.at()), t);
         }
-        return new Expr.FunctionRef(f.at(), function(f.name(), f.arity(), f.at()));
+        return new Expr.FunctionRef(o(f.at()), function(f.name(), f.arity(), o(f.at())));
     }
 
     private Expr arrow(Ast.Arrow a) {
@@ -237,18 +263,18 @@ public final class Lower {
         for (Ast.Applied ap : a.calls()) {
             List<Expr> args = args(ap.args());
             if (ap.name() != null) {
-                BuiltInType t = constructor(ap.name(), ap.at());
+                BuiltInType t = constructor(ap.name(), o(ap.at()));
                 if (t != null) {
-                    if (!args.isEmpty()) throw XdmError.at("XPST0017", "a constructor function takes one argument", ap.at());
-                    calls.add(new Expr.Applied(ap.at(), null, new Expr.ConstructorRef(ap.at(), t), args));
+                    if (!args.isEmpty()) throw XdmError.at("XPST0017", "a constructor function takes one argument", o(ap.at()));
+                    calls.add(new Expr.Applied(o(ap.at()), null, new Expr.ConstructorRef(o(ap.at()), t), args));
                 } else {
-                    calls.add(new Expr.Applied(ap.at(), function(ap.name(), args.size() + 1, ap.at()), null, args));
+                    calls.add(new Expr.Applied(o(ap.at()), function(ap.name(), args.size() + 1, o(ap.at())), null, args));
                 }
             } else {
-                calls.add(new Expr.Applied(ap.at(), null, lower(ap.function()), args));
+                calls.add(new Expr.Applied(o(ap.at()), null, lower(ap.function()), args));
             }
         }
-        return new Expr.Arrow(a.at(), base, calls);
+        return new Expr.Arrow(o(a.at()), base, calls);
     }
 
     private Expr inline(Ast.InlineFunction f) {
@@ -258,7 +284,7 @@ public final class Lower {
             List<QName> names = new ArrayList<>();
             List<SequenceType> types = new ArrayList<>();
             for (Ast.Param p : f.params()) {
-                if (names.contains(p.name())) throw XdmError.at("XQST0039", "two parameters are named $" + p.name().lexical(), f.at());
+                if (names.contains(p.name())) throw XdmError.at("XQST0039", "two parameters are named $" + p.name().lexical(), o(f.at()));
                 names.add(p.name());
                 types.add(p.type());
                 frame.bind(p.name());
@@ -266,7 +292,7 @@ public final class Lower {
             Expr body = lower(f.body());
             int[] from = frame.from.stream().mapToInt(Integer::intValue).toArray();
             int[] into = frame.into.stream().mapToInt(Integer::intValue).toArray();
-            return new Expr.Inline(f.at(), names, types, f.result(), frame.size, from, into, body);
+            return new Expr.Inline(o(f.at()), names, types, f.result(), frame.size, from, into, body);
         } finally {
             frame = outer;
         }
@@ -280,9 +306,9 @@ public final class Lower {
                 Expr value = lower(c.value());
                 int slot = frame.bind(c.var());
                 bound++;
-                clauses.add(new Expr.Clause(c.at(), c instanceof Ast.Let, slot, value));
+                clauses.add(new Expr.Clause(o(c.at()), c instanceof Ast.Let, slot, value));
             }
-            return new Expr.Flwor(f.at(), clauses, lower(f.result()));
+            return new Expr.Flwor(o(f.at()), clauses, lower(f.result()));
         } finally {
             frame.unbind(bound);
         }
@@ -296,9 +322,9 @@ public final class Lower {
                 Expr value = lower(c.value());
                 int slot = frame.bind(c.var());
                 bound++;
-                clauses.add(new Expr.Clause(c.at(), false, slot, value));
+                clauses.add(new Expr.Clause(o(c.at()), false, slot, value));
             }
-            return new Expr.Quantified(q.at(), q.every(), clauses, lower(q.test()));
+            return new Expr.Quantified(o(q.at()), q.every(), clauses, lower(q.test()));
         } finally {
             frame.unbind(bound);
         }

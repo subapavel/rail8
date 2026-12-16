@@ -21,6 +21,7 @@ import dev.rail8.xslt.xdm.XdmError;
 import dev.rail8.xslt.xml.ParseError;
 import dev.rail8.xslt.xpath.StaticContext;
 import dev.rail8.xslt.xpath.XPathParser;
+import dev.rail8.xslt.xsl.Sheet;
 
 import javax.xml.namespace.QName;
 import java.io.IOException;
@@ -42,12 +43,23 @@ public final class Program {
     private final Compiled compiled;
     private final String text;
     private final Limits limits;
+    /** The compiled stylesheet, or null for an XPath program. */
+    private final Sheet sheet;
 
     Program(Engine engine, Compiled compiled, String text, Limits limits) {
         this.engine = engine;
         this.compiled = compiled;
         this.text = text;
         this.limits = limits;
+        this.sheet = null;
+    }
+
+    Program(Engine engine, Sheet sheet, Limits limits) {
+        this.engine = engine;
+        this.compiled = null;
+        this.text = null;
+        this.limits = limits;
+        this.sheet = sheet;
     }
 
     /**
@@ -63,6 +75,7 @@ public final class Program {
         Objects.requireNonNull(input, "input");
         Objects.requireNonNull(want, "want");
         Objects.requireNonNull(bindings, "bindings");
+        if (sheet != null) return transform(input, want, bindings);
         Run run = start();
         try {
             Ctx c = context(run, input, bindings, Map.of());
@@ -81,6 +94,75 @@ public final class Program {
             throw stack();
         }
     }
+
+    /** A run of the stylesheet: its principal result as {@code want} asks. */
+    private <R> R transform(Input input, Want<R> want, Bindings bindings) {
+        Run run = start();
+        try {
+            Sheet.Result r = execute(run, input, bindings);
+            SequenceIterator it = r.principal().iterate();
+            Object result = switch (want.kind()) {
+                case TRUTH -> Values.ebv(it, -1);
+                case STRINGS -> strings(it, want.max());
+                case SERIALIZED -> {
+                    Serializer.Written w = Serializer.write(it, sheet.output(), want.out(), want.maxBytes(), run);
+                    yield new Serialized(w.bytes(), w.mediaType());
+                }
+                case PARTS -> parts(run, it, want);
+            };
+            @SuppressWarnings("unchecked")
+            R out = (R) result;
+            return out;
+        } catch (Exception e) {
+            throw error(e);
+        } catch (StackOverflowError e) {
+            throw stack();
+        }
+    }
+
+    /**
+     * Runs the stylesheet in {@code run} on {@code input} with {@code bindings}: by default the input's document node is
+     * both the global context item and the initial match selection, and with neither an initial template, mode, function
+     * nor input, the template {@code xsl:initial-template} is called.
+     */
+    Sheet.Result execute(Run run, Input input, Bindings b) { return execute(run, input, b, null); }
+
+    /**
+     * As {@link #execute(Run, Input, Bindings)}, the initial match selection, when {@code inputSelect} is not null, the
+     * value of that expression with the input's document node its context item.
+     */
+    Sheet.Result execute(Run run, Input input, Bindings b, String inputSelect) {
+        Env base = env(run);
+        Item doc = input.isAbsent() ? null : NodeItem.of(sheet.source(input.tree(engine.xml(), run), run, engine.xml()), 0);
+        Map<dev.rail8.xslt.xdm.QName, Sequence> params = values(b.params(), run, base);
+        Map<dev.rail8.xslt.xdm.QName, Sequence> templateParams = values(b.templateParams(), run, base);
+        Map<dev.rail8.xslt.xdm.QName, Sequence> tunnelParams = values(b.tunnelParams(), run, base);
+        dev.rail8.xslt.xdm.QName template = b.initialTemplate() == null ? null : eqName(b.initialTemplate());
+        dev.rail8.xslt.xdm.QName function = b.initialFunction() == null ? null : eqName(b.initialFunction());
+        String m = b.initialMode();
+        dev.rail8.xslt.xdm.QName mode = m == null || m.equals("#default") ? null : m.equals("#unnamed") ? Sheet.UNNAMED_MODE : eqName(m);
+        List<Sequence> args = new ArrayList<>();
+        for (String a : b.functionArgs()) args.add(evaluate("argument", a, run, base));
+        Sequence selection = inputSelect != null ? evaluate("selection", inputSelect, run, base, doc)
+                : b.initialMatchSelection() != null ? evaluate("selection", b.initialMatchSelection(), run, base) : doc;
+        Item global = doc;
+        if (b.globalContextItem() != null) {
+            Sequence g = evaluate("global-context-item", b.globalContextItem(), run, base);
+            global = g.count() == 0 ? null : g.itemAt(0);
+        }
+        if (template == null && function == null && selection == null) template = Sheet.INITIAL_TEMPLATE;
+        Sheet.Start start = new Sheet.Start(template, mode, function, args, selection, global, params, templateParams, tunnelParams);
+        return sheet.run(run, base, start, engine.host().diagnostics());
+    }
+
+    private Map<dev.rail8.xslt.xdm.QName, Sequence> values(Map<String, String> bound, Run run, Env env) {
+        Map<dev.rail8.xslt.xdm.QName, Sequence> out = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, String> p : bound.entrySet()) out.put(eqName(p.getKey()), evaluate(p.getKey(), p.getValue(), run, env));
+        return out;
+    }
+
+    /** The stylesheet, or null for an XPath program. */
+    Sheet sheet() { return sheet; }
 
     /** Whether a run for {@code kind} with {@code bindings} can take the streaming path: none can yet. */
     public boolean streamable(Want.Kind kind, Bindings bindings) {
@@ -121,10 +203,24 @@ public final class Program {
         }
     }
 
+    /** The value of a run with {@code item} its context item, held: what the W3C runner's assertions read. */
+    Sequence value(Item item, Map<dev.rail8.xslt.xdm.QName, Function<Run, Sequence>> values) {
+        Run run = start();
+        try {
+            Ctx c = compiled.context(run, env(run, Bindings.none(), values), item);
+            return c.hold(compiled.iterate(c));
+        } catch (Exception e) {
+            throw error(e);
+        } catch (StackOverflowError e) {
+            throw stack();
+        }
+    }
+
     /** The engine that compiled the program. */
     Engine engine() { return engine; }
 
-    private Env env(Run run, Bindings bindings, Map<dev.rail8.xslt.xdm.QName, Function<Run, Sequence>> raw) {
+    /** The environment of a run with no global variables: its current dateTime and implicit zone. */
+    private Env env(Run run) {
         Instant now = run.started();
         int zone = engine.host().implicitZone().getRules().getOffset(now).getTotalSeconds() / 60;
         if (Math.abs(zone) > 14 * 60) {
@@ -134,7 +230,13 @@ public final class Program {
         LocalDateTime t = LocalDateTime.ofInstant(now, ZoneOffset.ofTotalSeconds(zone * 60));
         DateTimeValue current = DateTimeValue.of(BuiltInType.DATE_TIME_STAMP, t.getYear(), t.getMonthValue(), t.getDayOfMonth(),
                 t.getHour(), t.getMinute(), t.getSecond(), t.getNano(), zone);
-        Env bare = new Env(new Sequence[0], current, zone, null, engine.xml());
+        return new Env(new Sequence[0], current, zone, null, engine.xml());
+    }
+
+    private Env env(Run run, Bindings bindings, Map<dev.rail8.xslt.xdm.QName, Function<Run, Sequence>> raw) {
+        Env bare = env(run);
+        DateTimeValue current = bare.now();
+        int zone = bare.implicitZone();
         List<dev.rail8.xslt.xdm.QName> globals = compiled.globals();
         Sequence[] values = new Sequence[globals.size()];
         for (Map.Entry<String, String> p : bindings.params().entrySet()) {
@@ -152,12 +254,14 @@ public final class Program {
      * The value of the expression bound to {@code name}, compiled and evaluated in {@code run} with no focus. An error in
      * it, static or dynamic, is placed in that expression, the module {@code binding:} and the name.
      */
-    private Sequence evaluate(String name, String expression, Run run, Env env) {
+    private Sequence evaluate(String name, String expression, Run run, Env env) { return evaluate(name, expression, run, env, null); }
+
+    private Sequence evaluate(String name, String expression, Run run, Env env, Item item) {
         try {
             StaticContext context = StaticContext.xpath(Map.of());
             Compiled value = Compiled.xpath(XPathParser.parse(expression, context), expression, context, List.of(),
                     engine.xml().names(), engine.xml(), () -> run, run::check);
-            Ctx c = value.context(run, env, null);
+            Ctx c = value.context(run, env, item);
             return c.hold(value.iterate(c));
         } catch (XdmError x) {
             throw error(x, "binding:" + name, expression);
@@ -165,7 +269,7 @@ public final class Program {
     }
 
     /** {@code Q{uri}local}, or a local name in no namespace. */
-    private static dev.rail8.xslt.xdm.QName eqName(String s) {
+    static dev.rail8.xslt.xdm.QName eqName(String s) {
         if (s.startsWith("Q{")) {
             int close = s.indexOf('}');
             if (close < 0) throw new IllegalArgumentException("not an EQName: " + s);
@@ -204,7 +308,7 @@ public final class Program {
     /** The public error for what ended a run; an exception of no kind of the run's own as it is. */
     RuntimeException error(Exception e) {
         return switch (e) {
-            case XdmError x -> error(x, Where.EXPRESSION, text);
+            case XdmError x -> sheet != null ? error(x, sheet.where(x.offset())) : error(x, Where.EXPRESSION, text);
             case Limit l -> limit(l.code(), l.getMessage());
             case RegexLimit r -> limit("LIMIT-REGEX", "a regular expression reached its limit");
             case ParseError p -> new RunError(RunError.Kind.INPUT, Engine.engineCode("INPUT"), null, p.getMessage(), p.detail());
@@ -218,16 +322,20 @@ public final class Program {
 
     /** The error {@code x} raised in {@code source}, the text of {@code module}. */
     private static RunError error(XdmError x, String module, String source) {
+        return error(x, x.offset() < 0 ? null : Engine.where(module, source, x.offset()));
+    }
+
+    /** The error {@code x}, raised at {@code where}. */
+    private static RunError error(XdmError x, Where where) {
         String local = x.code().local();
         RunError.Kind kind = local.startsWith("XPTY") || local.startsWith("XTTE")
                 ? RunError.Kind.TYPE : RunError.Kind.DYNAMIC;
         String sort = local.startsWith("XPST") ? "static" : kind == RunError.Kind.TYPE ? "type" : "dynamic";
-        Where where = x.offset() < 0 ? null : Engine.where(module, source, x.offset());
         return new RunError(kind, new QName(x.code().uri(), local), where, "a " + sort + " error", x.getMessage());
     }
 
     /** The run's thread ran out of stack before the limit of frames: the run ends as at that limit. */
-    private static RunError stack() {
+    static RunError stack() {
         return limit("LIMIT-FRAMES", "the calls nest deeper than the thread's stack allows");
     }
 

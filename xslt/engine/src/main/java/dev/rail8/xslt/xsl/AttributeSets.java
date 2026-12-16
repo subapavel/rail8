@@ -1,0 +1,53 @@
+package dev.rail8.xslt.xsl;
+
+import dev.rail8.xslt.run.Ctx;
+import dev.rail8.xslt.xdm.QName;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The attribute sets an element constructor uses ({@code use-attribute-sets}), in order: each set's attributes are
+ * written, the sets it uses first, with the focus of the element constructor.
+ */
+final class AttributeSets {
+
+    /** One named attribute set: every declaration of its name, lowest import precedence first. */
+    static final class Set {
+        final QName name;
+        final List<Part> parts = new ArrayList<>();
+        /** Whether it is being expanded: a set that uses itself is XTSE0720, found when it is compiled. */
+        boolean expanding;
+
+        Set(QName name) { this.name = name; }
+
+        void push(Ctx c, Emit out) {
+            for (Part p : parts) {
+                if (p.uses != null) p.uses.push(c, out);
+                if (p.body == null) continue;
+                Ctx f = c.frame(p.frameSize);
+                f.item = c.item;
+                f.pos = c.pos;
+                f.size = c.size;
+                f.current = c.item;
+                f.xsl = XCtx.of(c).bare();
+                p.body.push(f, out);
+            }
+        }
+    }
+
+    /** One declaration of a set: the sets it uses, and its attribute instructions over a frame of their own. */
+    static final class Part {
+        AttributeSets uses;
+        Inst body;
+        int frameSize;
+    }
+
+    final Set[] sets;
+
+    AttributeSets(Set[] sets) { this.sets = sets; }
+
+    void push(Ctx c, Emit out) {
+        for (Set s : sets) s.push(c, out);
+    }
+}

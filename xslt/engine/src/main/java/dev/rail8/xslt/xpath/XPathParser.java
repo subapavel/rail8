@@ -59,6 +59,15 @@ public class XPathParser {
         return new XPathParser(text, context).whole();
     }
 
+    /** The sequence type {@code text} writes, as an {@code as} attribute of a stylesheet does; XPST0003 when it is none. */
+    public static SequenceType sequenceType(String text, StaticContext context) {
+        XPathParser p = new XPathParser(text, context);
+        p.lx.next();
+        SequenceType t = p.sequenceType();
+        if (p.lx.kind != EOF) throw p.unexpected();
+        return t;
+    }
+
     /**
      * The line and column, both from 1, of {@code offset} in {@code text}; a line ends at LF, CR or CR LF, and a column
      * counts characters, a surrogate pair as one.
