@@ -4,9 +4,9 @@
 # answers stand or that Saxon-HE departs from (XPath 3.1 §2.3.4, F&O 3.1 §14.4.2); a note for people.
 platform/steps/xslt/src/test/java/dev/rail8/steps/xslt/SelfContainedParserTest.java#8 on the fuzzer's document	XPath 3.1 §2.1.1	both conform: no static base URI is given; Saxon-HE takes an empty one (FORG0002), the engine none (FONS0005)
 platform/steps/xslt/src/test/java/dev/rail8/steps/xslt/SelfContainedParserTest.java#8 on an invoice	XPath 3.1 §2.1.1	both conform: no static base URI is given; Saxon-HE takes an empty one (FORG0002), the engine none (FONS0005)
-fuzz-v1/62	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/62	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
 fuzz-v1/93	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
-fuzz-v1/99	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/99	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
 fuzz-v1/119	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
 fuzz-v1/176	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/195	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
@@ -16,7 +16,7 @@ fuzz-v1/213	#1152	codepoints-to-string accepts a code point that is not an XML c
 fuzz-v1/216	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
 fuzz-v1/231	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
 fuzz-v1/259	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
-fuzz-v1/272	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/272	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
 fuzz-v1/381	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
 fuzz-v1/384	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/398	F&O 3.1 §19.2	Saxon-HE departs: a cast to xs:decimal comes back typed xs:integer
@@ -27,10 +27,10 @@ fuzz-v1/462	#1152	codepoints-to-string accepts a code point that is not an XML c
 fuzz-v1/489	#1152	subsequence from -INF returns nothing instead of every item
 fuzz-v1/515	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
 fuzz-v1/553	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
-fuzz-v1/566	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
-fuzz-v1/574	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/566	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/574	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
 fuzz-v1/577	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
-fuzz-v1/594	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/594	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
 fuzz-v1/608	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
 fuzz-v1/626	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
 fuzz-v1/679	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
@@ -38,7 +38,7 @@ fuzz-v1/686	F&O 3.1 §4.5.1	Saxon-HE departs: number() of an always-empty path r
 fuzz-v1/698	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
 fuzz-v1/712	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
 fuzz-v1/717	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
-fuzz-v1/779	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/779	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
 fuzz-v1/792	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/829	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
 fuzz-v1/855	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
@@ -85,19 +85,19 @@ fuzz-v1/1381	#1152	codepoints-to-string accepts a code point that is not an XML 
 fuzz-v1/1401	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/1405	F&O 3.1 §14.4.5	Saxon-HE departs: sum of strings raises XPTY0004, the function says FORG0006
 fuzz-v1/1424	F&O 3.1 §14.4.5	Saxon-HE departs: sum of strings raises XPTY0004, the function says FORG0006
-fuzz-v1/1438	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/1438	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
 fuzz-v1/1445	F&O 3.1 §14.4.5	Saxon-HE departs: sum of strings raises XPTY0004, the function says FORG0006
 fuzz-v1/1508	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
 fuzz-v1/1573	F&O 3.1 §4.5.1	Saxon-HE departs: number() of an always-empty path raises XPTY0004 instead of returning NaN
 fuzz-v1/1613	F&O 3.1 §14.1.5	Saxon-HE departs: a position above the length inserts at the front, not the end
 fuzz-v1/1653	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
 fuzz-v1/1656	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
-fuzz-v1/1674	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
-fuzz-v1/1676	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/1674	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/1676	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
 fuzz-v1/1683	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
 fuzz-v1/1747	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
-fuzz-v1/1752	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
-fuzz-v1/1756	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/1752	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/1756	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
 fuzz-v1/1852	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/1865	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
 fuzz-v1/1932	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001

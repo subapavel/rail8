@@ -71,7 +71,7 @@ public final class EngineSide implements Side {
     }
 
     /** A part of the outcome: its text, or the code of the error it raised. */
-    private static String part(Supplier<String> p) {
+    static String part(Supplier<String> p) {
         try {
             return p.get();
         } catch (XmlError e) {
