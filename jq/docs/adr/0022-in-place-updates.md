@@ -1,6 +1,6 @@
 # In-place updates: a sole-use licence and a per-activation owner
 
-Status: accepted (2026-11-11, owner, issue #8 "When may a value be updated in place?"); amends ADR-0003 (owner on built strings), ADR-0005 and ADR-0009 (`keepsArgs`, in-place operations), ADR-0007 (last read, key steps of WALK), ADR-0010 (WALK writes in place), ADR-0018 and ADR-0020 (conservative compile, copy-only switch) and ADR-0019 (the analyses-gain diagnostic); records F-16; supersedes founding §6.3's clear-on-escape (F-16); amended by spec 3 grilling round 1 (question 6: the own owner and the never-change tests in 3a); "Detach and budgets" amended by F-80 (spec 5 round 2, grilling-adviser for the owner under the delegation of 2026-11-14: a state hold's detach and main-document views); "Borrows" and "WALK key steps" amended by spec 5b's ticket approval (grilling-adviser for the owner under the delegation of 2026-11-14)
+Status: accepted (2026-11-11, owner, issue #8 "When may a value be updated in place?"); amends ADR-0003 (owner on built strings), ADR-0005 and ADR-0009 (`keepsArgs`, in-place operations), ADR-0007 (last read, key steps of WALK), ADR-0010 (WALK writes in place), ADR-0018 and ADR-0020 (conservative compile, copy-only switch) and ADR-0019 (the analyses-gain diagnostic); records F-16; supersedes founding §6.3's clear-on-escape (F-16); amended by spec 3 grilling round 1 (question 6: the own owner and the never-change tests in 3a); "Detach and budgets" amended by F-80 (spec 5 round 2, grilling-adviser for the owner under the delegation of 2026-11-14: a state hold's detach and main-document views); "Borrows" and "WALK key steps" amended by spec 5b's ticket approval (grilling-adviser for the owner under the delegation of 2026-11-14); the sole-use chain's whitelist gains the `forwards` link (2026-12-14, owner-proxy, #1132, amendment N1)
 
 Facts marked "jq-ref" were observed on 1.8.2 by the adviser or the architect (issue #8 round 1).
 Timings are single runs, not `bench/jq-ref.sh` measurements.
@@ -248,3 +248,15 @@ Proposed 2026-11-14, grilling-adviser for the owner under the delegation of 2026
   .[] |= .+1`.
 - 3b keeps `ownership-v1`, the licence (`licenceFacts`), in-place with G4
   (`inPlaceKeepsBytesBuiltLinear`), and nested reduce.
+
+## Amendment (2026-12-14, the `forwards` link)
+
+Accepted 2026-12-14, owner-proxy, with the run-time contract of in-place updates (issue #1132, amendment N1).
+
+- **The sole-use chain's whitelist gains a link:** an Intrinsic whose operation declares `forwards`
+  (its one result is its input itself, ADR-0048 as amended), in an Fn0, Fn1 or Fn2 form, with no
+  argument that reads the chain.
+  - A pure one is a link: `_state`, at the head of each update. Without it `_state`, which keeps
+    its argument, is an escape, and no loop is ever licensed.
+  - An impure one is a retiring link, as `debug` and `stderr` above; in a borrow position it is an
+    escape.
