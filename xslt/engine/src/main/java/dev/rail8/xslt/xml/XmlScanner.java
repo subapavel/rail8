@@ -146,20 +146,20 @@ public final class XmlScanner implements AutoCloseable {
 
     private DocNames doc;
     private ByteKeys qn;
-    private int[] qColon = new int[64];
-    private int[] qNs = new int[64];
-    private int[] qSpecial = new int[64];
-    private int[] qPrefix = new int[64];
-    private int[] qLocal = new int[64];
-    private int[] qWord = new int[64];
-    private int[] qUri = new int[64];
-    private int[] qAttrWord = new int[64];
-    private int[] qAttrUri = new int[64];
-    private int[] qStamp = new int[64];
-    private int[] qElem = new int[64];
-    private int[] qAtt = new int[64];
+    private int[] qColon = new int[16];
+    private int[] qNs = new int[16];
+    private int[] qSpecial = new int[16];
+    private int[] qPrefix = new int[16];
+    private int[] qLocal = new int[16];
+    private int[] qWord = new int[16];
+    private int[] qUri = new int[16];
+    private int[] qAttrWord = new int[16];
+    private int[] qAttrUri = new int[16];
+    private int[] qStamp = new int[16];
+    private int[] qElem = new int[16];
+    private int[] qAtt = new int[16];
     /** Per entry, the entry of the name that came next the last time: tried first, before the name is hashed. */
-    private int[] qNext = new int[64];
+    private int[] qNext = new int[16];
     /**
      * Per entry {@code e}, at {@code 2e} and {@code 2e + 1}: its start tag without attributes ({@code <name>}) and its end
      * tag ({@code </name>}) as the little-endian values of their first and next eight bytes, each with the mask of its
@@ -167,10 +167,10 @@ public final class XmlScanner implements AutoCloseable {
      * one or two reads. A longer tag gets the pattern 0 under the mask 0xFF, which only a first byte of 0 would match:
      * a tag starts with {@code <}, so nothing is ever read for it.
      */
-    private long[] qStartTag = new long[128];
-    private long[] qStartMask = new long[128];
-    private long[] qEndTag = new long[128];
-    private long[] qEndMask = new long[128];
+    private long[] qStartTag = new long[32];
+    private long[] qStartMask = new long[32];
+    private long[] qEndTag = new long[32];
+    private long[] qEndMask = new long[32];
     /** The entry of the last name looked up, or −1. */
     private int lastName;
     private int stamp;
@@ -253,8 +253,8 @@ public final class XmlScanner implements AutoCloseable {
         feed = null;
         stream = in;
         if (qn == null) {
-            qn = new ByteKeys(rt.k0, rt.k1, 64, 1024, bounds.docNames(), budget);
-            doc = new DocNames(rt.names(), at, rt.k0, rt.k1, 64, bounds.docNames(), bounds.prefixes(), budget);
+            qn = new ByteKeys(rt.k0, rt.k1, 16, 256, bounds.docNames(), budget);
+            doc = new DocNames(rt.names(), at, rt.k0, rt.k1, 16, bounds.docNames(), bounds.prefixes(), budget);
         } else {
             qn.reset();
             doc.reset(at);
@@ -698,10 +698,11 @@ public final class XmlScanner implements AutoCloseable {
                         && ((mh = qStartMask[at + 1]) == 0
                         || lim - p >= 16 && (((long) LONG.get(b, p + 8) ^ qStartTag[at + 1]) & mh) == 0)) {
                     // a guess is an entry that name() read and checked as a QName
-                    newTag();
                     m1 = p + 1;
                     pos = p + qn.len(e) + 2;
                     lastName = e;
+                    if (qAtt[e] < 0) return plainStart(e);
+                    newTag();
                     return started(e, false);
                 }
             }
@@ -956,13 +957,7 @@ public final class XmlScanner implements AutoCloseable {
         if (prefixed > 1) duplicates(prefixed);
         // push
         if (depth >= limits.depth()) throw fail(ParseError.Reason.DEPTH, Rule.NONE, tokStart);
-        if (depth == stEntry.length) {
-            int cap = (int) Math.min((long) limits.depth(), stEntry.length * 2L);
-            charge(12L * (cap - stEntry.length));
-            stEntry = Arrays.copyOf(stEntry, cap);
-            stWord = Arrays.copyOf(stWord, cap);
-            stMark = Arrays.copyOf(stMark, cap);
-        }
+        if (depth == stEntry.length) growStack();
         stEntry[depth] = e;
         stWord[depth] = word;
         stMark[depth] = mark | (preserve ? Integer.MIN_VALUE : 0);
@@ -972,6 +967,36 @@ public final class XmlScanner implements AutoCloseable {
         prefix = prefixOf(e);
         flags = preserve ? F_PRESERVE : 0;
         pendingEnd = empty;
+        return START;
+    }
+
+    private void growStack() {
+        int cap = (int) Math.min((long) limits.depth(), stEntry.length * 2L);
+        charge(12L * (cap - stEntry.length));
+        stEntry = Arrays.copyOf(stEntry, cap);
+        stWord = Arrays.copyOf(stWord, cap);
+        stMark = Arrays.copyOf(stMark, cap);
+    }
+
+    /**
+     * What {@link #started} does for a start tag without attributes whose element has no attribute list in the DTD: no
+     * defaults, declarations or attribute names to handle, and {@code xml:space} as the parent has it.
+     */
+    private int plainStart(int e) {
+        int d = depth;
+        attrCount = 0;
+        nsCount = 0;
+        int word = element(e);
+        if (d >= limits.depth()) throw fail(ParseError.Reason.DEPTH, Rule.NONE, tokStart);
+        if (d == stEntry.length) growStack();
+        boolean preserve = d > 0 && stMark[d - 1] < 0;
+        stEntry[d] = e;
+        stWord[d] = word;
+        stMark[d] = undoN | (preserve ? Integer.MIN_VALUE : 0);
+        depth = d + 1;
+        name = word;
+        prefix = prefixOf(e);
+        flags = preserve ? F_PRESERVE : 0;
         return START;
     }
 
