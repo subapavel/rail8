@@ -36,9 +36,10 @@ import java.util.function.Predicate;
 /**
  * S2's conditions on the engine and on Saxon-HE side by side, in one fork: each operation is one message written to the
  * blob store as ingress writes it, its body parsed, and the conditions evaluated on it, as {@link StepBench}'s S2 does.
- * The five conditions run without the step, which the engine cannot run yet. Not part of the baselines' report.
+ * The five conditions run without the step, which the engine cannot run yet. Not part of the baselines' report. Its
+ * forks have the stack the engine's README asks of its host.
  */
-@Fork(value = 2, jvmArgsAppend = {"-Xms2g", "-Xmx2g"})
+@Fork(value = 2, jvmArgsAppend = {"-Xms2g", "-Xmx2g", "-Xss16m"})
 @Warmup(iterations = 3, time = 2)
 @Measurement(iterations = 5, time = 2)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)

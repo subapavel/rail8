@@ -29,6 +29,7 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
     private final long timeLimitNanos;
     private final int maxFrames;
     private final long maxBuilt;
+    private final long ioStallNanos;
     private final java.time.Instant started;
     private final long startNanos;
     private final RegexLimits regexLimits;
@@ -42,15 +43,18 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
 
     /**
      * A run that starts now on {@code clock}: at most {@code fuel} units of fuel, {@code timeLimitNanos} of time not
-     * blocked on its streams, {@code maxFrames} non-tail frames and {@code maxBuilt} bytes built.
+     * blocked on its streams, {@code maxFrames} non-tail frames, {@code maxBuilt} bytes built, and {@code ioStallNanos}
+     * blocked in one read of a stream.
      */
-    public Run(InstantSource clock, long fuel, long timeLimitNanos, int maxFrames, long maxBuilt, RegexLimits regexLimits) {
+    public Run(InstantSource clock, long fuel, long timeLimitNanos, int maxFrames, long maxBuilt, long ioStallNanos,
+               RegexLimits regexLimits) {
         this.clock = clock;
         this.fuelLimit = fuel;
         this.fuel = fuel;
         this.timeLimitNanos = timeLimitNanos;
         this.maxFrames = maxFrames;
         this.maxBuilt = maxBuilt;
+        this.ioStallNanos = ioStallNanos;
         this.regexLimits = regexLimits;
         this.started = clock.instant();
         this.startNanos = nanos(started);
@@ -94,8 +98,16 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
         }
     }
 
-    /** Takes {@code nanos} the run spent blocked on its input or output streams off its time. */
-    public void blocked(long nanos) { blockedNanos += nanos; }
+    /**
+     * Takes {@code nanos} the run spent blocked in one read or write of its streams off its time: LIMIT-IO when that one
+     * read or write blocked longer than its limit.
+     */
+    public void blocked(long nanos) {
+        blockedNanos += nanos;
+        if (nanos > ioStallNanos) {
+            throw new Limit("LIMIT-IO", "a read or write blocked longer than " + ioStallNanos / 1_000_000 + " ms");
+        }
+    }
 
     /** The clock's reading now, in nanoseconds; for a stream that measures how long it was blocked. */
     public long now() { return nanos(); }

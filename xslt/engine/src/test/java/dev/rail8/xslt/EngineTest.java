@@ -107,4 +107,24 @@ class EngineTest {
         t.join();
         assertThat(out[0]).isNotNull();
     }
+
+    @Test
+    void aCallThatNeedsTheImplicitTimezoneIsLeftToTheRunNotFoldedWithoutIt() {
+        Engine plusFive = new Engine(new Host(java.time.Clock.systemUTC(), java.time.ZoneOffset.ofHours(5), Diagnostics.discard()),
+                Limits.defaults());
+        String twoForms = "count(distinct-values((xs:dateTime('2000-01-01T05:00:00'), xs:dateTime('2000-01-01T00:00:00Z'))))";
+        Program p = plusFive.compile(Source.xpath(twoForms, Map.of(), Files.none(), Options.defaults()));
+        assertThat(p.run(Input.absent(), Want.strings(2), Bindings.none())).containsExactly("1");
+    }
+
+    @Test
+    void aTypeErrorIsXptyAndAnErrorOfAFunctionIsDynamic() {
+        RunError type = catchThrowableOfType(RunError.class,
+                () -> compile("let $x := (1, 2) return $x + 1").run(Input.absent(), Want.strings(2), Bindings.none()));
+        assertThat(type.kind()).isEqualTo(RunError.Kind.TYPE);
+        RunError function = catchThrowableOfType(RunError.class,
+                () -> compile("let $f := function() { 1 } return data($f)").run(Input.absent(), Want.strings(2), Bindings.none()));
+        assertThat(function.code()).isEqualTo(new QName(ERR, "FOTY0013"));
+        assertThat(function.kind()).isEqualTo(RunError.Kind.DYNAMIC);
+    }
 }

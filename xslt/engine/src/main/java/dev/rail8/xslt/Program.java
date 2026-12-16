@@ -89,7 +89,7 @@ public final class Program {
     /** A run that starts now, under the program's limits. */
     Run start() {
         return new Run(engine.host().clock(), limits.fuel(), limits.deadline().toNanos(), limits.frames(),
-                limits.builtBytes(), RegexLimits.defaults());
+                limits.builtBytes(), limits.ioStall().toNanos(), RegexLimits.defaults());
     }
 
     /**
@@ -169,7 +169,7 @@ public final class Program {
         return switch (e) {
             case XdmError x -> {
                 String local = x.code().local();
-                RunError.Kind kind = local.startsWith("XPTY") || local.startsWith("XTTE") || local.startsWith("FOTY")
+                RunError.Kind kind = local.startsWith("XPTY") || local.startsWith("XTTE")
                         ? RunError.Kind.TYPE : RunError.Kind.DYNAMIC;
                 yield new RunError(kind, new QName(x.code().uri(), local), x.offset() < 0 ? null : Engine.where(text, x.offset()),
                         "a " + (kind == RunError.Kind.TYPE ? "type" : "dynamic") + " error", x.getMessage());

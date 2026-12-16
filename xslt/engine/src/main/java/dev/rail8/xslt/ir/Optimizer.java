@@ -30,11 +30,17 @@ public final class Optimizer {
     /** Evaluates an expression whose operands are constants; null when it cannot at build. */
     private final Function<Expr, Sequence> fold;
 
-    public Optimizer(Function<Expr, Sequence> fold) {
+    /** Called every {@link Lower#CHECK_EVERY} nodes; it throws to end the build. */
+    private final Runnable check;
+    private long nodes;
+
+    public Optimizer(Function<Expr, Sequence> fold, Runnable check) {
         this.fold = fold;
+        this.check = check;
     }
 
     public Expr optimize(Expr e) {
+        if (++nodes % Lower.CHECK_EVERY == 0) check.run();
         return switch (e) {
             case Expr.Const c -> c;
             case Expr.Local l -> l;

@@ -46,20 +46,21 @@ public final class Compiled {
     /**
      * Compiles the expression {@code ast}, whose text is {@code text}. A part whose operands are constants is evaluated at
      * build, each in a run {@code folds} gives; when one fails it is left to the run. {@code check} is called between the
-     * phases and after each such evaluation, and throws to end the build. A static error is an {@link XdmError}.
+     * phases, every few thousand nodes in each, and after each such evaluation, and throws to end the build. A static
+     * error is an {@link XdmError}.
      *
      * @param globals the external variables the expression may read, in the order of their values at a run
      * @param names   the names of the engine's trees
      */
     public static Compiled xpath(Ast ast, String text, StaticContext context, List<QName> globals, Names names,
                                  XmlRuntime xml, Supplier<Run> folds, Runnable check) {
-        Lower lower = new Lower(Library.INSTANCE::lookup, globals);
+        Lower lower = new Lower(Library.INSTANCE::lookup, globals, check);
         Expr e = lower.lower(ast);
         check.run();
         UnaryOperator<String> namespaces = p -> p.isEmpty() ? context.defaultElementNamespace() : context.namespace(p);
-        Compiler compiler = new Compiler(names, namespaces, context.backwardsCompatible());
+        Compiler compiler = new Compiler(names, namespaces, context.backwardsCompatible(), check);
         Env env = new Env(new Sequence[0], BUILD_INSTANT, DateTimeValue.NO_TIMEZONE, null, xml);
-        e = new Optimizer(x -> fold(x, compiler, env, folds, check)).optimize(e);
+        e = new Optimizer(x -> fold(x, compiler, env, folds, check), check).optimize(e);
         check.run();
         Code code = compiler.compile(e);
         long retained = NODE_BYTES * (lower.nodes() + 1) + 2L * text.length() + 16L * globals.size();

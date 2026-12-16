@@ -232,7 +232,7 @@ final class Seqs {
     /** The key under which {@code fn:distinct-values} and {@code fn:index-of} hash a value: values that are eq share one. */
     private static int hash(AtomicValue v, int zone) {
         if (v instanceof DateTimeValue d) {
-            long s = d.hasTimezone() ? d.epochSeconds() : d.epochSeconds() - zone * 60L;
+            long s = d.hasTimezone() ? d.epochSeconds() : d.epochSeconds() - Values.zoneSeconds(zone);
             return Long.hashCode(s) * 31 + d.nano();
         }
         if (v instanceof StringValue s) return s.value().hashCode();

@@ -69,7 +69,13 @@ final class Calls {
             } else {
                 for (int i = 0; i < a.length; i++) a[i] = coerce[i].apply(args[i].eval(c), c, "XPTY0004", at);
             }
-            return function.invoke(c, a, at);
+            // the body of Builtin.invoke, here so that a call nests one Java frame less
+            if (function.impl == null) throw Unavailable.function(function.name().eqName() + "#" + a.length);
+            try {
+                return function.impl.call(c, a, at);
+            } catch (dev.rail8.xslt.xdm.XdmError e) {
+                throw Errors.placed(e, at);
+            }
         }
 
         /**

@@ -21,20 +21,25 @@ public final class Compiler {
     final Names names;
     final UnaryOperator<String> namespaces;
     final boolean compatible;
+    private final Runnable check;
+    private long nodes;
 
     /**
      * @param names       the engine's names, in which name tests are looked up
      * @param namespaces  the statically known namespaces and, for the prefix {@code ""}, the default element
      *                    namespace, for casts to {@code xs:QName}
      * @param compatible  whether XPath 1.0 compatibility mode is on
+     * @param check       called every 4 096 nodes compiled; it throws to end the build
      */
-    public Compiler(Names names, UnaryOperator<String> namespaces, boolean compatible) {
+    public Compiler(Names names, UnaryOperator<String> namespaces, boolean compatible, Runnable check) {
         this.names = names;
         this.namespaces = namespaces;
         this.compatible = compatible;
+        this.check = check;
     }
 
     public Code compile(Expr e) {
+        if (++nodes % 4096 == 0) check.run();
         return switch (e) {
             case Expr.Const c -> new Const(c.at(), c.value());
             case Expr.Local l -> new Local(l.at(), l.slot());

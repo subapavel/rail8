@@ -76,19 +76,38 @@ public abstract class Fn implements FunctionItem {
         return a.get(i.longValue() - 1);
     }
 
-    /** A call: one non-tail frame, in which tail calls loop. */
+    /**
+     * A call: one non-tail frame, in which tail calls loop. An inline function's body is evaluated here rather than in
+     * {@link #once}, so a call nests one Java frame less: the deepest recursion a thread's stack holds is that much deeper.
+     */
     final Sequence run(Ctx c, Sequence[] args, int at) {
         c.run.enter();
         try {
-            Sequence r = once(c, args, at);
-            while (r instanceof TailCall t) {
+            FunctionItem fn = this;
+            Sequence[] a = args;
+            int where = at;
+            while (true) {
+                Sequence r;
+                if (fn instanceof Closure cl) {
+                    Ctx f = cl.bind(c, a, where);
+                    if (cl.result.none()) {
+                        r = cl.body.tails() ? cl.body.tail(f) : cl.body.eval(f);
+                        if (!(r instanceof TailCall)) r = c.hold(r);
+                    } else {
+                        r = c.hold(cl.result.apply(cl.body.eval(f), c, "XPTY0004", cl.body.at));
+                    }
+                } else {
+                    r = fn instanceof Fn other ? other.once(c, a, where) : call(fn, c, a, where);
+                }
+                if (!(r instanceof TailCall t)) return r;
                 c.run.tick();
                 if (t.args.length != t.fn.arity()) {
                     throw Errors.type("XPTY0004", "a function of arity " + t.fn.arity() + " called with " + t.args.length + " arguments", t.at);
                 }
-                r = t.fn instanceof Fn f ? f.once(c, t.args, t.at) : call(t.fn, c, t.args, t.at);
+                fn = t.fn;
+                a = t.args;
+                where = t.at;
             }
-            return r;
         } finally {
             c.run.leave();
         }
@@ -112,9 +131,9 @@ public abstract class Fn implements FunctionItem {
 
     /** An inline function: its code, its parameters' conversions and the values it captured. */
     static final class Closure extends Fn {
-        private final Code body;
+        final Code body;
         private final Coerce[] params;
-        private final Coerce result;
+        final Coerce result;
         private final int frameSize;
         private final Sequence[] captured;
         private final int[] into;
@@ -137,11 +156,17 @@ public abstract class Fn implements FunctionItem {
 
         @Override public ItemType.FunctionTest signature() { return signature; }
 
-        @Override
-        Sequence once(Ctx c, Sequence[] args, int at) {
+        /** The frame of one call: the arguments converted to the parameters' types, and the captured values. */
+        Ctx bind(Ctx c, Sequence[] args, int at) {
             Ctx f = c.frame(frameSize);
             for (int i = 0; i < params.length; i++) f.slots[i] = c.hold(params[i].apply(args[i], c, "XPTY0004", at));
             for (int i = 0; i < into.length; i++) f.slots[into[i]] = captured[i];
+            return f;
+        }
+
+        @Override
+        Sequence once(Ctx c, Sequence[] args, int at) {
+            Ctx f = bind(c, args, at);
             if (result.none()) {
                 Sequence r = body.tails() ? body.tail(f) : body.eval(f);
                 return r instanceof TailCall ? r : c.hold(r);

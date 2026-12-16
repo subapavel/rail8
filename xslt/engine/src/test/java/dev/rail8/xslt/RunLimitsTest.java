@@ -14,6 +14,8 @@ import java.time.InstantSource;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -103,6 +105,23 @@ class RunLimitsTest {
     }
 
     @Test
+    void aReadThatReturnsAfterLongerThanItsLimitIsLimitIo() {
+        FakeClock clock = new FakeClock(Duration.ZERO);
+        Duration perRead = Duration.ofSeconds(2);
+        Input slow = Input.of(() -> new ByteArrayInputStream("<a>x</a>".getBytes(StandardCharsets.UTF_8)) {
+            @Override
+            public synchronized int read(byte[] buf, int off, int len) {
+                clock.advance(perRead);
+                return super.read(buf, off, Math.min(len, 1));
+            }
+        }, 8, 8);
+        Program stalls = compile(engine(clock, Limits.defaults().ioStall(Duration.ofSeconds(1))), "string(/a)");
+        assertLimit(runError(stalls, slow), "LIMIT-IO");
+        Program waits = compile(engine(clock, Limits.defaults().ioStall(Duration.ofSeconds(3))), "string(/a)");
+        assertThat(run(waits, slow)).containsExactly("x");
+    }
+
+    @Test
     void aReadOfTheInputThatStallsIsLimitIo() {
         Input stalled = Input.of(() -> new InputStream() {
             @Override
@@ -121,15 +140,97 @@ class RunLimitsTest {
         assertThat(run(compile(e, tail), Input.absent())).containsExactly("done");
     }
 
+    /** {@code $f} called {@code n + 1} times, each call but the last nested in the one before, its body a few expressions deep. */
+    private static final List<String> NESTED_CALLS = List.of(
+            "let $f := function($n, $f) { if ($n = 0) then 0 else 1 + $f($n - 1, $f) } return $f(%d, $f)",
+            "let $f := function($n, $f) { if ($n = 0) then 0 else (let $x := $f($n - 1, $f) return for $y in $x return $y + 1) }"
+                    + " return $f(%d, $f)",
+            "let $f := function($n, $f) { if ($n = 0) then () else ($n, $f($n - 1, $f)) } return count($f(%d, $f))",
+            "let $f := function($n, $f) { if ($n = 0) then 0 else sum(($f($n - 1, $f), 1)[. > -1]) } return $f(%d, $f)");
+
+    /** What {@code work} returns on a new virtual thread, or what it throws. */
+    private static Object onVirtualThread(Supplier<Object> work) throws InterruptedException {
+        AtomicReference<Object> out = new AtomicReference<>();
+        Thread.ofVirtual().start(() -> out.set(outcome(work))).join();
+        return out.get();
+    }
+
+    /** What {@code work} returns on a new platform thread of {@code stackBytes} of stack, or what it throws. */
+    private static Object onStackOf(long stackBytes, Supplier<Object> work) throws InterruptedException {
+        AtomicReference<Object> out = new AtomicReference<>();
+        Thread t = new Thread(null, () -> out.set(outcome(work)), "small stack", stackBytes);
+        t.start();
+        t.join();
+        return out.get();
+    }
+
+    private static Object outcome(Supplier<Object> work) {
+        try {
+            return work.get();
+        } catch (RuntimeException | Error e) {
+            return e;
+        }
+    }
+
+    @Test
+    void callsNestedUpToTheFrameLimitFitTheStackTheHostGivesAVirtualThread() throws InterruptedException {
+        // the build runs the tests with the stack the README asks of the engine's host, which a virtual thread has too
+        Engine e = engine(new FakeClock(Duration.ZERO), Limits.defaults());
+        for (String calls : NESTED_CALLS) {
+            Program atTheLimit = compile(e, calls.formatted(Limits.defaults().frames() - 1));
+            Program pastIt = compile(e, calls.formatted(Limits.defaults().frames()));
+            assertThat(onVirtualThread(() -> run(atTheLimit, Input.absent()))).as(calls).isEqualTo(List.of("4999"));
+            Object past = onVirtualThread(() -> run(pastIt, Input.absent()));
+            assertThat(past).as(calls).isInstanceOf(RunError.class);
+            assertLimit((RunError) past, "LIMIT-FRAMES");
+        }
+    }
+
     @Test
     void aStackThatEndsBeforeTheFrameLimitIsLimitFrames() throws InterruptedException {
         Engine e = engine(new FakeClock(Duration.ZERO), Limits.defaults());
-        Program p = compile(e, "let $f := function($n, $f) { if ($n = 0) then 0 else 1 + $f($n - 1, $f) } return $f(4999, $f)");
-        RunError[] error = new RunError[1];
-        Thread t = new Thread(null, () -> error[0] = runError(p, Input.absent()), "small stack", 256 << 10);
-        t.start();
-        t.join();
-        assertLimit(error[0], "LIMIT-FRAMES");
+        for (String calls : NESTED_CALLS) {
+            Program p = compile(e, calls.formatted(Limits.defaults().frames() - 1));
+            Object out = onStackOf(256 << 10, () -> run(p, Input.absent()));
+            assertThat(out).as(calls).isInstanceOf(RunError.class);
+            assertLimit((RunError) out, "LIMIT-FRAMES");
+        }
+    }
+
+    /** What {@code work} returns when it runs below {@code depth} more Java frames. */
+    private static Object below(int depth, Supplier<Object> work) {
+        return depth == 0 ? work.get() : below(depth - 1, work);
+    }
+
+    @Test
+    void aRunThatOutgrowsItsStackLeavesTheEngineAndItsInputReadyForTheNextRun() throws InterruptedException {
+        Engine e = engine(new FakeClock(Duration.ZERO), Limits.defaults());
+        String xml = "<a>" + "<b/>".repeat(100) + "</a>";
+        Program p = compile(e, "let $f := function($n, $f, $d) { if ($n = 0) then count($d//b) else 1 + $f($n - 1, $f, $d) }"
+                + " return $f(50, $f, .)");
+        Program next = compile(e, "count(//b) + 1");
+        int ended = 0;
+        int overflowed = 0;
+        // each run starts deeper in a small stack, so the stack runs out at each point of a run in turn, its parse of the
+        // input among them, until it runs out before the run starts
+        for (int depth = 0; ; depth++) {
+            int d = depth;
+            Input in = document(xml);
+            Object out = onStackOf(256 << 10, () -> below(d, () -> run(p, in)));
+            if (out instanceof StackOverflowError) break;
+            if (out instanceof RunError r) {
+                assertLimit(r, "LIMIT-FRAMES");
+                overflowed++;
+            } else {
+                assertThat(out).isEqualTo(List.of("150"));
+                ended++;
+            }
+            assertThat(run(next, in)).isEqualTo(List.of("101"));
+            assertThat(run(p, in)).isEqualTo(List.of("150"));
+            assertThat(run(next, document(xml))).isEqualTo(List.of("101"));
+        }
+        assertThat(ended).isPositive();
+        assertThat(overflowed).isPositive();
     }
 
     @Test
@@ -178,6 +279,19 @@ class RunLimitsTest {
         BuildError b = catchThrowableOfType(BuildError.class, () -> compile(e, "1 + 1"));
         assertThat(b.code()).isEqualTo(new QName(XmlError.ENGINE_CODES, "LIMIT-COMPILE"));
         assertThat(b.where()).isPresent();
+    }
+
+    @Test
+    void aLongCompileChecksItsTimeAsItGoesNotOnlyBetweenItsPhases() {
+        // each reading of this clock is a second later, as if the compile's work between two readings took that long
+        Engine e = engine(new FakeClock(Duration.ofSeconds(1)), Limits.defaults().compileTime(Duration.ofSeconds(30)));
+        StringBuilder lets = new StringBuilder("let $v0 := .");
+        for (int i = 1; i < 65_535; i++) lets.append(", $v").append(i).append(" := $v").append(i - 1);
+        lets.append(" return $v65534");
+        BuildError b = catchThrowableOfType(BuildError.class, () -> compile(e, lets.toString()));
+        assertThat(b).isNotNull();
+        assertThat(b.code()).isEqualTo(new QName(XmlError.ENGINE_CODES, "LIMIT-COMPILE"));
+        assertThat(compile(e, "let $v0 := . return $v0")).isNotNull();
     }
 
     @Test

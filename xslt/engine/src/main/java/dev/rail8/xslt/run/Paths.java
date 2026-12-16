@@ -368,11 +368,23 @@ final class Paths {
         @Override
         public SequenceIterator iterate(Ctx c) {
             if (suffixes.length == 1 && suffixes[0] instanceof Pred p) return p.apply(base.iterate(c), c);
-            return upTo(suffixes.length, c).iterate();
+            return eval(c).iterate();
         }
 
+        /** The value; a call that ends the chain is made here, so a call nests as few Java frames as it can. */
         @Override
-        public Sequence eval(Ctx c) { return upTo(suffixes.length, c); }
+        public Sequence eval(Ctx c) {
+            int n = suffixes.length;
+            if (n == 0 || !(suffixes[n - 1] instanceof Call call)) return upTo(n, c);
+            Sequence v = n == 1 ? base.eval(c) : upTo(n - 1, c);
+            FunctionItem f = Fn.function(v, call.at());
+            Sequence[] args = args(call, c);
+            if (f instanceof Fn fn && args.length == fn.arity() && !partial(call)) {
+                c.run.tick();
+                return fn.run(c, args, call.at());
+            }
+            return Fn.call(f, c, args, call.at(), true);
+        }
 
         private Sequence upTo(int n, Ctx c) {
             Sequence v = base.eval(c);
