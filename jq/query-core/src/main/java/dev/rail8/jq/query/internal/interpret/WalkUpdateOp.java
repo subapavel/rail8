@@ -6,7 +6,6 @@ import dev.rail8.jq.query.run.Fn0;
 import dev.rail8.jq.query.run.Fn1;
 import dev.rail8.jq.query.run.Fn2;
 import dev.rail8.jq.query.run.Many;
-import dev.rail8.jq.query.run.Owned;
 import dev.rail8.jq.query.run.Owner;
 import dev.rail8.jq.query.run.Path;
 import dev.rail8.jq.query.run.PathFormat;
@@ -35,8 +34,7 @@ import java.util.Arrays;
  * <p>The op's hidden cells, from {@code base}: the owner of its writes, made at the first write, then the delete list,
  * then for each level its value as the walk reached it and its entered value, null until entered, then one cursor per
  * iterate step. A level in the branch of a guard not taken holds {@link #OFF}, so a step after the guard finds the
- * level above it among the levels of both branches. All are written null as a run starts and as it ends. A modify that
- * finds a value carrying the owner takes a fresh owner before its rhs runs, so nothing made so far is written again.
+ * level above it among the levels of both branches. All are written null as a run starts and as it ends.
  * Its own path variants are the defaults: what it emits is untracked.
  */
 public final class WalkUpdateOp extends Op {
@@ -357,7 +355,6 @@ public final class WalkUpdateOp extends Op {
             back();
             continue;
           }
-          retire(at);
           return wait(rhs);
         }
         Code c = code[pc];
@@ -609,14 +606,6 @@ public final class WalkUpdateOp extends Op {
         slots[base] = o;
       }
       return (Owner) o;
-    }
-
-    /** Takes a fresh owner when {@code old}, the value the rhs runs on, carries the cell's owner. */
-    private void retire(Object old) {
-      Object o = slots[base];
-      if (o != null && old instanceof Owned w && w.carries((Owner) o)) {
-        slots[base] = new Owner();
-      }
     }
 
     /** The result of the step {@code c} on {@code in}, or {@link CallForm#NONE}. */
