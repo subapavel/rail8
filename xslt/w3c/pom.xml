@@ -85,6 +85,21 @@
                 </configuration>
               </execution>
               <execution>
+                <!-- QT3's regex sets once more per matcher forced: each must pass the cases the normal run passed -->
+                <id>run-qt3-forced-matchers</id>
+                <phase>integration-test</phase>
+                <goals><goal>exec</goal></goals>
+                <configuration>
+                  <executable>java</executable>
+                  <arguments>
+                    <argument>-classpath</argument><classpath/>
+                    <argument>dev.rail8.xslt.w3c.ForcedRegexRuns</argument>
+                    <argument>${w3c.suites}/qt3</argument><argument>${w3c.reports}/qt3.tsv</argument>
+                    <argument>${w3c.timeout}</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+              <execution>
                 <id>run-xslt30</id>
                 <phase>integration-test</phase>
                 <goals><goal>exec</goal></goals>

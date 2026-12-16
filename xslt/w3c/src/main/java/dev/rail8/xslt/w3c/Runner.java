@@ -57,6 +57,12 @@ public final class Runner {
 
     /** Every case of the catalog, on {@code threads} threads. */
     public static List<Line> run(Catalog catalog, Candidate candidate, long timeoutSeconds, int threads) throws InterruptedException {
+        return run(catalog.cases(), candidate, timeoutSeconds, threads);
+    }
+
+    /** The cases {@code cases}, on {@code threads} threads. */
+    public static List<Line> run(List<Catalog.Case> cases, Candidate candidate, long timeoutSeconds, int threads)
+            throws InterruptedException {
         ExecutorService pool = Executors.newFixedThreadPool(threads, r -> {
             Thread t = new Thread(r);
             t.setDaemon(true);
@@ -64,7 +70,7 @@ public final class Runner {
         });
         try {
             List<Future<List<Line>>> batches = new ArrayList<>();
-            for (Catalog.Case c : catalog.cases()) {
+            for (Catalog.Case c : cases) {
                 batches.add(pool.submit(() -> List.of(one(c, candidate, timeoutSeconds))));
             }
             List<Line> lines = new ArrayList<>();

@@ -49,6 +49,18 @@ parts. A run that reaches one ends with a `LIMIT` error whose code, in the names
 (`LIMIT-FUEL`, `LIMIT-TIME`, `LIMIT-IO`, `LIMIT-FRAMES`, `LIMIT-BUILT`, `LIMIT-OUTPUT`, `LIMIT-PARTS`). It is not one of the error codes of XPath 3.1, not even `XPDY0130` where that code would
 fit, and `xsl:catch` cannot catch it: a limit protects the node that runs the transformation, and a stylesheet that could
 catch it could run on past it.
+A regular expression past one of the bounds of the engine's regex package (its length, nesting, program size, the steps
+and stack of a pattern only the backtracking matcher can run) ends the run the same way with `LIMIT-REGEX`, or the build
+when the pattern is a constant.
+
+### The result of `fn:analyze-string` is untyped
+
+F&O 3.1 gives the elements and attributes that `fn:analyze-string` returns the types of its schema for the result, in a
+processor that is schema-aware. The engine builds no typed tree yet: the result is untyped, as in a processor that is not
+schema-aware, and its `nr` attributes are `xs:untypedAtomic`.
+
+Conformance cases that cannot pass yet: `fn-analyze-string/analyzeString-020` and `analyzeString-021`, which ask for the
+types.
 
 ### `fn:parse-xml` and `fn:parse-xml-fragment` read no external entity
 

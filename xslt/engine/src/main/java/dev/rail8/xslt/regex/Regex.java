@@ -270,7 +270,7 @@ public final class Regex {
         run.used = 0;
         int force = run.force;
         if (force == RegexRun.FORCE_LINEAR) return pikeMatches(run, caps);
-        if (force == RegexRun.FORCE_VM) {
+        if (force == RegexRun.FORCE_VM && code != null) {
             allow(run, Long.MAX_VALUE, false, run.base);
             return Vm.find(code, run, run.base, !xsd, true, caps) >= 0;
         }
@@ -332,7 +332,7 @@ public final class Regex {
             int force = run.force;
             int e = Vm.FAIL;
             int by = -1;
-            if (force == RegexRun.FORCE_VM) {
+            if (force == RegexRun.FORCE_VM && code != null) {
                 run.used = 0;
                 run.far = -1;
                 allow(run, Long.MAX_VALUE, false, p);
