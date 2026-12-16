@@ -5952,6 +5952,8 @@ fn-seconds-from-time/fn-seconds-from-time1args-1
 fn-seconds-from-time/fn-seconds-from-time1args-2
 fn-seconds-from-time/fn-seconds-from-time1args-3
 fn-serialize/serialize-adaptive-001
+fn-serialize/serialize-adaptive-002
+fn-serialize/serialize-adaptive-003
 fn-serialize/serialize-adaptive-004
 fn-serialize/serialize-json-002
 fn-serialize/serialize-json-003
@@ -6015,6 +6017,7 @@ fn-serialize/serialize-xml-110
 fn-serialize/serialize-xml-120b
 fn-serialize/serialize-xml-132
 fn-serialize/serialize-xml-134b
+fn-serialize/serialize-xml-137b
 fn-serialize/serialize-xml-139b
 fn-serialize/serialize-xml-140b
 fn-serialize/serialize-xml-141b
