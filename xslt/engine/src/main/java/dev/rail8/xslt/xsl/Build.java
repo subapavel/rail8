@@ -604,31 +604,50 @@ public final class Build {
         QName name = qname(e, "name");
         String as = e.attr("as");
         Convert conv = as == null ? null : new Convert(type(e, as), e.compat());
-        Sequence v;
         String select = e.attr("select");
-        if (e.is("param") && staticParams.containsKey(name)) {
+        boolean required = e.is("param") && yes(e, "required", false);
+        if (!e.elements().isEmpty() || hasText(e)) throw err(e, "XTSE0010", "a static variable takes its value from select");
+        if (required && select != null) throw err(e, "XTSE0010", "a required static parameter has no default value");
+        String visibility = trim(e.attr("visibility"));
+        if (visibility != null && !visibility.equals("private")) throw err(e, "XTSE0020", "a static variable is private");
+        boolean supplied = e.is("param") && staticParams.containsKey(name);
+        Sequence v = null;
+        if (!required && select != null) {
+            v = evalStatic(e, QName.of("", "select"), select);
+            if (conv != null) {
+                try {
+                    v = convertStatic(conv, v, at(e));
+                } catch (XdmError x) {
+                    if (supplied || !e.is("param")) throw x;
+                    throw err(e, "XTDE0050", "no value is given for the static parameter $" + name.lexical() + ", whose default has another type");
+                }
+            }
+        } else if (!required && !supplied) {
+            if (conv != null && !conv.type().occurrence().allows(0)) {
+                throw err(e, "XTDE0700", "no value is given for the static parameter $" + name.lexical());
+            }
+            v = conv == null ? StringValue.of("") : dev.rail8.xslt.xdm.Items.EMPTY;
+        }
+        if (supplied) {
             v = StringValue.untyped(staticParams.get(name));
             if (conv != null) v = convertStatic(conv, v, at(e));
-        } else if (e.is("param") && yes(e, "required", false)) {
+        } else if (required) {
             throw err(e, "XTDE0050", "no value is given for the required static parameter $" + name.lexical());
-        } else {
-            if (!e.elements().isEmpty() || hasText(e)) throw err(e, "XTSE0010", "a static variable takes its value from select");
-            v = select == null ? (conv == null ? StringValue.of("") : dev.rail8.xslt.xdm.Items.EMPTY)
-                    : evalStatic(e, QName.of("", "select"), select);
-            if (conv != null) v = convertStatic(conv, v, at(e));
         }
-        boolean supplied = e.is("param") && staticParams.containsKey(name);
-        StaticDecl earlier = staticDecls.put(name, new StaticDecl(e, level, supplied, v));
-        if (earlier != null && earlier.level != level && !imports(earlier.level, level) && !consistent(earlier, e, supplied, v)) {
+        StaticDecl earlier = staticDecls.get(name);
+        boolean lower = earlier != null && imports(earlier.level, level);
+        if (earlier != null && earlier.level != level && !lower && !consistent(earlier, e, supplied, v)) {
             throw err(e, "XTSE3450", "the static variable $" + name.lexical() + " differs from the one it overrides");
         }
+        staticConst.put(e, v);
+        if (lower) return;
+        staticDecls.put(name, new StaticDecl(e, level, supplied, v));
         Integer i = staticIndex.get(name);
         if (i != null) staticValues.set(i, v);
         else {
             staticIndex.put(name, staticValues.size());
             staticValues.add(v);
         }
-        staticConst.put(e, v);
     }
 
     /** A static variable or parameter as declared: in which level, whether its value was supplied, and its value. */
