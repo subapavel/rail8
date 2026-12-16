@@ -70,7 +70,10 @@ final class LicenceAnalysis {
   /** It may read its input. A node without it is free. */
   private static final int READS = 1;
 
-  /** Its kind is read only for its truth without keeping the chain: COND but for the cardinality. */
+  /**
+   * Its kind is read only for its truth without keeping the chain: COND but for the cardinality. A Bind or Binds whose
+   * value may hold the chain has it only when its body is QUIET, so no error can carry the bound value out.
+   */
   private static final int COND = 2;
 
   /** Its results hold no part of its input: VALUE but for COND. */
@@ -92,6 +95,12 @@ final class LicenceAnalysis {
 
   /** On a Reduce: it inherits the owner of the loop around it. */
   private static final int INHERIT = 128;
+
+  /**
+   * Set by the reverse pass whether the node reads or not: no Call or ParamCall in it, and every Intrinsic in it pure
+   * and raising nothing it was given, so no error it raises holds a value.
+   */
+  private static final int QUIET = 256;
 
   /**
    * The tables of the program's bodies, by body as the other facts (the main tree's first): each node's licence byte,
@@ -117,7 +126,7 @@ final class LicenceAnalysis {
   private final int[] end;
 
   /** Each node's bits. */
-  private final byte[] bits;
+  private final short[] bits;
 
   /** The licence byte of each node, the table this body gets. */
   private final byte[] licence;
@@ -159,7 +168,7 @@ final class LicenceAnalysis {
     this.shapes = shapes;
     int size = nodes.size();
     this.end = new int[size];
-    this.bits = new byte[size];
+    this.bits = new short[size];
     this.licence = new byte[size];
     this.activation = new int[size];
     Arrays.fill(activation, -1);
@@ -231,7 +240,7 @@ final class LicenceAnalysis {
       Node node = nodes.get(id);
       int parts = parts(node);
       int p = id + 1;
-      int all = COND | FREE_RESULT | EXTRACT | LHS;
+      int all = COND | FREE_RESULT | EXTRACT | LHS | QUIET;
       int any = 0;
       for (int k = 0; k < parts; k++) {
         all &= bits[p];
@@ -245,7 +254,7 @@ final class LicenceAnalysis {
         licence[id] = (byte) Licence.OWN.ordinal();
       }
       if (optimised()) {
-        bits[id] = (byte) bits(id, node, all, any & READS);
+        bits[id] = (short) bits(id, node, all, any & READS);
       }
     }
   }
@@ -280,11 +289,15 @@ final class LicenceAnalysis {
   }
 
   /**
-   * The bits of {@code node} at {@code id}, given the AND of its parts' COND, FREE_RESULT, EXTRACT and LHS bits and
-   * whether any part reads.
+   * The bits of {@code node} at {@code id}, given the AND of its parts' COND, FREE_RESULT, EXTRACT, LHS and QUIET bits
+   * and whether any part reads.
    */
   private int bits(int id, Node node, int all, int anyReads) {
     int lhs = all & LHS;
+    int quiet = all & QUIET;
+    if (node instanceof Call || node instanceof ParamCall || (node instanceof Intrinsic i && !(i.op().facts().pure() && !i.op().facts().payload()))) {
+      quiet = 0;
+    }
     int reads =
         switch (node) {
           case Identity _ -> READS;
@@ -306,9 +319,9 @@ final class LicenceAnalysis {
     }
     if (reads == 0) {
       // A free node: no part of the chain reaches it, so it borrows nothing and its result holds nothing.
-      return COND | FREE_RESULT | EXTRACT | lhs;
+      return COND | FREE_RESULT | EXTRACT | lhs | quiet;
     }
-    int b = READS | lhs;
+    int b = READS | lhs | quiet;
     switch (node) {
       case Identity _ -> b |= COND | EXTRACT;
       case Intrinsic i -> {
@@ -330,8 +343,14 @@ final class LicenceAnalysis {
         b |= bits[left] & bits[right] & (COND | EXTRACT);
         b |= bits[right] & FREE_RESULT;
       }
-      case Bind _ -> b |= all & (COND | FREE_RESULT);
-      case Binds _ -> b |= all & (COND | FREE_RESULT);
+      case Bind _ -> b |= all & (FREE_RESULT | (holdsNothing(id, 1) || (bits[end[id + 1]] & QUIET) != 0 ? COND : 0));
+      case Binds bs -> {
+        int body = id + 1;
+        for (int k = 0; k < bs.values().size(); k++) {
+          body = end[body];
+        }
+        b |= all & (FREE_RESULT | (holdsNothing(id, bs.values().size()) || (bits[body] & QUIET) != 0 ? COND : 0));
+      }
       case If _ -> {
         int cond = id + 1;
         int then = end[cond];
@@ -379,6 +398,18 @@ final class LicenceAnalysis {
       if (!(arg instanceof Const)) {
         return false;
       }
+    }
+    return true;
+  }
+
+  /** Whether the first {@code values} parts of the node at {@code id} hold no part of the chain in their results. */
+  private boolean holdsNothing(int id, int values) {
+    int p = id + 1;
+    for (int k = 0; k < values; k++) {
+      if ((bits[p] & FREE_RESULT) == 0) {
+        return false;
+      }
+      p = end[p];
     }
     return true;
   }
@@ -476,7 +507,7 @@ final class LicenceAnalysis {
     for (int k = 0; k < candidateCount; k++) {
       int id = candidates[k];
       if (nodes.get(id) instanceof Reduce) {
-        bits[id] |= (byte) INHERIT;
+        bits[id] |= (short) INHERIT;
       } else {
         bits[id] |= SOLE;
         if (nodes.get(id) instanceof Update u && u.kind() == Update.Kind.MODIFY) {
