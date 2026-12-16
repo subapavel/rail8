@@ -88,15 +88,36 @@ public final class Paths {
   public static final Operation GETPATH = new Operation("getpath", new GetPath(), Declared.step(PathRule.KEY_LIST));
 
   /** {@code setpath/2}: its target is its input. */
-  public static final Operation SETPATH =
-      new Operation(
-          "setpath",
-          (Fn2 & InPlace) (state, in, path, value) -> setpath(state, (JqValue) in, (JqValue) path, (JqValue) value),
-          Declared.KEEPS);
+  public static final Operation SETPATH = new Operation("setpath", new SetPath(), Declared.KEEPS);
 
   /** {@code delpaths/1}: its target is its input. */
-  public static final Operation DELPATHS =
-      new Operation("delpaths", (Fn1 & InPlace) (state, in, paths) -> delpaths(state, (JqValue) in, (JqValue) paths), Declared.KEEPS);
+  public static final Operation DELPATHS = new Operation("delpaths", new DelPaths(), Declared.KEEPS);
+
+  /** {@code setpath/2}'s form; its in-place form writes nothing in place and gives the value form's result. */
+  private static final class SetPath implements Fn2, InPlace {
+    @Override
+    public Object apply(RunState state, Object in, Object path, Object value) {
+      return setpath(state, (JqValue) in, (JqValue) path, (JqValue) value);
+    }
+
+    @Override
+    public Object inPlace(RunState state, Owner o, int how, Object in, Object path, Object value) {
+      return apply(state, in, path, value);
+    }
+  }
+
+  /** {@code delpaths/1}'s form; its in-place form writes nothing in place and gives the value form's result. */
+  private static final class DelPaths implements Fn1, InPlace {
+    @Override
+    public Object apply(RunState state, Object in, Object paths) {
+      return delpaths(state, (JqValue) in, (JqValue) paths);
+    }
+
+    @Override
+    public Object inPlace(RunState state, Owner o, int how, Object in, Object paths, Object unused) {
+      return apply(state, in, paths);
+    }
+  }
 
   /** The first capacity of an object built entry by entry. */
   private static final int ROOM = 4;

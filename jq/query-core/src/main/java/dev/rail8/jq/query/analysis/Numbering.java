@@ -91,7 +91,7 @@ public final class Numbering {
   }
 
   /** Whether some body holds a Reduce, a Foreach or an Update. */
-  boolean holdsLoopOrUpdate() {
+  public boolean holdsLoopOrUpdate() {
     for (boolean h : holds) {
       if (h) {
         return true;

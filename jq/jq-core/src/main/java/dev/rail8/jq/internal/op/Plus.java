@@ -32,6 +32,7 @@ import dev.rail8.jq.internal.value.Numbers;
 import dev.rail8.jq.internal.value.ObjectMerge;
 import dev.rail8.jq.query.run.Fn2;
 import dev.rail8.jq.query.run.InPlace;
+import dev.rail8.jq.query.run.Owner;
 import dev.rail8.jq.query.run.RunState;
 import dev.rail8.jq.value.JqArray;
 import dev.rail8.jq.value.JqBool;
@@ -44,7 +45,9 @@ import dev.rail8.jq.value.JqValue;
 /**
  * jq 1.8.2's {@code l + r}: a null operand gives the other unchanged, the left one first; two numbers their double sum;
  * two strings, two arrays or two objects the concatenation, object {@code +} for objects; any other pair is jq's error.
- * Its target is its left operand, argument 0; its input it never reads.
+ * Its target is its left operand, argument 0; its input it never reads. Its in-place form adds two numbers first, as
+ * the value form does, appends two strings under the site's owner ({@link Strings#append}) and gives every other pair
+ * the value form's result.
  */
 final class Plus implements Fn2, InPlace {
   private static final String ERROR = "cannot be added";
@@ -52,6 +55,17 @@ final class Plus implements Fn2, InPlace {
   @Override
   public int target() {
     return 0;
+  }
+
+  @Override
+  public Object inPlace(RunState state, Owner o, int how, Object in, Object l, Object r) {
+    if (l instanceof JqNumber a && r instanceof JqNumber b) {
+      return new DoubleNumber(Numbers.doubleValue(state, a) + Numbers.doubleValue(state, b));
+    }
+    if (l instanceof JqString a && r instanceof JqString b) {
+      return Strings.append(state, o, a, b);
+    }
+    return apply(state, in, l, r);
   }
 
   @Override

@@ -36,6 +36,8 @@ class PathVariantKindsTest {
           IntrinsicOp.class,
           Intrinsic1Op.class,
           Intrinsic2Op.class,
+          InPlace1Op.class,
+          InPlace2Op.class,
           IntrinsicNOp.class,
           IntrinsicManyOp.class,
           CallOp.class,

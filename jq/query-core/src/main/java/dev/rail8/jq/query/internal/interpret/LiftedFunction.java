@@ -19,17 +19,17 @@ public final class LiftedFunction {
 
   /** A function with no hidden cell. */
   public LiftedFunction(int slots, int closures) {
-    this(slots, closures, 0);
+    this(slots, closures, 0, false);
   }
 
   /**
-   * A function with {@code hidden} cells after its closure cells: none, or first the input path's cell, then the cells
-   * its body's items keep their paths in.
+   * A function with {@code hidden} cells after its closure cells: first the input path's cell when {@code paths} holds,
+   * then the cells its body's items keep their paths in and the owner cells of its updates and loops.
    */
-  public LiftedFunction(int slots, int closures, int hidden) {
+  public LiftedFunction(int slots, int closures, int hidden, boolean paths) {
     this.slots = slots;
     this.cells = slots + closures + hidden;
-    this.pathCell = hidden == 0 ? -1 : slots + closures;
+    this.pathCell = paths ? slots + closures : -1;
   }
 
   /** The cell of the frame that holds the input's path in a path variant, or -1 when the frame has none. */

@@ -24,6 +24,8 @@ import dev.rail8.jq.query.run.Fn1;
 import dev.rail8.jq.query.run.Fn2;
 import dev.rail8.jq.query.run.FnN;
 import dev.rail8.jq.query.run.InPlace;
+import dev.rail8.jq.query.run.Owner;
+import dev.rail8.jq.query.run.RunState;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -44,14 +46,27 @@ class LicenceAnalysisTest {
 
   private static final int X = 1;
 
-  /** An in-place form that writes its input; its argument is the element. */
-  private interface WritesInput extends Fn1, InPlace {}
+  /** An in-place form that writes its input; its argument is the element. Its in-place form is its value form. */
+  private interface WritesInput extends Fn1, InPlace {
+    @Override
+    default Object inPlace(RunState s, Owner o, int how, Object in, Object a, Object b) {
+      return apply(s, in, a);
+    }
+  }
 
-  /** An in-place form that writes its argument 0 and reads nothing of its input, as {@code +} does. */
+  /**
+   * An in-place form that writes its argument 0 and reads nothing of its input, as {@code +} does. Its in-place form is
+   * its value form.
+   */
   private interface WritesArgument extends Fn2, InPlace {
     @Override
     default int target() {
       return 0;
+    }
+
+    @Override
+    default Object inPlace(RunState s, Owner o, int how, Object in, Object a, Object b) {
+      return apply(s, in, a, b);
     }
   }
 
