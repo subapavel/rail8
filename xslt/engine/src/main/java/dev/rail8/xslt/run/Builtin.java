@@ -28,25 +28,43 @@ public final class Builtin implements Callable {
         Sequence call(Ctx c, Sequence[] args, int at);
     }
 
+    /** The implementation of a function of one parameter: {@code arg} already converted, with no array to hold it. */
+    @FunctionalInterface
+    interface Unary {
+        Sequence call(Ctx c, Sequence arg, int at);
+    }
+
+    /** The implementation of a function of two parameters: the arguments already converted, with no array to hold them. */
+    @FunctionalInterface
+    interface Binary {
+        Sequence call(Ctx c, Sequence first, Sequence second, int at);
+    }
+
     private final QName name;
     private final List<SequenceType> params;
     private final SequenceType result;
     private final int flags;
     final Impl impl;
+    /** The implementation a static call with one argument runs, the same as {@link #impl}; null when there is none. */
+    final Unary unary;
+    /** The implementation a static call with two arguments runs, the same as {@link #impl}; null when there is none. */
+    final Binary binary;
     final Coerce[] coerce;
 
-    Builtin(QName name, List<SequenceType> params, SequenceType result, int flags, Impl impl) {
+    Builtin(QName name, List<SequenceType> params, SequenceType result, int flags, Impl impl, Unary unary, Binary binary) {
         this.name = name;
         this.params = List.copyOf(params);
         this.result = result;
         this.flags = flags;
         this.impl = impl;
+        this.unary = unary;
+        this.binary = binary;
         this.coerce = new Coerce[params.size()];
         for (int i = 0; i < coerce.length; i++) coerce[i] = new Coerce(params.get(i), false);
     }
 
     /** The same function done by {@code impl}: for a call that needs what the compiler knows of its place. */
-    Builtin with(Impl impl) { return new Builtin(name, params, result, flags, impl); }
+    Builtin with(Impl impl) { return new Builtin(name, params, result, flags, impl, null, null); }
 
     @Override public QName name() { return name; }
 

@@ -41,6 +41,18 @@ public abstract class Code {
     /** The value read in full and held, as a variable binds it. */
     public Sequence held(Ctx c) { return c.hold(iterate(c)); }
 
+    /** Whether it gives at most one item, always: then {@link #one} may be called in place of {@link #iterate}. */
+    public boolean single() { return false; }
+
+    /** The one item of {@code v}, or null for none: XPTY0004 for more than one. */
+    static Item oneOf(Sequence v, int at) {
+        if (v instanceof Item i) return i;
+        SequenceIterator it = v.iterate();
+        Item a = it.next();
+        if (a != null && it.next() != null) throw Errors.type("XPTY0004", "a sequence of more than one item where one is expected", at);
+        return a;
+    }
+
     /** The effective boolean value. */
     public boolean ebv(Ctx c) { return Values.ebv(iterate(c), at); }
 

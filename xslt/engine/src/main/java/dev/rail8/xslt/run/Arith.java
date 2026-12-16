@@ -61,6 +61,7 @@ public final class Arith {
      * timezone is taken in {@code zone}, the implicit timezone in minutes, where it is compared with one.
      */
     public static AtomicValue apply(Op op, AtomicValue a, AtomicValue b, int zone, int at) {
+        if (a instanceof IntegerValue x && b instanceof IntegerValue y) return integers(op, x, y, at);
         if (a.type() == BuiltInType.UNTYPED_ATOMIC) a = Casts.cast(a, BuiltInType.DOUBLE, null, at);
         if (b.type() == BuiltInType.UNTYPED_ATOMIC) b = Casts.cast(b, BuiltInType.DOUBLE, null, at);
         if (a.type().isNumeric() && b.type().isNumeric()) return numeric(op, a, b, at);
@@ -202,9 +203,15 @@ public final class Arith {
 
     // ----- durations, dates and times
 
-    private static boolean ym(AtomicValue v) { return v.type().derivesFrom(BuiltInType.YEAR_MONTH_DURATION); }
+    private static boolean ym(AtomicValue v) {
+        BuiltInType t = v.type();
+        return t == BuiltInType.YEAR_MONTH_DURATION || t.derivesFrom(BuiltInType.YEAR_MONTH_DURATION);
+    }
 
-    private static boolean dt(AtomicValue v) { return v.type().derivesFrom(BuiltInType.DAY_TIME_DURATION); }
+    private static boolean dt(AtomicValue v) {
+        BuiltInType t = v.type();
+        return t == BuiltInType.DAY_TIME_DURATION || t.derivesFrom(BuiltInType.DAY_TIME_DURATION);
+    }
 
     private static AtomicValue temporal(Op op, AtomicValue a, AtomicValue b, int zone, int at) {
         if (a instanceof DurationValue x && b instanceof DurationValue y) {
@@ -214,7 +221,7 @@ public final class Arith {
                     case MINUS -> months(Math.subtractExact(x.months(), y.months()));
                     case DIV -> {
                         if (y.months() == 0) throw Errors.dynamic("FOAR0001", "division by a zero duration", at);
-                        yield DecimalValue.of(divide(BigDecimal.valueOf(x.months()), BigDecimal.valueOf(y.months()), at));
+                        yield DecimalValue.of(ratio(BigDecimal.valueOf(x.months()), BigDecimal.valueOf(y.months())));
                     }
                     default -> throw undefined(op, a, b, at);
                 };
@@ -225,7 +232,7 @@ public final class Arith {
                     case MINUS -> seconds(seconds(x).subtract(seconds(y)));
                     case DIV -> {
                         if (seconds(y).signum() == 0) throw Errors.dynamic("FOAR0001", "division by a zero duration", at);
-                        yield DecimalValue.of(divide(seconds(x), seconds(y), at));
+                        yield DecimalValue.of(ratio(seconds(x), seconds(y)));
                     }
                     default -> throw undefined(op, a, b, at);
                 };
@@ -255,13 +262,21 @@ public final class Arith {
         return Errors.type("XPTY0004", "the operator " + op.spelling() + " is not defined for " + a.type() + " and " + b.type(), at);
     }
 
+    /** {@code x div y} of the lengths of two durations: 20 digits after the point, rounded half to even. */
+    private static BigDecimal ratio(BigDecimal x, BigDecimal y) {
+        BigDecimal q = x.divide(y, 20, RoundingMode.HALF_EVEN);
+        return q.signum() == 0 ? BigDecimal.ZERO : q.stripTrailingZeros();
+    }
+
     private static DurationValue months(long m) { return DurationValue.of(m, 0, 0, BuiltInType.YEAR_MONTH_DURATION); }
 
-    private static BigDecimal seconds(DurationValue d) { return BigDecimal.valueOf(d.seconds()).add(BigDecimal.valueOf(d.nanos(), 9)); }
+    private static BigDecimal seconds(DurationValue d) {
+        return d.nanos() == 0 ? BigDecimal.valueOf(d.seconds()) : BigDecimal.valueOf(d.seconds()).add(BigDecimal.valueOf(d.nanos(), 9));
+    }
 
-    /** A day-time duration of {@code s} seconds, to the nanosecond. */
+    /** A day-time duration of {@code s} seconds, to the nanosecond: a smaller part is cut off, toward zero. */
     static DurationValue seconds(BigDecimal s) {
-        BigInteger[] qr = s.setScale(9, RoundingMode.HALF_UP).unscaledValue().divideAndRemainder(BigInteger.valueOf(1_000_000_000));
+        BigInteger[] qr = s.setScale(9, RoundingMode.DOWN).unscaledValue().divideAndRemainder(BigInteger.valueOf(1_000_000_000));
         return DurationValue.of(0, qr[0].longValueExact(), qr[1].intValue(), BuiltInType.DAY_TIME_DURATION);
     }
 
@@ -280,15 +295,24 @@ public final class Arith {
             return months(r.add(new BigDecimal("0.5")).setScale(0, RoundingMode.FLOOR).longValueExact());
         }
         BigDecimal s = seconds(d);
-        return seconds(divide ? s.divide(factor, 20, RoundingMode.HALF_EVEN) : s.multiply(factor));
+        return seconds(divide ? s.divide(factor, 9, RoundingMode.DOWN) : s.multiply(factor));
     }
 
     /** {@code x - y} for two dates, dateTimes or times, a value without a timezone taken in the implicit one. */
     private static DurationValue difference(DateTimeValue x, DateTimeValue y, int zone) {
         long sx = x.epochSeconds() - (x.hasTimezone() || !y.hasTimezone() ? 0 : Values.zoneSeconds(zone));
         long sy = y.epochSeconds() - (y.hasTimezone() || !x.hasTimezone() ? 0 : Values.zoneSeconds(zone));
-        BigDecimal d = BigDecimal.valueOf(sx - sy).add(BigDecimal.valueOf(x.nano() - y.nano(), 9));
-        return seconds(d);
+        long s = sx - sy;
+        int n = x.nano() - y.nano();
+        // the seconds and the nanoseconds of a duration have one sign
+        if (s > 0 && n < 0) {
+            s--;
+            n += 1_000_000_000;
+        } else if (s < 0 && n > 0) {
+            s++;
+            n -= 1_000_000_000;
+        }
+        return DurationValue.of(0, s, n, BuiltInType.DAY_TIME_DURATION);
     }
 
     /** {@code x + y}, or {@code x - y} when {@code minus}. */
@@ -301,7 +325,7 @@ public final class Arith {
             int month = Math.floorMod(m, 12) + 1;
             if (year > Integer.MAX_VALUE || year < Integer.MIN_VALUE) throw Errors.dynamic("FODT0001", "the date is out of range", at);
             int day = Math.min(x.day(), DateTimeValue.daysIn((int) year, month));
-            return DateTimeValue.of(x.type(), (int) year, month, day, x.hour(), x.minute(), x.second(), x.nano(), x.timezone());
+            return DateTimeValue.of(p, (int) year, month, day, x.hour(), x.minute(), x.second(), x.nano(), x.timezone());
         }
         if (!dt(y) || p != BuiltInType.DATE_TIME && p != BuiltInType.DATE && p != BuiltInType.TIME) throw undefined(op, a, b, at);
         long secs = minus ? -y.seconds() : y.seconds();
@@ -312,12 +336,12 @@ public final class Arith {
         long t = Math.addExact(local, secs);
         if (p == BuiltInType.TIME) {
             long s = Math.floorMod(t, 86_400L);
-            return DateTimeValue.of(x.type(), 1972, 12, 31, (int) (s / 3600), (int) (s / 60 % 60), (int) (s % 60), nano, x.timezone());
+            return DateTimeValue.of(p, 1972, 12, 31, (int) (s / 3600), (int) (s / 60 % 60), (int) (s % 60), nano, x.timezone());
         }
         long days = Math.floorDiv(t, 86_400L);
         long s = Math.floorMod(t, 86_400L);
         int[] ymd = DateTimeValue.civilFromDays(days);
-        if (p == BuiltInType.DATE) return DateTimeValue.of(x.type(), ymd[0], ymd[1], ymd[2], 0, 0, 0, 0, x.timezone());
-        return DateTimeValue.of(x.type(), ymd[0], ymd[1], ymd[2], (int) (s / 3600), (int) (s / 60 % 60), (int) (s % 60), nano, x.timezone());
+        if (p == BuiltInType.DATE) return DateTimeValue.of(p, ymd[0], ymd[1], ymd[2], 0, 0, 0, 0, x.timezone());
+        return DateTimeValue.of(p, ymd[0], ymd[1], ymd[2], (int) (s / 3600), (int) (s / 60 % 60), (int) (s % 60), nano, x.timezone());
     }
 }

@@ -65,6 +65,12 @@ public final class EngineCandidate implements Candidate {
                         externals.add(name);
                         bindings.param(name, x.hasAttribute("select") ? x.getAttribute("select") : "()");
                     }
+                    // a decimal format is read by fn:format-number alone, so an expression without it runs as if there were none
+                    case "decimal-format" -> {
+                        if (text.contains("format-number")) {
+                            throw new NotRun("the runner does not set up the environment's decimal-format for the engine");
+                        }
+                    }
                     default -> throw new NotRun("the runner does not set up the environment's " + x.getLocalName() + " for the engine");
                 }
             }

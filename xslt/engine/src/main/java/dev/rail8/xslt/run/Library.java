@@ -41,7 +41,7 @@ public final class Library {
         if (arity >= 2 && name.uri().equals(Namespaces.FN) && name.local().equals("concat")) {
             List<SequenceType> params = new ArrayList<>();
             for (int i = 0; i < arity; i++) params.add(type("xs:anyAtomicType?"));
-            return new Builtin(name, params, type("xs:string"), Builtin.PURE, Functions::concat);
+            return new Builtin(name, params, type("xs:string"), Builtin.PURE, Functions::concat, null, null);
         }
         return null;
     }
@@ -53,7 +53,17 @@ public final class Library {
      * Adds a function: {@code signature} is {@code "prefix:local(type, ...) as type"} with the prefixes {@code fn},
      * {@code math}, {@code map} and {@code array}; {@code impl} null when the engine does not implement it yet.
      */
-    void add(String signature, int flags, Builtin.Impl impl) {
+    void add(String signature, int flags, Builtin.Impl impl) { add(signature, flags, impl, null, null); }
+
+    /** Adds a function of one parameter, which a static call runs with no array for its argument. */
+    void unary(String signature, int flags, Builtin.Unary impl) { add(signature, flags, (c, a, at) -> impl.call(c, a[0], at), impl, null); }
+
+    /** Adds a function of two parameters, which a static call runs with no array for its arguments. */
+    void binary(String signature, int flags, Builtin.Binary impl) {
+        add(signature, flags, (c, a, at) -> impl.call(c, a[0], a[1], at), null, impl);
+    }
+
+    private void add(String signature, int flags, Builtin.Impl impl, Builtin.Unary unary, Builtin.Binary binary) {
         int open = signature.indexOf('(');
         String lexical = signature.substring(0, open);
         int colon = lexical.indexOf(':');
@@ -72,7 +82,7 @@ public final class Library {
         if (!inside.isEmpty()) for (String p : split(inside)) params.add(type(p.trim()));
         String rest = signature.substring(close + 1).trim();
         SequenceType result = rest.isEmpty() ? SequenceType.ANY : type(rest.substring(rest.indexOf("as") + 2).trim());
-        Builtin b = new Builtin(name, params, result, flags, impl);
+        Builtin b = new Builtin(name, params, result, flags, impl, unary, binary);
         if (table.put(key(name, params.size()), b) != null) throw new IllegalStateException("twice: " + signature);
         names.add(name);
     }

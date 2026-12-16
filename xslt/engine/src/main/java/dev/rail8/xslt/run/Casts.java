@@ -142,8 +142,19 @@ public final class Casts {
         return Items.of(items);
     }
 
+    /** {@link #rule} for each pair of types, by their ordinals: a lookup small enough to inline into each cast. */
+    private static final boolean[][] ALLOWED = new boolean[BuiltInType.values().length][BuiltInType.values().length];
+
+    static {
+        for (BuiltInType from : BuiltInType.values()) {
+            for (BuiltInType to : BuiltInType.values()) ALLOWED[from.ordinal()][to.ordinal()] = rule(from, to);
+        }
+    }
+
     /** Whether the table of F&O §19.1 allows casting a value of primitive {@code from} to primitive {@code to}. */
-    static boolean allowed(BuiltInType from, BuiltInType to) {
+    static boolean allowed(BuiltInType from, BuiltInType to) { return ALLOWED[from.ordinal()][to.ordinal()]; }
+
+    private static boolean rule(BuiltInType from, BuiltInType to) {
         if (to == STRING || to == UNTYPED_ATOMIC || from == STRING || from == UNTYPED_ATOMIC) return true;
         return switch (to) {
             case FLOAT, DOUBLE, DECIMAL, BOOLEAN -> from == FLOAT || from == DOUBLE || from == DECIMAL || from == BOOLEAN;
@@ -175,6 +186,9 @@ public final class Casts {
             if (target == STRING) return StringValue.of(s);
             if (target == UNTYPED_ATOMIC) return StringValue.untyped(s);
             return AtomicValue.parse(target, s, namespaces);
+        }
+        if (v instanceof DateTimeValue d) {
+            return DateTimeValue.of(to, d.year(), d.month(), d.day(), d.hour(), d.minute(), d.second(), d.nano(), d.timezone());
         }
         return primitive(v, from, to, target, at);
     }
@@ -220,11 +234,6 @@ public final class Casts {
                 if (target.derivesFrom(YEAR_MONTH_DURATION)) return DurationValue.of(d.months(), 0, 0, YEAR_MONTH_DURATION);
                 if (target.derivesFrom(DAY_TIME_DURATION)) return DurationValue.of(0, d.seconds(), d.nanos(), DAY_TIME_DURATION);
                 return DurationValue.of(d.months(), d.seconds(), d.nanos(), DURATION);
-            }
-            case DATE_TIME, DATE, TIME, G_YEAR_MONTH, G_YEAR, G_MONTH_DAY, G_DAY, G_MONTH -> {
-                DateTimeValue d = (DateTimeValue) v;
-                BuiltInType t = to == DATE_TIME ? DATE_TIME : to;
-                return DateTimeValue.of(t, d.year(), d.month(), d.day(), d.hour(), d.minute(), d.second(), d.nano(), d.timezone());
             }
             case HEX_BINARY, BASE64_BINARY -> {
                 return BinaryValue.of(((BinaryValue) v).bytes(), to);

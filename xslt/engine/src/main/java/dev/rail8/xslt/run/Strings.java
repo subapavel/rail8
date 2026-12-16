@@ -75,7 +75,7 @@ final class Strings {
             if (c.item == null) throw Errors.noFocus(at);
             return length(Values.string(c.item, at), c);
         });
-        l.add("fn:string-length(xs:string?) as xs:integer", PURE, (c, a, at) -> length(str(a[0]), c));
+        l.unary("fn:string-length(xs:string?) as xs:integer", PURE, (c, a, at) -> length(str(a), c));
         l.add("fn:normalize-space() as xs:string", FOCUS, (c, a, at) -> {
             if (c.item == null) throw Errors.noFocus(at);
             return space(Values.string(c.item, at), c);

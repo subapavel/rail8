@@ -24,7 +24,7 @@ public final class ClassInitProbe {
         "count(//b), sum(//b/@n), string-join(//b ! name(), ','), //b[2]/@*:q/string(), //comment() ! string(), //processing-instruction()/name()",
         "normalize-unicode(string(//b[1]), 'NFKD') => string-length(), upper-case('ß'), codepoints-to-string(65 to 70), substring-before('a-b', '-')",
         "map { 'a': [1, 2.5, 3e0] }?a?2 * 2, array:size([1, (2, 3)]), map:keys(map { 1: 2 }), (1 to 5) => reverse() => sum(), sort((3, 1, 2))",
-        "xs:date('2024-01-02') + xs:dayTimeDuration('P1D'), current-dateTime(), xs:decimal('1.50') div 3, xs:integer('12') idiv 5, xs:double('1e3') + 1.5",
+        "xs:date('2024-01-02') + xs:dayTimeDuration('P1D'), current-dateTime(), xs:decimal('1.50') div 3, xs:integer('12') idiv 5, xs:double('1e3') + 1.5, parse-ietf-date('Wed, 06 Jun 1994 07:29:35 GMT'), xs:dayTimeDuration('PT1S') div xs:dayTimeDuration('PT3S')",
         "fold-left(1 to 10, (), function($a, $b) { ($b, $a) }), for-each((1, 2), function($x) { $x * 2 }), distinct-values((1, 1.0, 'a', 'a')), deep-equal((1, 2), (1, 2))",
         "xs:hexBinary('0aff'), xs:base64Binary('AQID') => string(), resolve-uri('d', 'http://a.example/b/c'), QName('urn:p', 'p:x') instance of xs:QName, (//b)[1] is (//b)[1]",
         "serialize(., map { 'indent': true(), 'encoding': 'ISO-8859-2', 'normalization-form': 'NFC' }) => string-length(), serialize(., map { 'method': 'html' }) => string-length(), serialize(map { 'a': [1, 'x'] }, map { 'method': 'json' }), serialize((1, 'a', 1.5e0), map { 'method': 'adaptive' })");

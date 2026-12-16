@@ -127,8 +127,12 @@ public final class Program {
     private Env env(Run run, Bindings bindings, Map<dev.rail8.xslt.xdm.QName, Function<Run, Sequence>> raw) {
         Instant now = run.started();
         int zone = engine.host().implicitZone().getRules().getOffset(now).getTotalSeconds() / 60;
+        if (Math.abs(zone) > 14 * 60) {
+            throw XdmError.of("FODT0003", "the implicit timezone " + engine.host().implicitZone() + " is " + zone / 60 + " hours from UTC"
+                    + " at " + now + ", beyond the 14 hours a timezone may be");
+        }
         LocalDateTime t = LocalDateTime.ofInstant(now, ZoneOffset.ofTotalSeconds(zone * 60));
-        DateTimeValue current = DateTimeValue.of(BuiltInType.DATE_TIME, t.getYear(), t.getMonthValue(), t.getDayOfMonth(),
+        DateTimeValue current = DateTimeValue.of(BuiltInType.DATE_TIME_STAMP, t.getYear(), t.getMonthValue(), t.getDayOfMonth(),
                 t.getHour(), t.getMinute(), t.getSecond(), t.getNano(), zone);
         Env bare = new Env(new Sequence[0], current, zone, null, engine.xml());
         List<dev.rail8.xslt.xdm.QName> globals = compiled.globals();

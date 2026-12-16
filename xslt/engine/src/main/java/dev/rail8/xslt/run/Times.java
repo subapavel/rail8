@@ -25,16 +25,16 @@ final class Times {
         l.add("fn:current-time() as xs:time", CONTEXT, (c, a, at) -> retype(c.env.now(), BuiltInType.TIME));
         l.add("fn:implicit-timezone() as xs:dayTimeDuration", CONTEXT, (c, a, at) -> zone(c.env.implicitZone()));
 
-        part(l, "dateTime", "year", d -> d.year());
-        part(l, "dateTime", "month", d -> d.month());
-        part(l, "dateTime", "day", d -> d.day());
-        part(l, "dateTime", "hours", d -> d.hour());
-        part(l, "dateTime", "minutes", d -> d.minute());
-        part(l, "date", "year", d -> d.year());
-        part(l, "date", "month", d -> d.month());
-        part(l, "date", "day", d -> d.day());
-        part(l, "time", "hours", d -> d.hour());
-        part(l, "time", "minutes", d -> d.minute());
+        part(l, "dateTime", "year", YEAR);
+        part(l, "dateTime", "month", MONTH);
+        part(l, "dateTime", "day", DAY);
+        part(l, "dateTime", "hours", HOURS);
+        part(l, "dateTime", "minutes", MINUTES);
+        part(l, "date", "year", YEAR);
+        part(l, "date", "month", MONTH);
+        part(l, "date", "day", DAY);
+        part(l, "time", "hours", HOURS);
+        part(l, "time", "minutes", MINUTES);
         for (String t : new String[] {"dateTime", "time"}) {
             l.add("fn:seconds-from-" + t + "(xs:" + t + "?) as xs:decimal?", PURE, (c, a, at) -> {
                 if (a[0].isEmpty()) return Items.EMPTY;
@@ -51,10 +51,10 @@ final class Times {
             BuiltInType type = BuiltInType.named(t);
             l.add("fn:adjust-" + t + "-to-timezone(xs:" + t + "?) as xs:" + t + "?", CONTEXT,
                     (c, a, at) -> a[0].isEmpty() ? Items.EMPTY : adjust(Functions.dateTime(a[0]), c.env.implicitZone(), type, at));
-            l.add("fn:adjust-" + t + "-to-timezone(xs:" + t + "?, xs:dayTimeDuration?) as xs:" + t + "?", PURE, (c, a, at) -> {
-                if (a[0].isEmpty()) return Items.EMPTY;
-                int tz = a[1].isEmpty() ? DateTimeValue.NO_TIMEZONE : minutes(Functions.duration(a[1]), at);
-                return adjust(Functions.dateTime(a[0]), tz, type, at);
+            l.binary("fn:adjust-" + t + "-to-timezone(xs:" + t + "?, xs:dayTimeDuration?) as xs:" + t + "?", PURE, (c, value, zone, at) -> {
+                if (value.isEmpty()) return Items.EMPTY;
+                int tz = zone.isEmpty() ? DateTimeValue.NO_TIMEZONE : minutes(Functions.duration(zone), at);
+                return adjust(Functions.dateTime(value), tz, type, at);
             });
         }
         l.add("fn:years-from-duration(xs:duration?) as xs:integer?", PURE, (c, a, at) -> dur(a[0], d -> d.months() / 12));
@@ -82,14 +82,26 @@ final class Times {
         l.add("fn:format-date(xs:date?, xs:string, xs:string?, xs:string?, xs:string?) as xs:string?", 0, null);
         l.add("fn:format-time(xs:time?, xs:string) as xs:string?", 0, null);
         l.add("fn:format-time(xs:time?, xs:string, xs:string?, xs:string?, xs:string?) as xs:string?", 0, null);
-        l.add("fn:parse-ietf-date(xs:string?) as xs:dateTime?", PURE, null);
+        l.add("fn:parse-ietf-date(xs:string?) as xs:dateTime?", PURE,
+                (c, a, at) -> a[0].isEmpty() ? Items.EMPTY : IetfDate.parse(Functions.str(a[0]), at));
     }
 
-    private interface Field { int of(DateTimeValue d); }
+    /** The fields {@link #part} reads. */
+    private static final int YEAR = 0, MONTH = 1, DAY = 2, HOURS = 3, MINUTES = 4;
 
-    private static void part(Library l, String type, String field, Field f) {
-        l.add("fn:" + field + "-from-" + type + "(xs:" + type + "?) as xs:integer?", PURE,
-                (c, a, at) -> a[0].isEmpty() ? Items.EMPTY : IntegerValue.of(f.of(Functions.dateTime(a[0]))));
+    private static void part(Library l, String type, String name, int field) {
+        l.unary("fn:" + name + "-from-" + type + "(xs:" + type + "?) as xs:integer?", PURE,
+                (c, a, at) -> a.isEmpty() ? Items.EMPTY : IntegerValue.of(field(Functions.dateTime(a), field)));
+    }
+
+    private static int field(DateTimeValue d, int field) {
+        return switch (field) {
+            case YEAR -> d.year();
+            case MONTH -> d.month();
+            case DAY -> d.day();
+            case HOURS -> d.hour();
+            default -> d.minute();
+        };
     }
 
     private static Sequence dur(Sequence s, ToLongFunction<DurationValue> f) {
@@ -118,12 +130,14 @@ final class Times {
         if (tz == DateTimeValue.NO_TIMEZONE || !d.hasTimezone()) {
             return DateTimeValue.of(type, d.year(), d.month(), d.day(), d.hour(), d.minute(), d.second(), d.nano(), tz);
         }
-        long minutes = (type == BuiltInType.TIME ? DateTimeValue.daysFromCivil(1972, 12, 31) : DateTimeValue.daysFromCivil(d.year(), d.month(), d.day())) * 1440L
-                + d.hour() * 60L + d.minute() - d.timezone() + tz;
-        long days = Math.floorDiv(minutes, 1440);
+        int minutes = d.hour() * 60 + d.minute() - d.timezone() + tz;
+        int days = Math.floorDiv(minutes, 1440);
         int m = Math.floorMod(minutes, 1440);
-        int[] ymd = DateTimeValue.civilFromDays(days);
         try {
+            if (days == 0 || type == BuiltInType.TIME) {
+                return DateTimeValue.of(type, d.year(), d.month(), d.day(), m / 60, m % 60, d.second(), d.nano(), tz);
+            }
+            int[] ymd = DateTimeValue.civilFromDays(DateTimeValue.daysFromCivil(d.year(), d.month(), d.day()) + days);
             return DateTimeValue.of(type, ymd[0], ymd[1], ymd[2], m / 60, m % 60, d.second(), d.nano(), tz);
         } catch (IllegalArgumentException e) {
             throw Errors.dynamic("FODT0001", "the adjusted value is out of range", at);

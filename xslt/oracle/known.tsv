@@ -85,3 +85,56 @@ json json-to-xml text 2 options 7	F&O 3.1 §17.5.3	Saxon-HE departs: with escape
 json round trip text 2 options 2	F&O 3.1 §17.5.3	Saxon-HE departs: with escape, a surrogate pair escaped in the input stays escaped, where the rule unescapes every character that is not special
 json round trip text 2 options 7	F&O 3.1 §17.5.3	Saxon-HE departs: with escape, a surrogate pair escaped in the input stays escaped, where the rule unescapes every character that is not special
 json xml-to-json(/a/text())	F&O 3.1 §17.5.4	Saxon-HE departs: it turns a text node into an empty string, where the input must be a document or an element node (FOJS0006)
+dates-v1/41	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/60	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/160	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/199	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/266	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/282	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/287	F&O 3.1 §9.5.6	Saxon-HE departs: seconds-from-dateTime rounds to the microsecond a value that has nanoseconds
+dates-v1/288	XPath 3.1 §2.3.4	both conform: Saxon-HE decides the instance of without evaluating the operand that raises the error
+dates-v1/291	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/298	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/493	F&O 3.1 §9.6.3	Saxon-HE departs: adjust-time-to-timezone accepts a timezone that is not a whole number of minutes
+dates-v1/550	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/588	F&O 3.1 §19.1.1	Saxon-HE departs: a zero-length xs:duration made from a xs:yearMonthDuration is "P0M", the rule makes it "PT0S"
+dates-v1/634	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/698	F&O 3.1 §19.1.1	Saxon-HE departs: a zero-length xs:duration made from a xs:yearMonthDuration is "P0M", the rule makes it "PT0S"
+dates-v1/743	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/896	F&O 3.1 §19.2	Saxon-HE departs: a string of digits only cast to xs:date raises FODT0001, the rule says FORG0001 for a string not of the lexical form
+dates-v1/897	XPath 3.1 §2.3.4	both conform: Saxon-HE decides the instance of without evaluating the operand that raises the error
+dates-v1/935	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/996	XPath 3.1 §2.3.4	both conform: Saxon-HE decides the instance of without evaluating the operand that raises the error
+dates-v1/1039	XPath 3.1 §2.3.4	both conform: Saxon-HE decides the instance of without evaluating the operand that raises the error
+dates-v1/1088	XPath 3.1 §2.3.4	both conform: Saxon-HE decides the instance of without evaluating the operand that raises the error
+dates-v1/1113	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/1164	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/1165	F&O 3.1 §19.3.2	Saxon-HE departs: a xs:yearMonthDuration cast to xs:duration keeps its type, so fn:max accepts it
+dates-v1/1174	F&O 3.1 §19.1.1	Saxon-HE departs: a zero-length xs:duration made from a xs:yearMonthDuration is "P0M", the rule makes it "PT0S"
+dates-v1/1211	F&O 3.1 §19.2	Saxon-HE departs: a string cast to xs:duration comes back typed xs:yearMonthDuration
+dates-v1/1212	F&O 3.1 §19.3.2	Saxon-HE departs: a xs:yearMonthDuration cast to xs:duration keeps its type, so fn:max accepts it
+dates-v1/1267	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/1270	XPath 3.1 §2.3.4	both conform: Saxon-HE decides the instance of without evaluating the operand that raises the error
+dates-v1/1277	F&O 3.1 §19.1.1	Saxon-HE departs: a zero-length xs:duration made from a xs:yearMonthDuration is "P0M", the rule makes it "PT0S"
+dates-v1/1316	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/1328	F&O 3.1 §8.4.3	Saxon-HE departs: a zero-length duration times infinity gives P0M, the rule says it overflows (FODT0002)
+dates-v1/1352	F&O 3.1 §19.3.2	Saxon-HE departs: a xs:yearMonthDuration cast to xs:duration keeps its type, so fn:max accepts it
+dates-v1/1393	F&O 3.1 §8.4.3	Saxon-HE departs: a zero-length duration times infinity gives P0M, the rule says it overflows (FODT0002)
+dates-v1/1418	XPath 3.1 §2.3.4	both conform: Saxon-HE decides the instance of without evaluating the operand that raises the error
+dates-v1/1448	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/1456	F&O 3.1 §9.6.3	Saxon-HE departs: adjust-time-to-timezone accepts a timezone that is not a whole number of minutes
+dates-v1/1470	F&O 3.1 §19.1.1	Saxon-HE departs: a zero-length xs:duration made from a xs:yearMonthDuration is "P0M", the rule makes it "PT0S"
+dates-v1/1509	XPath 3.1 §2.3.4	both conform: Saxon-HE decides the instance of without evaluating the operand that raises the error
+dates-v1/1575	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/1576	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/1583	F&O 3.1 §8.4.4	Saxon-HE departs: a zero-length duration divided by zero gives P0M, the rule says it overflows (FODT0002)
+dates-v1/1656	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/1662	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/1684	F&O 3.1 §19.1.1	Saxon-HE departs: a zero-length xs:duration made from a xs:yearMonthDuration is "P0M", the rule makes it "PT0S"
+dates-v1/1774	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/1795	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/1846	F&O 3.1 §14.4.5	Saxon-HE departs: sum of durations of both kinds raises XPTY0004, the function says FORG0006
+dates-v1/1856	XPath 3.1 §2.3.4	both conform: Saxon-HE decides the instance of without evaluating the operand that raises the error
+dates-v1/1866	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/1952	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+dates-v1/1957	XPath 3.1 §2.3.4	both conform: Saxon-HE decides the instance of without evaluating the operand that raises the error

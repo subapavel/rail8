@@ -76,6 +76,10 @@ final class Coerce {
     private static boolean lenient(ItemType.FunctionTest f) { return f.result().item() != null; }
 
     private Sequence atomic(Sequence value, Ctx c, String code, int at) {
+        if (value instanceof AtomicValue v && !compatible) return check(convert(v, value, code, at), 1, value, code, at);
+        if (value instanceof Items held && type.occurrence().allowsMany() && unchanged(held, c, code, at)) {
+            return check(held, held.count(), value, code, at);
+        }
         SequenceIterator it = Values.atomize(value.iterate(), at);
         if (compatible && !type.occurrence().allowsMany()) {
             Item first = it.next();
@@ -108,6 +112,7 @@ final class Coerce {
      */
     Sequence streamed(Sequence value, String code, int at) {
         if (value instanceof IntegerRange && BuiltInType.INTEGER.derivesFrom(atomic)) return value;
+        if (atomic == BuiltInType.ANY_ATOMIC_TYPE) return () -> Values.atomize(value.iterate(), at);
         return () -> {
             SequenceIterator it = Values.atomize(value.iterate(), at);
             return () -> {
@@ -122,12 +127,23 @@ final class Coerce {
         return atomic != null && !compatible && type.occurrence() == dev.rail8.xslt.xdm.Occurrence.ZERO_OR_MORE;
     }
 
+    /** Whether each item of {@code held} is an atomic value the conversion leaves as it is. */
+    private boolean unchanged(Items held, Ctx c, String code, int at) {
+        SequenceIterator it = held.iterate();
+        for (Item i; (i = it.next()) != null; ) {
+            c.run.tick();
+            if (!(i instanceof AtomicValue v) || convert(v, held, code, at) != v) return false;
+        }
+        return true;
+    }
+
     private Sequence check(Sequence s, long n, Sequence original, String code, int at) {
         if (!type.occurrence().allows(n)) throw wrong(original, code, at);
         return s;
     }
 
     private AtomicValue convert(AtomicValue v, Sequence original, String code, int at) {
+        if (atomic == BuiltInType.ANY_ATOMIC_TYPE) return v;
         BuiltInType t = v.type();
         if (t == BuiltInType.UNTYPED_ATOMIC && atomic != BuiltInType.ANY_ATOMIC_TYPE && atomic != BuiltInType.UNTYPED_ATOMIC) {
             if (atomic == BuiltInType.QNAME || atomic == BuiltInType.NOTATION) {

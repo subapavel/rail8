@@ -212,6 +212,13 @@ public final class Values {
      * that has no order.
      */
     static int compare(AtomicValue a, AtomicValue b, boolean ordered, int implicitZone, int at) {
+        if (a instanceof DateTimeValue x && b instanceof DateTimeValue y) {
+            BuiltInType p = x.type().primitive();
+            if (p != y.type().primitive() || ordered && p != BuiltInType.DATE_TIME && p != BuiltInType.DATE && p != BuiltInType.TIME) {
+                throw incomparable(a, b, at);
+            }
+            return compareInstants(x, y, implicitZone);
+        }
         BuiltInType ta = a.type();
         BuiltInType tb = b.type();
         if (ta.isNumeric() && tb.isNumeric()) return compareNumbers(a, b);
@@ -227,10 +234,6 @@ public final class Values {
                 return ym ? Long.compare(x.months(), y.months()) : compareSeconds(x, y);
             }
             return x.months() == y.months() && x.seconds() == y.seconds() && x.nanos() == y.nanos() ? 0 : 1;
-        }
-        if (a instanceof DateTimeValue x && b instanceof DateTimeValue y && pa == pb) {
-            if (ordered && pa != BuiltInType.DATE_TIME && pa != BuiltInType.DATE && pa != BuiltInType.TIME) throw incomparable(a, b, at);
-            return compareInstants(x, y, implicitZone);
         }
         if (a instanceof QNameValue x && b instanceof QNameValue y && pa == pb && !ordered) {
             return x.name().equals(y.name()) ? 0 : 1;
@@ -260,6 +263,20 @@ public final class Values {
      * the other has one; two values without one compare as they are.
      */
     static int compareInstants(DateTimeValue x, DateTimeValue y, int implicitZone) {
+        if (x.timezone() == y.timezone()) {
+            int c = Integer.compare(x.year(), y.year());
+            if (c == 0) c = Integer.compare(x.month(), y.month());
+            if (c == 0) c = Integer.compare(x.day(), y.day());
+            if (c == 0) c = Integer.compare(x.hour(), y.hour());
+            if (c == 0) c = Integer.compare(x.minute(), y.minute());
+            if (c == 0) c = Integer.compare(x.second(), y.second());
+            return c != 0 ? c : Integer.compare(x.nano(), y.nano());
+        }
+        // A timezone is at most 14 hours from UTC, so values two years, or two months of one year, apart compare as
+        // their fields do, whatever their timezones.
+        long years = (long) x.year() - y.year();
+        if (years >= 2 || years <= -2) return years > 0 ? 1 : -1;
+        if (years == 0 && Math.abs(x.month() - y.month()) >= 2) return Integer.compare(x.month(), y.month());
         long sx = x.epochSeconds() - (x.hasTimezone() || !y.hasTimezone() ? 0 : zoneSeconds(implicitZone));
         long sy = y.epochSeconds() - (y.hasTimezone() || !x.hasTimezone() ? 0 : zoneSeconds(implicitZone));
         int c = Long.compare(sx, sy);

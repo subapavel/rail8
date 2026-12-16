@@ -1,0 +1,13 @@
+row	work	expression	engine_us	engine_error_us	engine_bytes_per_op	reference_us	reference_bytes_per_op	ratio	verdict
+D1	parse-ietf-date of HTTP dates	max($h ! parse-ietf-date(.))	109.8	29.6	112624.8	2041.8	9266910.4	18.60	met
+D2	xs:dateTime from a string	max($s ! xs:dateTime(.))	97.1	17.9	72600.7	384.7	907642.7	3.96	met
+D3	xs:dateTime to a string	sum($d ! string-length(string(.)))	55.2	38.9	158136.4	94.6	407609.1	1.71	met
+D4	xs:dateTime plus a xs:dayTimeDuration	max($d ! (. + xs:dayTimeDuration('P1DT12H15M30.5S')))	43.7	20.9	40600.3	222.8	1104585.6	5.10	met
+D5	xs:dateTime plus a xs:yearMonthDuration, at the end of a month	max($d ! (. + xs:yearMonthDuration('P1Y1M')))	26.6	10.7	40600.2	38.2	147432.3	1.44	met
+D6	xs:dateTime minus xs:dateTime, summed	sum($d ! (. - xs:dateTime('2000-01-01T00:00:00Z')))	154.8	102.9	696929.1	756.6	3196751.6	4.89	met
+D7	a duration's ratio to an hour	sum($d ! ((. - xs:dateTime('2000-01-01T00:00:00Z')) div xs:dayTimeDuration('PT1H')))	235.3	42.1	904673.7	510.0	2139889.9	2.17	met
+D8	comparison across timezones and without one	count($d[. lt xs:dateTime('2020-06-15T12:00:00')])	8.7	2.2	472.1	29.9	66240.2	3.45	met
+D9	adjust-dateTime-to-timezone	max($d ! adjust-dateTime-to-timezone(., xs:dayTimeDuration('-PT5H')))	26.7	4.6	46392.2	43.1	188737.1	1.61	met
+D10	year, month, day and hours of a xs:dateTime	sum($d ! (year-from-dateTime(.) + month-from-dateTime(.) + day-from-dateTime(.) + hours-from-dateTime(.)))	58.4	8.1	128656.4	94.3	252920.7	1.62	met
+D11	sort of xs:dateTime values	sort($d)[last()]	209.1	32.6	48737.5	268.5	727513.9	1.28	met
+D12	xs:date of a xs:dateTime, and its distinct values	count(distinct-values($d ! xs:date(.)))	30.6	2.3	73536.2	48.7	125432.3	1.59	met
