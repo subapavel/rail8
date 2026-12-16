@@ -1,5 +1,9 @@
 package dev.rail8.xslt.run;
 
+import dev.rail8.xslt.regex.RegexRun;
+import dev.rail8.xslt.types.NamespaceLookup;
+import dev.rail8.xslt.types.SimpleType;
+import dev.rail8.xslt.types.SimpleTypes;
 import dev.rail8.xslt.xdm.AtomicValue;
 import dev.rail8.xslt.xdm.BinaryValue;
 import dev.rail8.xslt.xdm.BooleanValue;
@@ -25,10 +29,14 @@ import java.util.function.UnaryOperator;
 import static dev.rail8.xslt.xdm.BuiltInType.*;
 
 /**
- * Casting atomic values (F&O 3.1 §19): which casts the table allows, the conversions between primitive types, and the
- * facets of the built-in derived types, union types and list types.
+ * Casting atomic values (F&O 3.1 §19): which casts the table allows and the conversions between primitive types. A cast
+ * to a derived type, built in or a schema's, converts the value to the type's primitive here and leaves the type's
+ * facets, its lists and its unions to {@link SimpleTypes}: one path for every derived type.
  */
 public final class Casts {
+
+    /** The namespaces of a cast with none in scope: an unprefixed name is in no namespace. */
+    private static final UnaryOperator<String> NO_NAMESPACES = p -> p.isEmpty() ? "" : null;
 
     private Casts() { }
 
@@ -38,43 +46,97 @@ public final class Casts {
      * to {@code xs:QName}; null when there are none.
      */
     public static AtomicValue cast(AtomicValue v, BuiltInType target, UnaryOperator<String> namespaces, int at) {
+        if (target != target.primitive() && v.type() != target) {
+            return (AtomicValue) derived(v, SimpleTypes.builtIn(target), target, namespaces, null, at);
+        }
         try {
-            return convert(v, target, namespaces == null ? p -> p.isEmpty() ? "" : null : namespaces, at);
+            return convert(v, target, namespaces == null ? NO_NAMESPACES : namespaces, at);
         } catch (XdmError e) {
             throw Errors.placed(e, at);
         }
     }
 
     /**
-     * {@code v cast as target} for any type a cast may name: an atomic type gives one value, a union type the first of its
-     * members that takes the value, a list type the values of its items.
+     * {@code v cast as target} for any built-in type a cast may name: an atomic type gives one value, a union type the
+     * first of its members that takes the value, a list type the values of its items.
      */
     public static Sequence castAny(AtomicValue v, BuiltInType target, UnaryOperator<String> namespaces, int at) {
-        if (target.variety() == Variety.ATOMIC) return cast(v, target, namespaces, at);
-        if (target.variety() == Variety.LIST) {
-            BuiltInType p = v.type().primitive();
-            if (p != STRING && p != UNTYPED_ATOMIC) throw Errors.type("XPTY0004", "only a string can be cast to " + target, at);
-            List<Item> items = new ArrayList<>();
-            for (String token : v.stringValue().trim().split("[ \t\r\n]+")) {
-                if (!token.isEmpty()) items.add(cast(StringValue.of(token), target.itemType(), namespaces, at));
+        return switch (target.variety()) {
+            case ATOMIC -> cast(v, target, namespaces, at);
+            case LIST, UNION -> sequence(derived(v, SimpleTypes.builtIn(target), target, namespaces, null, at));
+            default -> throw Errors.type("XPST0080", target + " is not a type a cast may name", at);
+        };
+    }
+
+    /**
+     * {@code v cast as t}, for {@code t} an atomic, list or union type that a schema derives. {@code run} is the run's
+     * regex context, under which the pattern facets of {@code t} are matched; the errors are those of {@link #cast}.
+     */
+    public static Sequence cast(AtomicValue v, SimpleType t, UnaryOperator<String> namespaces, RegexRun run, int at) {
+        return sequence(derived(v, t, t.builtIn(), namespaces, run, at));
+    }
+
+    /**
+     * {@code v} cast to {@code t}: a value of another primitive is converted to the type's primitive first, the
+     * primitive of the first member that takes it for a union; the rest is {@link SimpleTypes#cast}'s. {@code kind} is
+     * {@code t} when it is built in, so that the conversion makes the value of that type straight away; null otherwise.
+     * {@code run} is null only for a built-in type, which has no pattern facets.
+     */
+    private static Object derived(AtomicValue v, SimpleType t, BuiltInType kind, UnaryOperator<String> namespaces, RegexRun run, int at) {
+        BuiltInType from = v.type().primitive();
+        BuiltInType primitive = t.primitive();
+        boolean prefixes = kind == null && (t.variety() != Variety.ATOMIC || primitive == QNAME || primitive == NOTATION);
+        NamespaceLookup ns = prefixes ? (namespaces == null ? NO_NAMESPACES : namespaces)::apply : null;
+        try {
+            if (from == STRING || from == UNTYPED_ATOMIC || t.variety() == Variety.LIST) return SimpleTypes.cast(t, v, ns, run);
+            if (t.variety() == Variety.ATOMIC) {
+                AtomicValue p = primitive == null || primitive == from ? v
+                        : convert(v, kind == null || primitive == STRING ? primitive : kind, NO_NAMESPACES, at);
+                return SimpleTypes.cast(t, p, ns, run);
             }
-            if (items.isEmpty()) throw Errors.dynamic("FORG0001", "a value of " + target + " has at least one item", at);
-            return Items.of(items);
-        }
-        if (target == ERROR) throw Errors.dynamic("FORG0001", "no value can be cast to xs:error", at);
-        if (target == NUMERIC) {
-            if (v.type().isNumeric()) return v;
+            if (instanceOfMember(v.type(), t)) return SimpleTypes.cast(t, v, ns, run);
+            List<BuiltInType> primitives = memberPrimitives(t, new ArrayList<>());
+            if (primitives.isEmpty()) throw Errors.dynamic("FORG0001", "no value can be cast to " + t, at);
             XdmError first = null;
-            for (BuiltInType member : new BuiltInType[] {DOUBLE, FLOAT, DECIMAL}) {
+            for (BuiltInType to : primitives) {
+                if (!allowed(from, to)) continue;
                 try {
-                    return cast(v, member, namespaces, at);
+                    return SimpleTypes.cast(t, to == from ? v : convert(v, to, NO_NAMESPACES, at), ns, run);
                 } catch (XdmError e) {
                     if (first == null) first = e;
                 }
             }
-            throw first;
+            if (first != null) throw first;
+            throw Errors.type("XPTY0004", "a value of " + v.type() + " cannot be cast to " + t, at);
+        } catch (XdmError e) {
+            throw Errors.placed(e, at);
         }
-        throw Errors.type("XPST0080", target + " is not a type a cast may name", at);
+    }
+
+    /** Whether a value of {@code type} is an instance of a built-in atomic member of the union {@code t} or of its unions. */
+    private static boolean instanceOfMember(BuiltInType type, SimpleType t) {
+        for (SimpleType m : t.members()) {
+            if (m.variety() == Variety.UNION ? instanceOfMember(type, m) : m.builtIn() != null && type.derivesFrom(m.builtIn())) return true;
+        }
+        return false;
+    }
+
+    /** The primitive types of the atomic members of the union {@code t}, its unions' members flattened, in order. */
+    private static List<BuiltInType> memberPrimitives(SimpleType t, List<BuiltInType> out) {
+        for (SimpleType m : t.members()) {
+            if (m.variety() == Variety.UNION) memberPrimitives(m, out);
+            else if (m.variety() == Variety.ATOMIC && m.primitive() != null && !out.contains(m.primitive())) out.add(m.primitive());
+        }
+        return out;
+    }
+
+    /** The result of a cast to a derived type as a sequence: one value, or the values of a list. */
+    private static Sequence sequence(Object r) {
+        if (r instanceof AtomicValue a) return a;
+        List<?> values = (List<?>) r;
+        List<Item> items = new ArrayList<>(values.size());
+        for (Object o : values) items.add((AtomicValue) o);
+        return Items.of(items);
     }
 
     /** Whether the table of F&O §19.1 allows casting a value of primitive {@code from} to primitive {@code to}. */
@@ -111,19 +173,7 @@ public final class Casts {
             if (target == UNTYPED_ATOMIC) return StringValue.untyped(s);
             return AtomicValue.parse(target, s, namespaces);
         }
-        AtomicValue p = primitive(v, from, to, target, at);
-        if (target == to || target == INTEGER && p instanceof IntegerValue i && i.type() == INTEGER) return p;
-        if (p instanceof IntegerValue i && target.derivesFrom(INTEGER)) {
-            return i.isLong() ? IntegerValue.of(i.longValue(), target) : IntegerValue.of(i.bigValue(), target);
-        }
-        if (target == DATE_TIME_STAMP) {
-            DateTimeValue d = (DateTimeValue) p;
-            if (!d.hasTimezone()) throw Errors.dynamic("FORG0001", "an xs:dateTimeStamp has a timezone", at);
-            return DateTimeValue.of(DATE_TIME_STAMP, d.year(), d.month(), d.day(), d.hour(), d.minute(), d.second(), d.nano(), d.timezone());
-        }
-        if (p.type() == target) return p;
-        if (target == YEAR_MONTH_DURATION || target == DAY_TIME_DURATION) return p;
-        return AtomicValue.parse(target, p.stringValue(), namespaces);
+        return primitive(v, from, to, target, at);
     }
 
     /** The value of primitive {@code from} as a value of primitive {@code to}, or of {@code target} when it is cheaper to make. */
