@@ -19,10 +19,13 @@ fuzz-v1/231	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whos
 fuzz-v1/239	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
 fuzz-v1/259	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/272	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/277	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/350	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
 fuzz-v1/384	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/398	F&O 3.1 §19.2	Saxon-HE departs: a cast to xs:decimal comes back typed xs:integer
 fuzz-v1/407	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
 fuzz-v1/408	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/416	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
 fuzz-v1/553	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
 fuzz-v1/566	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
 fuzz-v1/574	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
@@ -47,6 +50,7 @@ fuzz-v1/1031	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found st
 fuzz-v1/1039	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/1111	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/1112	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/1129	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
 fuzz-v1/1136	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/1142	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
 fuzz-v1/1170	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
@@ -58,6 +62,7 @@ fuzz-v1/1205	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand who
 fuzz-v1/1265	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
 fuzz-v1/1272	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
 fuzz-v1/1302	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/1322	F&O 3.1 §14.4.5	Saxon-HE departs: sum of strings raises XPTY0004, the function says FORG0006
 fuzz-v1/1326	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/1344	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/1350	F&O 3.1 §14.4.5	Saxon-HE departs: sum of strings raises XPTY0004, the function says FORG0006
@@ -69,6 +74,7 @@ fuzz-v1/1438	#1202	the parser accepts a predicate straight after a lone "/", whi
 fuzz-v1/1445	F&O 3.1 §14.4.5	Saxon-HE departs: sum of strings raises XPTY0004, the function says FORG0006
 fuzz-v1/1508	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
 fuzz-v1/1573	F&O 3.1 §4.5.1	Saxon-HE departs: number() of an always-empty path raises XPTY0004 instead of returning NaN
+fuzz-v1/1580	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
 fuzz-v1/1613	F&O 3.1 §14.1.5	Saxon-HE departs: a position above the length inserts at the front, not the end
 fuzz-v1/1653	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
 fuzz-v1/1656	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
@@ -77,6 +83,10 @@ fuzz-v1/1676	#1202	the parser accepts a predicate straight after a lone "/", whi
 fuzz-v1/1747	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/1752	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
 fuzz-v1/1756	#1202	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/1822	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/1829	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/1833	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+fuzz-v1/1835	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/1852	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/1962	F&O 3.1 §4.2.5	Saxon-HE departs: idiv of a large double is not the exact integer
 json parse-json text 2 options 2	F&O 3.1 §17.5.1	Saxon-HE departs: with escape, a surrogate pair escaped in the input stays escaped, where the rule unescapes every character that is not special
