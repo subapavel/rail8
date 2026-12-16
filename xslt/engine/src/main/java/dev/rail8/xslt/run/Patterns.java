@@ -18,7 +18,7 @@ import dev.rail8.xslt.xml.TreeWriter;
 import dev.rail8.xslt.xml.XmlRuntime;
 
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static dev.rail8.xslt.run.Functions.str;
@@ -193,19 +193,19 @@ final class Patterns {
     private static Sequence tokenize(String in, Regex r, Ctx c) {
         if (in.isEmpty()) return Items.EMPTY;
         Scan s = r.scan(in, false, c.run.regexRun());
-        List<Item> out = new ArrayList<>();
+        Item[] out = new Item[16];
+        int n = 0;
         int last = 0;
-        while (s.next()) {
-            out.add(token(in, last, s.start(), c));
+        while (true) {
+            boolean more = s.next();
+            int to = more ? s.start() : in.length();
+            if (n == out.length) out = Arrays.copyOf(out, n + (n >> 1));
+            // the token's string and value, and its slot in the result
+            c.run.chargeBuilt(56 + 2L * (to - last));
+            out[n++] = StringValue.of(in.substring(last, to));
+            if (!more) return Items.wrap(out, 0, n);
             last = s.end();
         }
-        out.add(token(in, last, in.length(), c));
-        return Functions.ofList(out, c);
-    }
-
-    private static Item token(String in, int from, int to, Ctx c) {
-        c.run.chargeBuilt(40 + 2L * (to - from));
-        return StringValue.of(in.substring(from, to));
     }
 
     /**

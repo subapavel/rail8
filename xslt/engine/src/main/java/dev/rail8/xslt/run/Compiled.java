@@ -129,6 +129,9 @@ public final class Compiled {
     /** The items of the expression's value, computed as they are read. */
     public SequenceIterator iterate(Ctx c) { return code.iterate(c); }
 
+    /** The expression's value, as the expression gives it: computed as it is read, or held. */
+    public Sequence eval(Ctx c) { return code.eval(c); }
+
     /** The expression's effective boolean value. */
     public boolean truth(Ctx c) { return code.ebv(c); }
 }

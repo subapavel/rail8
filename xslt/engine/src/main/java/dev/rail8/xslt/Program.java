@@ -199,7 +199,7 @@ public final class Program {
         Run run = start();
         try {
             Ctx c = context(run, input, bindings, values);
-            return c.hold(compiled.iterate(c));
+            return c.hold(compiled.eval(c));
         } catch (Exception e) {
             throw error(e);
         } catch (StackOverflowError e) {
