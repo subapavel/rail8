@@ -1,0 +1,228 @@
+# Differential cases (ADR-0020) of updates whose left side is a FIXED or WALK path shape (ADR-0007): the
+# optimised compile walks them in place, one level at a time. Deletes apply after the walk, null-creating and quiet
+# steps, an error or a break that leaves no result, guards on the left side, variables that keep their values
+# while the update writes, and walk(.) 20 000 deep. Format: oracle/src/main/java/dev/rail8/jq/oracle/diff/DiffCase.java.
+# Expected outputs live in path-walk.rec, written by scripts/oracle-record.sh only. Ids are immutable. Every case
+# uses -c.
+
+case path-walk/deletes-after-the-walk
+arg -c
+filter (.[0], .[1]) |= empty
+stdin [1,2,3]\n
+end
+
+case path-walk/iterate-to-empty
+arg -c
+filter [.[] |= empty, (.[] |= select(. % 2 == 0))]
+stdin [1,2,3,4,5]\n
+end
+
+case path-walk/null-creating-steps
+arg -c
+filter [.a[1].b |= 5, (.a.b.c = 1)]
+stdin null\n
+end
+
+case path-walk/quiet-step-skips
+arg -c
+filter [.a? |= 5, (.[]? |= 1)]
+stdin 3\n
+end
+
+case path-walk/error-leaves-no-partial-result
+arg -c
+filter try (.[] |= . + 1) catch .
+stdin [1,"a",3]\n
+end
+
+case path-walk/iterate-over-a-number
+arg -c
+filter try (.a[] |= 1) catch .
+stdin {"a":5}\n
+end
+
+case path-walk/g5-small
+arg -c
+filter .items[].price |= . * 1.2
+stdin {"orders":[],"items":[{"sku":"s0","price":1},{"sku":"s1","price":2.5}],"a":{"b":{"c":"x"}}}\n
+end
+
+case path-walk/object-iterate
+arg -c
+filter .[] |= . + 1
+stdin {"a":1,"b":2}\n
+end
+
+case path-walk/nested-iterates
+arg -c
+filter .[][] |= . + 1
+stdin [[1,2],[3],[]]\n
+end
+
+case path-walk/empty-array-level
+arg -c
+filter .a[] |= 1
+stdin {"a":[]}\n
+end
+
+case path-walk/root-to-empty
+arg -c
+filter . |= empty
+stdin [1]\n
+end
+
+case path-walk/variable-key
+arg -c
+filter "k" as $k | .[$k].x |= 1
+stdin {"k":{"x":0}}\n
+end
+
+case path-walk/slice-level
+arg -c
+filter .[1:][] |= . * 2
+stdin [1,2,3]\n
+end
+
+case path-walk/slice-then-index
+arg -c
+filter .a[1:2][0] |= 5
+stdin {"a":[1,2,3]}\n
+end
+
+case path-walk/two-keys-of-one-step
+arg -c
+filter .[0,0,1] |= . + 1
+stdin [1,2]\n
+end
+
+case path-walk/assign-many-values
+arg -c
+filter [.a[] = (1,2)]
+stdin {"a":[0,0]}\n
+end
+
+case path-walk/guard-picks-the-path
+arg -c
+filter (.[] | select(. > 1)) |= . * 10
+stdin [1,2,3]\n
+end
+
+case path-walk/guard-branches
+arg -c
+filter (.[] | if type == "object" then .a else .[0] end) |= 9
+stdin [{"a":1},[2],{"a":3}]\n
+end
+
+case path-walk/guard-branch-without-a-path
+arg -c
+filter try ((.[] | if type == "object" then .a else 1 end) |= 5) catch .
+stdin [{"a":1},2]\n
+end
+
+case path-walk/guard-branch-with-no-result
+arg -c
+filter (.[] | if type == "object" then .a else empty end) |= 5
+stdin [{"a":1},2]\n
+end
+
+case path-walk/guard-condition-with-no-result
+arg -c
+filter (.[] | if empty then .a else .b end) |= 1
+stdin [{}]\n
+end
+
+case path-walk/guard-condition-error
+arg -c
+filter try ((.[] | if error("x") then .a else .b end) |= 1) catch .
+stdin [{}]\n
+end
+
+case path-walk/guard-condition-reads-the-level
+arg -c
+filter (.[] | select(.k == 1) | .v) |= . + 100
+stdin [{"k":1,"v":1},{"k":2,"v":2},{"k":1,"v":3}]\n
+end
+
+case path-walk/break-leaves-no-result
+arg -c
+filter [label $l | .a |= break $l]
+stdin {"a":1}\n
+end
+
+case path-walk/break-in-the-walk
+arg -c
+filter [label $l | (.[] | .a) |= (if . == 2 then break $l else . end)]
+stdin [{"a":1},{"a":2}]\n
+end
+
+case path-walk/negative-index-out-of-range
+arg -c
+filter try (.[-5][-3] |= 1) catch .
+stdin [1]\n
+end
+
+case path-walk/nan-index
+arg -c
+filter try (.[nan] |= 1) catch .
+stdin [1]\n
+end
+
+case path-walk/input-variable-keeps-its-value
+arg -c
+filter . as $o | (.a.b |= 1) | [., $o]
+stdin {"a":{"b":0}}\n
+end
+
+case path-walk/result-variable-keeps-its-value
+arg -c
+filter (.a[] |= . + 1) as $x | [$x, ($x | .a[] |= . * 2), $x]
+stdin {"a":[1,2]}\n
+end
+
+case path-walk/sibling-result-keeps-its-value
+arg -c
+filter [.a, (.a.b |= 1), .a]
+stdin {"a":{"b":0}}\n
+end
+
+case path-walk/reduce-of-updates
+arg -c
+filter reduce range(3) as $i (.; .a[$i] |= $i)
+stdin {"a":[]}\n
+end
+
+case path-walk/right-side-reads-the-root
+arg -c
+filter . as $r | .a[] |= $r.n + .
+stdin {"n":10,"a":[1,2]}\n
+end
+
+case path-walk/delete-by-guard
+arg -c
+filter del(.[] | select(. == 2))
+stdin [1,2,3,2]\n
+end
+
+case path-walk/deletes-and-writes
+arg -c
+filter (.[] | select(. > 2)) |= empty | .[0] |= . + 100
+stdin [1,3,2,4]\n
+end
+
+case path-walk/leaf-delete-in-nested-iterate
+arg -c
+filter .[][] |= (if . == 2 then empty else . end)
+stdin [[1,2,3],[2]]\n
+end
+
+case path-walk/deep-walk-20000
+arg -c
+filter reduce range(20000) as $i (0; [.]) | walk(.) | reduce range(20000) as $i (.; .[0])
+stdin null\n
+end
+
+case path-walk/deep-walk-update-20000
+arg -c
+filter reduce range(20000) as $i (0; {a: .}) | walk(if type == "number" then . + 1 else . end) | reduce range(20000) as $i (.; .a)
+stdin null\n
+end

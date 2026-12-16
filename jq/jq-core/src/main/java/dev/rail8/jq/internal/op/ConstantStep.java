@@ -4,14 +4,13 @@ import dev.rail8.jq.query.run.FilterException;
 import dev.rail8.jq.query.run.Fn0;
 import dev.rail8.jq.query.run.Fn1;
 import dev.rail8.jq.query.run.Fn2;
-import dev.rail8.jq.query.run.Path;
 import dev.rail8.jq.query.run.PathStep;
 import dev.rail8.jq.query.run.RunState;
 
 /**
  * A step whose key is a constant, {@code .[0]}, {@code .["a"]} or {@code .[1:2]}, as a step of its input alone, so a
- * fused run ({@link StepRun}) can call it: its results, errors and charges are the step's own on that key, and in a
- * path variant it adds the path key the step adds for it, whatever arguments it is passed.
+ * fused run ({@link StepRun}) can call it: its results, errors and charges are the step's own on that key, and its path
+ * key is the one the step gives for it, whatever arguments it is passed.
  */
 public final class ConstantStep implements Fn0, PathStep {
   private final Fn1 one;
@@ -49,7 +48,7 @@ public final class ConstantStep implements Fn0, PathStep {
   }
 
   @Override
-  public Path extend(RunState state, Path at, Object in, Object ignoredKey, Object ignoredEnd) {
-    return step.extend(state, at, in, key, end);
+  public Object key(RunState state, Object in, Object ignoredKey, Object ignoredEnd) {
+    return step.key(state, in, key, end);
   }
 }

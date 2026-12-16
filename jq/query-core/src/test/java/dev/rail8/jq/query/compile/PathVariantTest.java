@@ -93,15 +93,38 @@ class PathVariantTest {
     return "results " + seen + ", " + end + ", steps " + state.steps() + ", built " + state.built() + ", log " + paths.log;
   }
 
-  /** The end of {@code program} on {@code in}, which the four runs must agree on. */
+  /**
+   * The end of {@code program} on {@code in} in the conservative push form, which every run must agree on. The optimised
+   * compile walks a FIXED or WALK update's left side with the format's level calls, so its log is its own: its runs
+   * agree on everything else with the conservative one, and on the log with each other.
+   */
   private String outcome(Program program, Object in) {
     String first = ran(program, CompileMode.CONSERVATIVE, UNLIMITED, in);
+    String optimised = ran(program, CompileMode.OPTIMISED, UNLIMITED, in);
     for (CompileMode mode : CompileMode.values()) {
       for (long stackBytes : new long[] {UNLIMITED, 0}) {
-        assertThat(ran(program, mode, stackBytes, in)).as("%s declaring %d stack bytes, against the conservative push form", mode, stackBytes).isEqualTo(first);
+        String run = ran(program, mode, stackBytes, in);
+        if (mode == CompileMode.OPTIMISED) {
+          assertThat(unlogged(run)).as("the optimised run declaring %d stack bytes, but for its log, against the conservative push form", stackBytes).isEqualTo(unlogged(first));
+          assertThat(run).as("the optimised run declaring %d stack bytes, against its push form", stackBytes).isEqualTo(optimised);
+        } else {
+          assertThat(run).as("%s declaring %d stack bytes, against the conservative push form", mode, stackBytes).isEqualTo(first);
+        }
       }
     }
     return first;
+  }
+
+  /** The end {@link #ran} gave without its log. */
+  private static String unlogged(String end) {
+    return end.substring(0, end.lastIndexOf(", log "));
+  }
+
+  /** The log of {@code program}'s optimised run on {@code in}, after {@link #outcome} checked that every run agrees. */
+  private String walked(Program program, Object in) {
+    outcome(program, in);
+    String run = ran(program, CompileMode.OPTIMISED, UNLIMITED, in);
+    return run.substring(run.lastIndexOf(", log ") + ", log ".length());
   }
 
   /**
@@ -388,6 +411,54 @@ class PathVariantTest {
       assertThat(List.of(o.get(6), o.get(7))).as("the owners of the second run's other writes under %s", mode).containsOnly(o.get(5));
       assertThat(o.get(9)).as("the owner of the second run of .c's end under %s", mode).isSameAs(o.get(8));
     }
+  }
+
+  /**
+   * The optimised compile walks a FIXED or WALK left side one level at a time: it enters each level it writes under,
+   * top down and once per run, puts each new value into its level, keeps the paths whose right side gave nothing, and
+   * ends with the deletes. Each level is entered only when a write reaches it.
+   */
+  @Test
+  void aWalkEntersTheLevelsItWritesUnderOnceAndPutsEachValue() {
+    // {"a": {"b": 1}} | .a.b |= . + 1
+    assertThat(walked(new Program(modify(pipe(field("a"), field("b")), inc()), List.of()), object("a", object("b", 1L)))).isEqualTo("[enter {a={b=1}}, enter {b=1}, put a {b=1}, put b 2, end]");
+    // [1, 2] | .[] |= . + 1
+    assertThat(walked(new Program(modify(all(), inc()), List.of()), List.of(1L, 2L))).isEqualTo("[enter [1, 2], put 0 2, put 1 3, end]");
+    // [[1], [2]] | .[][] |= . + 1
+    assertThat(walked(new Program(modify(pipe(all(), all()), inc()), List.of()), List.of(List.of(1L), List.of(2L)))).isEqualTo("[enter [[1], [2]], enter [1], put 0 [1], put 0 2, enter [2], put 1 [2], put 0 3, end]");
+  }
+
+  @Test
+  void aWalkKeepsTheEmptyRightSidesPathsAndDeletesThemAtTheEnd() {
+    // {"a": 0, "b": 1} | .a |= empty: nothing is written, so nothing is entered.
+    assertThat(walked(new Program(modify(field("a"), nothing()), List.of()), object("a", 0L, "b", 1L))).isEqualTo("[keep [a], end]");
+    // [1, 2, 3] | .[] |= (if . == 2 then empty else . + 1 end)
+    Node rhs = new If(AT, ListPaths.call("two", PathRule.NONE, in -> in.equals(2L)), nothing(), inc(), TRUTH);
+    assertThat(walked(new Program(modify(all(), rhs), List.of()), List.of(1L, 2L, 3L))).isEqualTo("[enter [1, 2, 3], put 0 2, keep [1], put 2 4, end]");
+  }
+
+  @Test
+  void aWalkThatBreaksOrFailsEndsWithNoCallAfterIt() {
+    // label $l | .a |= break $l
+    assertThat(walked(new Program(new Label(AT, 0, modify(field("a"), new Break(AT, 0))), List.of()), object("a", 1L))).isEqualTo("[]");
+    // [1, 2] | .[] |= (if . == 2 then error("x") else . end)
+    Node rhs = new If(AT, ListPaths.call("two", PathRule.NONE, in -> in.equals(2L)), raise("x"), new Identity(AT), TRUTH);
+    assertThat(walked(new Program(modify(all(), rhs), List.of()), List.of(1L, 2L))).isEqualTo("[enter [1, 2], put 0 1]");
+  }
+
+  @Test
+  void aWalkAssignsItsValueAtEachPath() {
+    // 9 as $v | .[] = $v
+    Node assign = new Bind(AT, c(9L), 0, new Update(AT, Update.Kind.ASSIGN, all(), v(0), paths));
+    assertThat(walked(new Program(assign, List.of()), List.of(1L, 2L))).isEqualTo("[enter [1, 2], put 0 9, put 1 9, end]");
+  }
+
+  @Test
+  void aWalkGuardRunsItsConditionOnTheLevelAndWalksOneBranch() {
+    // [0, [1]] | (.[] | if type == "number" then empty else .[0] end) |= . + 1
+    Node number = ListPaths.call("number", PathRule.NONE, in -> in instanceof Long);
+    Node lhs = pipe(all(), new If(AT, number, nothing(), index(c(0L)), TRUTH));
+    assertThat(walked(new Program(modify(lhs, inc()), List.of()), List.of(0L, List.of(1L)))).isEqualTo("[enter [0, [1]], enter [1], put 1 [1], put 0 2, end]");
   }
 
   @Test

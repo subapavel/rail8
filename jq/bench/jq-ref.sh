@@ -89,6 +89,10 @@ g3='group_by(.k) | map({k: .[0].k, n: length})'
 cell G3.100k 100 "$dir/recs-100k-x100.json" -c "$g3"
 cell G3.10m 1 "$dir/recs-10m.json" -c "$g3"
 cell G4.1e4 100 "$dir/ints-1e4-x100.json" -c 'reduce .[] as $x ([]; . + [$x])'
+g5='.items[].price |= . * 1.2'
+cell G5.1k 10000 "$dir/orders-1k-x10000.json" -c "$g5"
+cell G5.100k 100 "$dir/orders-100k-x100.json" -c "$g5"
+cell G5.10m 1 "$dir/orders-10m.json" -c "$g5"
 cell G6.compact.10m 1 "$dir/orders-10m.json" -c .
 cell G6.pretty.10m 1 "$dir/orders-10m.json" .
 cell G7.engine.1k 10000 "$dir/orders-1k-x10000.json" -c .a

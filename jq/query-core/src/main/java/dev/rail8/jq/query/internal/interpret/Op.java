@@ -46,7 +46,8 @@ public abstract sealed class Op
         JumpOp,
         ParamCallOp,
         PathOfOp,
-        UpdateOp {
+        UpdateOp,
+        WalkUpdateOp {
   /**
    * Whether this op runs by {@link #eval}: its cardinality is at most one and it may not break out. A parent reads it
    * to choose the child's form; nothing else does.

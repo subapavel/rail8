@@ -220,6 +220,54 @@ public final class Paths {
     return root;
   }
 
+  /**
+   * {@code level} entered for writes that carry {@code o}: itself when {@code inPlaceAbove} holds and it was stamped with
+   * {@code o}; any other array or object copied, one tick and one charge per slot, and stamped with {@code o}; and any
+   * other value as it is.
+   */
+  static JqValue enter(RunState state, Owner o, JqValue level, boolean inPlaceAbove) {
+    if (inPlaceAbove && stamped(level, o)) {
+      return level;
+    }
+    return switch (level) {
+      case JqArray array -> {
+        int length = Slice.length(state, array);
+        Object[] out = Built.elements(state, length);
+        state.tick(length);
+        copy(state, (Members) array, out);
+        yield new BuiltArray(out, length, o);
+      }
+      case JqObject object -> {
+        Members entries = KeyProof.members(state, object);
+        Keyed keys = (Keyed) entries;
+        Entries out = new Entries(state);
+        for (int c = entries.first(); c != -1; c = entries.next(state, c)) {
+          state.tick();
+          out.add(keys.key(c), entries.member(state, c));
+        }
+        yield out.object(o);
+      }
+      default -> level;
+    };
+  }
+
+  /**
+   * Writes {@code v} at {@code k} into {@code t}, a level {@link #enter} gave or this method made, and gives the level
+   * that holds it: an object's key, or an array's element after {@code jv_set}'s index errors, in place; any other
+   * write, of a slice, into null or an error, as {@code jv_set} makes it, stamped with {@code o}.
+   */
+  static JqValue put(RunState state, Owner o, JqValue t, JqValue k, JqValue v) {
+    if (k instanceof JqString name && t instanceof BuiltObject object) {
+      object.put(state, name, v);
+      return object;
+    }
+    if (k instanceof JqNumber number && t instanceof BuiltArray array) {
+      array.put(state, index(state, array.length(), number), v);
+      return array;
+    }
+    return set(state, o, t, k, v);
+  }
+
   /** Whether {@code t} is a container stamped with {@code o}, which a write that carries {@code o} keeps in place. */
   private static boolean stamped(JqValue t, Owner o) {
     return switch (t) {

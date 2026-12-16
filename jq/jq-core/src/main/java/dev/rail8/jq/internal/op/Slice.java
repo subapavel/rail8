@@ -39,7 +39,6 @@ import dev.rail8.jq.query.run.CallForm;
 import dev.rail8.jq.query.run.Charges;
 import dev.rail8.jq.query.run.FilterException;
 import dev.rail8.jq.query.run.Fn2;
-import dev.rail8.jq.query.run.Path;
 import dev.rail8.jq.query.run.PathStep;
 import dev.rail8.jq.query.run.RunState;
 import dev.rail8.jq.value.JqArray;
@@ -102,13 +101,13 @@ public final class Slice implements Fn2, PathStep {
   }
 
   /**
-   * {@code at} with the slice's key {@code {"start": a, "end": b}} added, a built object of the bounds as given, which
-   * charges a container and its two entries.
+   * The slice's key {@code {"start": a, "end": b}}, a built object of the bounds as given, which charges a container and
+   * its two entries.
    */
   @Override
-  public Path extend(RunState state, Path at, Object in, Object a, Object b) {
+  public Object key(RunState state, Object in, Object a, Object b) {
     state.chargeBuilt(Charges.CONTAINER + 2 * Charges.ENTRY);
-    return at.child(new BuiltObject(KEY, new Object[] {a, b}));
+    return new BuiltObject(KEY, new Object[] {a, b});
   }
 
   /** jq's error for {@code t}, which has no slices, or no result for {@code .[a:b]?}. */

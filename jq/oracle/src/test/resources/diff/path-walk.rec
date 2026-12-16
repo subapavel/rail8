@@ -1,0 +1,260 @@
+# jq-1.8.2 sha256 b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
+
+case path-walk/deletes-after-the-walk
+def 823ac38e64f0
+rc 0
+stdout [3]\n
+stderr
+end
+
+case path-walk/iterate-to-empty
+def ad5fb8812bca
+rc 0
+stdout [[],[2,4]]\n
+stderr
+end
+
+case path-walk/null-creating-steps
+def 2703a27e1f4c
+rc 0
+stdout [{"a":[null,{"b":5}]},{"a":{"b":{"c":1}}}]\n
+stderr
+end
+
+case path-walk/quiet-step-skips
+def fd1f92b59d54
+rc 0
+stdout [3,3]\n
+stderr
+end
+
+case path-walk/error-leaves-no-partial-result
+def f332c5b7039d
+rc 0
+stdout "string (\\"a\\") and number (1) cannot be added"\n
+stderr
+end
+
+case path-walk/iterate-over-a-number
+def e9beede9c613
+rc 0
+stdout "Cannot iterate over number (5)"\n
+stderr
+end
+
+case path-walk/g5-small
+def c686b9629caf
+rc 0
+stdout {"orders":[],"items":[{"sku":"s0","price":1.2},{"sku":"s1","price":3}],"a":{"b":{"c":"x"}}}\n
+stderr
+end
+
+case path-walk/object-iterate
+def b965957a674d
+rc 0
+stdout {"a":2,"b":3}\n
+stderr
+end
+
+case path-walk/nested-iterates
+def 67a24c1c283b
+rc 0
+stdout [[2,3],[4],[]]\n
+stderr
+end
+
+case path-walk/empty-array-level
+def 604507651d53
+rc 0
+stdout {"a":[]}\n
+stderr
+end
+
+case path-walk/root-to-empty
+def 5e584eb4d262
+rc 0
+stdout null\n
+stderr
+end
+
+case path-walk/variable-key
+def bfce8765a3d9
+rc 0
+stdout {"k":{"x":1}}\n
+stderr
+end
+
+case path-walk/slice-level
+def d773cf23b828
+rc 0
+stdout [1,4,6]\n
+stderr
+end
+
+case path-walk/slice-then-index
+def 3be101c78c4c
+rc 0
+stdout {"a":[1,5,3]}\n
+stderr
+end
+
+case path-walk/two-keys-of-one-step
+def 87374e85b1dc
+rc 0
+stdout [3,3]\n
+stderr
+end
+
+case path-walk/assign-many-values
+def 15a1327e44a7
+rc 0
+stdout [{"a":[1,1]},{"a":[2,2]}]\n
+stderr
+end
+
+case path-walk/guard-picks-the-path
+def fd9d796c5c18
+rc 0
+stdout [1,20,30]\n
+stderr
+end
+
+case path-walk/guard-branches
+def 6d33559c4fa3
+rc 0
+stdout [{"a":9},[9],{"a":9}]\n
+stderr
+end
+
+case path-walk/guard-branch-without-a-path
+def 2ec0a5eeebff
+rc 0
+stdout "Invalid path expression with result 1"\n
+stderr
+end
+
+case path-walk/guard-branch-with-no-result
+def a88b820d244c
+rc 0
+stdout [{"a":5},2]\n
+stderr
+end
+
+case path-walk/guard-condition-with-no-result
+def d980eee1d25b
+rc 0
+stdout [{}]\n
+stderr
+end
+
+case path-walk/guard-condition-error
+def dbefc863bc27
+rc 0
+stdout "x"\n
+stderr
+end
+
+case path-walk/guard-condition-reads-the-level
+def 9df3b487d819
+rc 0
+stdout [{"k":1,"v":101},{"k":2,"v":2},{"k":1,"v":103}]\n
+stderr
+end
+
+case path-walk/break-leaves-no-result
+def 6bc3e1d96908
+rc 0
+stdout []\n
+stderr
+end
+
+case path-walk/break-in-the-walk
+def b8ce6d10be34
+rc 0
+stdout []\n
+stderr
+end
+
+case path-walk/negative-index-out-of-range
+def 00a9b9c575ba
+rc 0
+stdout "Out of bounds negative array index"\n
+stderr
+end
+
+case path-walk/nan-index
+def 51cdd5ab5d4f
+rc 0
+stdout "Cannot set array element at NaN index"\n
+stderr
+end
+
+case path-walk/input-variable-keeps-its-value
+def a7cf34ab0eba
+rc 0
+stdout [{"a":{"b":1}},{"a":{"b":0}}]\n
+stderr
+end
+
+case path-walk/result-variable-keeps-its-value
+def 7b9ee4371e51
+rc 0
+stdout [{"a":[2,3]},{"a":[4,6]},{"a":[2,3]}]\n
+stderr
+end
+
+case path-walk/sibling-result-keeps-its-value
+def 4418394e37ad
+rc 0
+stdout [{"b":0},{"a":{"b":1}},{"b":0}]\n
+stderr
+end
+
+case path-walk/reduce-of-updates
+def 67d3d30a3f23
+rc 0
+stdout {"a":[0,1,2]}\n
+stderr
+end
+
+case path-walk/right-side-reads-the-root
+def 78052e60c1d1
+rc 0
+stdout {"n":10,"a":[11,12]}\n
+stderr
+end
+
+case path-walk/delete-by-guard
+def fb0326f5c128
+rc 0
+stdout [1,3]\n
+stderr
+end
+
+case path-walk/deletes-and-writes
+def 6cb82122a597
+rc 0
+stdout [101,2]\n
+stderr
+end
+
+case path-walk/leaf-delete-in-nested-iterate
+def 14405c45610c
+rc 0
+stdout [[1,3],[]]\n
+stderr
+end
+
+case path-walk/deep-walk-20000
+def c5f720e5e9aa
+rc 0
+stdout 0\n
+stderr
+end
+
+case path-walk/deep-walk-update-20000
+def b6d2b8729648
+rc 0
+stdout 1\n
+stderr
+end

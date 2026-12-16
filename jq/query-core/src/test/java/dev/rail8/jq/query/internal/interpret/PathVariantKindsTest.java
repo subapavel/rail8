@@ -43,7 +43,7 @@ class PathVariantKindsTest {
           ParamCallOp.class);
 
   /** The kinds whose results are untracked. */
-  private static final Set<Class<?>> UNTRACKED = Set.of(ConstOp.class, CollectOp.class, BreakOp.class, PathOfOp.class, UpdateOp.class);
+  private static final Set<Class<?>> UNTRACKED = Set.of(ConstOp.class, CollectOp.class, BreakOp.class, PathOfOp.class, UpdateOp.class, WalkUpdateOp.class);
 
   @Test
   void everyKindIsClassifiedAndOverridesBothPathMethodsOrNeither() {
