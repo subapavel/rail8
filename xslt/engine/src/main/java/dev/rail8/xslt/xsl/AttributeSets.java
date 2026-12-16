@@ -31,7 +31,7 @@ final class AttributeSets {
                 f.size = c.size;
                 f.current = c.item;
                 XCtx x = XCtx.of(c);
-                f.xsl = x.mode == null ? x.bare() : new XCtx(x.run, null, x.mode, null);
+                f.xsl = x.rule == null && x.mode == null ? x.bare() : new XCtx(x.run, x.rule, x.mode, null);
                 p.body.push(f, out);
             }
         }
