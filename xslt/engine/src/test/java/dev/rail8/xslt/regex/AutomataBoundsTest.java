@@ -60,16 +60,33 @@ class AutomataBoundsTest {
         assertThat(r.automata.reverse()).isNull();
     }
 
+    /** The automata a {@code matches} of the empty string built under {@code l}, checked to charge the rule's fuel. */
+    private static Regex.Automata built(String pattern, RegexLimits l) throws RegexError {
+        Regex r = new Regexes(l).computed(pattern, "", Dialect.XPATH, Probe.FREE);
+        Probe.Counting meter = new Probe.Counting();
+        RegexRun run = new RegexRun(l, meter);
+        run.force = RegexRun.FORCE_DFA;
+        r.matches("", run);
+        assertThat(r.builds.get()).isEqualTo(1);
+        // the fuel is the rule's for a matches of the empty string: the fixed part, nothing for the build
+        assertThat(meter.fuel).as(pattern + " budget " + l.dfaBuildWork()).isEqualTo((Regex.MATCHES + 7) / 8);
+        return r.automata;
+    }
+
     @Test
-    void theFuelOfABuildIsBoundedPerAutomaton() throws RegexError {
-        for (long budget : new long[] {1_000, 20_000, RegexLimits.defaults().dfaBuildWork()}) {
-            RegexLimits l = limits(budget, RegexLimits.defaults().cacheBytes(), RegexLimits.defaults().literalDfaBytes());
-            Regex r = new Regexes(l).computed("[a-z]*a(?:[a-z]|[a-z]|[a-z]|[a-z]){8}", "", Dialect.XPATH, Probe.FREE);
-            Probe.Counting meter = new Probe.Counting();
-            RegexRun run = new RegexRun(l, meter);
-            run.force = RegexRun.FORCE_DFA;
-            r.matches("", run);
-            assertThat(meter.fuel).as("budget " + budget).isLessThanOrEqualTo(2 * (budget / 8 + 1) + 1);
+    void aBuildChargesNoFuelAndVisitsAtMostItsBudgetPerAutomaton() throws RegexError {
+        RegexLimits d = RegexLimits.defaults();
+        for (String pattern : List.of("[a-z]*a(?:[a-z]|[a-z]|[a-z]|[a-z]){8}", "[a-z]*a[a-z]{7}", "(a|b)+c")) {
+            Regex.Automata ample = built(pattern, d);
+            long most = Math.max(ample.forward().visits, ample.reverse().visits);
+            // budgets on both sides of what the larger automaton visits
+            for (long budget : new long[] {1_000, most / 2, most - 1, most, d.dfaBuildWork()}) {
+                Regex.Automata a = built(pattern, limits(budget, d.cacheBytes(), d.literalDfaBytes()));
+                for (Dfa f : new Dfa[] {a.forward(), a.reverse()}) {
+                    if (f != null) assertThat(f.visits).as(pattern + " budget " + budget).isLessThanOrEqualTo(budget);
+                }
+                if (budget < most) assertThat(a.forward() == null || a.reverse() == null).isTrue();
+            }
         }
     }
 
@@ -121,12 +138,21 @@ class AutomataBoundsTest {
         for (int i = 1; i < Regex.BUILD_AT; i++) assertThat(r.matches("x", warm)).isFalse();
         assertThat(r.builds.get()).isZero();
         long before = regexes.bytes();
-        List<Callable<Boolean>> calls = new ArrayList<>();
-        for (int t = 0; t < 64; t++) calls.add(() -> r.matches("me@example.com", Probe.run()));
+        // a subject on which the VM gives up, so that every call needs the automata
+        String subject = ".com " + "a".repeat(3_000) + "@" + "b".repeat(3_000);
+        List<Callable<RegexRun>> calls = new ArrayList<>();
+        for (int t = 0; t < 64; t++) {
+            calls.add(() -> {
+                RegexRun run = Probe.run();
+                assertThat(r.matches(subject, run)).isFalse();
+                return run;
+            });
+        }
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (Future<Boolean> f : pool.invokeAll(calls)) assertThat(f.get()).isTrue();
+            for (Future<RegexRun> f : pool.invokeAll(calls)) assertThat(f.get().pikeMatches).isZero();
         }
         assertThat(r.builds.get()).isEqualTo(1);
-        assertThat(regexes.bytes() - before).isEqualTo(r.automata.bytes());
+        // the cache is told the automata's bytes once, and those of the literal the long subject made it look for
+        assertThat(regexes.bytes() - before).isEqualTo(r.automata.bytes() + r.required().bytes());
     }
 }
