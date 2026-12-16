@@ -1,0 +1,19 @@
+row	work	engine_ns	engine_error_ns	engine_bytes_per_op	reference_ns	reference_bytes_per_op	ratio	verdict
+T1	xs:int from a literal	18.9	2.3	32.0	29.5	48.0	1.6	met
+T2	xs:byte from a literal	14.7	0.8	32.0	17.1	46.1	1.2	met
+T3	xs:unsignedShort from a literal	16.0	2.2	32.0	23.6	48.0	1.5	met
+T4	xs:token from a literal with spaces to collapse	66.3	15.4	126.3	530.1	188.9	8.0	met
+T5	xs:NCName from a literal	68.5	29.3	24.0	130.8	24.0	1.9	met
+T6	xs:language from a literal	125.9	31.1	408.0	869.2	1457.0	6.9	met
+T7	xs:dateTimeStamp from a literal	120.2	65.9	80.0	502.7	904.0	4.2	met
+T8	xs:dayTimeDuration from a literal	98.1	36.2	40.0	437.7	608.0	4.5	met
+T9	xs:NMTOKENS from a literal of four tokens	147.1	20.6	376.0	209.1	744.0	1.4	met
+T10	xs:int from an invalid literal	74.6	12.2	168.0	101.1	552.0	1.4	met
+T11	xs:integer value to xs:byte	6.8	0.8	32.0	24.1	72.0	3.5	met
+T12	xs:decimal value to xs:int	11.5	2.7	32.0	35.1	120.6	3.1	met
+T13	xs:dateTime value to xs:dateTimeStamp	15.6	2.2	48.0	78.5	376.0	5.0	met
+U1	price: decimal, totalDigits 10, fractionDigits 2, minInclusive 0	112.7	49.1	272.0				reported
+U2	code: string, pattern [A-Z]{2}[0-9]{6}, maxLength 8	49.8	14.2	24.0				reported
+U3	token, enumeration of 50 values	19.6	2.5	24.0				reported
+U4	union of xs:int and xs:date	65.1	13.8	196.5				reported
+U5	list of xs:int, length 3	123.4	15.2	360.0				reported

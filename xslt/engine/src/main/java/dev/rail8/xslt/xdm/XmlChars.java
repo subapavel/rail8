@@ -6,11 +6,24 @@ public final class XmlChars {
     private XmlChars() { }
 
     /** XML whitespace: space, tab, carriage return, line feed. */
-    public static boolean isSpace(int c) { return c == 0x20 || c == 0x9 || c == 0xA || c == 0xD; }
+    public static boolean isSpace(int c) { return c <= 0x20 && (c == 0x20 || c == 0x9 || c == 0xA || c == 0xD); }
+
+    /** The ASCII characters a name may start with ({@link #START}) or continue with ({@link #NAME}), the colon left out. */
+    private static final byte[] ASCII = new byte[0x80];
+    private static final byte START = 1;
+    private static final byte NAME = 2;
+
+    static {
+        for (int c = 0; c < 0x80; c++) {
+            boolean letter = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_';
+            boolean other = c >= '0' && c <= '9' || c == '-' || c == '.';
+            ASCII[c] = (byte) ((letter ? START | NAME : 0) | (other ? NAME : 0));
+        }
+    }
 
     /** A character a name may start with, the colon left out (an NCName's start). */
     public static boolean isNameStart(int c) {
-        if (c < 0x80) return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_';
+        if (c < 0x80) return (ASCII[c] & START) != 0;
         return c >= 0xC0 && c <= 0xD6 || c >= 0xD8 && c <= 0xF6 || c >= 0xF8 && c <= 0x2FF || c >= 0x370 && c <= 0x37D
                 || c >= 0x37F && c <= 0x1FFF || c == 0x200C || c == 0x200D || c >= 0x2070 && c <= 0x218F
                 || c >= 0x2C00 && c <= 0x2FEF || c >= 0x3001 && c <= 0xD7FF || c >= 0xF900 && c <= 0xFDCF
@@ -19,7 +32,7 @@ public final class XmlChars {
 
     /** A character a name may continue with, the colon left out (an NCName's). */
     public static boolean isName(int c) {
-        if (c < 0x80) return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.';
+        if (c < 0x80) return (ASCII[c] & NAME) != 0;
         return isNameStart(c) || c == 0xB7 || c >= 0x300 && c <= 0x36F || c == 0x203F || c == 0x2040;
     }
 
@@ -33,6 +46,12 @@ public final class XmlChars {
         int n = s.length();
         if (n == 0) return false;
         for (int i = 0; i < n; ) {
+            char ch = s.charAt(i);
+            if (ch < 0x80) {
+                if ((ASCII[ch] & (i == 0 ? START : NAME)) == 0) return false;
+                i++;
+                continue;
+            }
             int c = Character.codePointAt(s, i);
             if (i == 0 ? !isNameStart(c) : !isName(c)) return false;
             i += Character.charCount(c);
@@ -58,8 +77,14 @@ public final class XmlChars {
         int n = s.length();
         if (n == 0) return false;
         for (int i = 0; i < n; ) {
+            char ch = s.charAt(i);
+            if (ch < 0x80) {
+                if ((ASCII[ch] & NAME) == 0 && ch != ':') return false;
+                i++;
+                continue;
+            }
             int c = Character.codePointAt(s, i);
-            if (c != ':' && !isName(c)) return false;
+            if (!isName(c)) return false;
             i += Character.charCount(c);
         }
         return true;
@@ -91,15 +116,16 @@ public final class XmlChars {
     /** {@code s} with whitespace collapsed: runs to one space, none at the ends (the XSD whiteSpace facet {@code collapse}). */
     public static String collapse(String s) {
         int n = s.length();
-        boolean clean = n == 0 || !isSpace(s.charAt(0)) && !isSpace(s.charAt(n - 1));
-        for (int i = 0; clean && i < n; i++) {
+        int i = 0;
+        while (i < n) {
             char c = s.charAt(i);
-            if (c != ' ' && isSpace(c) || c == ' ' && i + 1 < n && s.charAt(i + 1) == ' ') clean = false;
+            if (c <= ' ' && isSpace(c) && (c != ' ' || i == 0 || i == n - 1 || s.charAt(i + 1) == ' ')) break;
+            i++;
         }
-        if (clean) return s;
+        if (i == n) return s;
         StringBuilder b = new StringBuilder(n);
         boolean space = false;
-        for (int i = 0; i < n; i++) {
+        for (i = 0; i < n; i++) {
             char c = s.charAt(i);
             if (isSpace(c)) {
                 space = b.length() > 0;
