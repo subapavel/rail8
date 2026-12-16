@@ -487,6 +487,8 @@ abstract class Inst extends Code {
                 f.item = item;
                 f.pos = 1;
                 f.size = 1;
+                XCtx x = XCtx.of(c);
+                if (x.rule != null) f.xsl = new XCtx(x.run, null, x.mode, x.tunnel);
             } else {
                 item = c.item;
                 if (item == null) throw XdmError.at("XTTE0945", "xsl:copy with no context item", at);

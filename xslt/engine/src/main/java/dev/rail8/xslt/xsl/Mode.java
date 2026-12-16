@@ -118,7 +118,7 @@ final class Mode {
      * (for {@code xsl:next-match}), {@code minPrecedence}/{@code maxPrecedence} to a range of import precedence (for
      * {@code xsl:apply-imports}). {@code pc} is a context for the patterns' predicates.
      */
-    Rule find(Ctx pc, Item item, int below, int minPrecedence, int maxPrecedence, Template exclude) {
+    Rule find(Ctx pc, Item item, int below, int minPrecedence, int maxPrecedence) {
         Rule[] specific = null;
         Rule[] general;
         if (item instanceof NodeItem n) {
@@ -137,8 +137,8 @@ final class Mode {
         } else {
             general = items;
         }
-        Rule best = first(pc, specific, item, below, minPrecedence, maxPrecedence, Integer.MAX_VALUE, exclude);
-        Rule other = first(pc, general, item, below, minPrecedence, maxPrecedence, best == null ? Integer.MAX_VALUE : best.rank, exclude);
+        Rule best = first(pc, specific, item, below, minPrecedence, maxPrecedence, Integer.MAX_VALUE);
+        Rule other = first(pc, general, item, below, minPrecedence, maxPrecedence, best == null ? Integer.MAX_VALUE : best.rank);
         if (other != null && (best == null || other.rank < best.rank)) best = other;
         if (best != null && failOnMultiple) conflict(pc, best, specific, general, item);
         return best;
@@ -154,12 +154,11 @@ final class Mode {
         return byName.get(QName.of(t.uri(word), t.local(word)));
     }
 
-    private static Rule first(Ctx pc, Rule[] rules, Item item, int below, int minPrecedence, int maxPrecedence, int stop,
-                              Template exclude) {
+    private static Rule first(Ctx pc, Rule[] rules, Item item, int below, int minPrecedence, int maxPrecedence, int stop) {
         if (rules == null) return null;
         for (Rule r : rules) {
             if (r.rank >= stop) return null;
-            if (r.rank <= below || r.template == exclude) continue;
+            if (r.rank <= below) continue;
             if (r.precedence < minPrecedence || r.precedence > maxPrecedence) continue;
             if (r.pattern.matches(pc, item)) return r;
         }

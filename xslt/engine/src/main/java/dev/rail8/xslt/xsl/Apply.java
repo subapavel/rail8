@@ -111,7 +111,7 @@ final class Apply {
             throw XdmError.at("XTTE3100", "mode " + (m.name == null ? "#unnamed" : m.name.lexical())
                     + " is typed and the node is untyped", at);
         }
-        Rule r = m.find(pc, item, -1, Integer.MIN_VALUE, Integer.MAX_VALUE, null);
+        Rule r = m.find(pc, item, -1, Integer.MIN_VALUE, Integer.MAX_VALUE);
         if (r != null) r.template.invoke(c, item, pos, size, r, m, args, t, out, at);
         else builtin(c, item, pos, size, m, args, t, out, at);
     }
@@ -229,8 +229,8 @@ final class Apply {
             Item item = c.current;
             Mode m = x.mode;
             Ctx pc = patternContext(c, m);
-            Rule next = imports ? m.find(pc, item, -1, r.template.importLow, r.precedence - 1, null)
-                    : m.find(pc, item, r.rank, Integer.MIN_VALUE, Integer.MAX_VALUE, r.template);
+            Rule next = imports ? m.find(pc, item, -1, r.template.importLow, r.precedence - 1)
+                    : m.find(pc, item, r.rank, Integer.MIN_VALUE, Integer.MAX_VALUE);
             XCtx.Args args = params.args(c);
             XCtx.Tunnel t = params.tunnel(c, x.tunnel);
             if (next != null) next.template.invoke(c, item, c.pos, c.size, next, m, args, t, out, at);

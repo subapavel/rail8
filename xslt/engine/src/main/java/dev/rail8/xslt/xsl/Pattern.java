@@ -109,10 +109,10 @@ abstract class Pattern {
             case ItemType.AnyNode a -> new Test(axis == Axis.ATTRIBUTE ? NodeItem.ATTRIBUTE : axis == Axis.NAMESPACE
                     ? NodeItem.NAMESPACE : -1, null, null, -1, null, false);
             case ItemType.ElementTest e -> e.type() == null && e.name() != null
-                    ? new Test(NodeItem.ELEMENT, e.name().uri(), e.name().local(), intern.applyAsInt(e.name().uri(), e.name().local()), null, false)
+                    ? new Test(NodeItem.ELEMENT, e.name().uri(), e.name().local(), intern.applyAsInt(e.name().uri(), e.name().local()), null, true)
                     : new Test(NodeItem.ELEMENT, null, null, -1, e.name() == null && e.type() == null ? null : e, false);
             case ItemType.AttributeTest a -> a.type() == null && a.name() != null
-                    ? new Test(NodeItem.ATTRIBUTE, a.name().uri(), a.name().local(), intern.applyAsInt(a.name().uri(), a.name().local()), null, false)
+                    ? new Test(NodeItem.ATTRIBUTE, a.name().uri(), a.name().local(), intern.applyAsInt(a.name().uri(), a.name().local()), null, true)
                     : new Test(NodeItem.ATTRIBUTE, null, null, -1, a.name() == null && a.type() == null ? null : a, false);
             case ItemType.TextTest t -> new Test(NodeItem.TEXT, null, null, -1, null, false);
             case ItemType.CommentTest t -> new Test(NodeItem.COMMENT, null, null, -1, null, false);
