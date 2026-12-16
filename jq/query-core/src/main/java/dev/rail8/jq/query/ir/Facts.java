@@ -6,7 +6,7 @@ package dev.rail8.jq.query.ir;
  * <ul>
  *   <li>{@code path}: its path rule;
  *   <li>{@code pure}: whether its results and errors depend on its input and arguments alone, with nothing read from
- *       or given to the host;
+ *       or given to the host; the run's limits, which any operation may run out of, do not count;
  *   <li>{@code reads}: whether it reads the input stream;
  *   <li>{@code keepsArgs}: whether a result may share a container or string with an argument or with the input, at
  *       any depth;
