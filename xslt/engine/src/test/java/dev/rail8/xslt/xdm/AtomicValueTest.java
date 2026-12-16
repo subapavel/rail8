@@ -117,6 +117,24 @@ class AtomicValueTest {
     }
 
     @Test
+    void aDoubleIsTheNearestToItsDecimalWhateverItsDigits() {
+        java.util.Random random = new java.util.Random(7);
+        for (int k = 0; k < 200_000; k++) {
+            StringBuilder b = new StringBuilder();
+            if (random.nextInt(4) == 0) b.append(random.nextBoolean() ? '-' : '+');
+            int whole = random.nextInt(12);
+            for (int i = 0; i < whole; i++) b.append((char) ('0' + random.nextInt(10)));
+            if (whole == 0 || random.nextBoolean()) {
+                b.append('.');
+                int fraction = 1 + random.nextInt(20);
+                for (int i = 0; i < fraction; i++) b.append((char) ('0' + random.nextInt(10)));
+            }
+            String s = b.toString();
+            assertThat(((DoubleValue) parse("double", s)).value()).as(s).isEqualTo(Double.parseDouble(s));
+        }
+    }
+
+    @Test
     void numericKeysAreTheSameByExactValue() {
         AtomicValue one = IntegerValue.of(1);
         assertThat(one.sameKey(DecimalValue.of(new java.math.BigDecimal("1.0")))).isTrue();
