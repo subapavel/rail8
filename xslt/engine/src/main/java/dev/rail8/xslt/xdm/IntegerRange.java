@@ -5,7 +5,8 @@ import java.math.BigInteger;
 /**
  * The integers from one to another, both included, in ascending order: what {@code a to b} gives. It holds its two ends
  * and makes an item only when one is read, so its count, an item at a position and a run of it cost the same whatever its
- * length. It has at least two items: a range of none or one is that sequence.
+ * length. It has at least two items: a range of none or one is that sequence. Reading it item by item calls its meter
+ * once for each item, so a run pays for the items it reads as it would for any other sequence.
  */
 public final class IntegerRange implements Sequence {
 
@@ -17,18 +18,22 @@ public final class IntegerRange implements Sequence {
     /** The first integer when some integer of the range is not a long; null when every one is. */
     private final BigInteger big;
     private final long count;
+    /** Called before each item an iteration gives; null when reading costs nothing. */
+    private final Runnable meter;
 
-    private IntegerRange(long first, BigInteger big, long count) {
+    private IntegerRange(long first, BigInteger big, long count, Runnable meter) {
         this.first = first;
         this.big = big;
         this.count = count;
+        this.meter = meter;
     }
 
     /**
      * The integers from {@code from} to {@code to}: the empty sequence when {@code from} is greater, the one integer when
-     * they are equal; null when the range has more than {@link Long#MAX_VALUE} items.
+     * they are equal; null when the range has more than {@link Long#MAX_VALUE} items. {@code meter}, when not null, is
+     * called before each item an iteration of the range, or of a slice of it, gives.
      */
-    public static Sequence of(IntegerValue from, IntegerValue to) {
+    public static Sequence of(IntegerValue from, IntegerValue to, Runnable meter) {
         int c = from.compareTo(to);
         if (c > 0) return Items.EMPTY;
         if (c == 0) return from;
@@ -37,11 +42,11 @@ public final class IntegerRange implements Sequence {
             long b = to.longValue();
             long n = b - a + 1;
             // b - a overflows only past Long.MAX_VALUE items
-            return n <= 0 ? null : new IntegerRange(a, null, n);
+            return n <= 0 ? null : new IntegerRange(a, null, n, meter);
         }
         BigInteger n = to.bigValue().subtract(from.bigValue()).add(BigInteger.ONE);
         if (n.compareTo(LONG_MAX) > 0) return null;
-        return new IntegerRange(0, from.bigValue(), n.longValueExact());
+        return new IntegerRange(0, from.bigValue(), n.longValueExact(), meter);
     }
 
     /** The integer at {@code index}, counted from 0 and below {@link #count()}. */
@@ -64,8 +69,8 @@ public final class IntegerRange implements Sequence {
     public Sequence slice(long index, long n) {
         if (n <= 0) return Items.EMPTY;
         if (n == 1) return at(index);
-        if (big == null) return new IntegerRange(first + index, null, n);
-        return new IntegerRange(0, big.add(BigInteger.valueOf(index)), n);
+        if (big == null) return new IntegerRange(first + index, null, n, meter);
+        return new IntegerRange(0, big.add(BigInteger.valueOf(index)), n, meter);
     }
 
     @Override
@@ -74,7 +79,11 @@ public final class IntegerRange implements Sequence {
             private long i;
 
             @Override
-            public Item next() { return i < count ? at(i++) : null; }
+            public Item next() {
+                if (i >= count) return null;
+                if (meter != null) meter.run();
+                return at(i++);
+            }
         };
     }
 

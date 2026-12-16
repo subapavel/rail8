@@ -396,7 +396,7 @@ final class Ops {
             IntegerValue a = bound(from, c);
             IntegerValue b = bound(to, c);
             if (a == null || b == null) return Items.EMPTY;
-            Sequence r = IntegerRange.of(a, b);
+            Sequence r = IntegerRange.of(a, b, c.run::tick);
             if (r == null) throw Errors.dynamic("XPDY0130", "a range this large cannot be computed", at);
             return r;
         }
@@ -407,13 +407,9 @@ final class Ops {
             IntegerValue b = bound(to, c);
             if (a == null || b == null || a.compareTo(b) > 0) return SequenceIterator.EMPTY;
             if (!a.isLong() || !b.isLong()) {
-                Sequence r = IntegerRange.of(a, b);
+                Sequence r = IntegerRange.of(a, b, c.run::tick);
                 if (r == null) throw Errors.dynamic("XPDY0130", "a range this large cannot be computed", at);
-                SequenceIterator it = r.iterate();
-                return () -> {
-                    c.run.tick();
-                    return it.next();
-                };
+                return r.iterate();
             }
             long lo = a.longValue();
             long hi = b.longValue();
