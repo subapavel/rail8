@@ -94,6 +94,42 @@ class ShortTagsTest {
     }
 
     @Test
+    void a_tag_longer_than_sixteen_bytes_is_never_read_in_one_go() {
+        // a name repeated is guessed whatever its length; its tags of seventeen bytes or more must still be read in full,
+        // so a tag that only begins with the name is the longer name it is, or an error
+        for (int len = 15; len <= 40; len++) {
+            String n = "n".repeat(len);
+            String doc = "<r><N>1</N><N>2</N><N>3</N><Nz>4</Nz><N>5</N><N>6</N></r>".replace("N", n);
+            sameEveryWay(doc, whole(doc.replaceAll("<(/?[a-z]+)>", "<$1 >")), "len " + len);
+            String wrong = "<r><N>1</N><N>2</N><N>3</Nz></r>".replace("N", n);
+            String error = inPieces(wrong);
+            assertThat(error).as("len %d", len).startsWith("reject");
+            sameEveryWay(wrong, error, "len " + len + ", wrong end tag");
+        }
+    }
+
+    @Test
+    void a_start_tag_read_in_one_go_gets_the_attribute_defaults_of_the_dtd() {
+        // the third of each run of names is read in one go
+        String doc = "<!DOCTYPE r [<!ATTLIST a d CDATA 'x' t (u|v) 'v'>]><r><a>1</a><a>2</a><a>3</a><a>4</a></r>";
+        String expected = whole(doc.replaceAll("<(/?[a-z]+)>", "<$1 >"));
+        assertThat(expected).contains("  A[d] d=\"x\"\n  A[d] t=\"v\"\n");
+        sameEveryWay(doc, expected, "defaults");
+    }
+
+    @Test
+    void a_start_tag_read_in_one_go_takes_xml_space_from_its_parent_and_from_the_dtd() {
+        // p defaults to preserve and q to default; i has no default and takes its parent's
+        String doc = "<!DOCTYPE r [<!ATTLIST p xml:space (default|preserve) 'preserve'>"
+                + "<!ATTLIST q xml:space (default|preserve) 'default'>]>"
+                + "<r><p>1</p><p>2</p><p><q> </q><q> </q><q> </q><i> </i><i> </i><i> </i></p>"
+                + "<s xml:space='preserve'><i> </i><i> </i><i> </i><q> </q><q> </q><q> </q></s><i> </i></r>";
+        String expected = whole(doc.replaceAll("<(/?[a-z]+)>", "<$1 >"));
+        assertThat(expected).contains("S p [preserve]", "S q\n", "S i [preserve]", "S i\n");
+        sameEveryWay(doc, expected, "xml:space");
+    }
+
+    @Test
     void an_end_tag_inside_an_entity_does_not_end_an_element_opened_outside_it() {
         String doc = "<!DOCTYPE r [<!ENTITY e \"</a><a>xxxx\">]><r><a>&e;</a></r>";
         String expected = inPieces(doc);
