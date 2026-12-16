@@ -32,6 +32,7 @@ import dev.rail8.jq.query.run.Fn1;
 import dev.rail8.jq.query.run.Fn2;
 import dev.rail8.jq.query.run.FnN;
 import dev.rail8.jq.query.run.InPlace;
+import dev.rail8.jq.query.run.Owner;
 import dev.rail8.jq.query.run.Many;
 import dev.rail8.jq.query.run.RunState;
 import dev.rail8.jq.value.JqArray;
@@ -440,6 +441,11 @@ class OperationFactsTest {
     @Override
     public int target() {
       return 0;
+    }
+
+    @Override
+    public Object inPlace(RunState state, Owner o, int how, Object in, Object a, Object b) {
+      return form.apply(state, in, a);
     }
   }
 

@@ -29,6 +29,8 @@ public abstract sealed class Op
         IntrinsicOp,
         Intrinsic1Op,
         Intrinsic2Op,
+        InPlace1Op,
+        InPlace2Op,
         IntrinsicNOp,
         IntrinsicManyOp,
         CollectOp,

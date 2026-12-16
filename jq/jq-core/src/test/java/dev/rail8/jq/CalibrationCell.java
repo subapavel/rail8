@@ -123,7 +123,7 @@ final class CalibrationCell {
 
   /**
    * The compiles the calibration measures, the two a host runs. The copy-only compile's activations are the conservative
-   * compile's without the owner cells of updates, so the conservative cells bound them.
+   * compile's without the owner cells of updates and loops, so the conservative cells bound them.
    */
   static final List<CompileMode> MODES = List.of(CompileMode.OPTIMISED, CompileMode.CONSERVATIVE);
 

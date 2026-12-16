@@ -4,6 +4,7 @@ import dev.rail8.jq.query.analysis.CallGraph;
 import dev.rail8.jq.query.analysis.CallKind;
 import dev.rail8.jq.query.analysis.CallKinds;
 import dev.rail8.jq.query.analysis.Facts;
+import dev.rail8.jq.query.analysis.Licence;
 import dev.rail8.jq.query.analysis.Numbering;
 import dev.rail8.jq.query.analysis.Shape;
 import dev.rail8.jq.query.internal.interpret.AdvanceOp;
@@ -21,6 +22,8 @@ import dev.rail8.jq.query.internal.interpret.ConstOp;
 import dev.rail8.jq.query.internal.interpret.ForeachOp;
 import dev.rail8.jq.query.internal.interpret.IdentityOp;
 import dev.rail8.jq.query.internal.interpret.IfOp;
+import dev.rail8.jq.query.internal.interpret.InPlace1Op;
+import dev.rail8.jq.query.internal.interpret.InPlace2Op;
 import dev.rail8.jq.query.internal.interpret.Intrinsic1Op;
 import dev.rail8.jq.query.internal.interpret.Intrinsic2Op;
 import dev.rail8.jq.query.internal.interpret.IntrinsicManyOp;
@@ -72,6 +75,7 @@ import dev.rail8.jq.query.run.Fn0;
 import dev.rail8.jq.query.run.Fn1;
 import dev.rail8.jq.query.run.Fn2;
 import dev.rail8.jq.query.run.FnN;
+import dev.rail8.jq.query.run.InPlace;
 import dev.rail8.jq.query.run.Many;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -93,11 +97,18 @@ import java.util.stream.IntStream;
  * and compiles there; one that binds slots runs in a frame of its own, cell 0 the link to its defining frame and its
  * slots from cell 1, so a slot of a frame further out is read through as many links as there are closures between.
  *
- * <p>A program that holds a PathOf or an Update has hidden cells besides, after a frame's other cells: in a function's
- * frame first the cell of its input's path, then in every frame one cell per ITEM bind that runs in it, which keeps the
- * path of the bind's slot, then, except in {@link CompileMode#COPY_ONLY}, one cell per Update that runs in it, which
- * keeps the owner of the Update's writes. A program that holds neither has none. A closure argument that binds no slot
- * but holds an Update runs in a frame of its own, so the Update's cell is never in a frame the closure only reads.
+ * <p>A frame has hidden cells besides, after its other cells. A program that holds a PathOf or an Update has, in a
+ * function's frame, first the cell of its input's path, then in every frame one cell per ITEM bind that runs in it,
+ * which keeps the path of the bind's slot. Then, except in {@link CompileMode#COPY_ONLY}, come the owner cells: the cells
+ * of each Update that runs in the frame, the first of which keeps the owner of the Update's writes, and one cell per
+ * Reduce or Foreach that runs in it and owns what its runs build, which keeps the owner of the run. A closure argument
+ * that binds no slot but holds an Update runs in a frame of its own, so the Update's cell is never in a frame the
+ * closure only reads; a loop binds its state slot, so its closure always has a frame of its own.
+ *
+ * <p>An in-place Intrinsic that the facts license, STRINGS or SOLE, is built as a site that reads the owner cell of the
+ * loop its licence names, a cell of its own frame, except in {@link CompileMode#COPY_ONLY}. A SOLE site passes no
+ * {@link InPlace#SOLE} bit yet: no owner is retired where a value leaves its loop's chain, so no container may be
+ * written in place, and the site writes strings only, as a STRINGS site does.
  *
  * <p>A Var of an ITEM bind's slot passes that path on only when nothing separates it from its bind: no PathOf body, no
  * Update lhs, no closure argument of a Call and no lifted function body lies between them. Everywhere else it is
@@ -142,7 +153,10 @@ public final class Compiler {
   /** Whether the program holds a PathOf or an Update, so that its frames have hidden cells. */
   private final boolean paths;
 
-  /** Whether each Update keeps its owner in a hidden cell: in every mode but {@link CompileMode#COPY_ONLY}. */
+  /**
+   * Whether each Update and each owning loop keeps its owner in a hidden cell and licensed sites write in place: in
+   * every mode but {@link CompileMode#COPY_ONLY}.
+   */
   private final boolean owning;
 
   /** The slots of the ITEM binds in scope here that nothing separates from the node being built. */
@@ -216,18 +230,18 @@ public final class Compiler {
     int[] slots = layout.slots();
     List<Function> functions = frozen.functions();
     boolean paths = holdsPaths(numbering, functions.size());
-    boolean owning = paths && mode != CompileMode.COPY_ONLY;
+    boolean owning = mode != CompileMode.COPY_ONLY && numbering.holdsLoopOrUpdate();
     LiftedFunction[] shells = new LiftedFunction[functions.size()];
     List<Map<Integer, Integer>> items = new ArrayList<>();
     List<Map<Node, Integer>> owners = new ArrayList<>();
     for (int i = 0; i < shells.length; i++) {
       Function f = functions.get(i);
-      int first = slots[i + 1] + f.closures() + 1;
+      int first = slots[i + 1] + f.closures() + (paths ? 1 : 0);
       Map<Integer, Integer> own = paths ? items(f.body(), first) : Map.of();
       Map<Node, Integer> updates = owning ? owners(f.body(), first + own.size(), facts, numbering, i) : Map.of();
       items.add(own);
       owners.add(updates);
-      shells[i] = new LiftedFunction(slots[i + 1], f.closures(), paths ? 1 + own.size() + hidden(updates, facts, numbering, i) : 0);
+      shells[i] = new LiftedFunction(slots[i + 1], f.closures(), (paths ? 1 : 0) + own.size() + hidden(updates, facts, numbering, i), paths);
     }
     Nesting nesting = Nesting.of(frozen, graph, kinds, paths);
     Compiler compiler = new Compiler(shells, layout.closures(), nesting, numbering, facts, kinds, paths, owning);
@@ -278,10 +292,10 @@ public final class Compiler {
   }
 
   /**
-   * The first hidden cell of each Update of the frame of {@code root}, of the body {@code body} (-1 for the main tree), by
-   * identity, from {@code first} on in the walk's order; each Update takes the cells its shape needs ({@link
-   * IrVerifier#hiddenCells}). A Call's closure arguments run in frames of their own or in no Update's frame, and are not
-   * walked.
+   * The first owner cell of each Update and each owning Reduce or Foreach of the frame of {@code root}, of the body
+   * {@code body} (-1 for the main tree), by identity, from {@code first} on in the walk's order: each Update takes the
+   * cells its shape needs ({@link IrVerifier#hiddenCells}), and each loop the facts give OWNS one. A Call's closure
+   * arguments run in frames of their own or in no owner's frame, and are not walked.
    */
   private static Map<Node, Integer> owners(Node root, int first, Facts facts, Numbering numbering, int body) {
     Map<Node, Integer> cells = new IdentityHashMap<>();
@@ -290,9 +304,10 @@ public final class Compiler {
     pending.push(root);
     while (!pending.isEmpty()) {
       Node node = pending.pop();
-      if (node instanceof Update u) {
+      int taken = cells(node, facts, numbering, body);
+      if (taken > 0) {
         cells.put(node, next);
-        next += IrVerifier.hiddenCells(shape(facts, numbering, body, u), u.lhs());
+        next += taken;
       }
       for (Node part : Nesting.parts(node)) {
         pending.push(part);
@@ -301,11 +316,20 @@ public final class Compiler {
     return cells;
   }
 
-  /** The number of hidden cells the Updates {@code owners}, of the body {@code body}, take together. */
+  /** The owner cells {@code node} of the body {@code body} takes: an Update's by its shape, an owning loop's one, else 0. */
+  private static int cells(Node node, Facts facts, Numbering numbering, int body) {
+    return switch (node) {
+      case Update u -> IrVerifier.hiddenCells(shape(facts, numbering, body, u), u.lhs());
+      case Reduce _, Foreach _ -> facts.licence(body, numbering.id(node)) == Licence.OWNS ? 1 : 0;
+      default -> 0;
+    };
+  }
+
+  /** The number of owner cells the nodes {@code owners}, of the body {@code body}, take together. */
   private static int hidden(Map<Node, Integer> owners, Facts facts, Numbering numbering, int body) {
     int cells = 0;
-    for (Node u : owners.keySet()) {
-      cells += IrVerifier.hiddenCells(shape(facts, numbering, body, (Update) u), ((Update) u).lhs());
+    for (Node node : owners.keySet()) {
+      cells += cells(node, facts, numbering, body);
     }
     return cells;
   }
@@ -338,8 +362,8 @@ public final class Compiler {
         At at = at(b.slot());
         yield new BreakOp(at.level(), at.cell());
       }
-      case Reduce r -> new ReduceOp(value, interpreter(r.init()), frameCell(r.slot()), interpreter(r.each()));
-      case Foreach f -> new ForeachOp(value, interpreter(f.init()), frameCell(f.slot()), interpreter(f.each()));
+      case Reduce r -> new ReduceOp(value, interpreter(r.init()), frameCell(r.slot()), interpreter(r.each()), region.owners().getOrDefault(r, -1));
+      case Foreach f -> new ForeachOp(value, interpreter(f.init()), frameCell(f.slot()), interpreter(f.each()), region.owners().getOrDefault(f, -1));
       case Advance a -> new AdvanceOp(value, frameCell(a.slot()), interpreter(a.update()));
       case Call c -> call(value, c);
       case ParamCall p -> {
@@ -668,6 +692,14 @@ public final class Compiler {
     }
     PathRule path = i.op().facts().path();
     ResultPath rule = resultPath(path);
+    int owner = site(i);
+    if (owner >= 0) {
+      return switch (i.op().form()) {
+        case Fn1 fn -> new InPlace1Op(value, fn, args[0], rule, owner, 0);
+        case Fn2 fn -> new InPlace2Op(value, fn, args[0], args[1], rule, owner, 0);
+        default -> throw new IllegalStateException("the in-place site at bytes " + i.source() + " is of " + i.op().name() + ", neither an Fn1 nor an Fn2 form");
+      };
+    }
     return switch (i.op().form()) {
       case Fn0 fn -> new IntrinsicOp(value, fn, rule);
       case Fn1 fn -> new Intrinsic1Op(value, fn, args[0], rule);
@@ -675,6 +707,28 @@ public final class Compiler {
       case FnN fn -> new IntrinsicNOp(value, fn, args, path == PathRule.SAME);
       case Many many -> new IntrinsicManyOp(many, args, rule);
     };
+  }
+
+  /**
+   * The owner cell a licensed in-place Intrinsic {@code i} reads: the cell of the loop its activation names, in the
+   * running frame; -1 for an Intrinsic the facts do not license, and for every one in the copy-only compile.
+   *
+   * @throws IllegalStateException when that loop keeps no owner cell in the running frame
+   */
+  private int site(Intrinsic i) {
+    if (!owning) {
+      return -1;
+    }
+    int id = numbering.id(i);
+    Licence licence = facts.licence(body, id);
+    if (licence != Licence.STRINGS && licence != Licence.SOLE) {
+      return -1;
+    }
+    Integer cell = region.owners().get(numbering.nodes(body).get(facts.activation(body, id)));
+    if (cell == null) {
+      throw new IllegalStateException("the in-place site at bytes " + i.source() + " has no owner cell of its loop in its frame");
+    }
+    return cell;
   }
 
   /** The result path of an operation's path rule {@code rule}: every rule that adds a key to the input's path steps. */

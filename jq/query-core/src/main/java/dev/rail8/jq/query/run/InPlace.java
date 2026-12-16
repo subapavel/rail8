@@ -17,4 +17,14 @@ public interface InPlace {
   default int target() {
     return -1;
   }
+
+  /**
+   * The value form's result for the input {@code in} and the arguments {@code a} and {@code b} (null past the form's
+   * arity), at a site whose loop run owns {@code o}, never null. Without {@link #SOLE} in {@code how}, the only thing it
+   * may write is a built string that carries {@code o}, by appending past that string's own end. With {@link #SOLE}, a
+   * container carrying {@code o} may be written in place, and anything else is copied once and the copy carries
+   * {@code o}. Every error, tick and charge comes before the first write, and a length is written last, so a call that
+   * ends abruptly leaves every value as it was.
+   */
+  Object inPlace(RunState s, Owner o, int how, Object in, Object a, Object b);
 }

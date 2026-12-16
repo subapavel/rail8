@@ -1,6 +1,7 @@
 package dev.rail8.jq.query.internal.interpret;
 
 import dev.rail8.jq.query.run.CallForm;
+import dev.rail8.jq.query.run.Owner;
 import dev.rail8.jq.query.run.Path;
 import dev.rail8.jq.query.run.PathSink;
 import dev.rail8.jq.query.run.RunState;
@@ -12,6 +13,10 @@ import dev.rail8.jq.query.run.Sink;
  * false from {@code each} is a break, since the sink it gets never stops: it passes at once, with no emit. No step of
  * its own. In a path variant the init and {@code each} run at the Reduce's own path, and the state stays untracked: the
  * init's paths are dropped and the slot's value is emitted untracked.
+ *
+ * <p>A Reduce that owns what its runs build keeps an owner cell: each result of the init writes a new {@link Owner}
+ * there before {@code each} runs, and the end of that run writes null with the slot. A break may leave the cell set; the
+ * next run writes a fresh owner. A path variant writes no owner.
  */
 public final class ReduceOp extends Op {
   /** The heap form of {@link Op#DROP}, the sink of {@code each}: each result is answered to go on. */
@@ -24,11 +29,38 @@ public final class ReduceOp extends Op {
   private final int slot;
   private final Op each;
 
+  /** The owner cell of the running frame, or -1 for a Reduce that owns nothing. */
+  private final int owner;
+
   public ReduceOp(boolean valueForm, Op init, int slot, Op each) {
+    this(valueForm, init, slot, each, -1);
+  }
+
+  /** A Reduce whose runs keep their owner in the cell {@code owner} of the running frame, or none for -1. */
+  public ReduceOp(boolean valueForm, Op init, int slot, Op each, int owner) {
     super(valueForm);
     this.init = init;
     this.slot = slot;
     this.each = each;
+    this.owner = owner;
+  }
+
+  /** Sets the slot to the init's result {@code r} and, for a Reduce that owns, the cell to a new owner. */
+  private void begin(Object[] slots, Object r) {
+    slots[slot] = r;
+    if (owner >= 0) {
+      slots[owner] = new Owner();
+    }
+  }
+
+  /** The slot's value at the end of a run, the slot and the owner cell nulled. */
+  private Object end(Object[] slots) {
+    Object last = slots[slot];
+    slots[slot] = null;
+    if (owner >= 0) {
+      slots[owner] = null;
+    }
+    return last;
   }
 
   /** Each part in its run form: a value-form init's value runs the step after it returned. */
@@ -49,15 +81,13 @@ public final class ReduceOp extends Op {
    */
   private Sink step(RunState state, Object[] slots, Object in, Sink out) {
     return r -> {
-      slots[slot] = r;
+      begin(slots, r);
       if (each.valueForm) {
         each.eval(state, slots, in);
       } else if (!each.run(state, slots, in, DROP)) {
         return false;
       }
-      Object last = slots[slot];
-      slots[slot] = null;
-      return out.emit(last);
+      return out.emit(end(slots));
     };
   }
 
@@ -76,15 +106,13 @@ public final class ReduceOp extends Op {
     if (r == CallForm.NONE) {
       return r;
     }
-    slots[slot] = r;
+    begin(slots, r);
     if (each.valueForm) {
       each.eval(state, slots, in);
     } else {
       each.run(state, slots, in, DROP);
     }
-    Object last = slots[slot];
-    slots[slot] = null;
-    return last;
+    return end(slots);
   }
 
   /**
@@ -99,7 +127,7 @@ public final class ReduceOp extends Op {
         slots,
         in,
         (d, producer, r) -> {
-          slots[slot] = r;
+          begin(slots, r);
           d.start(each, new Step(producer, slots, out, null), slots, in, HEAP_DROP);
         });
   }
@@ -159,12 +187,12 @@ public final class ReduceOp extends Op {
         t.answer(under, false);
         return;
       }
-      Object last = slots[slot];
-      slots[slot] = null;
       if (paths != null) {
+        Object last = slots[slot];
+        slots[slot] = null;
         t.emitPath(paths, under, last, null);
       } else {
-        t.emit(out, under, last);
+        t.emit(out, under, end(slots));
       }
     }
   }

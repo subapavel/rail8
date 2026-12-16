@@ -30,6 +30,7 @@ import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import dev.rail8.jq.internal.value.BuiltArray;
 import dev.rail8.jq.internal.value.BuiltString;
 import dev.rail8.jq.query.run.Charges;
+import dev.rail8.jq.query.run.Owner;
 import dev.rail8.jq.query.run.RunState;
 import dev.rail8.jq.value.JqNull;
 import dev.rail8.jq.value.JqString;
@@ -64,6 +65,41 @@ final class Strings {
     MemorySegment.copy(x, JAVA_BYTE, 0, out, 0, (int) x.byteSize());
     MemorySegment.copy(y, JAVA_BYTE, 0, out, (int) x.byteSize(), (int) y.byteSize());
     return BuiltString.of(out);
+  }
+
+  /**
+   * {@code a + b} at an in-place site whose loop run owns {@code o}: when {@code a} {@link BuiltString#grows} under
+   * {@code o}, {@code b}'s bytes are written past its end, in its array when it has the room, else in a copy of twice its
+   * room, or the result's length when that is more, which charges only the room it adds; any other {@code a} is copied
+   * once, as {@link #concat} does, into a buffer that carries {@code o}. The result is a new string either way, and
+   * {@code a} keeps its bytes. It ticks for the bytes it copies, and every tick and charge comes before the first write.
+   */
+  static BuiltString append(RunState state, Owner o, JqString a, JqString b) {
+    MemorySegment y = b.utf8();
+    if (a instanceof BuiltString s && s.grows(o)) {
+      long length = s.byteLength() + y.byteSize();
+      if (length <= s.capacity()) {
+        state.tick(Built.kibibytes(y.byteSize()));
+        return s.append(y);
+      }
+      if (length > Built.MAX_LENGTH) {
+        throw state.overBuilt();
+      }
+      int capacity = (int) Math.min(Built.MAX_LENGTH, Math.max(length, 2L * s.capacity()));
+      state.tick(Built.kibibytes(length));
+      state.chargeBuilt(capacity - s.capacity());
+      byte[] out = new byte[capacity];
+      System.arraycopy(s.bytes(), 0, out, 0, s.byteLength());
+      MemorySegment.copy(y, JAVA_BYTE, 0, out, s.byteLength(), (int) y.byteSize());
+      return BuiltString.owned(out, (int) length, o);
+    }
+    MemorySegment x = a.utf8();
+    long length = x.byteSize() + y.byteSize();
+    state.tick(Built.kibibytes(length));
+    byte[] out = Built.string(state, length);
+    MemorySegment.copy(x, JAVA_BYTE, 0, out, 0, (int) x.byteSize());
+    MemorySegment.copy(y, JAVA_BYTE, 0, out, (int) x.byteSize(), (int) y.byteSize());
+    return BuiltString.owned(out, out.length, o);
   }
 
   /**
