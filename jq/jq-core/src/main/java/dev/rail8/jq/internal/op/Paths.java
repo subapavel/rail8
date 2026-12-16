@@ -41,6 +41,7 @@ import dev.rail8.jq.query.run.Charges;
 import dev.rail8.jq.query.run.FilterException;
 import dev.rail8.jq.query.run.Fn1;
 import dev.rail8.jq.query.run.Fn2;
+import dev.rail8.jq.query.run.InPlace;
 import dev.rail8.jq.query.run.Owner;
 import dev.rail8.jq.query.run.Path;
 import dev.rail8.jq.query.run.PathStep;
@@ -86,14 +87,16 @@ public final class Paths {
   /** {@code getpath/1}. */
   public static final Operation GETPATH = new Operation("getpath", new GetPath(), Declared.step(PathRule.KEY_LIST));
 
-  /** {@code setpath/2}. */
+  /** {@code setpath/2}: its target is its input. */
   public static final Operation SETPATH =
       new Operation(
-          "setpath", (Fn2) (state, in, path, value) -> setpath(state, (JqValue) in, (JqValue) path, (JqValue) value), Declared.KEEPS);
+          "setpath",
+          (Fn2 & InPlace) (state, in, path, value) -> setpath(state, (JqValue) in, (JqValue) path, (JqValue) value),
+          Declared.KEEPS);
 
-  /** {@code delpaths/1}. */
+  /** {@code delpaths/1}: its target is its input. */
   public static final Operation DELPATHS =
-      new Operation("delpaths", (Fn1) (state, in, paths) -> delpaths(state, (JqValue) in, (JqValue) paths), Declared.KEEPS);
+      new Operation("delpaths", (Fn1 & InPlace) (state, in, paths) -> delpaths(state, (JqValue) in, (JqValue) paths), Declared.KEEPS);
 
   /** The first capacity of an object built entry by entry. */
   private static final int ROOM = 4;

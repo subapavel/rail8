@@ -12,7 +12,6 @@ import dev.rail8.jq.query.ir.Collect;
 import dev.rail8.jq.query.ir.Comma;
 import dev.rail8.jq.query.ir.Const;
 import dev.rail8.jq.query.ir.Foreach;
-import dev.rail8.jq.query.ir.Function;
 import dev.rail8.jq.query.ir.Identity;
 import dev.rail8.jq.query.ir.If;
 import dev.rail8.jq.query.ir.Intrinsic;
@@ -47,20 +46,25 @@ public final class Numbering {
   /** The nodes of each body by freeze id: the main tree's first, then each function's by its place. */
   private final List<List<Node>> bodies;
 
-  private Numbering(Map<Node, Integer> ids, List<List<Node>> bodies) {
+  /** Whether each body holds a Reduce, a Foreach or an Update, in the order of {@link #bodies}. */
+  private final boolean[] holds;
+
+  private Numbering(Map<Node, Integer> ids, List<List<Node>> bodies, boolean[] holds) {
     this.ids = ids;
     this.bodies = bodies;
+    this.holds = holds;
   }
 
   /** Numbers the bodies of {@code program}, which the IR verifier accepted. */
   public static Numbering of(Program program) {
     Map<Node, Integer> ids = new IdentityHashMap<>();
     List<List<Node>> bodies = new ArrayList<>();
-    bodies.add(number(program.main(), ids));
-    for (Function f : program.functions()) {
-      bodies.add(number(f.body(), ids));
+    boolean[] holds = new boolean[program.functions().size() + 1];
+    holds[0] = number(program.main(), ids, bodies);
+    for (int place = 0; place < program.functions().size(); place++) {
+      holds[place + 1] = number(program.functions().get(place).body(), ids, bodies);
     }
-    return new Numbering(ids, List.copyOf(bodies));
+    return new Numbering(ids, List.copyOf(bodies), holds);
   }
 
   /**
@@ -81,26 +85,37 @@ public final class Numbering {
     return bodies.get(body + 1);
   }
 
+  /** Whether the body {@code body}, -1 for the main tree, holds a Reduce, a Foreach or an Update. */
+  boolean holdsLoopOrUpdate(int body) {
+    return holds[body + 1];
+  }
+
   /** The number of functions of the numbered program. */
   int functions() {
     return bodies.size() - 1;
   }
 
-  /** The nodes of the body {@code root} in pre-order, each put in {@code ids}; from a stack of its own, so a deep tree takes no deep recursion. */
-  private static List<Node> number(Node root, Map<Node, Integer> ids) {
+  /**
+   * Adds the nodes of the body {@code root} in pre-order to {@code bodies}, each put in {@code ids}; from a stack of its
+   * own, so a deep tree takes no deep recursion. Returns whether the body holds a Reduce, a Foreach or an Update.
+   */
+  private static boolean number(Node root, Map<Node, Integer> ids, List<List<Node>> bodies) {
     List<Node> order = new ArrayList<>();
     Deque<Node> pending = new ArrayDeque<>();
+    boolean holds = false;
     pending.push(root);
     while (!pending.isEmpty()) {
       Node node = pending.pop();
       ids.put(node, order.size());
       order.add(node);
+      holds |= node instanceof Reduce || node instanceof Foreach || node instanceof Update;
       List<Node> parts = parts(node);
       for (int k = parts.size() - 1; k >= 0; k--) {
         pending.push(parts.get(k));
       }
     }
-    return List.copyOf(order);
+    bodies.add(List.copyOf(order));
+    return holds;
   }
 
   /** The parts of {@code node} in their order: the order of its record's components, each list in its order. */
