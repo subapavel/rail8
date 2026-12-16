@@ -136,8 +136,14 @@ final class Seqs {
             if (total instanceof DurationValue) return Arith.apply(Op.DIV, total, DoubleValue.of(n), c.env.implicitZone(), at);
             return Arith.apply(Op.DIV, total, IntegerValue.of(n), c.env.implicitZone(), at);
         });
-        l.add("fn:sum(xs:anyAtomicType*) as xs:anyAtomicType", PURE, (c, a, at) -> a[0].isEmpty() ? IntegerValue.ZERO : sum(a[0], c, at));
-        l.add("fn:sum(xs:anyAtomicType*, xs:anyAtomicType?) as xs:anyAtomicType?", PURE, (c, a, at) -> a[0].isEmpty() ? a[1] : sum(a[0], c, at));
+        l.add("fn:sum(xs:anyAtomicType*) as xs:anyAtomicType", PURE | LAZY, (c, a, at) -> {
+            AtomicValue total = sum(a[0], c, at);
+            return total == null ? IntegerValue.ZERO : total;
+        });
+        l.add("fn:sum(xs:anyAtomicType*, xs:anyAtomicType?) as xs:anyAtomicType?", PURE | LAZY, (c, a, at) -> {
+            AtomicValue total = sum(a[0], c, at);
+            return total == null ? a[1] : total;
+        });
         l.add("fn:max(xs:anyAtomicType*) as xs:anyAtomicType?", PURE, (c, a, at) -> extreme(a[0], 1, c, at));
         l.add("fn:max(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?", PURE, (c, a, at) -> {
             collation(a[1], at);
@@ -279,17 +285,30 @@ final class Seqs {
         return v.type() == BuiltInType.UNTYPED_ATOMIC ? Casts.cast(v, BuiltInType.DOUBLE, null, -1) : v;
     }
 
+    /** The sum of the values {@code s} gives, read once; null when it gives none. Doubles are added as they come. */
     private static AtomicValue sum(Sequence s, Ctx c, int at) {
         SequenceIterator it = s.iterate();
-        AtomicValue total = numeric((AtomicValue) it.next());
+        Item first = it.next();
+        if (first == null) return null;
+        AtomicValue total = numeric((AtomicValue) first);
         int kind = kind(total, at);
+        boolean doubles = total instanceof DoubleValue;
+        double acc = doubles ? ((DoubleValue) total).value() : 0;
         for (Item x; (x = it.next()) != null; ) {
             c.run.tick();
             AtomicValue v = numeric((AtomicValue) x);
             if (kind(v, at) != kind) throw Errors.dynamic("FORG0006", "the values to add are of different kinds", at);
+            if (doubles && v instanceof DoubleValue d) {
+                acc += d.value();
+                continue;
+            }
+            if (doubles) {
+                total = DoubleValue.of(acc);
+                doubles = false;
+            }
             total = Arith.apply(Op.PLUS, total, v, c.env.implicitZone(), at);
         }
-        return total;
+        return doubles ? DoubleValue.of(acc) : total;
     }
 
     /** 0 for a number, 1 for a year-month duration, 2 for a day-time duration; FORG0006 for anything else. */

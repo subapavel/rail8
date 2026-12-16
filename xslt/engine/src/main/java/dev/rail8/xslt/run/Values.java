@@ -311,6 +311,9 @@ public final class Values {
     public static boolean generalPair(Op op, AtomicValue a, AtomicValue b, int implicitZone, int at) {
         boolean ua = a.type() == BuiltInType.UNTYPED_ATOMIC;
         boolean ub = b.type() == BuiltInType.UNTYPED_ATOMIC;
+        if (ua != ub && (ua ? b : a).type() == BuiltInType.STRING || ua && ub) {
+            return holds(op, compareCodepoints(a.stringValue(), b.stringValue()));
+        }
         if (ua && !ub) a = untypedAs(a, b, at);
         else if (ub && !ua) b = untypedAs(b, a, at);
         return valueCompare(valueOp(op), a, b, implicitZone, at);
@@ -325,6 +328,14 @@ public final class Values {
 
     /** A general comparison of two sequences: whether some pair of their atomized values satisfies {@code op}. */
     public static boolean general(Op op, SequenceIterator left, Sequence right, boolean compatible, Ctx c, int at) {
+        if (right instanceof AtomicValue one) {
+            SequenceIterator l = atomize(left, at);
+            for (Item x; (x = l.next()) != null; ) {
+                c.run.tick();
+                if (pair(op, (AtomicValue) x, one, compatible, c, at)) return true;
+            }
+            return false;
+        }
         List<AtomicValue> rights = null;
         SequenceIterator l = atomize(left, at);
         for (Item x; (x = l.next()) != null; ) {
@@ -337,16 +348,18 @@ public final class Values {
             }
             for (AtomicValue y : rights) {
                 c.run.tick();
-                if (compatible) {
-                    AtomicValue[] pair = dev.rail8.xslt.xdm.Compatibility.comparands((AtomicValue) x, y,
-                            op == Op.GENERAL_LT || op == Op.GENERAL_LE || op == Op.GENERAL_GT || op == Op.GENERAL_GE);
-                    if (generalPair(op, pair[0], pair[1], c.env.implicitZone(), at)) return true;
-                } else if (generalPair(op, (AtomicValue) x, y, c.env.implicitZone(), at)) {
-                    return true;
-                }
+                if (pair(op, (AtomicValue) x, y, compatible, c, at)) return true;
             }
         }
         return false;
+    }
+
+    /** Whether one pair of a general comparison satisfies {@code op}, in XPath 1.0 compatibility mode or not. */
+    private static boolean pair(Op op, AtomicValue x, AtomicValue y, boolean compatible, Ctx c, int at) {
+        if (!compatible) return generalPair(op, x, y, c.env.implicitZone(), at);
+        AtomicValue[] pair = dev.rail8.xslt.xdm.Compatibility.comparands(x, y,
+                op == Op.GENERAL_LT || op == Op.GENERAL_LE || op == Op.GENERAL_GT || op == Op.GENERAL_GE);
+        return generalPair(op, pair[0], pair[1], c.env.implicitZone(), at);
     }
 
     // ----- equality of values as deep-equal and distinct-values see it
