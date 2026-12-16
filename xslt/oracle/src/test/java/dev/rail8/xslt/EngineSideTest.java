@@ -15,7 +15,7 @@ class EngineSideTest {
 
     @Test
     void aFunctionTheEngineDoesNotHaveYetIsACaseItCannotRun() {
-        Outcome o = new EngineSide().xpath("serialize(1)", Map.of(), "<a/>".getBytes(StandardCharsets.UTF_8));
+        Outcome o = new EngineSide().xpath("parse-json('1')", Map.of(), "<a/>".getBytes(StandardCharsets.UTF_8));
         assertThat(o).isInstanceOf(Outcome.Cannot.class);
         assertThatThrownBy(() -> EngineSide.part(() -> { throw new Unavailable("not yet"); })).isInstanceOf(Unavailable.class);
     }
