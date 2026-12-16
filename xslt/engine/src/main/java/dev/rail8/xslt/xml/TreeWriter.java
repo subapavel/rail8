@@ -32,6 +32,15 @@ public final class TreeWriter {
     private boolean module;
     private XmlRuntime.Bounds bounds = XmlRuntime.Bounds.FIXED;
 
+    /** The budget of a finished tree's name tables: they are read-only, so it never charges, and it holds no writer. */
+    private static final class Frozen implements Budget {
+        @Override
+        public void charge(long bytes) { throw new IllegalStateException("a finished tree's name tables do not grow"); }
+
+        @Override
+        public RuntimeException full() { return new IllegalStateException("a finished tree's name tables do not grow"); }
+    }
+
     private final Budget budget = new Budget() {
         @Override
         public void charge(long bytes) { TreeWriter.this.charge(bytes); }
@@ -731,7 +740,7 @@ public final class TreeWriter {
                 + sourceBytes : 0);
         meter.charge(bytes);
         try {
-            frozen = doc.frozen(budget);
+            frozen = doc.frozen(new Frozen());
             String[][] unparsed = s == null ? new String[3][0] : s.unparsed();
             byte[] source = withSource ? s.source() : null;
             byte[] k = takeK ? kind : Arrays.copyOf(kind, nodes);

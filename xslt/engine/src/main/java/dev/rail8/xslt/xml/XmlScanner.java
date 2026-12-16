@@ -526,6 +526,36 @@ public final class XmlScanner implements AutoCloseable {
         }
     }
 
+    /**
+     * The tree path's loop: reads the input to its end and writes every token into this scanner's writer, each one only
+     * after the token code has returned it, so after every check and limit applied to it. {@link TreeBuilder#build} is its
+     * only caller in production. An error, the scanner's or the writer's, leaves it with its line and column; after it
+     * returns, {@link #next} returns {@link #EOF}.
+     */
+    void drain() {
+        TreeWriter w = writer;
+        try {
+            for (;;) {
+                int k = next0();
+                if (k == TEXT) {
+                    w.text(value, valueStart, valueLength, flags, (flags & F_MORE) != 0);
+                } else if (k == START) {
+                    w.startFrom(this);
+                } else if (k == END) {
+                    w.endElement();
+                } else if (k == COMMENT) {
+                    w.comment(value, valueStart, valueLength, flags);
+                } else if (k == PI) {
+                    w.pi(name, value, valueStart, valueLength);
+                } else {
+                    return;
+                }
+            }
+        } catch (ParseError e) {
+            throw located(e);
+        }
+    }
+
     private int next0() {
         if (pendingEnd) {
             pendingEnd = false;

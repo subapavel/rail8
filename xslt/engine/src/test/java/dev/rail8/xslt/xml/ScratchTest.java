@@ -10,7 +10,13 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
@@ -78,6 +84,102 @@ class ScratchTest {
         assertThat(t.data.length - t.nodes).isLessThanOrEqualTo(t.nodes / 8);
         assertThat(t.attrOwner.length - t.attributes).isLessThanOrEqualTo(t.attributes / 8);
         assertThat(t.nsOwner.length - t.namespaces).isLessThanOrEqualTo(t.namespaces / 8);
+    }
+
+    /**
+     * The arrays, of length one or more, reachable from {@code root} through the fields of the engine's own classes and
+     * through arrays of objects; the runtime and its name table, which every parse shares, are not entered.
+     */
+    private static Set<Object> arrays(Object root) {
+        Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<Object> out = Collections.newSetFromMap(new IdentityHashMap<>());
+        ArrayDeque<Object> todo = new ArrayDeque<>();
+        todo.push(root);
+        while (!todo.isEmpty()) {
+            Object o = todo.pop();
+            if (!seen.add(o)) continue;
+            Class<?> c = o.getClass();
+            if (c.isArray()) {
+                if (java.lang.reflect.Array.getLength(o) > 0) out.add(o);
+                if (o instanceof Object[] objects) {
+                    for (Object e : objects) if (e != null) todo.push(e);
+                }
+                continue;
+            }
+            if (o instanceof XmlRuntime || o instanceof Names || o instanceof Enum<?> || !engine(c)) continue;
+            for (Class<?> k = c; k != null && engine(k); k = k.getSuperclass()) {
+                for (Field f : k.getDeclaredFields()) {
+                    if (Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()) continue;
+                    f.setAccessible(true);
+                    try {
+                        Object v = f.get(o);
+                        if (v != null) todo.push(v);
+                    } catch (IllegalAccessException e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static boolean engine(Class<?> c) { return c.getName().startsWith("dev.rail8.xslt."); }
+
+    /** No array reachable from {@code t} is reachable from a set that {@code pool} holds. */
+    private static void sharesNoArrayWith(Tree t, ScratchPool pool) {
+        assertThat(pool.free()).as("the pool holds a set").isPositive();
+        Set<Object> fromTree = arrays(t);
+        assertThat(fromTree).as("the tree's arrays").isNotEmpty();
+        try {
+            Field free = ScratchPool.class.getDeclaredField("free");
+            free.setAccessible(true);
+            for (Object set : (ArrayDeque<?>) free.get(pool)) {
+                Set<Object> fromSet = arrays(set);
+                fromSet.retainAll(fromTree);
+                assertThat(fromSet).as("arrays both the tree and a set of the pool hold").isEmpty();
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Copies of every array of the tree, and its dump. */
+    private static Object[] copyOf(Tree t) {
+        return new Object[] {t.kind.clone(), t.name.clone(), t.parent.clone(), t.end.clone(), t.data.clone(), t.attrOwner.clone(),
+                t.attrName.clone(), t.attrStart.clone(), t.attrLength.clone(), t.attrFlags.clone(), t.nsOwner.clone(),
+                t.nsPrefix.clone(), t.nsUri.clone(), t.text.clone(), t.wideNode.clone(), t.widePrefix.clone(),
+                t.wideAttr.clone(), t.wideAttrPrefix.clone(), Docs.dump(t)};
+    }
+
+    @Test
+    void a_finished_tree_shares_no_array_with_the_pool() {
+        // the pool keeps the grown set, and the tree holds exact copies
+        ScratchPool kept = new ScratchPool(1, 64L << 20, 4L << 20);
+        XmlRuntime rt = runtime(new Names(K0, K1), kept);
+        parse(rt, Docs.utf8("<r/>"));
+        sharesNoArrayWith(parse(rt, doc(3000, "e")), kept);
+        // the pool does not keep it, and the tree keeps the grown arrays
+        ScratchPool notKept = new ScratchPool(1, 64L << 20, 4L << 20);
+        XmlRuntime big = runtime(new Names(K0, K1), notKept);
+        parse(big, Docs.utf8("<r/>"));
+        sharesNoArrayWith(parse(big, doc(60_000, "e")), notKept);
+        // a temporary set, while the pool's one set is lent out
+        ScratchPool lentOut = new ScratchPool(1, 64L << 20, 4L << 20);
+        XmlRuntime temp = runtime(new Names(K0, K1), lentOut);
+        parse(temp, Docs.utf8("<r/>"));
+        ScratchPool.Set lent = lentOut.take();
+        Tree t = parse(temp, doc(500, "e"));
+        lentOut.give(lent, true);
+        sharesNoArrayWith(t, lentOut);
+        // with a pool of one set, a tree stays as it was when the next parse uses that set
+        for (byte[] first : List.of(doc(40, "a"), doc(3000, "b"))) {
+            ScratchPool one = new ScratchPool(1, 64L << 20, 4L << 20);
+            XmlRuntime r = runtime(new Names(K0, K1), one);
+            Tree before = parse(r, first);
+            Object[] copy = copyOf(before);
+            parse(r, doc(3000, "c"));
+            assertThat(copyOf(before)).isEqualTo(copy);
+        }
     }
 
     @Test
