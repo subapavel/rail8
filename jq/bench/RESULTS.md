@@ -26,6 +26,17 @@ verifier output; newest section first.
 | G7.engine.1k ms/op | 80.63 – 102.5 | 68.23 – 90.37 |
 | G7.process.1k ms/op | 210.7 – 221.9 | 173.5 – 236.2 |
 
+G7 again after the review round (`b8bf754` and its fixes), `-f 30` per run, alternating: at the
+first fix G7.engine.1k measured base 71.52, 66.24, 73.18 against 75.38, 71.69, 74.78 ms/op (medians
+64.3–68.9 against 70.0–74.6): the compile of `.a` loaded the licence analysis's classes. With the
+analysis skipped for a program with no Reduce, Foreach or Update (`.a` then loads one more class
+than the baseline, the constant interface `InPlace`):
+
+| Gate, `-f 30` | 5d44a78 | #1139 |
+| --- | --- | --- |
+| G7.engine.1k ms/op | 74.02 ± 3.8, 74.21 ± 5.3, 76.23 ± 4.6 (medians 72.7, 72.2, 77.3) | 72.21 ± 6.2, 74.49 ± 5.1, 71.87 ± 5.5 (medians 66.4, 71.7, 68.0) |
+| G7.process.1k ms/op | 184.02 ± 13.1, 165.33 ± 10.0 | 174.64 ± 8.3, 166.23 ± 8.8 |
+
 `LicenceCompile`, the optimised compile of each filter on a built engine, µs/op, three runs each:
 
 | Filter | 5d44a78 | #1139 |
