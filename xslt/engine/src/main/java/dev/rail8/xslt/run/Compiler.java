@@ -1,6 +1,7 @@
 package dev.rail8.xslt.run;
 
 import dev.rail8.xslt.ir.Expr;
+import dev.rail8.xslt.regex.Regexes;
 import dev.rail8.xslt.tree.Names;
 import dev.rail8.xslt.xdm.Item;
 import dev.rail8.xslt.xdm.Items;
@@ -9,7 +10,9 @@ import dev.rail8.xslt.xdm.Sequence;
 import dev.rail8.xslt.xdm.SequenceIterator;
 import dev.rail8.xslt.xdm.SequenceType;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.UnaryOperator;
 
 /**
@@ -22,6 +25,9 @@ public final class Compiler {
     final UnaryOperator<String> namespaces;
     final boolean compatible;
     private final Runnable check;
+    /** The program's literal patterns, prepared as the compile meets them; each pattern once, with its error if any. */
+    final Regexes regexes;
+    final Map<List<String>, Object> literals = new HashMap<>();
     private long nodes;
     /** Where {@code fn:function-lookup} looks after the built-in functions, or null for nowhere. */
     java.util.function.BiFunction<dev.rail8.xslt.xdm.QName, Integer, dev.rail8.xslt.ir.Callable> lookup;
@@ -32,13 +38,18 @@ public final class Compiler {
      *                    namespace, for casts to {@code xs:QName}
      * @param compatible  whether XPath 1.0 compatibility mode is on
      * @param check       called every 4 096 nodes compiled; it throws to end the build
+     * @param regexes     the program's literal patterns, which a call whose pattern and flags are constants compiles into
      */
-    public Compiler(Names names, UnaryOperator<String> namespaces, boolean compatible, Runnable check) {
+    public Compiler(Names names, UnaryOperator<String> namespaces, boolean compatible, Runnable check, Regexes regexes) {
         this.names = names;
         this.namespaces = namespaces;
         this.compatible = compatible;
         this.check = check;
+        this.regexes = regexes;
     }
+
+    /** The build's meter for the patterns it prepares: it charges no fuel, and ends the build at its deadline. */
+    void checkBuild() { check.run(); }
 
     public Code compile(Expr e) {
         if (++nodes % 4096 == 0) check.run();

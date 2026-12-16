@@ -45,7 +45,7 @@ class CacheTest {
         Regex first = regexes.computed("p0", "", Dialect.XPATH, Probe.FREE);
         Probe.Counting meter = new Probe.Counting();
         assertThat(regexes.computed("p0", "", Dialect.XPATH, meter)).isSameAs(first);
-        assertThat(meter.fuel).isEqualTo(1);
+        assertThat(meter.fuel).isEqualTo(first.compileFuel());
         Regex second = regexes.computed("p1", "", Dialect.XPATH, Probe.FREE);
         for (int i = 2; i < 1024; i++) regexes.computed("p" + i, "", Dialect.XPATH, Probe.FREE);
         assertThat(regexes.cached()).isEqualTo(1024);

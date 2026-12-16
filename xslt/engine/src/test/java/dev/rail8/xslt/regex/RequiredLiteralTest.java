@@ -113,8 +113,8 @@ class RequiredLiteralTest {
                 if (bytesForm) r.matches(bytes, 3, bytes.length - 6, true, stopped);
                 else r.matches(subject, stopped);
             }).as("form " + form).isInstanceOf(Probe.Stop.class);
-            // the search stopped at the meter's second call: two reads, far from the subject's end
-            assertThat(stopped.work.total).as("form " + form).isLessThan(2L * Literal.WINDOW / 8 + 2);
+            // the search stopped at the meter's second call: the call's fixed part and two reads, far from the subject's end
+            assertThat(stopped.work.total).as("form " + form).isLessThan(Regex.MATCHES + 2L * Literal.WINDOW / 8 + 2);
         }
     }
 

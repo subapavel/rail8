@@ -17,7 +17,10 @@ public final class RegexRun {
     static final int FORCE_DFA = 3;
 
     final RegexLimits limits;
+    /** The work the rule charges: the fixed parts, the units of the subject, the search's positions, the linear matcher. */
     final Work work;
+    /** The work the rule does not charge: the VM and the automata on a linear pattern, builds and expansions. */
+    final Work free;
 
     /**
      * Which matcher answers; {@link #AUTO} unless a test forces one. The VM forced alone has no allowance but keeps the
@@ -46,8 +49,31 @@ public final class RegexRun {
     long steps;
     /** The work the VM did against its allowance. */
     long used;
+    /** The VM's allowance: {@link #used} may reach it, plus 16 per unit read beyond {@link #from} when {@link #grows}. */
+    long allow = Long.MAX_VALUE;
+    boolean grows;
+    int from;
+    /** Whether the VM's count is charged: on a pattern only the VM runs. */
+    boolean vmCharged;
+    /** The furthest position at which one of the VM's paths failed in the call in progress; -1 before any. */
+    int far;
+    /** The VM's count of the attempt that found its last match. */
+    long attemptWork;
+    /** Where the matcher that answered a {@code next()} stopped reading: the stop of the charge. */
+    int stop;
+    /** The furthest position a matcher has read in the {@code next()} in progress. */
+    int reach;
+    /** In a {@code next()}: the position up to which the units read are charged; -1 outside one. */
+    int chargedTo = -1;
     /** The linear matcher's work not yet counted. */
     long pikeWork;
+    /** The units the search for the literal compared at most, for the tests. */
+    long compared;
+    /** The work the linear matcher was charged, its lists included, for the tests. */
+    long pikeCharged;
+    /** The calls whose match the linear matcher located, and those it took groups for, for the tests. */
+    long pikeLocates;
+    long pikeGroups;
 
     static final int STACK = 0;
     static final int CAPS = 1;
@@ -64,6 +90,21 @@ public final class RegexRun {
     public RegexRun(RegexLimits limits, Meter meter) {
         this.limits = limits;
         this.work = new Work(meter);
+        this.free = new Work(meter, false);
+    }
+
+    /** Within a {@code next()}: notes that a matcher has read up to {@code f}, charging the units read so far. */
+    void reached(int f) {
+        if (f > reach) reach = f;
+        if (chargedTo >= 0 && reach > chargedTo) {
+            work.add(reach - chargedTo);
+            chargedTo = reach;
+        }
+    }
+
+    /** Whether the VM's count has passed its allowance. */
+    boolean over() {
+        return used > (grows ? allow + 16L * (reach - from) : allow);
     }
 
     void subject(byte[] utf8, int off, int len, boolean isAscii) {

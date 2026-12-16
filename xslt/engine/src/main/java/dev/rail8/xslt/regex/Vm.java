@@ -5,7 +5,10 @@ import java.util.Arrays;
 /**
  * The backtracking VM. Its stack is an {@code int[]} on the heap, grown by doubling up to {@code stackBytes}; a frame is
  * a choice to return to or a slot to restore. It never recurses. It counts work, one per instruction and one per eight
- * units a span consumes or the prefilter skips, and steps, one per frame popped.
+ * units a span consumes or the prefilter skips, and steps, one per frame popped. Its count is charged on a pattern only it
+ * runs ({@link RegexRun#vmCharged}); on a linear pattern it is held to the run's allowance and calls the meter with 0. It
+ * keeps the furthest position at which one of its paths failed ({@link RegexRun#far}), from which a walk's charge is
+ * taken, and the count of the attempt that found the match ({@link RegexRun#attemptWork}).
  */
 final class Vm {
 
@@ -34,13 +37,14 @@ final class Vm {
     /**
      * Finds the first match in priority order that starts at {@code from} or, when {@code search}, at a later position.
      *
-     * @param budget the work {@code run.used} may reach; {@link Long#MAX_VALUE} when unbounded
+     * <p>{@code run.used} is held to the run's allowance ({@link RegexRun#over}).
+     *
      * @param bounded whether the step bound applies and the stack bound ends the call with {@link RegexLimit}
      * @param caps at least {@code 2 * (c.groups + 1)} ints, which receive the match's start, end and groups as absolute
      *        positions, -1 for a group that took no part
      * @return the match's end; or FAIL, ABORT, ABORT_STACK
      */
-    static int find(Code c, RegexRun run, int from, boolean search, long budget, boolean bounded, int[] caps) {
+    static int find(Code c, RegexRun run, int from, boolean search, boolean bounded, int[] caps) {
         Arrays.fill(caps, 0, 2 * (c.groups + 1), -1);
         int[] slots = run.scratch(RegexRun.SLOTS, c.loops + 3 * c.reps);
         int end = run.end;
@@ -50,16 +54,18 @@ final class Vm {
             if (end - q < c.minLen) break;
             if (search) {
                 if (c.prefix.length > 0) {
-                    q = indexOf(c, run, q, budget);
+                    q = indexOf(c, run, q);
                     if (q == ABORT) return ABORT;
                 } else if (c.first != null) {
                     q = skipTo(c.first, run, q);
                 }
                 if (q < 0) break;
             }
-            if (run.used > budget) return ABORT;
+            if (run.over()) return ABORT;
             caps[0] = q;
-            int e = attempt(c, run, q, caps, slots, budget, bounded);
+            long before = run.used;
+            int e = attempt(c, run, q, caps, slots, bounded);
+            if (e >= 0) run.attemptWork = run.used - before;
             if (e != FAIL) return e;
             if (!search || q >= end) break;
             run.cp(q);
@@ -76,6 +82,7 @@ final class Vm {
         while (q < end && !first.contains(run.cp(q))) {
             q += run.n;
             if (q - mark >= SLICE) {
+                run.reached(q);
                 flush(run, (q - mark) >> 3);
                 mark = q;
             }
@@ -86,9 +93,9 @@ final class Vm {
 
     /**
      * The first position at or after {@code from} where the pattern's literal prefix stands; FAIL when there is none,
-     * ABORT when the units compared pass {@code budget}. Every unit compared counts, an eighth of a unit of work each.
+     * ABORT when the count passes the allowance. Every unit compared counts, an eighth of a unit of work each.
      */
-    private static int indexOf(Code c, RegexRun run, int from, long budget) {
+    private static int indexOf(Code c, RegexRun run, int from) {
         int[] prefix = c.prefix;
         int end = run.end;
         long read = 0;
@@ -101,9 +108,10 @@ final class Vm {
                     run.cp(i);
                     i += run.n;
                     if (read >= SLICE) {
+                        run.reached(i);
                         flush(run, read >> 3);
                         read &= 7;
-                        if (run.used > budget) return ABORT;
+                        if (run.over()) return ABORT;
                     }
                     continue outer;
                 }
@@ -119,9 +127,10 @@ final class Vm {
     /**
      * What {@link #find} answers from {@code start} alone, for a program that makes no choice ({@link Code#straight}):
      * it follows the one path without pushing frames, and counts the same work and steps as the VM, a pop for each save
-     * when the path fails. It stops where the VM's frames would pass the stack bound.
+     * when the path fails, unit for unit and in the VM's slices of a span. It stops where the VM's frames would pass the
+     * stack bound, and where the VM would look at its allowance and find it passed.
      */
-    static int straight(Code c, RegexRun run, int start, long budget, int[] caps) {
+    static int straight(Code c, RegexRun run, int start, int[] caps) {
         Arrays.fill(caps, 0, 2 * (c.groups + 1), -1);
         caps[0] = start;
         final int[] code = c.code;
@@ -134,14 +143,14 @@ final class Vm {
         int pc = 0;
         int pos = start;
         int saves = 0;
+        long before = run.used;
         long w = 0;
         main:
         while (true) {
             if (++w >= FLUSH) {
-                run.work.add(w);
-                run.used += w;
+                flush(run, w);
                 w = 0;
-                if (run.used > budget) return ABORT;
+                if (run.over()) return ABORT;
             }
             // the VM's stack bound, read from the frames it would hold
             if (sp + 8 > stackInts) {
@@ -177,7 +186,7 @@ final class Vm {
                             flush(run, w + ((pos - mark) >> 3));
                             w = 0;
                             mark = pos;
-                            if (run.used > budget) return ABORT;
+                            if (run.over()) return ABORT;
                         }
                     }
                     w += (pos - mark) >> 3;
@@ -209,6 +218,7 @@ final class Vm {
                     if (!c.xsd || pos == end) {
                         caps[1] = pos;
                         flush(run, w);
+                        run.attemptWork = run.used - before;
                         return pos;
                     }
                 }
@@ -222,7 +232,7 @@ final class Vm {
         }
     }
 
-    private static int attempt(Code c, RegexRun run, int start, int[] caps, int[] slots, long budget, boolean bounded) {
+    private static int attempt(Code c, RegexRun run, int start, int[] caps, int[] slots, boolean bounded) {
         final int[] code = c.code;
         final CharSet[] sets = c.sets;
         final int end = run.end;
@@ -236,19 +246,20 @@ final class Vm {
         int sp = 0;
         int pc = 0;
         int pos = start;
+        // the furthest position at which a path failed
+        int far = run.far;
         long w = 0;
         main:
         while (true) {
             if (++w >= FLUSH) {
-                run.work.add(w);
-                run.used += w;
+                if (tick(run, w, far, pos)) return ABORT;
                 w = 0;
-                if (run.used > budget) return ABORT;
             }
             int cell = code[pc];
             // make room for the largest frame an instruction pushes; the bound is read from the frames
             if (sp + 8 > room) {
                 if (sp + 8 > stackInts) {
+                    run.far = far;
                     flush(run, w);
                     if (bounded) throw new RegexLimit("stack");
                     return ABORT_STACK;
@@ -285,10 +296,9 @@ final class Vm {
                         pos += run.n;
                         count++;
                         if (pos - mark >= SLICE) {
-                            flush(run, w + ((pos - mark) >> 3));
+                            if (tick(run, w + ((pos - mark) >> 3), far, pos)) return ABORT;
                             w = 0;
                             mark = pos;
-                            if (run.used > budget) return ABORT;
                         }
                     }
                     if (count < min) {
@@ -312,10 +322,9 @@ final class Vm {
                         pos += run.n;
                         count++;
                         if (pos - mark >= SLICE) {
-                            flush(run, w + ((pos - mark) >> 3));
+                            if (tick(run, w + ((pos - mark) >> 3), far, pos)) return ABORT;
                             w = 0;
                             mark = pos;
-                            if (run.used > budget) return ABORT;
                         }
                     }
                     w += (pos - mark) >> 3;
@@ -487,28 +496,30 @@ final class Vm {
                 case Code.MATCH -> {
                     if (!c.xsd || pos == end) {
                         caps[1] = pos;
+                        run.far = far;
                         flush(run, w);
                         return pos;
                     }
                 }
                 default -> throw new IllegalStateException("bad instruction");
             }
-            // backtrack
+            // backtrack: the path failed here
+            if (pos > far) far = pos;
             while (true) {
                 if (sp == 0) {
+                    run.far = far;
                     flush(run, w);
                     return FAIL;
                 }
                 if (run.steps >= stepLimit) {
+                    run.far = far;
                     flush(run, w);
                     throw new RegexLimit("backtrack steps");
                 }
                 run.steps++;
                 if (++w >= FLUSH) {
-                    run.work.add(w);
-                    run.used += w;
+                    if (tick(run, w, far, pos)) return ABORT;
                     w = 0;
-                    if (run.used > budget) return ABORT;
                 }
                 switch (st[--sp]) {
                     case F_ALT -> {
@@ -565,6 +576,7 @@ final class Vm {
                             pos = cur;
                             continue main;
                         }
+                        if (cur > far) far = cur;
                         sp -= 3;
                     }
                     case F_ITER -> {
@@ -592,9 +604,22 @@ final class Vm {
         return sp;
     }
 
+    /** Counts {@code w} units of the VM's work: charged on a pattern only the VM runs, else free. */
     private static void flush(RegexRun run, long w) {
-        run.work.add(w);
         run.used += w;
+        if (run.vmCharged) run.work.add(w);
+        else run.free.add(w);
+    }
+
+    /**
+     * Counts {@code w} at a point where the VM adds up its count, after noting how far it has read; true when the count
+     * has passed the allowance.
+     */
+    private static boolean tick(RegexRun run, long w, int far, int pos) {
+        run.far = far;
+        run.reached(Math.max(far, pos));
+        flush(run, w);
+        return run.over();
     }
 
     /** Compares two ranges of units in slices, counting one unit of work per eight units compared. */

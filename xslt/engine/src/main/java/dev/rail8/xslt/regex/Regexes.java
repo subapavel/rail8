@@ -39,9 +39,9 @@ public final class Regexes {
 
     private final RegexLimits limits;
     private final Room room;
-    private final ConcurrentHashMap<Key, Regex> cache = new ConcurrentHashMap<>();
+    final ConcurrentHashMap<Key, Regex> cache = new ConcurrentHashMap<>();
     /** The cached patterns, oldest first; guarded by this. */
-    private final ArrayDeque<Regex> order = new ArrayDeque<>();
+    final ArrayDeque<Regex> order = new ArrayDeque<>();
     /** The bytes of the cached patterns; guarded by this. */
     private long cachedBytes;
     /** The bytes of the literal patterns; guarded by this. */
@@ -73,12 +73,16 @@ public final class Regexes {
         }
     }
 
-    /** A pattern computed at a run. Served from the cache, compiled on a miss. */
+    /**
+     * A pattern computed at a run. Served from the cache, compiled on a miss; charged {@link Regex#compileFuel()} either
+     * way: on a hit in one call of the meter, on a miss the compile as it runs and the share of a linear pattern when it
+     * returns. A pattern that does not compile is charged the work up to its error, on every call.
+     */
     public Regex computed(String pattern, String flags, Dialect dialect, Meter meter) throws RegexError {
         Key key = new Key(dialect, flags, pattern);
         Regex hit = cache.get(key);
         if (hit != null) {
-            meter.charge(1);
+            meter.charge(hit.compileFuel());
             return hit;
         }
         Ctx ctx = new Ctx(meter, limits);
@@ -88,6 +92,8 @@ public final class Regexes {
         } finally {
             ctx.work.settle();
         }
+        if (r.kind != Regex.NONLINEAR) meter.charge(Regex.SHARE);
+        headroom();
         synchronized (this) {
             Regex prev = cache.putIfAbsent(key, r);
             if (prev != null) return prev;
@@ -99,6 +105,20 @@ public final class Regexes {
         }
         return r;
     }
+
+    /** The frames {@link #headroom()} descends. */
+    private static final int HEADROOM = 256;
+
+    /**
+     * Throws {@link StackOverflowError} here, before shared state is written, when the stack lacks room for the calls
+     * that write it: the cache's bookkeeping, and a pattern's publication of what it built. So a run that meets the end
+     * of its stack leaves the cache and its patterns as they were.
+     */
+    static void headroom() {
+        if (descend(HEADROOM) != HEADROOM) throw new IllegalStateException();
+    }
+
+    private static int descend(int n) { return n == 0 ? 0 : 1 + descend(n - 1); }
 
     /**
      * Everything this object retains, for the bound of whoever holds it. Grows while a program runs, up to its bounds.

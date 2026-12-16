@@ -141,9 +141,9 @@ class AgreementPropertyTest {
         boolean a;
         boolean b;
         try {
-            a = Vm.find(counted, run, 0, true, Long.MAX_VALUE, true, caps) >= 0;
+            a = Vm.find(counted, run, 0, true, true, caps) >= 0;
             run.subject(subject);
-            b = Vm.find(written, run, 0, true, Long.MAX_VALUE, true, caps) >= 0;
+            b = Vm.find(written, run, 0, true, true, caps) >= 0;
         } catch (RegexLimit limit) {
             // the VM alone, without the allowance that hands such a pattern to the linear matcher, met its step bound
             unbounded++;
@@ -194,14 +194,14 @@ class AgreementPropertyTest {
         assertThat(javaGaveUp).as("subjects on which java.util.regex gave no answer").isLessThan(PATTERNS / 100 + 1);
     }
 
-    private static String flags(Random rnd) {
+    static String flags(Random rnd) {
         StringBuilder f = new StringBuilder();
         for (char c : new char[] {'s', 'm', 'i', 'x'}) if (rnd.nextInt(3) == 0) f.append(c);
         if (rnd.nextInt(40) == 0) f.append('q');
         return f.toString();
     }
 
-    private static String subject(Random rnd, int max) {
+    static String subject(Random rnd, int max) {
         StringBuilder sb = new StringBuilder();
         int len = rnd.nextInt(max + 1);
         for (int i = 0; i < len; i++) sb.append(CHARS[rnd.nextInt(CHARS.length)]);
@@ -209,7 +209,7 @@ class AgreementPropertyTest {
     }
 
     /** Patterns from the whole grammar of the XPATH dialect. */
-    private static final class Gen {
+    static final class Gen {
         final Random rnd;
         int groups;
         final List<Integer> closed = new ArrayList<>();

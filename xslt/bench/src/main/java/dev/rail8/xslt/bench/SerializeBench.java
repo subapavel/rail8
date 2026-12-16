@@ -2,6 +2,7 @@ package dev.rail8.xslt.bench;
 
 import dev.rail8.steps.xslt.SaxonXml;
 import dev.rail8.xslt.regex.RegexLimits;
+import dev.rail8.xslt.regex.Regexes;
 import dev.rail8.xslt.run.Run;
 import dev.rail8.xslt.ser.Params;
 import dev.rail8.xslt.ser.Serializer;
@@ -196,7 +197,7 @@ public class SerializeBench {
 
     static Run run() {
         return new Run(InstantSource.system(), Long.MAX_VALUE, Long.MAX_VALUE, 5000, 1L << 30, Long.MAX_VALUE,
-                RegexLimits.defaults());
+                new Regexes(RegexLimits.defaults()));
     }
 
     @Benchmark
