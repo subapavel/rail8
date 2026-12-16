@@ -50,8 +50,8 @@ import javax.xml.transform.stream.StreamSource;
 /**
  * The functions on JSON against Saxon-HE's, one thread, each from the input's bytes to the result: {@code engine} runs an
  * XPath expression on the engine with the input as its context document, {@code reference} the same expression on Saxon's
- * XPath with the same bytes built into Saxon's tree. The inputs are scenario S6's, of 1 MB. A row's ratio is the
- * reference's time over the engine's.
+ * XPath with the same bytes built into Saxon's tree. The inputs are 1 MB of order lines, as JSON and in the XPath JSON
+ * vocabulary. A row's ratio is the reference's time over the engine's.
  *
  * <p>Usage: {@code java -cp benchmarks.jar dev.rail8.xslt.bench.JsonBench <out-dir>} runs every row with the allocation
  * profiler, writes {@code json.tsv} and {@code JSON.md} into the directory, and exits with status 1 when a row is slower
@@ -68,10 +68,10 @@ public class JsonBench {
     record Row(String id, String work, String input, String expression) { }
 
     static final List<Row> ROWS = List.of(
-            new Row("J1", "parse-json of 1 MB of JSON, read twice: the number of lines and the first line (S6a)", "json",
+            new Row("J1", "parse-json of 1 MB of JSON, read twice: the number of lines and the first line", "json",
                     "let $n := array:size(parse-json(/Json)?lines), $first := parse-json(/Json)?lines?1"
                             + " return string-join(($n, $first?sku, $first?qty, $first?price), ' ')"),
-            new Row("J2", "xml-to-json of 1 MB in the XPath JSON vocabulary (S6b)", "xml", "xml-to-json(/)"),
+            new Row("J2", "xml-to-json of 1 MB in the XPath JSON vocabulary", "xml", "xml-to-json(/)"),
             new Row("J3", "json-to-xml of 1 MB of JSON, its elements counted", "json", "count(json-to-xml(/Json)//*)"));
 
     static final Map<String, String> NAMESPACES = Map.of("array", "http://www.w3.org/2005/xpath-functions/array",

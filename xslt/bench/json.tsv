@@ -1,4 +1,4 @@
 row	work	engine_ms	engine_error_ms	engine_mb_per_s	engine_bytes_per_op	reference_ms	reference_mb_per_s	reference_bytes_per_op	ratio	verdict
-J1	parse-json of 1 MB of JSON, read twice: the number of lines and the first line (S6a)	15.54	2.94	64.37	23529164	48.64	20.56	71747371	3.13	met
-J2	xml-to-json of 1 MB in the XPath JSON vocabulary (S6b)	5.15	2.62	194.02	3243869	34.11	29.32	37540862	6.62	met
-J3	json-to-xml of 1 MB of JSON, its elements counted	14.04	3.66	71.23	21863091	54.90	18.21	75294445	3.91	met
+J1	parse-json of 1 MB of JSON, read twice: the number of lines and the first line	17.61	6.15	56.80	23530181	55.13	18.14	71747600	3.13	met
+J2	xml-to-json of 1 MB in the XPath JSON vocabulary	4.96	1.61	201.77	3243915	34.84	28.71	38738495	7.03	met
+J3	json-to-xml of 1 MB of JSON, its elements counted	19.92	33.60	50.20	21863157	55.27	18.09	74110758	2.77	met

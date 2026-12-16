@@ -85,7 +85,10 @@ final class JsonCases {
             "<j:number escaped='true'>1</j:number>", "<j:null key='x' escaped='true'/>", "<x/>",
             "<j:boolean><j:null/></j:boolean>", "<j:string escaped='true'>\\Q</j:string>",
             "<j:string escaped='true'>\\uDEFG</j:string>", "<j:string escaped='true'>ab\\</j:string>",
-            "<j:string escaped='true'>\\U0041</j:string>", "<j:map><j:string key='x\\u0' escaped-key='true'>a</j:string></j:map>");
+            "<j:string escaped='true'>\\U0041</j:string>", "<j:map><j:string key='x\\u0' escaped-key='true'>a</j:string></j:map>",
+            "<j:array><j:number escaped='true'>1</j:number></j:array>", "<j:map><j:null key='x' escaped='true'/></j:map>",
+            "<j:map escaped='0'><j:string key='\\t'>tab</j:string></j:map>", "<j:boolean escaped='maybe'>1</j:boolean>",
+            "<j:string escaped='maybe'>1</j:string>");
 
     static List<Case> cases() {
         List<Case> cases = new ArrayList<>();
