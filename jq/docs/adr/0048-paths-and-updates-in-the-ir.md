@@ -1,6 +1,6 @@
 # Paths and updates in the IR: `PathOf`, `Update` and its Kind, operation `Facts` with one path rule, and `Tracking` on binds
 
-Status: proposed (2026-11-14, grilling-adviser for the owner under the delegation of 2026-11-14, spec 3 rounds 1–2); amends ADR-0005 (kinds 21 and 22, `Update.Kind`, `Facts` on `Operation`), ADR-0009 (`getpath` is KEY_LIST), ADR-0010 (who passes the path on), ADR-0038, ADR-0041 and ADR-0043 (`Tracking` on pattern, loop and `Binds` values) and ADR-0042 (`_modify/2`, `_assign/2`); records F-59 and F-60; amended by the path-mode contract (2026-11-19, owner-proxy, #153) and by where an ITEM keeps its path (2026-11-20, owner-proxy, #297)
+Status: proposed (2026-11-14, grilling-adviser for the owner under the delegation of 2026-11-14, spec 3 rounds 1–2); amends ADR-0005 (kinds 21 and 22, `Update.Kind`, `Facts` on `Operation`), ADR-0009 (`getpath` is KEY_LIST), ADR-0010 (who passes the path on), ADR-0038, ADR-0041 and ADR-0043 (`Tracking` on pattern, loop and `Binds` values) and ADR-0042 (`_modify/2`, `_assign/2`); records F-59 and F-60; amended by the path-mode contract (2026-11-19, owner-proxy, #153) and by where an ITEM keeps its path (2026-11-20, owner-proxy, #297); `Facts` gain `forwards` by the in-place run-time contract (2026-12-14, owner-proxy, #1132, amendment N1)
 
 ADR-0005 names `PathOf` and `Update` (`|=`) and lets each `Operation` fact join with its first
 user (ADR-0034); 2b keeps `Operation` as `(name, form)` (ADR-0045). Spec 3 builds path mode
@@ -198,3 +198,23 @@ root per leaf, and the delete list's charges in query-core); Field as an Fn1 tak
 lost precomputed name); `run` naming `ir.Update.Kind` (a package cycle); an Object array of
 arguments per extension (an allocation per step); abstract path methods on every op (more code for
 a guarantee the classification test gives).
+
+## Amendment (2026-12-14, the `forwards` fact)
+
+Accepted 2026-12-14, owner-proxy, with the run-time contract of in-place updates (issue #1132, amendment N1).
+
+- **`Facts`** is `record Facts(PathRule path, boolean pure, boolean reads, boolean keepsArgs, boolean
+  forwards)`. `forwards` means the operation's one result is its input itself, the same object.
+  ADR-0022's licence needs it: `_state` heads every update (ADR-0041) and keeps its argument, so
+  without a forwarding link it is an escape and no loop is ever licensed.
+- **Safe values:** false for `pure` and `forwards`, true for `reads` and `keepsArgs`.
+- **Declarations:**
+  - `_state` (the loop state) and the object-key check forward and are pure; `debug` and `stderr`
+    will forward and not be pure.
+  - `pure` is false for the zone readers (`localtime`, `strflocaltime`, and `strftime` and
+    `strptime` for `%s`, F-67) and for the natives that face the host (`now`); every other
+    operation is pure.
+  - `reads` keeps F-79's meaning: only `input` sets it.
+- **Tests:** `forwardsIsSound` (property) checks that each operation that forwards gives, on random
+  inputs and arguments, at most one result and that result its input itself; the facts of every
+  operation are pinned by name beside `keepsArgsIsSound`.
