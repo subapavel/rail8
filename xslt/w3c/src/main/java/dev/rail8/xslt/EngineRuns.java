@@ -36,7 +36,11 @@ public final class EngineRuns {
 
             @Override
             public Candidate.Serialized serialized() {
-                throw new UnsupportedOperationException("the engine serializes nothing yet");
+                try {
+                    return new Candidate.Serialized(value.serialized(), null);
+                } catch (XmlError e) {
+                    return new Candidate.Serialized(null, e.code().getLocalPart());
+                }
             }
 
             @Override public boolean isXml(String xml) { return value.isXml(xml); }

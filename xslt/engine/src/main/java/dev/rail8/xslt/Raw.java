@@ -2,6 +2,7 @@ package dev.rail8.xslt;
 
 import dev.rail8.xslt.run.Run;
 import dev.rail8.xslt.run.Values;
+import dev.rail8.xslt.ser.Serializer;
 import dev.rail8.xslt.xdm.NodeItem;
 import dev.rail8.xslt.xdm.QName;
 import dev.rail8.xslt.xdm.Sequence;
@@ -81,6 +82,18 @@ final class Raw {
         /** The effective boolean value of {@code p} run with {@code values}: its errors as they are. */
         private static boolean truth(Program p, Map<QName, Function<Run, Sequence>> values) {
             return Values.ebv(p.value(Input.absent(), Bindings.none(), values).iterate(), -1);
+        }
+
+        /** The value serialized as a run's result is, as text. Errors as {@link Program#run}. */
+        String serialized() {
+            Program p = compile(engine, "()", Map.of(), List.of());
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            try {
+                Serializer.write(value.iterate(), Program.OUTPUT, out, Long.MAX_VALUE, p.start());
+            } catch (RuntimeException e) {
+                throw p.error(e);
+            }
+            return out.toString(StandardCharsets.UTF_8);
         }
 
         /**

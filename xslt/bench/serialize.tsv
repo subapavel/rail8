@@ -1,0 +1,13 @@
+row	work	engine_us	engine_error_us	engine_bytes_per_op	reference_us	reference_bytes_per_op	ratio	verdict
+W1	xml, 100 KB invoice	299.1	108.2	12698.1	1188.9	536882.0	3.97	met
+W2	xml indented, 100 KB invoice	430.1	190.5	164787.0	1392.1	537127.4	3.24	met
+W3	xml, 100 KB invoice with prefixes, attributes and characters beyond ASCII	237.6	24.6	14769.7	779.4	873119.1	3.28	met
+W4	xml in US-ASCII, the same invoice: every character beyond ASCII a reference	365.8	92.3	131042.6	2412.2	1511810.3	6.59	met
+W5	html 5, 100 KB invoice	505.8	119.3	316211.8	2237.8	1119212.4	4.42	met
+W6	xhtml indented, 100 KB invoice	573.4	266.4	13556.0	1685.3	1599120.1	2.94	met
+W7	text, 100 KB invoice	44.1	13.3	11088.1	154.0	30937.1	3.49	met
+W8	xml, 2 KB invoice	10.2	1.9	11984.1	28.3	41776.2	2.78	met
+W9	xml, 20 MB invoice	60865.8	18962.8	130678.4	257906.3	97618902.8	4.24	met
+W10	json, an array of 2 000 maps of five entries	1153.9	140.0	1707074.1	4700.5	4550420.5	4.07	met
+W11	json indented, the same maps	1672.3	226.2	2203531.8	6313.3	6310332.6	3.78	met
+W12	adaptive, the same maps	946.3	145.8	699010.5	7251.5	14670604.5	7.66	met

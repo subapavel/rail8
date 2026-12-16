@@ -23,6 +23,7 @@ fuzz-v1/398	F&O 3.1 §19.2	Saxon-HE departs: a cast to xs:decimal comes back typ
 fuzz-v1/407	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
 fuzz-v1/408	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
 fuzz-v1/443	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/451	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
 fuzz-v1/462	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
 fuzz-v1/489	#1152	subsequence from -INF returns nothing instead of every item
 fuzz-v1/515	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001

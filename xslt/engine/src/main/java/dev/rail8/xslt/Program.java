@@ -8,6 +8,9 @@ import dev.rail8.xslt.run.Env;
 import dev.rail8.xslt.run.Limit;
 import dev.rail8.xslt.run.Run;
 import dev.rail8.xslt.run.Values;
+import dev.rail8.xslt.ser.OutputFailed;
+import dev.rail8.xslt.ser.Params;
+import dev.rail8.xslt.ser.Serializer;
 import dev.rail8.xslt.xdm.BuiltInType;
 import dev.rail8.xslt.xdm.DateTimeValue;
 import dev.rail8.xslt.xdm.Item;
@@ -51,7 +54,9 @@ public final class Program {
      * Runs the program on {@code input}, its document node the context item, and gives back what {@code want} asks for.
      * The current dateTime is the host clock's reading when the run starts. An error, a limit reached, an input that is
      * not well-formed and an interrupt of the running thread ({@code CANCELLED}) are each a {@link RunError}; a function
-     * the engine does not implement yet is an {@link UnsupportedOperationException}. A thread whose stack ends before the
+     * the engine does not implement yet is an {@link UnsupportedOperationException}. A write to the output stream that
+     * throws ends the run with an {@link UncheckedIOException} whose cause is the stream's exception, and one that stalls
+     * ({@link java.io.InterruptedIOException}) with {@code LIMIT-IO}. A thread whose stack ends before the
      * limit of frames is reached ends the run as that limit does ({@code LIMIT-FRAMES}).
      */
     public <R> R run(Input input, Want<R> want, Bindings bindings) {
@@ -64,7 +69,8 @@ public final class Program {
             Object result = switch (want.kind()) {
                 case TRUTH -> compiled.truth(c);
                 case STRINGS -> strings(compiled.iterate(c), want.max());
-                case SERIALIZED, PARTS -> throw new UnsupportedOperationException("serialization is not available yet");
+                case SERIALIZED -> serialized(run, compiled.iterate(c), want);
+                case PARTS -> parts(run, compiled.iterate(c), want);
             };
             @SuppressWarnings("unchecked")
             R r = (R) result;
@@ -171,6 +177,26 @@ public final class Program {
         return out;
     }
 
+    /** The output parameters of the program: the xml method without an XML declaration. */
+    static final Params OUTPUT = Params.DEFAULTS.with("omit-xml-declaration", true);
+
+    /** The result serialized to the wanted stream. */
+    private static Serialized serialized(Run run, SequenceIterator it, Want<?> want) {
+        Serializer.Written w = Serializer.write(it, OUTPUT, want.out(), want.maxBytes(), run);
+        return new Serialized(w.bytes(), w.mediaType());
+    }
+
+    /** Each item, a node, serialized to a stream of its own; the number of parts. */
+    private static Integer parts(Run run, SequenceIterator it, Want<?> want) {
+        int n = 0;
+        for (Item i; (i = it.next()) != null; n++) {
+            if (!(i instanceof NodeItem node)) throw XdmError.of("XPTY0004", "a part is not a node");
+            if (n == want.max()) throw new Limit("LIMIT-PARTS", "the result has more than " + want.max() + " parts");
+            Serializer.write(node.iterate(), OUTPUT, want.part().apply(n), want.maxBytes(), run);
+        }
+        return n;
+    }
+
     /** The public error for what ended a run; an exception of no kind of the run's own as it is. */
     RuntimeException error(Exception e) {
         return switch (e) {
@@ -180,6 +206,7 @@ public final class Program {
             case ParseError p -> new RunError(RunError.Kind.INPUT, Engine.engineCode("INPUT"), null, p.getMessage(), p.detail());
             case IOException io -> io(io);
             case UncheckedIOException u -> io(u.getCause());
+            case OutputFailed o -> new UncheckedIOException(o.getMessage(), o.cause());
             case RuntimeException r -> r;
             default -> new IllegalStateException(e);
         };

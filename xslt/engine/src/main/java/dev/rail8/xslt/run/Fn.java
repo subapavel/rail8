@@ -243,8 +243,8 @@ public abstract class Fn implements FunctionItem {
         }
     }
 
-    /** The name of a function item, or null. */
-    static QName nameOf(FunctionItem f) {
+    /** The name of a function item, or null for an anonymous function, a map or an array. */
+    public static QName nameOf(FunctionItem f) {
         return f instanceof Fn fn ? fn.name() : null;
     }
 

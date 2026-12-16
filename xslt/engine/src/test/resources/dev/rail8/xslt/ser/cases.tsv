@@ -1,0 +1,333 @@
+# fn:serialize cases: the source document (empty for none), the expression, the output with \n \r \t \" \\ \uXXXX escapes or "ERROR <code>",
+# and, where Saxon-HE 12.5 gives another output, why the engine differs. Prefixes map, math and array are bound.
+<a x="1"><b/>t</a>	serialize(., map{'doctype-system':'s.dtd'})	\n<!DOCTYPE a\n  SYSTEM \"s.dtd\">\n<a x=\"1\"><b/>t</a>	
+<a x="1"><b/>t</a>	serialize(., map{'doctype-system':'s.dtd','doctype-public':'-//P'})	\n<!DOCTYPE a\n  PUBLIC \"-//P\" \"s.dtd\">\n<a x=\"1\"><b/>t</a>	
+<a x="1"><b/>t</a>	serialize(., map{'doctype-system':'s.dtd','omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE a\n  SYSTEM \"s.dtd\">\n<a x=\"1\"><b/>t</a>	
+<a x="1"><b/>t</a>	serialize(., map{'doctype-system':'s.dtd','indent':true()})	\n<!DOCTYPE a\n  SYSTEM \"s.dtd\">\n<a x=\"1\">\n   <b/>t</a>\n	
+<a x="1"><b/>t</a>	serialize(., map{'doctype-system':'s.dtd','indent':true(),'omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE a\n  SYSTEM \"s.dtd\">\n<a x=\"1\">\n   <b/>t</a>\n	
+<a x="1"><b/>t</a>	serialize(., map{'indent':true(),'omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<a x=\"1\">\n   <b/>t</a>\n	
+<a xmlns:z="urn:z" xmlns="urn:d" b="1"><z:c xmlns:y="urn:y" xmlns:a="urn:a"/></a>	serialize(.)	<a xmlns=\"urn:d\" xmlns:z=\"urn:z\" b=\"1\"><z:c xmlns:a=\"urn:a\" xmlns:y=\"urn:y\"/></a>	
+<a xmlns:z="urn:z" xmlns="urn:d" b="1"><z:c xmlns:y="urn:y" xmlns:a="urn:a"><d xmlns=""/></z:c></a>	serialize(//*:c)	<z:c xmlns=\"urn:d\" xmlns:a=\"urn:a\" xmlns:y=\"urn:y\" xmlns:z=\"urn:z\"><d xmlns=\"\"/></z:c>	
+<html><head><meta http-equiv="Content-Type" content="x"/><title>T</title></head><body><p>a<br/>b</p><option selected="selected">x</option><script>if (a &lt; b &amp;&amp; c) x</script><a href="ä b.html" title="x&lt;y&amp;{z}">l</a><?pi x?></body></html>	serialize(., map{'method':'html'})	<!DOCTYPE HTML><html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><title>T</title></head><body><p>a<br>b</p><option selected>x</option><script>if (a < b && c) x</script><a href=\"%C3%A4 b.html\" title=\"x<y&{z}\">l</a><?pi x></body></html>	Saxon indents html and xhtml output when indent is not given; fn:serialize does not
+<html><head><meta http-equiv="Content-Type" content="x"/><title>T</title></head><body><p>a<br/>b</p><option selected="selected">x</option><script>if (a &lt; b &amp;&amp; c) x</script><a href="ä b.html" title="x&lt;y&amp;{z}">l</a><?pi x?></body></html>	serialize(., map{'method':'html','indent':true()})	<!DOCTYPE HTML>\n<html>\n   <head>\n      <meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\">\n      <title>T</title>\n   </head>\n   <body>\n      <p>a<br>b</p>\n      <option selected>x</option><script>if (a < b && c) x</script><a href=\"%C3%A4 b.html\" title=\"x<y&{z}\">l</a>\n      <?pi x></body>\n</html>	
+<html><head><meta http-equiv="Content-Type" content="x"/><title>T</title></head><body><p>a<br/>b</p><option selected="selected">x</option><script>if (a &lt; b &amp;&amp; c) x</script><a href="ä b.html" title="x&lt;y&amp;{z}">l</a><?pi x?></body></html>	serialize(., map{'method':'html','html-version':4.01,'indent':false()})	<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><title>T</title></head><body><p>a<br>b</p><option selected>x</option><script>if (a < b && c) x</script><a href=\"%C3%A4 b.html\" title=\"x<y&{z}\">l</a><?pi x></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p/><br/><hr></hr></body></html>	serialize(., map{'method':'xhtml'})	<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\" /><title>T</title></head><body><p></p><br /><hr /></body></html>	Saxon indents html and xhtml output when indent is not given; fn:serialize does not
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p/><br/><hr></hr></body></html>	serialize(., map{'method':'xhtml','html-version':5})	<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"/><title>T</title></head><body><p></p><br/><hr/></body></html>	Saxon indents html and xhtml output when indent is not given; fn:serialize does not
+<html><head><title>T</title></head><body><p/><br/></body></html>	serialize(., map{'method':'xhtml','html-version':5,'indent':false()})	<!DOCTYPE html><html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"/><title>T</title></head><body><p></p><br/></body></html>	
+<a>x</a>	serialize(([1,2],[1,(2,3)],map{'a':1},map{'a':1,'b':[]}), map{'method':'adaptive'})	[1,2]\n[1,(2,3)]\nmap{\"a\":1}\nmap{\"a\":1,\"b\":[]}	
+	serialize(([1,2],[1,2,3]), map{'method':'json','indent':true()})	ERROR SERE0023	
+	serialize(map{'a':[1,2],'b':map{'c':1,'d':2}}, map{'method':'json','indent':true()})	{\n  \"a\": [ 1, 2 ],\n  \"b\": { \"c\":1, \"d\":2 }\n}	
+	serialize((1.0e0, 12.5e0, 1e20, 1e-20, -0e0, 123456789012e0, 0.1e0, xs:float(1.5), 1.50, 100), map{'method':'json'})	ERROR SERE0023	
+	serialize([1.0e0, 12.5e0, 1e20, 1e-20, -0e0, 123456789012e0, 0.1e0, xs:float(1.5), 1.50, 100, 1e17,1e18], map{'method':'json'})	[1,12.5,1.0E20,1.0E-20,-0,123456789012,0.1,1.5,1.5,100,100000000000000000,1.0E18]	
+	serialize((1.0e0, 12.5e0, 1e20, 1e-20, -0e0, 0.1e0, xs:float(1.5), 1.50, 100, 'a"b', xs:untypedAtomic('u'), xs:anyURI('h'), xs:dateTime('2020-01-01T00:00:00Z'), QName('urn:q','x'), xs:duration('P1D'), xs:hexBinary('0A')), map{'method':'adaptive'})	1.0e0\n1.25e1\n1.0e20\n1.0e-20\n-0.0e0\n1.0e-1\nxs:float(\"1.5\")\n1.5\n100\n\"a\"\"b\"\n\"u\"\n\"h\"\nxs:dateTime(\"2020-01-01T00:00:00Z\")\nQ{urn:q}x\nxs:duration(\"P1D\")\nxs:hexBinary(\"0A\")	
+	serialize(('a',1,2,'b'), map{'method':'text'})	a 1 2 b	
+	serialize(('a',1,2,'b'))	a 1 2 b	
+	serialize(('a','b'), map{'item-separator':'|'})	a|b	
+<a>x<b>y</b></a>	serialize((., 'z', ./a/b, 1, 2), map{'method':'xml'})	<a>x<b>y</b></a>z<b>y</b>1 2	
+<a>x<b>y</b></a>	serialize((., 'z', ./a/b, 1, 2), map{'method':'xml','item-separator':'-'})	<a>x<b>y</b></a>-z-<b>y</b>-1-2	
+<a>x<b>y</b></a>	serialize(./a/b/text(), map{'method':'json'})	\"y\"	
+<a>x<b>y</b></a>	serialize(., map{'method':'json'})	\"<a>x<b>y<\\/b><\\/a>\"	
+<a>x<b>y</b></a>	serialize(., map{'method':'json','json-node-output-method':'text'})	\"xy\"	
+<r><s>é é</s><t>Å</t></r>	serialize(., map{'normalization-form':'NFD'})	<r><s>e\u0301 e\u0301</s><t>A\u030a</t></r>	
+<r><s>a$b</s><c>a$b]]&gt;c</c></r>	serialize(., map{'use-character-maps':map{'$':'[D]','b':'B'},'cdata-section-elements':QName('','c')})	<r><s>a[D]B</s><c><![CDATA[a$b]]]]><![CDATA[>c]]></c></r>	
+<r a="x$y"><s>a$b</s></r>	serialize(., map{'use-character-maps':map{'$':'&amp;'}})	<r a=\"x&amp;y\"><s>a&amp;b</s></r>	
+	serialize((1.0e0, 12.5e0, 1e20, 1e-20, -0e0, 0.1e0, xs:double('NaN'), xs:double('-INF'), xs:float(1.5), 1.50, 100, 'a"b', xs:untypedAtomic('u'), xs:anyURI('h'), xs:dateTime('2020-01-01T00:00:00Z'), QName('urn:x','p:x'), xs:duration('P1D'), xs:hexBinary('0A'), xs:integer(3), xs:byte(3), xs:NCName('n')), map{'method':'adaptive'})	1.0e0\n1.25e1\n1.0e20\n1.0e-20\n-0.0e0\n1.0e-1\nNaN\n-INF\nxs:float(\"1.5\")\n1.5\n100\n\"a\"\"b\"\n\"u\"\n\"h\"\nxs:dateTime(\"2020-01-01T00:00:00Z\")\nQ{urn:x}x\nxs:duration(\"P1D\")\nxs:hexBinary(\"0A\")\n3\n3\n\"n\"	
+<a x="1" xmlns:p="urn:p" p:y="2">t<!--c--><?p d?></a>	serialize((//@x, //@p:y, //text(), //comment(), //processing-instruction(), //namespace::p, ., /), map{'method':'adaptive'})	ERROR XPST0081	
+<a x="1">t</a>	serialize((//@x), map{'method':'xml'})	ERROR SENR0001	
+	serialize(map{'a':(1,2)}, map{'method':'adaptive'})	map{\"a\":(1,2)}	
+	serialize((map{}, [], [()], map{'k':()}), map{'method':'adaptive'})	map{}\n[]\n[()]\nmap{\"k\":()}	
+	serialize([(), 'a', [], map{}], map{'method':'json'})	[null,\"a\",[],{}]	
+	serialize(map{'k':()}, map{'method':'json'})	{\"k\":null}	
+	serialize(['&#x1;&#x1F;&#x7F;&#x9F;é&#x2028;'], map{'method':'json'})	[\"&#x1;&#x1F;&#x7F;&#x9F;\u00e9&#x2028;\"]	
+	serialize(['é&#x2028;😀'], map{'method':'json','encoding':'US-ASCII'})	[\"\\u00E9&#x2028;\\uD83D\\uDE00\"]	
+	serialize(codepoints-to-string((30, 31, 32)), map{'method':'json'})	\"\\u001E\\u001F \"	JSON escapes U+001F; Saxon writes it as it is
+	serialize(map{'a':map{'b':[1,[2,3]],'c':'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'}}, map{'method':'json','indent':true()})	{ \"a\":{\n    \"b\": [\n      1,\n      [ 2, 3 ]\n    ],\n    \"c\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"\n  } }	
+	serialize([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40], map{'method':'json','indent':true()})	[\n  1,\n  2,\n  3,\n  4,\n  5,\n  6,\n  7,\n  8,\n  9,\n  10,\n  11,\n  12,\n  13,\n  14,\n  15,\n  16,\n  17,\n  18,\n  19,\n  20,\n  21,\n  22,\n  23,\n  24,\n  25,\n  26,\n  27,\n  28,\n  29,\n  30,\n  31,\n  32,\n  33,\n  34,\n  35,\n  36,\n  37,\n  38,\n  39,\n  40\n]	
+	serialize(['aaaaaaaaaaaaaaaaaaaa','bbbbbbbbbbbbbbbbbbbbbbbbbb','ccccccccccccccccccccccc','dddddddddddddddddddd'], map{'method':'json','indent':true()})	[\n  \"aaaaaaaaaaaaaaaaaaaa\",\n  \"bbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"ccccccccccccccccccccccc\",\n  \"dddddddddddddddddddd\"\n]	
+	serialize(['aaaaaaaaaaaaaaaaaaaa','bbbbbbbbbbbbbbbbbbbbbbbbbb','ccccccccccccccc'], map{'method':'json','indent':true()})	[ \"aaaaaaaaaaaaaaaaaaaa\", \"bbbbbbbbbbbbbbbbbbbbbbbbbb\", \"ccccccccccccccc\" ]	
+	serialize([[1],[]], map{'method':'json','indent':true()})	[\n  [ 1 ],\n  [  ]\n]	
+	serialize(map{'a':map{}}, map{'method':'json','indent':true()})	{ \"a\":{  } }	
+	serialize((), map{'method':'json'})	null	
+	serialize(true(), map{'method':'json'})	true	
+	serialize(xs:dateTime('2020-01-01T00:00:00Z'), map{'method':'json'})	\"2020-01-01T00:00:00Z\"	
+	serialize(xs:QName('xs:x'), map{'method':'json'})	\"xs:x\"	
+<r>a<b>x</b>c<b>  </b><d><e/></d></r>	serialize(., map{'indent':true()})	\n<r>a<b>x</b>c<b>  </b>\n   <d>\n      <e/>\n   </d>\n</r>\n	
+<r xml:space="preserve"><b><c/></b></r>	serialize(., map{'indent':true()})	\n<r xml:space=\"preserve\"><b><c/></b></r>\n	
+<r><s><b><c/></b></s><t><u/></t></r>	serialize(., map{'indent':true(),'suppress-indentation':QName('','s')})	\n<r>\n   <s><b><c/></b></s>\n   <t>\n      <u/>\n   </t>\n</r>\n	
+<r aaaaaaaaaa="1111111111111111111111" bbbbbbbbbbbbbbbbbbb="22222222222222222222222" ccccccccccc="3333333333333" xmlns:q="urn:qqqqqqqqqqqqqqqqqqqqqq"><x/></r>	serialize(., map{'indent':true()})	\n<r xmlns:q=\"urn:qqqqqqqqqqqqqqqqqqqqqq\"\n   aaaaaaaaaa=\"1111111111111111111111\"\n   bbbbbbbbbbbbbbbbbbb=\"22222222222222222222222\"\n   ccccccccccc=\"3333333333333\">\n   <x/>\n</r>\n	
+<r><x aaaaaaaaaa="1111111111111111111111" bbbbbbbbbbbbbbbbbbb="22222222222222222222222" ccccccccccc="3333333333333"/></r>	serialize(., map{'indent':true()})	\n<r>\n   <x aaaaaaaaaa=\"1111111111111111111111\"\n      bbbbbbbbbbbbbbbbbbb=\"22222222222222222222222\"\n      ccccccccccc=\"3333333333333\"/>\n</r>\n	
+<r><!--a--><?b c?>text<x/></r>	serialize(., map{'indent':true()})	\n<r><!--a--><?b c?>text<x/>\n</r>\n	
+<?a b?><!--c--><r/>	serialize(., map{'indent':true()})	\n<?a b?>\n<!--c-->\n<r/>\n	
+<?a b?><!--c--><r/>	serialize(., map{'indent':true(),'omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?a b?>\n<!--c-->\n<r/>\n	
+<r>a&#xD;b&#x9;c&gt;]]&gt;"'</r>	serialize(.)	<r>a&#xD;b\tc&gt;]]&gt;\"'</r>	
+<r a="a&#xD;b&#x9;c&#xA;&gt;&lt;&amp;&quot;'"/>	serialize(.)	<r a=\"a&#xD;b&#x9;c&#xA;&gt;&lt;&amp;&#34;'\"/>	
+<r a="é😀">é😀&#x80;</r>	serialize(., map{'encoding':'US-ASCII'})	<r a=\"&#xe9;&#x1f600;\">&#xe9;&#x1f600;&#x80;</r>	
+<r a="é😀">é😀&#x80;</r>	serialize(., map{'encoding':'ISO-8859-1'})	<r a=\"\u00e9&#x1f600;\">\u00e9&#x1f600;&#x80;</r>	
+<r>é</r>	serialize(., map{'method':'text'})	\u00e9	
+<r>a<b>b</b></r>	serialize((.,'x'), map{'method':'text','item-separator':'|'})	ab|x	
+<r xmlns:p="urn:p"><x/></r>	serialize(., map{'undeclare-prefixes':true(),'version':'1.1'})	<r xmlns:p=\"urn:p\"><x/></r>	
+<r/>	serialize(., map{'version':'1.1','omit-xml-declaration':false()})	<?xml version=\"1.1\" encoding=\"UTF-8\"?><r/>	
+<r/>	serialize(., map{'version':'1.1','omit-xml-declaration':false(), 'standalone':true()})	<?xml version=\"1.1\" encoding=\"UTF-8\" standalone=\"yes\"?><r/>	
+<r/>	serialize(., map{'version':'2.0'})	ERROR SESU0013	
+<r/>	serialize(., map{'byte-order-mark':true()})	\ufeff<r/>	
+<r/>	serialize(., map{'method':'text','byte-order-mark':true()})	\ufeff	
+<r>&#x85;&#x2028;</r>	serialize(., map{'version':'1.1'})	<r>&#x85;&#x2028;</r>	
+<a x="1&lt;&quot;" xmlns:p="urn:p">t&lt;<!--c--><?p d?></a>	serialize((//@x, //text(), //comment(), //processing-instruction(), //namespace::*[name()='p'], /a, /), map{'method':'adaptive'})	x=\"1&lt;&quot;\"\nt&lt;\n<!--c-->\n<?p d?>\nxmlns:p=\"urn:p\"\n<a xmlns:p=\"urn:p\" x=\"1&lt;&#34;\">t&lt;<!--c--><?p d?></a>\n<a xmlns:p=\"urn:p\" x=\"1&lt;&#34;\">t&lt;<!--c--><?p d?></a>	
+<a>t</a>	serialize((/a, 'x'), map{'method':'adaptive','omit-xml-declaration':true()})	<a>t</a>\n\"x\"	
+<a>t</a>	serialize((/a, 'x'), map{'method':'adaptive','item-separator':'|'})	<a>t</a>|\"x\"	
+<a>t</a>	serialize((xs:float('NaN'), xs:double('INF'), 0e0, 123456789e0, 1.5e-7, true(), false()), map{'method':'adaptive'})	xs:float(\"NaN\")\nINF\n0.0e0\n1.23456789e8\n1.5e-7\ntrue()\nfalse()	
+<a>t</a>	serialize((concat#2, abs#1, math:pi#0, map:get#2, array:size#1, xs:integer#1, function($x){$x}, map{}, [/a]), map{'method':'adaptive'})	fn:concat#2\nfn:abs#1\nmath:pi#0\nmap:get#2\narray:size#1\nxs:integer#1\n(anonymous-function)#1\nmap{}\n[<a>t</a>]	
+<a>t</a>	serialize((/a), map{'method':'json','json-node-output-method':'html'})	\"<a>t<\\/a>\"	
+<a>  t  </a>	serialize((/a/text()), map{'method':'json'})	\"t\"	
+<html><body>x</body></html>	serialize(., map{'method':'html', 'indent':false()})	<!DOCTYPE HTML><html><body>x</body></html>	
+<html><body>x</body></html>	serialize(., map{'method':'html', 'html-version':5.0, 'indent':false(), 'doctype-system':'about:legacy-compat'})	<!DOCTYPE html\n  SYSTEM \"about:legacy-compat\">\n<html><body>x</body></html>	
+<html><body>x</body></html>	serialize(., map{'method':'html', 'html-version':4.01, 'indent':false(), 'doctype-public':'-//W3C//DTD HTML 4.01//EN'})	<!DOCTYPE html\n  PUBLIC \"-//W3C//DTD HTML 4.01//EN\">\n<html><body>x</body></html>	
+<x><body>x</body></x>	serialize(., map{'method':'html'})	<x><body>x</body></x>	Saxon indents html and xhtml output when indent is not given; fn:serialize does not
+<html xmlns="http://www.w3.org/1999/xhtml"><head/><body/></html>	serialize(., map{'method':'xhtml','indent':false(),'omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"UTF-8\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\" /></head><body></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><head/><body/></html>	serialize(., map{'method':'xhtml','indent':false(),'doctype-system':'s','doctype-public':'p'})	\n<!DOCTYPE html\n  PUBLIC \"p\" \"s\">\n<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\" /></head><body></body></html>	
+<html><head/><body>&#xA0;&#x80;é<p a="&#xA0;é&#x80;"/></body></html>	serialize(., map{'method':'html','indent':false()})	<!DOCTYPE HTML><html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"></head><body>&nbsp;&#x80;\u00e9<p a=\"&nbsp;\u00e9&#x80;\"></p></body></html>	
+<html><head/><body>&#xA0;&#x80;é<p a="&#xA0;é&#x80;"/></body></html>	serialize(., map{'method':'html','html-version':4.0,'indent':false()})	ERROR SESU0013	
+<html><head/><body>x</body></html>	serialize(., map{'method':'html','indent':false(),'media-type':'text/foo','encoding':'iso-8859-1'})	<!DOCTYPE HTML><html><head><meta http-equiv=\"Content-Type\" content=\"text/foo; charset=iso-8859-1\"></head><body>x</body></html>	
+<r><a>1</a><a>2</a></r>	serialize(//a, map{'method':'xml','indent':true()})	\n<a>1</a>\n<a>2</a>\n	
+<r><a>1</a><a>2</a></r>	serialize(//a, map{'method':'xml','indent':true(),'doctype-system':'x'})	ERROR SEPM0004	
+<r><a>1</a></r>	serialize((//a,//a), map{'method':'xml','doctype-system':'x'})	ERROR SEPM0004	
+<r><a>1</a></r>	serialize(('a',//a), map{'method':'xml','standalone':true(),'omit-xml-declaration':false()})	ERROR SEPM0004	
+<r><a>1</a></r>	serialize((//a), map{'method':'xml','standalone':false(),'omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><a>1</a>	
+<r><a>1</a></r>	serialize((//a), map{'method':'xml','standalone':true()})	ERROR SEPM0009	standalone without the XML declaration is SEPM0009; Saxon writes no declaration and no error
+<r><a>1</a></r>	serialize((//a), map{'method':'xml','encoding':'utf-16','omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"utf-16\"?><a>1</a>	
+	serialize(map{'a':map{'b':[1,[2,3]],'c':'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'}}, map{'method':'json','indent':true()})	{ \"a\":{\n    \"b\": [\n      1,\n      [ 2, 3 ]\n    ],\n    \"c\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"\n  } }	
+	serialize(map{'b':()}, map{'method':'json','indent':true()})	{ \"b\":null }	
+	serialize([], map{'method':'json','indent':true()})	[  ]	
+	serialize([1,2,'x',true(),()], map{'method':'json','indent':true()})	[\n  1,\n  2,\n  \"x\",\n  true,\n  null\n]	
+	serialize([1,2,'x',true(),()], map{'method':'json'})	[1,2,\"x\",true,null]	
+	serialize(map{'a':1}, map{'method':'json'})	{\"a\":1}	
+	serialize(('a/b"c\d&#9;&#10;&#13;&#127;&#159;&#233;&#128512;'), map{'method':'json'})	\"a\\/b\\\"c\\\\d&#9;&#10;&#13;&#127;&#159;&#233;&#128512;\"	
+	serialize(('&#233;&#128512;'), map{'method':'json','encoding':'us-ascii'})	\"&#233;&#128512;\"	
+	serialize((1e0, 1.5e0, 1e18, 1e17, 1e-18, 1e-17, -0e0, 123456789012e0, 0.1e0, xs:float(1.1)), map{'method':'json'})	ERROR SERE0023	
+	serialize(xs:double('NaN'), map{'method':'json'})	ERROR SERE0020	
+	serialize((1,2), map{'method':'json'})	ERROR SERE0023	
+	serialize(abs#1, map{'method':'json'})	ERROR SERE0021	
+	serialize([(1,2)], map{'method':'json'})	ERROR SERE0023	
+<a x="1">t</a>	serialize(map{'n':/a}, map{'method':'json'})	{\"n\":\"<a x=\\\"1\\\">t<\\/a>\"}	
+<a x="1">t</a>	serialize(map{'n':/a}, map{'method':'json','json-node-output-method':'html'})	{\"n\":\"<a x=\\\"1\\\">t<\\/a>\"}	
+	serialize(map{'a':'x', 'b':'y'}, map{'method':'json','use-character-maps':map{'x':'XX'}})	{\"a\":\"XX\",\"b\":\"y\"}	
+	serialize(('a&#233;&#128512;'), map{'encoding':'us-ascii'})	a&amp;#233;&amp;#128512;	
+<a x="&#233;">&#233;&#128512;<b/></a>	serialize(., map{'encoding':'iso-8859-1','omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><a x=\"\u00e9\">\u00e9&#x1f600;<b/></a>	
+<a x="&#233;">&#233;&#128512;<b/></a>	serialize(., map{'encoding':'us-ascii','method':'html'})	<a x=\"&#xe9;\">&#xe9;&#x1f600;<b></b></a>	
+<a x="&#233;">&#233;&#128512;<b/></a>	serialize(., map{'encoding':'us-ascii','method':'text'})	ERROR SERE0008	
+<a>x</a>	serialize(., map{'use-character-maps':map{'$':'&amp;lt;'}})	<a>x</a>	
+<a b="x">x</a>	serialize(., map{'use-character-maps':map{'$':'[&amp;]'},'method':'html'})	<a b=\"x\">x</a>	
+<a>A&#x30a;&#x212b;</a>	serialize(., map{'normalization-form':'NFC'})	<a>\u00c5\u00c5</a>	
+<a>A&#x30a;&#x212b;</a>	serialize(., map{'normalization-form':'NFD'})	<a>A\u030aA\u030a</a>	
+<a>A&#x30a;</a>	serialize(., map{'normalization-form':'fully-normalized'})	ERROR SESU0011	
+<a>x</a>	serialize(., map{'encoding':'no-such-enc'})	ERROR SESU0007	
+<a>x</a>	serialize(., map{'method':'text'})	x	
+<a>x<b>y</b></a>	serialize((., 'z', 1, 2), map{'method':'text'})	xyz 1 2	
+<a>x<b>y</b></a>	serialize((., 'z', 1, 2), map{'method':'text','item-separator':'|'})	xy|z|1|2	
+<html><body><p>x</p></body></html>	serialize(., map{'method':'html','html-version':4.01,'indent':false()})	<html><body><p>x</p></body></html>	
+<html><body><p>x</p></body></html>	serialize(., map{'method':'html','html-version':4.01,'doctype-public':'-//W3C//DTD HTML 4.01//EN'})	<!DOCTYPE html\n  PUBLIC \"-//W3C//DTD HTML 4.01//EN\">\n<html><body><p>x</p></body></html>	Saxon indents html and xhtml output when indent is not given; fn:serialize does not
+<html><body><p>x</p></body></html>	serialize(., map{'method':'html','doctype-system':'about:legacy-compat'})	<!DOCTYPE html\n  SYSTEM \"about:legacy-compat\">\n<html><body><p>x</p></body></html>	Saxon indents html and xhtml output when indent is not given; fn:serialize does not
+<html><head/><body><p>x&#160;&#150;</p></body></html>	serialize(., map{'method':'html','include-content-type':false()})	<!DOCTYPE HTML><html><head></head><body><p>x&nbsp;&#x96;</p></body></html>	Saxon indents html and xhtml output when indent is not given; fn:serialize does not
+<html><body><a href="&#228; b.html">l</a></body></html>	serialize(., map{'method':'html','escape-uri-attributes':false()})	<!DOCTYPE HTML><html><body><a href=\"\u00e4 b.html\">l</a></body></html>	Saxon indents html and xhtml output when indent is not given; fn:serialize does not
+<p:a xmlns:p="urn:p"><p:b/></p:a>	serialize(//*:b)	<p:b xmlns:p=\"urn:p\"/>	
+<a>x</a>	serialize(., map{'byte-order-mark':true()})	\ufeff<a>x</a>	
+<a>x</a>	serialize(., map{'media-type':'text/foo','method':'html'})	<a>x</a>	
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body><svg:svg xmlns:svg="http://www.w3.org/2000/svg"/></body></html>	serialize(., map{'method':'html','indent':false()})	<!DOCTYPE HTML><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><title>x</title></head><body><svg xmlns=\"http://www.w3.org/2000/svg\"/></body></html>	
+<a>x</a>	serialize(., map{'method':'xml','version':'1.2'})	ERROR SESU0013	
+<a>x</a>	serialize(., map{'method':'html','html-version':4.0})	ERROR SESU0013	
+<a><!--x--><?y z?></a>	serialize(., map{'method':'html','indent':false()})	<a><!--x--><?y z></a>	
+<a>x</a>	serialize(., map{'method':'xml','doctype-system':'a.dtd','standalone':false(),'omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!DOCTYPE a\n  SYSTEM \"a.dtd\">\n<a>x</a>	
+<a>&#127;&#133;&#8232;</a>	serialize(.)	<a>&#x7f;&#x85;&#x2028;</a>	
+<a>x</a>	serialize(., map{'method':'xhtml','omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"UTF-8\"?><a>x</a>	
+<a>x</a>	serialize(., map{'method':'adaptive','omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"UTF-8\"?><a>x</a>	
+	serialize((map{'a':(1,2)}, ['x', ()], true(), 'q"q'), map{'method':'adaptive','item-separator':'|'})	map{\"a\":(1,2)}|[\"x\",()]|true()|\"q\"\"q\"	
+	serialize(('a', 'b'), map{'method':'adaptive','use-character-maps':map{'a':'A'}})	\"A\"\n\"b\"	
+<r><a>1</a><a>2</a></r>	serialize(//a, map{'method':'xml','item-separator':''})	<a>1</a><a>2</a>	
+	serialize((), map{'method':'xml'})		
+	serialize(xs:untypedAtomic(' '), map{'method':'xml','indent':true()})	\n	
+<html><head><title>T</title></head><body><p>a<br/>b</p><div><p>x</p><pre>  y\n z</pre><span>s</span></div><script>if (a &lt; b) x</script><textarea> t </textarea></body></html>	serialize(., map{'method':'html','indent':true()})	<!DOCTYPE HTML>\n<html>\n   <head>\n      <meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\">\n      <title>T</title>\n   </head>\n   <body>\n      <p>a<br>b</p>\n      <div>\n         <p>x</p>\n         <pre>  y\\n z</pre><span>s</span></div><script>if (a < b) x</script><textarea> t </textarea></body>\n</html>	
+<html><head><title>T</title></head><body><p>a<br/>b</p><div><p>x</p><pre>  y\n z</pre><span>s</span></div><script>if (a &lt; b) x</script><textarea> t </textarea></body></html>	serialize(., map{'method':'html','indent':true(),'html-version':4.01})	<html>\n   <head>\n      <meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\">\n      <title>T</title>\n   </head>\n   <body>\n      <p>a<br>b</p>\n      <div>\n         <p>x</p>\n         <pre>  y\\n z</pre><span>s</span></div><script>if (a < b) x</script><textarea> t </textarea></body>\n</html>	
+<html><head><title>T</title></head><body><p>a<br/>b</p><div><p>x</p><pre>  y\n z</pre><span>s</span></div><script>if (a &lt; b) x</script><textarea> t </textarea></body></html>	serialize(., map{'method':'html','indent':true(),'suppress-indentation':QName('','div')})	<!DOCTYPE HTML>\n<html>\n   <head>\n      <meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\">\n      <title>T</title>\n   </head>\n   <body>\n      <p>a<br>b</p>\n      <div><p>x</p><pre>  y\\n z</pre><span>s</span></div><script>if (a < b) x</script><textarea> t </textarea></body>\n</html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>a<br/>b</p><div><p>x</p><pre>  y</pre></div><img src="x y.png"/><input checked="checked"/></body></html>	serialize(., map{'method':'xhtml','indent':true()})	<html xmlns=\"http://www.w3.org/1999/xhtml\">\n   <head>\n      <meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\" />\n      <title>T</title>\n   </head>\n   <body>\n      <p>a<br />b</p>\n      <div>\n         <p>x</p>\n         <pre>  y</pre>\n      </div><img src=\"x y.png\" /><input checked=\"checked\" /></body>\n</html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>a<br/>b</p><div><p>x</p><pre>  y</pre></div><img src="x y.png"/><input checked="checked"/></body></html>	serialize(., map{'method':'xhtml','indent':false()})	<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\" /><title>T</title></head><body><p>a<br />b</p><div><p>x</p><pre>  y</pre></div><img src=\"x y.png\" /><input checked=\"checked\" /></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>a<br/>b</p><div><p>x</p><pre>  y</pre></div><img src="x y.png"/><input checked="checked"/></body></html>	serialize(., map{'method':'xhtml','indent':false(),'html-version':5})	<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"/><title>T</title></head><body><p>a<br/>b</p><div><p>x</p><pre>  y</pre></div><img src=\"x y.png\"/><input checked=\"checked\"/></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>a<br/>b</p><div><p>x</p><pre>  y</pre></div><img src="x y.png"/><input checked="checked"/></body></html>	serialize(., map{'method':'html','indent':false(),'html-version':5})	<!DOCTYPE HTML><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><title>T</title></head><body><p>a<br>b</p><div><p>x</p><pre>  y</pre></div><img src=\"x y.png\"><input checked></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>a<br/>b</p><div><p>x</p><pre>  y</pre></div><img src="x y.png"/><input checked="checked"/></body></html>	serialize(., map{'method':'html','indent':false(),'html-version':4.01})	<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"/><title>T</title></head><body><p>a<br/>b</p><div><p>x</p><pre>  y</pre></div><img src=\"x y.png\"/><input checked=\"checked\"/></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>a<br/>b</p><div><p>x</p><pre>  y</pre></div><img src="x y.png"/><input checked="checked"/></body></html>	serialize(., map{'method':'xml','indent':true()})	\n<html xmlns=\"http://www.w3.org/1999/xhtml\">\n   <head>\n      <title>T</title>\n   </head>\n   <body>\n      <p>a<br/>b</p>\n      <div>\n         <p>x</p>\n         <pre>  y</pre>\n      </div>\n      <img src=\"x y.png\"/>\n      <input checked=\"checked\"/>\n   </body>\n</html>\n	
+<a><b>x</b><c/></a>	serialize(., map{'method':'html','indent':true()})	<a><b>x</b><c></c></a>	
+<html><body><p>x</p></body></html>	serialize(., map{'method':'html','indent':true(),'doctype-public':'-//W3C//DTD HTML 4.01//EN','doctype-system':'http://www.w3.org/TR/html4/strict.dtd','html-version':4.01})	<!DOCTYPE html\n  PUBLIC \"-//W3C//DTD HTML 4.01//EN\" \"http://www.w3.org/TR/html4/strict.dtd\">\n<html>\n   <body>\n      <p>x</p>\n   </body>\n</html>	
+<html><body><p>x</p></body></html>	serialize(., map{'method':'xhtml','doctype-public':'-//W3C//DTD XHTML 1.0 Strict//EN','doctype-system':'http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd'})	\n<!DOCTYPE html\n  PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\" \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd\">\n<html><body><p>x</p></body></html>	Saxon indents html and xhtml output when indent is not given; fn:serialize does not
+<html><body><p>x</p></body></html>	serialize(., map{'method':'xhtml','omit-xml-declaration':false(),'indent':true()})	<?xml version=\"1.0\" encoding=\"UTF-8\"?><html>\n   <body>\n      <p>x</p>\n   </body>\n</html>	
+<HTML><Body><BR/><Hr/><Option Selected="selected">x</Option></Body></HTML>	serialize(., map{'method':'html','indent':false()})	<!DOCTYPE HTML><HTML><Body><BR><Hr><Option Selected>x</Option></Body></HTML>	
+<html><body><p class="a&quot;b&amp;c&lt;d&gt;">&lt;&amp;&gt;&quot;'</p></body></html>	serialize(., map{'method':'html','indent':false()})	<!DOCTYPE HTML><html><body><p class=\"a&#34;b&amp;c<d&gt;\">&lt;&amp;&gt;\"'</p></body></html>	
+<html><body><p class="a&quot;b&amp;c&lt;d&gt;">&lt;&amp;&gt;&quot;'</p></body></html>	serialize(., map{'method':'xhtml','indent':false()})	<html><body><p class=\"a&#34;b&amp;c&lt;d&gt;\">&lt;&amp;&gt;\"'</p></body></html>	
+<a b="a&quot;b&amp;c&lt;d&gt;'&#9;&#10;&#13;">&lt;&amp;&gt;&quot;'&#13;&#9;</a>	serialize(.)	<a b=\"a&#34;b&amp;c&lt;d&gt;'&#x9;&#xA;&#xD;\">&lt;&amp;&gt;\"'&#xD;\t</a>	
+<a xmlns="urn:d" xmlns:p="urn:p"><p:b><c xmlns=""/></p:b></a>	serialize(.)	<a xmlns=\"urn:d\" xmlns:p=\"urn:p\"><p:b><c xmlns=\"\"/></p:b></a>	
+<a xmlns="urn:d" xmlns:p="urn:p"><p:b><c xmlns=""/></p:b></a>	serialize(//*:c)	<c xmlns:p=\"urn:p\"/>	
+<a xmlns="urn:d" xmlns:p="urn:p" xmlns:q="urn:q"><p:b q:x="1"/></a>	serialize(//*:b)	<p:b xmlns=\"urn:d\" xmlns:p=\"urn:p\" xmlns:q=\"urn:q\" q:x=\"1\"/>	
+<a xmlns:b="urn:b"><b:c/></a>	serialize(., map{'method':'html','indent':false()})	<a xmlns:b=\"urn:b\"><b:c/></a>	
+<a xml:lang="en"><b/></a>	serialize(.)	<a xml:lang=\"en\"><b/></a>	
+<a><!--x--><?p q?><b>t</b></a>	serialize(., map{'method':'text'})	t	
+<a><b>t</b></a>	serialize(., map{'method':'text','encoding':'us-ascii','use-character-maps':map{'t':'&#233;'}})	&#233;	
+<a>&#233;</a>	serialize(., map{'method':'text','encoding':'us-ascii'})	ERROR SERE0008	
+<a>&#233;</a>	serialize(., map{'method':'json','encoding':'iso-8859-1'})	\"<a>\u00e9<\\/a>\"	
+<a>&#233;&#128512;</a>	serialize(., map{'method':'xml','encoding':'utf-16'})	<a>\u00e9\ud83d\ude00</a>	
+<a>&#233;&#128512;</a>	serialize(., map{'method':'xml','encoding':'UTF-16','omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"UTF-16\"?><a>\u00e9\ud83d\ude00</a>	
+<a>&#233;</a>	serialize(., map{'method':'xml','encoding':'windows-1252','omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"windows-1252\"?><a>\u00e9</a>	
+<a><!--&#233;--></a>	serialize(., map{'method':'xml','encoding':'us-ascii'})	<a><!--&#233;--></a>	
+<a><?p &#233;?></a>	serialize(., map{'method':'xml','encoding':'us-ascii'})	<a><?p &#233;?></a>	
+<a x="&#233;&#128512;">&#233;&#128512;</a>	serialize(., map{'method':'html','encoding':'us-ascii','indent':false()})	<a x=\"&#xe9;&#x1f600;\">&#xe9;&#x1f600;</a>	
+<a>x</a>	serialize(., map{'method':'xml','standalone':true(),'omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><a>x</a>	
+<a>x</a>	serialize(., map{'method':'xml','standalone':false(),'omit-xml-declaration':false(),'version':'1.1'})	<?xml version=\"1.1\" encoding=\"UTF-8\" standalone=\"no\"?><a>x</a>	
+<a>x</a>	serialize(., map{'method':'xml','doctype-public':'-//P','omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"UTF-8\"?><a>x</a>	
+<a>x</a>	serialize((., .), map{'method':'xml','doctype-system':'s.dtd'})	ERROR SEPM0004	
+<a>x</a>	serialize(('t', .), map{'method':'xml','doctype-system':'s.dtd'})	ERROR SEPM0004	
+<a>x</a>	serialize((' ', .), map{'method':'xml','doctype-system':'s.dtd'})	 \n<!DOCTYPE a\n  SYSTEM \"s.dtd\">\n<a>x</a>	
+<a><b/></a>	serialize(., map{'method':'xml','indent':true(),'cdata-section-elements':QName('','b')})	\n<a>\n   <b/>\n</a>\n	
+<a><b>x</b><b></b></a>	serialize(., map{'cdata-section-elements':QName('','b')})	<a><b><![CDATA[x]]></b><b/></a>	
+<a><b>x<c/>y</b></a>	serialize(., map{'cdata-section-elements':QName('','b'),'use-character-maps':map{'x':'X'}})	<a><b><![CDATA[x]]><c/><![CDATA[y]]></b></a>	
+<a xmlns="urn:x"><b>x</b></a>	serialize(., map{'cdata-section-elements':QName('urn:x','b')})	<a xmlns=\"urn:x\"><b><![CDATA[x]]></b></a>	
+<html><body><b>x</b></body></html>	serialize(., map{'method':'xhtml','cdata-section-elements':QName('','b')})	<html><body><b><![CDATA[x]]></b></body></html>	the method may be an xs:QName; Saxon takes only a string
+<html><body><b>x</b></body></html>	serialize(., map{'method':'html','cdata-section-elements':QName('','b'),'indent':false()})	<!DOCTYPE HTML><html><body><b>x</b></body></html>	
+	serialize(('a', 'b'), map{'method':'xml','item-separator':'&lt;'})	a&amp;lt;b	
+	serialize(('a&lt;', 'b'), map{'method':'text','item-separator':'&amp;'})	a&lt;&amp;b	
+	serialize(([1,[2,3]], 4))	1 2 3 4	
+	serialize(map{'a':1})	ERROR SENR0001	
+	serialize(map{'a':1}, map{'method':'text'})	ERROR SENR0001	
+	serialize(xs:double('INF'), map{'method':'json'})	ERROR SERE0020	
+	serialize(map{1:2, xs:QName('x'):3, xs:date('2000-01-01'):4}, map{'method':'json'})	{\"1\":2,\"x\":3,\"2000-01-01\":4}	the method may be an xs:QName; Saxon takes only a string
+	serialize(map{'a':1, 'b':[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30]}, map{'method':'json','indent':true()})	{\n  \"a\": 1,\n  \"b\": [\n    1,\n    2,\n    3,\n    4,\n    5,\n    6,\n    7,\n    8,\n    9,\n    10,\n    11,\n    12,\n    13,\n    14,\n    15,\n    16,\n    17,\n    18,\n    19,\n    20,\n    21,\n    22,\n    23,\n    24,\n    25,\n    26,\n    27,\n    28,\n    29,\n    30\n  ]\n}	
+	serialize([map{'a':[]}, map{}, [[]], [map{'x':1,'y':2}]], map{'method':'json','indent':true()})	[\n  { \"a\":[  ] },\n  {  },\n  [ [  ] ],\n  [ { \"x\":1, \"y\":2 } ]\n]	
+	serialize(map{'k':map{'a':1,'b':2}}, map{'method':'json','indent':true()})	{ \"k\":{ \"a\":1, \"b\":2 } }	
+	serialize(map{'k':(1,2)}, map{'method':'json'})	ERROR SERE0023	
+	serialize(map{'a':'x&#233;'}, map{'method':'json','normalization-form':'NFD','encoding':'us-ascii'})	{\"a\":\"x&#233;\"}	
+<a>t</a>	serialize(/a/text(), map{'method':'json'})	\"t\"	
+<a b="1">t</a>	serialize(/a/@b, map{'method':'json'})	ERROR SENR0001	
+<a>  t  </a>	serialize(/a, map{'method':'json','json-node-output-method':'text'})	\"t\"	
+	serialize(map{'a':1,'b':2}, map{'method':'json','allow-duplicate-names':true()})	{\"a\":1,\"b\":2}	
+	serialize(('x', 1.5, xs:float('1e10'), xs:double('1e-7'), 12345678901234567890.123), map{'method':'adaptive'})	\"x\"\n1.5\nxs:float(\"1.0E10\")\n1.0e-7\n12345678901234567890.123	
+	serialize((xs:time('10:00:00'), xs:gYear('2000'), xs:base64Binary('AA=='), xs:yearMonthDuration('P1Y'), xs:dayTimeDuration('PT1S'), xs:language('en')), map{'method':'adaptive'})	xs:time(\"10:00:00\")\nxs:gYear(\"2000\")\nxs:base64Binary(\"AA==\")\nxs:duration(\"P1Y\")\nxs:duration(\"PT1S\")\n\"en\"	
+	serialize((concat#2, abs#1, math:pi#0, map:get#2, array:size#1, xs:integer#1, function($x){$x}, map{'a':(),'b':(1,2)}, [()], [1, (2,3)]), map{'method':'adaptive'})	fn:concat#2\nfn:abs#1\nmath:pi#0\nmap:get#2\narray:size#1\nxs:integer#1\n(anonymous-function)#1\nmap{\"a\":(),\"b\":(1,2)}\n[()]\n[1,(2,3)]	
+<a xmlns:p="urn:p" p:x="1"/>	serialize(/a/@*, map{'method':'adaptive'})	p:x=\"1\"	
+<a>t</a>	serialize(/a, map{'method':'adaptive','indent':true()})	\n<a>t</a>\n	
+<a>t</a>	serialize(/a, map{'method':'adaptive','omit-xml-declaration':true()})	<a>t</a>	
+	serialize(('a&#10;b', '&#233;'), map{'method':'adaptive','encoding':'us-ascii'})	\"a&#10;b\"\n\"&#233;\"	
+	serialize((), map{'method':'adaptive'})		
+<a>x</a>	serialize(., map{'method':'xml','byte-order-mark':true(),'omit-xml-declaration':false()})	\ufeff<?xml version=\"1.0\" encoding=\"UTF-8\"?><a>x</a>	
+<a>x</a>	serialize(., map{'method':'text','byte-order-mark':true()})	\ufeffx	
+<a>x</a>	serialize(., map{'method':'json','byte-order-mark':true()})	\"<a>x<\\/a>\"	
+<a>x</a>	serialize(., map{'method':'xml','encoding':'UTF-16','byte-order-mark':true()})	<a>x</a>	
+<a>x</a>	serialize(., map{'method':'xml','escape-uri-attributes':false(),'include-content-type':false(),'media-type':'x/y','undeclare-prefixes':false()})	<a>x</a>	
+<a>x</a>	serialize(., map{'method':'unknown'})	ERROR SEPM0016	Saxon raises its own code SXCH0004 for an output method it does not know
+<a>x</a>	serialize(., map{'method':QName('urn:v','m')})	ERROR SEPM0016	the method may be an xs:QName; Saxon takes only a string
+<a>x</a>	serialize(., map{'method':QName('','text')})	x	the method may be an xs:QName; Saxon takes only a string
+<a>x</a>	serialize(., map{'indent':'yes'})	ERROR XPTY0004	
+<a>x</a>	serialize(., map{'indent':(true(),false())})	ERROR XPTY0004	
+<a>x</a>	serialize(., map{'cdata-section-elements':'b'})	ERROR XPTY0004	
+<r>b</r>	serialize('a', map{'use-character-maps':map{'a':/r}})	ERROR XPTY0004	
+<a>x</a>	serialize(., map{'cdata-section-elements':[QName('','b')]})	<a>x</a>	
+<a>x</a>	serialize(., map{'use-character-maps':map{'ab':'x'}})	ERROR SEPM0016	
+<a>x</a>	serialize(., map{'use-character-maps':'x'})	ERROR XPTY0004	
+<a>x</a>	serialize(., map{'html-version':'5'})	ERROR XPTY0004	
+<a>x</a>	serialize(., map{'html-version':5.0e0})	ERROR XPTY0004	
+<a>x</a>	serialize(., map{'encoding':1})	ERROR XPTY0004	
+<a>x</a>	serialize(., map{'unknown':1, QName('urn:v','x'):2})	<a>x</a>	
+<a>x</a>	serialize(., map{'standalone':()})	<a>x</a>	
+<a>x</a>	serialize(., map{'item-separator':()})	<a>x</a>	an empty item-separator means absent; Saxon raises XPTY0004
+<a>x</a>	serialize(., 'x')	ERROR XPTY0004	
+<a>x</a>	serialize(., /a)	ERROR XPTY0004	
+<a>x</a>	serialize(., (map{}, map{}))	ERROR XPTY0004	
+<a>x</a>	serialize(., map{'method':'json','json-node-output-method':'unknown'})	ERROR SEPM0016	Saxon raises its own code SXCH0004 for an output method it does not know
+<a>x</a>	serialize(., map{'normalization-form':'NFKC'})	<a>x</a>	
+<a>&#xFB01;</a>	serialize(., map{'normalization-form':'NFKC'})	<a>fi</a>	
+<a>&#xFB01;</a>	serialize(., map{'normalization-form':'NFKD','use-character-maps':map{'&#xFB01;':'fi!'}})	ERROR SEPM0016	
+<a>&#xFB01;</a>	serialize(., map{'normalization-form':'xyz'})	ERROR SESU0011	
+<a>&#xFB01;</a>	serialize(., map{'normalization-form':'none'})	<a>\ufb01</a>	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:method value="xml"/><output:indent value="yes"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	\n<a>\n   <b>x$y</b>\n   <c>z</c>\n</a>\n	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:indent value=" yes "/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	\n<a>\n   <b>x$y</b>\n   <c>z</c>\n</a>\n	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:indent value="true"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	\n<a>\n   <b>x$y</b>\n   <c>z</c>\n</a>\n	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:indent value="1"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	\n<a>\n   <b>x$y</b>\n   <c>z</c>\n</a>\n	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:indent value="maybe"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0017	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:use-character-maps value="yes"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0017	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:indent value="yes" value2="no"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0017	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" value2="no"><output:indent value="yes"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0017	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:outdent value="yes"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0017	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:indent value="yes"/><output:indent value="yes"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0019	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><indent value="yes"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0017	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><v:xindent xmlns:v="urn:v" value="yes"/><output:indent value="yes"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	\n<a>\n   <b>x$y</b>\n   <c>z</c>\n</a>\n	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><v:i xmlns:v="urn:v" value="3"/><v:i xmlns:v="urn:v" value="2"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0019	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:use-character-maps><output:character-map character="$" map-string="£"/></output:use-character-maps></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	<a><b>x\u00a3y</b><c>z</c></a>	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:use-character-maps><output:character-map character="$" map-string="£" rate="1"/></output:use-character-maps></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0017	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:use-character-maps><output:character-map character="$$" map-string="£"/></output:use-character-maps></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0017	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:use-character-maps><output:character-map character="$" map-string="£"/><output:character-map character="$" map-string="€"/></output:use-character-maps></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0018	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:use-character-maps><output:character-mapping character="$" map-string="£"/></output:use-character-maps></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0017	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:omit-xml-declaration value="no"/><output:standalone value=" yes "/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><a><b>x$y</b><c>z</c></a>	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:omit-xml-declaration value="no"/><output:standalone value=" omit "/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	<?xml version=\"1.0\" encoding=\"UTF-8\"?><a><b>x$y</b><c>z</c></a>	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:omit-xml-declaration value="no"/><output:standalone value="maybe"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0017	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:q="urn:q"><output:cdata-section-elements value="b c q:c Q{}c"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	<a><b><![CDATA[x$y]]></b><c><![CDATA[z]]></c></a>	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:cdata-section-elements value="b"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	<a><b><![CDATA[x$y]]></b><c>z</c></a>	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:cdata-section-elements value="x:b"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0017	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:method value="text"/><output:item-separator value="|"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	x$yz	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:method value="html"/><output:indent value="no"/><output:html-version value="5.0"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	<a><b>x$y</b><c>z</c></a>	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:method value="html"/><output:html-version value="five"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0017	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" xmlns:v="urn:v"><output:method value="v:m"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0016	Saxon raises its own code SXCH0004 for an output method it does not know
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:method value="unknown"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	ERROR SEPM0017	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:method value="json"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	\"<a><b>x$y<\\/b><c>z<\\/c><\\/a>\"	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:method value="adaptive"/><output:item-separator value=" , "/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	<a><b>x$y</b><c>z</c></a>	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:suppress-indentation value="b"/><output:indent value="yes"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	\n<a>\n   <b>x$y</b>\n   <c>z</c>\n</a>\n	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:doctype-system value=" s.dtd "/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	\n<!DOCTYPE a\n  SYSTEM \"s.dtd\">\n<a><b>x$y</b><c>z</c></a>	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:encoding value="us-ascii"/><output:use-character-maps/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	<a><b>x$y</b><c>z</c></a>	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:media-type value="text/x"/><output:normalization-form value="NFC"/><output:byte-order-mark value="no"/><output:escape-uri-attributes value="no"/><output:include-content-type value="no"/><output:undeclare-prefixes value="no"/><output:allow-duplicate-names value="no"/><output:json-node-output-method value="xml"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	<a><b>x$y</b><c>z</c></a>	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" ><output:version value="1.0"/><output:doctype-public value="-//P"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	<a><b>x$y</b><c>z</c></a>	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization" >text<!--c--><output:indent value="yes"/></output:serialization-parameters><a><b>x$y</b><c>z</c></a></r>	serialize(/r/a, /r/*[1])	\n<a>\n   <b>x$y</b>\n   <c>z</c>\n</a>\n	
+<r><serialization-parameters><indent value='yes'/></serialization-parameters><a/></r>	serialize(/r/a, /r/*[1])	ERROR XPTY0004	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"/><a/></r>	serialize(/r/a, /r/*[1]/..)	ERROR XPTY0004	
+<r><output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization"/><a/></r>	serialize(/r/a, /r/*[1])	<a/>	
+<a><c>x]]&gt;y&#233;]]&gt;</c><d>z</d></a>	serialize(., map{'cdata-section-elements':QName('','c'),'encoding':'us-ascii'})	<a><c><![CDATA[x]]]]><![CDATA[>y]]>&#xe9;<![CDATA[]]]]><![CDATA[>]]></c><d>z</d></a>	
+<a><c>x]]&gt;y</c><d>z</d></a>	serialize(., map{'cdata-section-elements':(QName('','c'),QName('','d'))})	<a><c><![CDATA[x]]]]><![CDATA[>y]]></c><d><![CDATA[z]]></d></a>	
+<a>x</a>	serialize(., map{'version':'1.1','omit-xml-declaration':false()})	<?xml version=\"1.1\" encoding=\"UTF-8\"?><a>x</a>	
+<a>&#133;&#8232;&#127;</a>	serialize(., map{'version':'1.1','omit-xml-declaration':false()})	<?xml version=\"1.1\" encoding=\"UTF-8\"?><a>&#x85;&#x2028;&#x7f;</a>	
+<p:a xmlns:p="urn:p"><b/></p:a>	serialize(//b, map{'undeclare-prefixes':true(),'version':'1.1','omit-xml-declaration':false()})	<?xml version=\"1.1\" encoding=\"UTF-8\"?><b xmlns:p=\"urn:p\"/>	
+<p:a xmlns:p="urn:p"><b/></p:a>	serialize(//b, map{'undeclare-prefixes':true()})	ERROR SEPM0010	
+<a>x</a>	serialize(., map{'version':'1.1','doctype-system':'a.dtd'})	ERROR SEPM0009	version 1.1 with a doctype-system and no XML declaration is SEPM0009; Saxon writes the document
+<a>x</a>	serialize(., map{'method':'xhtml','version':'2.0'})	ERROR SESU0013	
+<a>x</a>	serialize(., map{'method':'html','version':'2.0'})	ERROR SESU0013	
+<a>x</a>	serialize(., map{'method':'text','version':'2.0'})	x	
+<a>&#233;</a>	serialize(., map{'encoding':'x-unknown-enc'})	ERROR SESU0007	
+<html><head><title>T</title></head><body><p>x</p></body></html>	serialize(., map{'method':'html','indent':false()})	<!DOCTYPE HTML><html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><title>T</title></head><body><p>x</p></body></html>	
+<html><head><title>T</title></head><body><p>x</p></body></html>	serialize(., map{'method':'html','indent':false(),'include-content-type':false()})	<!DOCTYPE HTML><html><head><title>T</title></head><body><p>x</p></body></html>	
+<html><head><meta http-equiv="Content-Type" content="text/html; charset=latin1"/><title>T</title></head></html>	serialize(., map{'method':'html','indent':false()})	<!DOCTYPE HTML><html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><title>T</title></head></html>	
+<html><head><meta http-equiv="content-type" content="x"/><meta name="k" content="v"/></head></html>	serialize(., map{'method':'html','indent':false(),'include-content-type':false()})	<!DOCTYPE HTML><html><head><meta http-equiv=\"content-type\" content=\"x\"><meta name=\"k\" content=\"v\"></head></html>	
+<html><head><title>T</title></head></html>	serialize(., map{'method':'html','indent':false(),'encoding':'ISO-8859-1','media-type':'text/x-page'})	<!DOCTYPE HTML><html><head><meta http-equiv=\"Content-Type\" content=\"text/x-page; charset=ISO-8859-1\"><title>T</title></head></html>	
+<html><head><title>T</title></head></html>	serialize(., map{'method':'html','indent':false(),'html-version':4.01})	<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><title>T</title></head></html>	
+<html><body><p>x</p></body></html>	serialize(., map{'method':'html','indent':false()})	<!DOCTYPE HTML><html><body><p>x</p></body></html>	
+<HTML><HEAD><TITLE>T</TITLE></HEAD></HTML>	serialize(., map{'method':'html','indent':false()})	<!DOCTYPE HTML><HTML><HEAD><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><TITLE>T</TITLE></HEAD></HTML>	
+<x:html xmlns:x="urn:x"><x:head/></x:html>	serialize(., map{'method':'html','indent':false()})	<!DOCTYPE HTML><x:html xmlns:x=\"urn:x\"><x:head><x:meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"/></x:head></x:html>	
+<html><head><title>T</title></head></html>	serialize(., map{'method':'xml','omit-xml-declaration':true()})	<html><head><title>T</title></head></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body/></html>	serialize(., map{'method':'xhtml','indent':false()})	<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\" /><title>T</title></head><body></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body/></html>	serialize(., map{'method':'xhtml','indent':false(),'include-content-type':false()})	<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>T</title></head><body></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><head><meta http-equiv="Content-Type" content="old"/></head></html>	serialize(., map{'method':'xhtml','indent':false(),'html-version':5})	<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"/></head></html>	
+<html><head/></html>	serialize(., map{'method':'xhtml','indent':false()})	<html><head></head></html>	
+<a href="http://x.example/é ü?q=a b&amp;c">t</a>	serialize(., map{'method':'html','indent':false()})	<a href=\"http://x.example/%C3%A9 %C3%BC?q=a b&amp;c\">t</a>	
+<a href="http://x.example/é ü">t</a>	serialize(., map{'method':'html','indent':false(),'escape-uri-attributes':false()})	<a href=\"http://x.example/\u00e9 \u00fc\">t</a>	
+<p title="é"><img src="é.png"/><form action="ä"/><q cite="ö">c</q><a name="ß">n</a></p>	serialize(., map{'method':'html','indent':false()})	<p title=\"\u00e9\"><img src=\"%C3%A9.png\"><form action=\"%C3%A4\"></form><q cite=\"%C3%B6\">c</q><a name=\"%C3%9F\">n</a></p>	
+<p xmlns:x="urn:x"><a x:href="é" class="é">t</a></p>	serialize(., map{'method':'html','indent':false()})	<p xmlns:x=\"urn:x\"><a x:href=\"\u00e9\" class=\"\u00e9\">t</a></p>	
+<html xmlns="http://www.w3.org/1999/xhtml"><a href="é?x=%41">t</a><img src="ü"/></html>	serialize(., map{'method':'xhtml','indent':false(),'include-content-type':false()})	<html xmlns=\"http://www.w3.org/1999/xhtml\"><a href=\"%C3%A9?x=%41\">t</a><img src=\"%C3%BC\" /></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><a href="é">t</a></html>	serialize(., map{'method':'xhtml','indent':false(),'escape-uri-attributes':false()})	<html xmlns=\"http://www.w3.org/1999/xhtml\"><a href=\"\u00e9\">t</a></html>	
+<a href="é">t</a>	serialize(., map{'method':'xml','omit-xml-declaration':true()})	<a href=\"\u00e9\">t</a>	
+<a href="&#x1F600;">t</a>	serialize(., map{'method':'html','indent':false()})	<a href=\"%F0%9F%98%80\">t</a>	
+<html xmlns="http://www.w3.org/1999/xhtml"><body><br/><p/><hr/><img src="i"/><div/></body></html>	serialize(., map{'method':'xhtml','indent':false()})	<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><br /><p></p><hr /><img src=\"i\" /><div></div></body></html>	
+<html><body><br/><p/></body></html>	serialize(., map{'method':'xhtml','indent':false()})	<html><body><br></br><p></p></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><body><br/><p/></body></html>	serialize(., map{'method':'xhtml','indent':false(),'html-version':5})	<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><body><br/><p></p></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><body/></html>	serialize(., map{'method':'xhtml','indent':false(),'omit-xml-declaration':false()})	<?xml version=\"1.0\" encoding=\"UTF-8\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><body></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><body/></html>	serialize(., map{'method':'xhtml','indent':false(),'html-version':5,'omit-xml-declaration':true()})	<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><body></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><body/></html>	serialize(., map{'method':'xhtml','indent':false(),'doctype-public':'-//W3C//DTD XHTML 1.0 Strict//EN','doctype-system':'http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd'})	\n<!DOCTYPE html\n  PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\" \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd\">\n<html xmlns=\"http://www.w3.org/1999/xhtml\"><body></body></html>	
+<h:html xmlns:h="http://www.w3.org/1999/xhtml"><h:body><h:p>x</h:p></h:body></h:html>	serialize(., map{'method':'xhtml','indent':false(),'html-version':5})	<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>x</p></body></html>	
+<h:html xmlns:h="http://www.w3.org/1999/xhtml"><h:body><h:p>x</h:p></h:body></h:html>	serialize(., map{'method':'xhtml','indent':false()})	<h:html xmlns:h=\"http://www.w3.org/1999/xhtml\"><h:body><h:p>x</h:p></h:body></h:html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>a<b>b</b> c</p><div><p>x</p><pre>  y</pre></div></body></html>	serialize(., map{'method':'xhtml','indent':true(),'include-content-type':false()})	<html xmlns=\"http://www.w3.org/1999/xhtml\">\n   <head>\n      <title>T</title>\n   </head>\n   <body>\n      <p>a<b>b</b> c</p>\n      <div>\n         <p>x</p>\n         <pre>  y</pre>\n      </div>\n   </body>\n</html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><body><script>if (a &lt; b &amp;&amp; c) x</script><style>p &gt; a {}</style></body></html>	serialize(., map{'method':'xhtml','indent':false()})	<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><script>if (a &lt; b &amp;&amp; c) x</script><style>p &gt; a {}</style></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p>a&#xA0;b&#xE9;</p></body></html>	serialize(., map{'method':'xhtml','indent':false(),'encoding':'US-ASCII'})	<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>a&#xa0;b&#xe9;</p></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><body><option selected="selected">o</option><input checked="checked"/></body></html>	serialize(., map{'method':'xhtml','indent':false()})	<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><option selected=\"selected\">o</option><input checked=\"checked\" /></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p>a</p></body></html>	serialize(., map{'method':'xhtml','indent':false(),'cdata-section-elements':QName('http://www.w3.org/1999/xhtml','p')})	<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p><![CDATA[a]]></p></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p>x</p></body></html>	serialize(., map{'method':'xhtml','indent':false(),'media-type':'application/xhtml+xml'})	<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>x</p></body></html>	
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p>x</p></body></html>	serialize(., map{'method':'xhtml','indent':false(),'html-version':5,'include-content-type':false()})	<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>x</p></body></html>	

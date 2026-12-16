@@ -186,8 +186,7 @@ final class Seqs {
         l.add("fn:unparsed-text-available(xs:string?, xs:string) as xs:boolean", CONTEXT, null);
         l.add("fn:parse-xml(xs:string?) as document-node()?", 0, null);
         l.add("fn:parse-xml-fragment(xs:string?) as document-node()?", 0, null);
-        l.add("fn:serialize(item()*) as xs:string", 0, null);
-        l.add("fn:serialize(item()*, item()?) as xs:string", 0, null);
+        Serialize.register(l);
         l.add("fn:json-doc(xs:string?) as item()?", CONTEXT, null);
         l.add("fn:json-doc(xs:string?, map(*)) as item()?", CONTEXT, null);
         l.add("fn:parse-json(xs:string?) as item()?", PURE, null);

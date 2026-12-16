@@ -34,8 +34,59 @@ Conformance case that cannot pass: `ibm/ibm-1-1-not-wf-P77-ibm77n14.xml`, whose 
 
 ### A run limit ends the run, with an error of its own
 
-A run has finite limits of fuel, time, blocked input, call depth and built bytes. A run that reaches one ends with a
-`LIMIT` error whose code, in the namespace `urn:rail8:xslt`, names the limit (`LIMIT-FUEL`, `LIMIT-TIME`, `LIMIT-IO`,
-`LIMIT-FRAMES`, `LIMIT-BUILT`). It is not one of the error codes of XPath 3.1, not even `XPDY0130` where that code would
+A run has finite limits of fuel, time, blocked input and output, call depth, built bytes, output bytes and output
+parts. A run that reaches one ends with a `LIMIT` error whose code, in the namespace `urn:rail8:xslt`, names the limit
+(`LIMIT-FUEL`, `LIMIT-TIME`, `LIMIT-IO`, `LIMIT-FRAMES`, `LIMIT-BUILT`, `LIMIT-OUTPUT`, `LIMIT-PARTS`). It is not one of the error codes of XPath 3.1, not even `XPDY0130` where that code would
 fit, and `xsl:catch` cannot catch it: a limit protects the node that runs the transformation, and a stylesheet that could
 catch it could run on past it.
+
+## Serializer
+
+Where Serialization 3.1 leaves the layout to the implementation (line breaks and indentation, the order of a map's
+entries, how the adaptive method writes a value), the engine writes what Saxon-HE 12.5, the processor of today's `xslt`
+step, writes. The differences from Saxon below are the cases where the engine follows the Recommendation and Saxon does
+not, or where the Recommendation leaves the choice open and the engine chose otherwise.
+
+### `fn:serialize` does not indent html and xhtml by default
+
+F&O 3.1 gives `indent` the default false in `fn:serialize`, for every method. Saxon indents the html and xhtml methods
+when the parameters do not name `indent`; the engine does not.
+
+### A map's entries are written in the engine's order
+
+The json and adaptive methods write a map's entries in the order the engine's maps keep them, which is not Saxon's.
+Both orders are implementation-dependent.
+
+### `standalone` without the XML declaration is an error
+
+With `standalone` set to yes or no and `omit-xml-declaration` true, the engine raises SEPM0009, as Serialization 3.1
+says. Saxon writes no declaration and raises nothing.
+
+### Version 1.1 with a `doctype-system` needs the XML declaration
+
+With `version` 1.1, `doctype-system` set and `omit-xml-declaration` true, the engine raises SEPM0009, as Serialization
+3.1 says. Saxon writes the document without the declaration.
+
+### An unknown output method is SEPM0016
+
+An output method the engine does not know, a name with no prefix outside the six methods or a name in a namespace, is
+SEPM0016 in `fn:serialize`. Saxon raises its own code, SXCH0004.
+
+### The method may be an xs:QName
+
+F&O 3.1 types the `method` entry of the parameter map as `xs:string` or `xs:QName`. The engine takes both; Saxon takes
+only a string and raises XPTY0004 for a QName.
+
+### An empty `item-separator` is absent
+
+F&O 3.1 types `item-separator` as `xs:string?`, and an empty sequence is the parameter left absent. Saxon raises
+XPTY0004 for it.
+
+### The html method writes C0 controls and DEL as character references
+
+The characters U+0001 to U+001F other than tab, line feed and carriage return, and U+007F, cannot appear as themselves
+in HTML. The html method writes them as hexadecimal character references; Saxon writes them as they are.
+
+### JSON escapes U+001F
+
+The json method escapes every character below U+0020, as RFC 8259 requires. Saxon writes U+001F as it is.
