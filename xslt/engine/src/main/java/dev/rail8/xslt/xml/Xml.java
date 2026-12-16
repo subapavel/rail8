@@ -90,7 +90,7 @@ public final class Xml {
         }
     }
 
-    /** The end of the tree path, called by {@link TreeBuilder#build} at EOF: the tree finished, the set given back. */
+    /** The end of the tree path, called by {@link TreeBuilder#build} once the input is read: the tree finished, the set given back. */
     static Tree finish(XmlScanner s, Shape shape, ParseEnv env) {
         ScratchPool.Set set = s.set;
         ScratchPool pool = env.runtime().scratch();

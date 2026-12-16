@@ -3,29 +3,22 @@ package dev.rail8.xslt.xml;
 import dev.rail8.xslt.tree.Tree;
 
 /**
- * The loops that turn a scanner's tokens into a tree: {@link #build} for the tree path, {@link #subtree} for readers that
- * build part of a document. They are separate methods so that each keeps its own profile.
+ * What turns a scanner's tokens into a tree: {@link #build} for the tree path, whose loop is the scanner's own
+ * {@link XmlScanner#drain}, and {@link #subtree}, a loop over {@link XmlScanner#next} for readers that build part of a
+ * document. The two loops are separate methods so that each keeps its own profile.
  */
 public final class TreeBuilder {
 
     private TreeBuilder() { }
 
-    /** The tree path's loop: the whole input, from a scanner that {@link Xml#parse} opened, into its set's writer. */
+    /**
+     * The tree path, from a scanner that {@link Xml#parse} opened: the document node, then {@link XmlScanner#drain} writes
+     * the whole input into its set's writer, then the finished tree.
+     */
     static Tree build(XmlScanner s, Shape shape, ParseEnv env) {
-        TreeWriter w = s.writer;
-        w.document();
-        for (;;) {
-            switch (s.next()) {
-                case XmlScanner.START -> w.startFrom(s);
-                case XmlScanner.END -> w.endElement();
-                case XmlScanner.TEXT -> w.text(s.value, s.valueStart, s.valueLength, s.flags, (s.flags & XmlScanner.F_MORE) != 0);
-                case XmlScanner.COMMENT -> w.comment(s.value, s.valueStart, s.valueLength, s.flags);
-                case XmlScanner.PI -> w.pi(s.name, s.value, s.valueStart, s.valueLength);
-                default -> {
-                    return Xml.finish(s, shape, env);
-                }
-            }
-        }
+        s.writer.document();
+        s.drain();
+        return Xml.finish(s, shape, env);
     }
 
     /**
