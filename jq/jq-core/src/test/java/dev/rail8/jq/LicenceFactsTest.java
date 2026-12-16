@@ -22,10 +22,12 @@ import org.junit.jupiter.params.provider.MethodSource;
  * <ul>
  *   <li>A licence: G4, {@code add}, {@code join}, {@code INDEX}, {@code from_entries}, {@code pick} and {@code
  *       fromstream}, an Update on the chain, a MODIFY whose right side is licensed and one whose right side keeps the
- *       old leaf twice, and a nested reduce that inherits.
+ *       old leaf twice, a nested reduce that inherits, and a condition that binds the chain and can raise nothing.
  *   <li>No licence (STRINGS sites, OWN Updates): the chain held twice through a Comma, a Bind, an Alt or a condition
  *       of many results; {@code . + .}; a TRACKED Update; a Bind of a part; a value that is no VALUE; a value of many
- *       results that reads nothing; a dynamic key in a Foreach's extract.
+ *       results that reads nothing; a dynamic key in a Foreach's extract; a condition, a guard, a right side or a value
+ *       that binds the chain or a part of it and may raise it as an error's payload; a nested reduce whose source
+ *       reads the chain, which owns alone; a reduce in a right side, which owns alone.
  *   <li>Path mode: nothing in a PathOf body holds a licence.
  * </ul>
  */
@@ -74,6 +76,10 @@ class LicenceFactsTest {
             "a nested reduce inherits",
             "reduce .[] as $r ({}; reduce $r[] as $w (.; .[$w] += 1))",
             List.of("main 1 own=OWNS", "main 9 own=INHERITS@1", "main 20 own=SOLE@1 rhs=SOLE", "main 23 own=SOLE@1")),
+        Arguments.argumentSet(
+            "a condition that binds a part and raises nothing",
+            "reduce .[] as $x ([]; if (. as $q | $q | length) > 0 then . + [$x] else . end)",
+            List.of("main 1 own=OWNS", "main 21 own=SOLE@1")),
         // No licence: the sites stay STRINGS and the Updates OWN.
         Arguments.argumentSet("(. + [$x]), (. + [0]): both sides read", "reduce .[] as $x ([]; (. + [$x]), (. + [0]))", List.of("main 1 own=OWNS", "main 12 own=STRINGS@1", "main 18 own=STRINGS@1")),
         Arguments.argumentSet(". as $s | . + [$x] | [$s,.]: a Bind of the chain", "reduce .[] as $x ([]; . as $s | . + [$x] | [$s,.])", List.of("main 1 own=OWNS", "main 14 own=STRINGS@1")),
@@ -87,6 +93,30 @@ class LicenceFactsTest {
         Arguments.argumentSet("a value that keeps its arguments", "reduce (1,2) as $x ([]; (. + [$x]) as $y | $y + [length])", List.of("main 1 own=OWNS", "main 14 own=STRINGS@1", "main 20 own=STRINGS@1")),
         Arguments.argumentSet(".b = .a", "reduce .[] as $x ({}; .b = .a)", List.of("main 10 own=OWN")),
         Arguments.argumentSet("a dynamic key in a Foreach's extract", "foreach .[] as $k ({}; .[$k] = 1; .[$k])", List.of("main 8 own=OWN")),
+        Arguments.argumentSet(
+            "a condition that binds the chain and raises it",
+            "reduce (1,2) as $x ([]; try (. + [$x] | if (. as $q | $q | error) then . else . end) catch [., .] | .[0] += [9])",
+            List.of("main 1 own=OWNS", "main 16 own=STRINGS@1", "main 34 own=OWN", "main 37 own=STRINGS@1")),
+        Arguments.argumentSet(
+            "a guard that binds a part and calls a function that raises it",
+            "def g: if . == null then (null|g) else error end; reduce 1 as $x ({a:{b:[]}}; try (.a.b += [$x] | (.a | select(.b as $q | $q | g)) |= 1) catch [., .] | .[0] += [9])",
+            List.of("main 1 own=OWNS", "main 18 own=OWN", "main 22 own=STRINGS@1", "main 25 own=OWN", "main 44 own=OWN", "main 47 own=STRINGS@1")),
+        Arguments.argumentSet(
+            "a right side whose condition binds the old leaf and raises it",
+            "reduce .[] as $x ({}; .a |= (if (. as $q | $q | error) then . + [1] else . end))",
+            List.of("main 1 own=OWNS", "main 8 own=SOLE@1", "main 19 own=STRINGS@1")),
+        Arguments.argumentSet(
+            "a value whose condition binds the chain and raises it",
+            "reduce .[] as $x ([]; (if (. as $q | $q | error) then 1 else 2 end) as $n | . + [$n])",
+            List.of("main 1 own=OWNS", "main 20 own=STRINGS@1")),
+        Arguments.argumentSet(
+            "a nested reduce whose source reads the chain owns alone",
+            "reduce .[] as $r ({}; reduce .a[] as $w (.; .[$w] += 1))",
+            List.of("main 9 own=OWNS", "main 20 own=SOLE@9 rhs=SOLE", "main 23 own=SOLE@9")),
+        Arguments.argumentSet(
+            "a reduce in a right side is no link of the child walk",
+            "reduce .[] as $x ({}; .a |= reduce $x[] as $y (.; . + [$y]))",
+            List.of("main 1 own=OWNS", "main 8 own=SOLE@1", "main 11 own=OWNS", "main 23 own=SOLE@11")),
         // Path mode: a loop in a PathOf body holds no licence, nor do its sites.
         Arguments.argumentSet("a loop in path mode", "path(reduce .[] as $x ([]; . + [$x]))", List.of()));
   }
