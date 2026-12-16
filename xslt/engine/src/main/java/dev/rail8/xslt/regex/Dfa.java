@@ -24,9 +24,12 @@ final class Dfa {
     final int start;
     final int acceptFrom;
     final Alphabet alphabet;
+    /** The items its build visited, for the tests. */
+    final long visits;
 
-    private Dfa(int[] table, Alphabet alphabet, int start, int acceptFrom) {
+    private Dfa(int[] table, Alphabet alphabet, int start, int acceptFrom, long visits) {
         this.table = table;
+        this.visits = visits;
         this.alphabet = alphabet;
         this.classes = alphabet.count;
         this.start = start;
@@ -291,7 +294,7 @@ final class Dfa {
             for (int s = 0; s < count; s++) {
                 for (int c = 0; c < classes; c++) out[rank[s] * classes + c] = rank[table.a[s * classes + c]] * classes;
             }
-            return new Dfa(out, alpha, rank[first] * classes, acceptFrom * classes);
+            return new Dfa(out, alpha, rank[first] * classes, acceptFrom * classes, spent);
         }
 
         private boolean accepts(int[] items) {
