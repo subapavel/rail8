@@ -196,6 +196,9 @@ final class XFunctions {
 
     static boolean elementAvailable(String lexical, Scope scope, int at) {
         String s = lexical.strip();
+        if (!s.startsWith("Q{") && s.indexOf(':') < 0 && !dev.rail8.xslt.xdm.XmlChars.isNCName(s)) {
+            throw XdmError.at("XTDE1440", "\"" + lexical + "\" is not an element name", at);
+        }
         QName n = s.startsWith("Q{") || s.indexOf(':') >= 0 ? name(s, scope, at, "XTDE1440")
                 : QName.of(scope.namespaces.getOrDefault("", ""), s);
         if (!Names.XSL.equals(n.uri())) return false;
