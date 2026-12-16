@@ -102,7 +102,8 @@ final class Ops {
 
         private AtomicValue operand(Code code, Ctx c) {
             if (compatible) return Compatibility.arithmetic(c.hold(Values.atomize(code.iterate(c), code.at)));
-            return Values.atomizeOne(code.iterate(c), code.at);
+            Item i = code.one(c);
+            return i == null || i instanceof AtomicValue ? (AtomicValue) i : Values.atomizeOne(i.iterate(), code.at);
         }
 
         @Override
@@ -121,6 +122,10 @@ final class Ops {
         }
 
         @Override public SequenceIterator iterate(Ctx c) { return eval(c).iterate(); }
+
+        @Override public boolean single() { return true; }
+
+        @Override public Item one(Ctx c) { return oneOf(eval(c), at); }
     }
 
     /** {@code -x} or {@code +x}. */
@@ -146,6 +151,10 @@ final class Ops {
         }
 
         @Override public SequenceIterator iterate(Ctx c) { return eval(c).iterate(); }
+
+        @Override public boolean single() { return true; }
+
+        @Override public Item one(Ctx c) { return oneOf(eval(c), at); }
     }
 
     // ----- logic
@@ -525,7 +534,17 @@ final class Ops {
 
         @Override
         public Sequence eval(Ctx c) {
-            SequenceIterator it = Values.atomize(operand.iterate(c), at);
+            SequenceIterator it;
+            if (operand.single()) {
+                Item i = operand.one(c);
+                if (i instanceof AtomicValue a) {
+                    c.run.tick();
+                    return Casts.castAny(a, type, namespaces, at);
+                }
+                it = Values.atomize(i == null ? Items.EMPTY.iterate() : i.iterate(), at);
+            } else {
+                it = Values.atomize(operand.iterate(c), at);
+            }
             Item first = it.next();
             if (first == null) {
                 if (optional) return Items.EMPTY;
@@ -537,5 +556,9 @@ final class Ops {
         }
 
         @Override public SequenceIterator iterate(Ctx c) { return eval(c).iterate(); }
+
+        @Override public boolean single() { return type.itemType() == null; }
+
+        @Override public Item one(Ctx c) { return oneOf(eval(c), at); }
     }
 }

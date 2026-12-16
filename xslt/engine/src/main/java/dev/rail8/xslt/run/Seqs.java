@@ -20,9 +20,8 @@ import dev.rail8.xslt.xpath.Op;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 
 import static dev.rail8.xslt.run.Builtin.CONTEXT;
 import static dev.rail8.xslt.run.Builtin.FOCUS;
@@ -109,8 +108,8 @@ final class Seqs {
             if (a[0].count() != 1) throw Errors.dynamic("FORG0005", "fn:exactly-one was not given exactly one item", at);
             return a[0];
         });
-        l.add("fn:distinct-values(xs:anyAtomicType*) as xs:anyAtomicType*", PURE, (c, a, at) -> distinct(a[0], c));
-        l.add("fn:distinct-values(xs:anyAtomicType*, xs:string) as xs:anyAtomicType*", PURE, (c, a, at) -> {
+        l.add("fn:distinct-values(xs:anyAtomicType*) as xs:anyAtomicType*", PURE | LAZY, (c, a, at) -> distinct(a[0], c));
+        l.add("fn:distinct-values(xs:anyAtomicType*, xs:string) as xs:anyAtomicType*", PURE | LAZY, (c, a, at) -> {
             collation(a[1], at);
             return distinct(a[0], c);
         });
@@ -151,13 +150,13 @@ final class Seqs {
             AtomicValue total = sum(a[0], c, at);
             return total == null ? a[1] : total;
         });
-        l.add("fn:max(xs:anyAtomicType*) as xs:anyAtomicType?", PURE, (c, a, at) -> extreme(a[0], 1, c, at));
-        l.add("fn:max(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?", PURE, (c, a, at) -> {
+        l.add("fn:max(xs:anyAtomicType*) as xs:anyAtomicType?", PURE | LAZY, (c, a, at) -> extreme(a[0], 1, c, at));
+        l.add("fn:max(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?", PURE | LAZY, (c, a, at) -> {
             collation(a[1], at);
             return extreme(a[0], 1, c, at);
         });
-        l.add("fn:min(xs:anyAtomicType*) as xs:anyAtomicType?", PURE, (c, a, at) -> extreme(a[0], -1, c, at));
-        l.add("fn:min(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?", PURE, (c, a, at) -> {
+        l.add("fn:min(xs:anyAtomicType*) as xs:anyAtomicType?", PURE | LAZY, (c, a, at) -> extreme(a[0], -1, c, at));
+        l.add("fn:min(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?", PURE | LAZY, (c, a, at) -> {
             collation(a[1], at);
             return extreme(a[0], -1, c, at);
         });
@@ -306,10 +305,17 @@ final class Seqs {
         }
     }
 
+    /**
+     * The values of {@code s} without those eq to one before them, in their order. A table of open addressing holds the
+     * position of each value kept, plus one, at the slot of its hash; zero marks a free slot. When a float or a double
+     * first comes, the values kept so far are hashed again at its width, at most twice in all.
+     */
     private static Sequence distinct(Sequence s, Ctx c) {
         int zone = c.env.implicitZone();
-        Map<Integer, List<AtomicValue>> seen = new HashMap<>();
-        List<Item> out = new ArrayList<>();
+        Item[] out = new Item[16];
+        int[] hashes = new int[16];
+        int[] table = new int[32];
+        int n = 0;
         int widest = EXACT;
         SequenceIterator it = s.iterate();
         outer:
@@ -317,24 +323,52 @@ final class Seqs {
             c.run.tick();
             AtomicValue v = (AtomicValue) x;
             if (hashWidth(v) > widest) {
-                // the values kept so far are hashed again at the new width, at most twice in all
                 widest = hashWidth(v);
-                seen.clear();
-                for (Item y : out) {
+                for (int j = 0; j < n; j++) {
                     c.run.tick();
-                    seen.computeIfAbsent(hash((AtomicValue) y, zone, widest), k -> new ArrayList<>(1)).add((AtomicValue) y);
+                    hashes[j] = hash((AtomicValue) out[j], zone, widest);
                 }
+                fill(table, hashes, n);
             }
-            List<AtomicValue> bucket = seen.computeIfAbsent(hash(v, zone, widest), k -> new ArrayList<>(1));
-            for (AtomicValue w : bucket) {
+            int h = hash(v, zone, widest);
+            int mask = table.length - 1;
+            int i = slot(h, mask);
+            for (int k; (k = table[i]) != 0; i = i + 1 & mask) {
+                if (hashes[k - 1] != h) continue;
                 c.run.tick();
-                if (eq(v, w, zone)) continue outer;
+                if (eq(v, (AtomicValue) out[k - 1], zone)) continue outer;
             }
-            bucket.add(v);
-            out.add(v);
+            if (n == out.length) {
+                out = Arrays.copyOf(out, 2 * n);
+                hashes = Arrays.copyOf(hashes, 2 * n);
+            }
+            out[n] = v;
+            hashes[n] = h;
+            table[i] = ++n;
+            if (2 * n > table.length) {
+                table = new int[2 * table.length];
+                fill(table, hashes, n);
+            }
         }
-        c.run.chargeBuilt(64L * out.size());
-        return Functions.ofList(out, c);
+        c.run.chargeBuilt(64L * n);
+        return Items.owned(out, n, c.run);
+    }
+
+    /** Clears {@code table} and puts in it the first {@code n} values, by their {@code hashes}. */
+    private static void fill(int[] table, int[] hashes, int n) {
+        Arrays.fill(table, 0);
+        int mask = table.length - 1;
+        for (int j = 0; j < n; j++) {
+            int k = slot(hashes[j], mask);
+            while (table[k] != 0) k = k + 1 & mask;
+            table[k] = j + 1;
+        }
+    }
+
+    /** The first slot to probe for hash {@code h} in a table of {@code mask} + 1 slots, a power of two. */
+    private static int slot(int h, int mask) {
+        int m = h * 0x9E3779B9;
+        return (m ^ m >>> 16) & mask;
     }
 
     private static Sequence indexOf(Sequence s, AtomicValue search, Ctx c) {
@@ -355,7 +389,10 @@ final class Seqs {
         return v.type() == BuiltInType.UNTYPED_ATOMIC ? Casts.cast(v, BuiltInType.DOUBLE, null, -1) : v;
     }
 
-    /** The sum of the values {@code s} gives, read once; null when it gives none. Doubles are added as they come. */
+    /**
+     * The sum of the values {@code s} gives, read once; null when it gives none. Doubles are added as they come, and so
+     * are integers while their sum fits a long.
+     */
     private static AtomicValue sum(Sequence s, Ctx c, int at) {
         SequenceIterator it = s.iterate();
         Item first = it.next();
@@ -364,6 +401,8 @@ final class Seqs {
         int kind = kind(total, at);
         boolean doubles = total instanceof DoubleValue;
         double acc = doubles ? ((DoubleValue) total).value() : 0;
+        boolean longs = false;
+        long whole = 0;
         for (Item x; (x = it.next()) != null; ) {
             c.run.tick();
             AtomicValue v = numeric((AtomicValue) x);
@@ -372,13 +411,27 @@ final class Seqs {
                 acc += d.value();
                 continue;
             }
+            if (v instanceof IntegerValue i && i.isLong() && (longs || total instanceof IntegerValue t && t.isLong())) {
+                long a = longs ? whole : ((IntegerValue) total).longValue();
+                long b = i.longValue();
+                long r = a + b;
+                if (((a ^ r) & (b ^ r)) >= 0) {
+                    whole = r;
+                    longs = true;
+                    continue;
+                }
+            }
             if (doubles) {
                 total = DoubleValue.of(acc);
                 doubles = false;
             }
+            if (longs) {
+                total = IntegerValue.of(whole);
+                longs = false;
+            }
             total = Arith.apply(Op.PLUS, total, v, c.env.implicitZone(), at);
         }
-        return doubles ? DoubleValue.of(acc) : total;
+        return doubles ? DoubleValue.of(acc) : longs ? IntegerValue.of(whole) : total;
     }
 
     /** 0 for a number, 1 for a year-month duration, 2 for a day-time duration; FORG0006 for anything else. */
@@ -440,7 +493,7 @@ final class Seqs {
     }
 
     /** Whether a value is a string, which turns a URI it is compared with into a string. */
-    private static boolean string(AtomicValue v) { return v.type().derivesFrom(BuiltInType.STRING); }
+    private static boolean string(AtomicValue v) { return v.type().primitive() == BuiltInType.STRING; }
 
     private static void check(AtomicValue v, int at) {
         BuiltInType p = v.type().primitive();

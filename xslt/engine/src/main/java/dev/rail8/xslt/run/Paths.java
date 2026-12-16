@@ -257,6 +257,8 @@ final class Paths {
         final boolean[] barrier;
         final boolean path;
         final boolean sort;
+        /** Whether the last step gives at most one item for each item it is given, so no iterator is made for it. */
+        private final boolean singleLast;
 
         Stages(int at, Code first, Code[] steps, boolean[] barrier, boolean path, boolean sort) {
             super(at);
@@ -265,6 +267,7 @@ final class Paths {
             this.barrier = barrier;
             this.path = path;
             this.sort = sort;
+            this.singleLast = steps.length > 0 && steps[steps.length - 1].single();
         }
 
         @Override
@@ -327,7 +330,13 @@ final class Paths {
                     f.pos = ++pos[level];
                     f.size = level == 0 ? size : Ctx.UNKNOWN;
                     f.run.tick();
-                    its[level + 1] = steps[from + level].iterate(f);
+                    Code step = steps[from + level];
+                    if (level + 1 == depth && from + depth == steps.length && singleLast) {
+                        Item y = step.one(f);
+                        if (y != null) return y;
+                        continue;
+                    }
+                    its[level + 1] = step.iterate(f);
                     level++;
                 }
             }

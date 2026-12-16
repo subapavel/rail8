@@ -1,5 +1,7 @@
 package dev.rail8.xslt.xdm;
 
+import java.nio.charset.StandardCharsets;
+
 /**
  * A value of one of the eight date and time primitives, or of {@code xs:dateTimeStamp}: the fields its type has, with
  * an optional timezone as an offset in minutes. Years follow XSD 1.1: year 0 is 1 BCE and is a leap year. Fractional
@@ -13,22 +15,23 @@ public final class DateTimeValue extends AtomicValue {
 
     private final BuiltInType type;
     private final int year;
-    private final int month;
-    private final int day;
-    private final int hour;
-    private final int minute;
-    private final int second;
+    private final byte month;
+    private final byte day;
+    private final byte hour;
+    private final byte minute;
+    private final byte second;
     private final int nano;
     private final int timezone;
 
+    /** A value of the given fields, each in its range: the month to the second fit a byte, which keeps values small. */
     private DateTimeValue(BuiltInType type, int year, int month, int day, int hour, int minute, int second, int nano, int timezone) {
         this.type = type;
         this.year = year;
-        this.month = month;
-        this.day = day;
-        this.hour = hour;
-        this.minute = minute;
-        this.second = second;
+        this.month = (byte) month;
+        this.day = (byte) day;
+        this.hour = (byte) hour;
+        this.minute = (byte) minute;
+        this.second = (byte) second;
         this.nano = nano;
         this.timezone = timezone;
     }
@@ -38,25 +41,41 @@ public final class DateTimeValue extends AtomicValue {
      * field is out of its range.
      */
     public static DateTimeValue of(BuiltInType type, int year, int month, int day, int hour, int minute, int second, int nano, int timezone) {
-        DateTimeValue v = fill(type, year, month, day, hour, minute, second, nano, timezone);
-        if (v.month < 1 || v.month > 12 || v.day < 1 || v.day > daysIn(type == BuiltInType.G_MONTH_DAY || type == BuiltInType.G_DAY
-                ? 2000 : v.year, v.month) || v.hour < 0 || v.hour > 23 || v.minute < 0 || v.minute > 59 || v.second < 0
-                || v.second > 59 || v.nano < 0 || v.nano > 999_999_999 || timezone != NO_TIMEZONE && Math.abs(timezone) > 14 * 60
-                || type == BuiltInType.DATE_TIME_STAMP && timezone == NO_TIMEZONE) {
-            throw new IllegalArgumentException("a field is out of range for " + type);
+        if (type == BuiltInType.DATE_TIME || type == BuiltInType.DATE_TIME_STAMP) {
+            check(type, year, month, day, hour, minute, second, nano, timezone);
+            return new DateTimeValue(type, year, month, day, hour, minute, second, nano, timezone);
         }
-        return v;
+        if (type == BuiltInType.DATE) {
+            check(type, year, month, day, 0, 0, 0, 0, timezone);
+            return new DateTimeValue(type, year, month, day, 0, 0, 0, 0, timezone);
+        }
+        return other(type, year, month, day, hour, minute, second, nano, timezone);
     }
 
-    private static DateTimeValue fill(BuiltInType type, int year, int month, int day, int hour, int minute, int second, int nano, int timezone) {
+    /** {@link #of} for the types but dateTime and date, kept apart so that those two stay small enough to inline. */
+    private static DateTimeValue other(BuiltInType type, int year, int month, int day, int hour, int minute, int second, int nano, int timezone) {
         boolean hasYear = type != BuiltInType.TIME && type != BuiltInType.G_MONTH_DAY && type != BuiltInType.G_DAY && type != BuiltInType.G_MONTH;
         boolean hasMonth = type != BuiltInType.TIME && type != BuiltInType.G_YEAR && type != BuiltInType.G_DAY;
         boolean hasDay = type != BuiltInType.TIME && type != BuiltInType.G_YEAR_MONTH && type != BuiltInType.G_YEAR && type != BuiltInType.G_MONTH;
-        boolean hasTime = type == BuiltInType.DATE_TIME || type == BuiltInType.DATE_TIME_STAMP || type == BuiltInType.TIME;
+        boolean hasTime = type == BuiltInType.TIME;
         int y = hasYear ? year : 1972;
         int m = hasMonth ? month : 12;
-        return new DateTimeValue(type, y, m, hasDay ? day : m >= 1 && m <= 12 ? daysIn(y, m) : 31,
-                hasTime ? hour : 0, hasTime ? minute : 0, hasTime ? second : 0, hasTime ? nano : 0, timezone);
+        int d = hasDay ? day : m >= 1 && m <= 12 ? daysIn(y, m) : 31;
+        int h = hasTime ? hour : 0;
+        int min = hasTime ? minute : 0;
+        int s = hasTime ? second : 0;
+        int n = hasTime ? nano : 0;
+        check(type, type == BuiltInType.G_MONTH_DAY || type == BuiltInType.G_DAY ? 2000 : y, m, d, h, min, s, n, timezone);
+        return new DateTimeValue(type, y, m, d, h, min, s, n, timezone);
+    }
+
+    /** IllegalArgumentException when a field is out of its range, the day checked against the month of {@code year}. */
+    private static void check(BuiltInType type, int year, int month, int day, int hour, int minute, int second, int nano, int timezone) {
+        if (month < 1 || month > 12 || day < 1 || day > 28 && day > daysIn(year, month) || hour < 0 || hour > 23 || minute < 0
+                || minute > 59 || second < 0 || second > 59 || nano < 0 || nano > 999_999_999
+                || (timezone == NO_TIMEZONE ? type == BuiltInType.DATE_TIME_STAMP : timezone < -14 * 60 || timezone > 14 * 60)) {
+            throw new IllegalArgumentException("a field is out of range for " + type);
+        }
     }
 
     /** The number of days of {@code month} in {@code year}. */
@@ -69,7 +88,7 @@ public final class DateTimeValue extends AtomicValue {
     }
 
     /** Whether {@code year} is a leap year of the proleptic Gregorian calendar, year 0 included. */
-    public static boolean isLeap(int year) { return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0); }
+    public static boolean isLeap(int year) { return (year & 3) == 0 && (year % 100 != 0 || (year & 15) == 0); }
 
     /** The lexical form of {@code type}'s values, around whitespace; FORG0001 otherwise, FODT0001 for a year too large. */
     static DateTimeValue parse(BuiltInType type, String lexical) {
@@ -148,7 +167,7 @@ public final class DateTimeValue extends AtomicValue {
         int dayLimit = type == BuiltInType.G_MONTH_DAY || type == BuiltInType.G_DAY ? daysIn(2000, month) : daysIn(year, month);
         if (month < 1 || month > 12 || day < 1 || day > dayLimit || hour > 23 || minute > 59 || second > 59) throw c.invalid();
         if (c.yearTooLarge) throw XdmError.of("FODT0001", "the year of " + type + " is too large");
-        DateTimeValue v = fill(type, year, month, day, hour, minute, second, nano, timezone);
+        DateTimeValue v = of(type, year, month, day, hour, minute, second, nano, timezone);
         if (endOfDay && type != BuiltInType.TIME) {
             long days = daysFromCivil(year, month, day) + 1;
             int[] ymd = civilFromDays(days);
@@ -262,37 +281,82 @@ public final class DateTimeValue extends AtomicValue {
 
     @Override
     public String stringValue() {
-        StringBuilder b = new StringBuilder(32);
+        byte[] b = new byte[48];
+        int n = 0;
+        boolean time = type == BuiltInType.DATE_TIME || type == BuiltInType.DATE_TIME_STAMP || type == BuiltInType.TIME;
         switch (type) {
             case DATE_TIME, DATE_TIME_STAMP, DATE, G_YEAR_MONTH, G_YEAR -> {
-                if (year < 0) b.append('-');
-                String y = Integer.toString(Math.abs(year));
-                b.repeat('0', Math.max(0, 4 - y.length())).append(y);
-                if (type != BuiltInType.G_YEAR) {
-                    two(b.append('-'), month);
-                    if (type != BuiltInType.G_YEAR_MONTH) two(b.append('-'), day);
+                long y = year;
+                if (y < 0) {
+                    b[n++] = '-';
+                    y = -y;
                 }
-                if (type == BuiltInType.DATE_TIME || type == BuiltInType.DATE_TIME_STAMP) b.append('T');
+                int digits = 4;
+                for (long p = 10_000; p <= y; p *= 10) digits++;
+                for (int i = n + digits - 1; i >= n; i--, y /= 10) b[i] = (byte) ('0' + y % 10);
+                n += digits;
+                if (type != BuiltInType.G_YEAR) {
+                    b[n++] = '-';
+                    n = two(b, n, month);
+                    if (type != BuiltInType.G_YEAR_MONTH) {
+                        b[n++] = '-';
+                        n = two(b, n, day);
+                    }
+                }
+                if (time) b[n++] = 'T';
             }
-            case G_MONTH_DAY -> two(two(b.append("--"), month).append('-'), day);
-            case G_MONTH -> two(b.append("--"), month);
-            case G_DAY -> two(b.append("---"), day);
+            case G_MONTH_DAY -> {
+                b[n++] = '-';
+                b[n++] = '-';
+                n = two(b, n, month);
+                b[n++] = '-';
+                n = two(b, n, day);
+            }
+            case G_MONTH -> {
+                b[n++] = '-';
+                b[n++] = '-';
+                n = two(b, n, month);
+            }
+            case G_DAY -> {
+                b[n++] = '-';
+                b[n++] = '-';
+                b[n++] = '-';
+                n = two(b, n, day);
+            }
             default -> { }
         }
-        if (type == BuiltInType.DATE_TIME || type == BuiltInType.DATE_TIME_STAMP || type == BuiltInType.TIME) {
-            two(two(two(b, hour).append(':'), minute).append(':'), second);
-            DurationValue.fraction(b, nano);
+        if (time) {
+            n = two(b, n, hour);
+            b[n++] = ':';
+            n = two(b, n, minute);
+            b[n++] = ':';
+            n = two(b, n, second);
+            if (nano != 0) {
+                b[n++] = '.';
+                int f = nano;
+                int end = n + 9;
+                for (int i = end - 1; i >= n; i--, f /= 10) b[i] = (byte) ('0' + f % 10);
+                while (b[end - 1] == '0') end--;
+                n = end;
+            }
         }
         if (timezone == 0) {
-            b.append('Z');
+            b[n++] = 'Z';
         } else if (timezone != NO_TIMEZONE) {
-            b.append(timezone < 0 ? '-' : '+');
-            two(two(b, Math.abs(timezone) / 60).append(':'), Math.abs(timezone) % 60);
+            b[n++] = (byte) (timezone < 0 ? '-' : '+');
+            n = two(b, n, Math.abs(timezone) / 60);
+            b[n++] = ':';
+            n = two(b, n, Math.abs(timezone) % 60);
         }
-        return b.toString();
+        return new String(b, 0, n, StandardCharsets.ISO_8859_1);
     }
 
-    private static StringBuilder two(StringBuilder b, int v) { return b.append((char) ('0' + v / 10)).append((char) ('0' + v % 10)); }
+    /** Writes {@code v}, below 100, as two digits at {@code n} of {@code b}; the offset after them. */
+    private static int two(byte[] b, int n, int v) {
+        b[n] = (byte) ('0' + v / 10);
+        b[n + 1] = (byte) ('0' + v % 10);
+        return n + 2;
+    }
 
     @Override
     public boolean sameKey(AtomicValue other) {

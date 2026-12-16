@@ -109,7 +109,7 @@ final class Functions {
             if (c.item == null) throw Errors.noFocus(at);
             return string(Values.string(c.item, at), c);
         });
-        l.add("fn:string(item()?) as xs:string", PURE, (c, a, at) -> a[0].isEmpty() ? StringValue.EMPTY : string(Values.string(a[0].first(), at), c));
+        l.unary("fn:string(item()?) as xs:string", PURE, (c, a, at) -> a.isEmpty() ? StringValue.EMPTY : string(Values.string(a.first(), at), c));
         l.add("fn:data() as xs:anyAtomicType*", FOCUS, (c, a, at) -> {
             if (c.item == null) throw Errors.noFocus(at);
             return c.hold(Values.atomize(c.item.iterate(), at));

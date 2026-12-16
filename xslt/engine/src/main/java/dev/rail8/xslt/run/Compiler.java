@@ -97,6 +97,10 @@ public final class Compiler {
         @Override public SequenceIterator iterate(Ctx c) { return value.iterate(); }
 
         @Override public Sequence lazy(Ctx c) { return value; }
+
+        @Override public Item one(Ctx c) { return value instanceof Item i ? i : super.one(c); }
+
+        @Override public boolean single() { return value.count() <= 1; }
     }
 
     static final class Local extends Code {
@@ -144,6 +148,8 @@ public final class Compiler {
         @Override public SequenceIterator iterate(Ctx c) { return eval(c).iterate(); }
 
         @Override public Item one(Ctx c) { return (Item) eval(c); }
+
+        @Override public boolean single() { return true; }
     }
 
     /** {@code /}: the root of the context node's tree, which must be a document node. */

@@ -55,6 +55,7 @@ final class Classes {
             "dev.rail8.xslt.run.Compiled",
             "dev.rail8.xslt.run.Compiler",
             "dev.rail8.xslt.run.Ctx",
+            "dev.rail8.xslt.run.IetfDate",
             "dev.rail8.xslt.run.JsonFunctions",
             "dev.rail8.xslt.run.JsonFunctions$ToTree",
             "dev.rail8.xslt.run.JsonReader",

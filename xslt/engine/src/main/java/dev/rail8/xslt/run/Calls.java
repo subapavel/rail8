@@ -67,14 +67,25 @@ final class Calls {
         @Override
         public Sequence eval(Ctx c) {
             c.run.tick();
-            Sequence[] a = new Sequence[args.length];
             if (partial) {
+                Sequence[] a = new Sequence[args.length];
                 for (int i = 0; i < a.length; i++) {
                     if (args[i] != null) a[i] = c.hold(coerce[i].apply(args[i].eval(c), c, "XPTY0004", at));
                 }
                 c.run.chargeBuilt(64 + 8L * a.length);
                 return new Fn.Partial(new Fn.Named(function, c.item, c.pos, c.size), a);
             }
+            if ((function.unary != null || function.binary != null) && !function.lazy()) {
+                Sequence first = coerce[0].apply(args[0].eval(c), c, "XPTY0004", at);
+                try {
+                    if (function.unary != null) return function.unary.call(c, first, at);
+                    Sequence second = coerce[1].apply(args[1].eval(c), c, "XPTY0004", at);
+                    return function.binary.call(c, first, second, at);
+                } catch (dev.rail8.xslt.xdm.XdmError e) {
+                    throw Errors.placed(e, at);
+                }
+            }
+            Sequence[] a = new Sequence[args.length];
             if (function.lazy()) {
                 for (int i = 0; i < a.length; i++) a[i] = lazy(args[i], coerce[i], c);
             } else {
@@ -88,6 +99,10 @@ final class Calls {
                 throw Errors.placed(e, at);
             }
         }
+
+        @Override public boolean single() { return !function.result().occurrence().allowsMany(); }
+
+        @Override public Item one(Ctx c) { return oneOf(eval(c), at); }
 
         /**
          * An argument the function reads as it needs it: as it is when the parameter needs no conversion; atomized and

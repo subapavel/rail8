@@ -169,6 +169,39 @@ class AtomicValueTest {
         assertThat(utc.sameKey(parse("date", "2024-01-01Z"))).isFalse();
     }
 
+    @ParameterizedTest(name = "{0}-{1}-{2}T{3}:{4}:{5} {6}")
+    @CsvSource(delimiter = '|', value = {
+            "dateTime | 2023 | 2 | 29 | 0 | 0 | 0",
+            "dateTime | 2000 | 300 | 1 | 0 | 0 | 0",
+            "dateTime | 2000 | 1 | 257 | 0 | 0 | 0",
+            "dateTime | 2000 | 1 | 1 | 280 | 0 | 0",
+            "dateTime | 2000 | 1 | 1 | 0 | 316 | 0",
+            "dateTime | 2000 | 1 | 1 | 0 | 0 | -196",
+            "date | 1900 | 2 | 29 | 0 | 0 | 0",
+            "time | 1972 | 12 | 31 | 24 | 0 | 0",
+            "gMonthDay | 1999 | 2 | 30 | 0 | 0 | 0",
+    })
+    void aDateOrTimeOfAFieldOutOfItsRangeIsRefusedNotWrapped(String type, int year, int month, int day, int hour, int minute,
+                                                            int second) {
+        assertThat(catchThrowableOfType(IllegalArgumentException.class, () -> DateTimeValue.of(BuiltInType.named(type), year,
+                month, day, hour, minute, second, 0, DateTimeValue.NO_TIMEZONE))).isNotNull();
+    }
+
+    @Test
+    void aDateOrTimeKeepsTheFieldsItsTypeHasAndTheReferenceDateForTheOthers() {
+        assertThat(DateTimeValue.of(BuiltInType.DATE_TIME, 2000, 2, 29, 23, 59, 59, 5, -840).stringValue())
+                .isEqualTo("2000-02-29T23:59:59.000000005-14:00");
+        assertThat(DateTimeValue.of(BuiltInType.G_MONTH_DAY, 1999, 2, 29, 23, 59, 59, 5, 0).stringValue()).isEqualTo("--02-29Z");
+        DateTimeValue month = DateTimeValue.of(BuiltInType.G_MONTH, 1999, 2, 9, 23, 59, 59, 5, NO_ZONE);
+        assertThat(new int[] {month.year(), month.month(), month.day(), month.hour()}).containsExactly(1972, 2, 29, 0);
+        assertThat(catchThrowableOfType(IllegalArgumentException.class, () -> DateTimeValue.of(BuiltInType.DATE_TIME_STAMP, 2000,
+                1, 1, 0, 0, 0, 0, NO_ZONE))).isNotNull();
+        assertThat(catchThrowableOfType(IllegalArgumentException.class, () -> DateTimeValue.of(BuiltInType.DATE_TIME, 2000,
+                1, 1, 0, 0, 0, 0, 841))).isNotNull();
+    }
+
+    private static final int NO_ZONE = DateTimeValue.NO_TIMEZONE;
+
     @Test
     void durationsKeysAreByValueAcrossTheirSubtypes() {
         assertThat(parse("duration", "P1Y").sameKey(parse("yearMonthDuration", "P12M"))).isTrue();
