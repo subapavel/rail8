@@ -1,0 +1,104 @@
+# The divergences between the engine and Saxon-HE known on main, one per line, tab-separated: the case's id; its owner,
+# which is the issue whose step fixes the engine (#123), the section of DEVIATIONS.md that says why the engine differs
+# on purpose (DEVIATIONS.md: <heading>), or the clause of XPath 3.1 or of its functions and operators that lets both
+# answers stand or that Saxon-HE departs from (XPath 3.1 §2.3.4, F&O 3.1 §14.4.2); a note for people.
+platform/steps/xslt/src/test/java/dev/rail8/steps/xslt/SelfContainedParserTest.java#8 on the fuzzer's document	XPath 3.1 §2.1.1	both conform: no static base URI is given; Saxon-HE takes an empty one (FORG0002), the engine none (FONS0005)
+platform/steps/xslt/src/test/java/dev/rail8/steps/xslt/SelfContainedParserTest.java#8 on an invoice	XPath 3.1 §2.1.1	both conform: no static base URI is given; Saxon-HE takes an empty one (FORG0002), the engine none (FONS0005)
+fuzz-v1/62	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/93	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/99	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/119	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/176	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/195	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/202	F&O 3.1 §5.4.3	Saxon-HE departs: substring with a length of xs:float max returns "" where the rule keeps the character
+fuzz-v1/204	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/213	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/216	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/231	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/259	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/272	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/381	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/384	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/398	F&O 3.1 §19.2	Saxon-HE departs: a cast to xs:decimal comes back typed xs:integer
+fuzz-v1/407	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+fuzz-v1/408	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/443	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/462	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/489	#1152	subsequence from -INF returns nothing instead of every item
+fuzz-v1/515	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/553	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/566	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/574	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/577	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/594	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/608	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/626	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/679	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+fuzz-v1/686	F&O 3.1 §4.5.1	Saxon-HE departs: number() of an always-empty path raises XPTY0004 instead of returning NaN
+fuzz-v1/698	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/712	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/717	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+fuzz-v1/779	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/792	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/829	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/855	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+fuzz-v1/874	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/876	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+fuzz-v1/888	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/902	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/903	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/917	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/932	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/959	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/974	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+fuzz-v1/976	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/1018	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+fuzz-v1/1029	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/1031	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/1039	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/1094	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/1111	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/1112	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/1136	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/1142	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/1167	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/1170	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+fuzz-v1/1171	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/1174	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/1181	#1152	subsequence from -INF returns nothing instead of every item
+fuzz-v1/1191	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/1195	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/1198	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/1200	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/1205	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/1247	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/1249	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/1265	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/1272	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/1302	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/1326	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/1344	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/1350	F&O 3.1 §14.4.5	Saxon-HE departs: sum of strings raises XPTY0004, the function says FORG0006
+fuzz-v1/1369	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/1379	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/1381	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/1401	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/1405	F&O 3.1 §14.4.5	Saxon-HE departs: sum of strings raises XPTY0004, the function says FORG0006
+fuzz-v1/1424	F&O 3.1 §14.4.5	Saxon-HE departs: sum of strings raises XPTY0004, the function says FORG0006
+fuzz-v1/1438	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/1445	F&O 3.1 §14.4.5	Saxon-HE departs: sum of strings raises XPTY0004, the function says FORG0006
+fuzz-v1/1508	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/1573	F&O 3.1 §4.5.1	Saxon-HE departs: number() of an always-empty path raises XPTY0004 instead of returning NaN
+fuzz-v1/1613	F&O 3.1 §14.1.5	Saxon-HE departs: a position above the length inserts at the front, not the end
+fuzz-v1/1653	XPath 3.1 §2.3.4	both conform: the engine evaluates an operand whose value is not needed, Saxon-HE skips it
+fuzz-v1/1656	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
+fuzz-v1/1674	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/1676	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/1683	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/1747	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/1752	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/1756	#1148	the parser accepts a predicate straight after a lone "/", which the grammar rejects (XPST0003)
+fuzz-v1/1852	XPath 3.1 §2.3.1	both conform: Saxon-HE reports an error, found statically, in an operand the engine never evaluates
+fuzz-v1/1865	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/1932	#1152	codepoints-to-string accepts a code point that is not an XML character instead of raising FOCH0001
+fuzz-v1/1962	F&O 3.1 §4.2.5	Saxon-HE departs: idiv of a large double is not the exact integer

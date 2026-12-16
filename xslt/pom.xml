@@ -21,6 +21,7 @@
   <modules>
     <module>engine</module>
     <module>w3c</module>
+    <module>oracle</module>
   </modules>
 
   <properties>
@@ -50,6 +51,8 @@
     <jmh.version>1.37</jmh.version>
     <!-- MPL-2.0: the baseline the W3C runners measure the engine against, in test scope only -->
     <saxon.version>12.5</saxon.version>
+    <!-- Apache-2.0: the oracle reads the repository's flow files with it, in test scope only -->
+    <snakeyaml.version>2.7</snakeyaml.version>
   </properties>
 
   <dependencyManagement>
