@@ -32,10 +32,6 @@ public final class ReduceOp extends Op {
   /** The owner cell of the running frame, or -1 for a Reduce that owns nothing. */
   private final int owner;
 
-  public ReduceOp(boolean valueForm, Op init, int slot, Op each) {
-    this(valueForm, init, slot, each, -1);
-  }
-
   /** A Reduce whose runs keep their owner in the cell {@code owner} of the running frame, or none for -1. */
   public ReduceOp(boolean valueForm, Op init, int slot, Op each, int owner) {
     super(valueForm);
