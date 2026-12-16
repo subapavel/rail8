@@ -547,6 +547,11 @@ public final class TreeWriter {
             stack = Arrays.copyOf(stack, stack.length * 2);
         }
         stack[depth++] = n;
+        if ((s.attrCount | s.nsCount) != 0) attributesFrom(s, n);
+    }
+
+    /** The attributes and namespace declarations of the scanner's START, on element {@code n}. */
+    private void attributesFrom(XmlScanner s, int n) {
         int ac = s.attrCount;
         if (ac > 0) {
             if (attrs + ac > attrOwner.length) growAttrs(attrs + ac);

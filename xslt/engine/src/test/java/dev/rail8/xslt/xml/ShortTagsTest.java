@@ -27,10 +27,10 @@ class ShortTagsTest {
     }
 
     /** The document read whole, through a large window. */
-    private static String whole(String doc) { return outcome(doc, Docs.RT, 0); }
+    static String whole(String doc) { return outcome(doc, Docs.RT, 0); }
 
     /** The document read a byte at a time through a window of sixteen bytes. */
-    private static String inPieces(String doc) { return outcome(doc, new XmlRuntime(1L, 2L, 16), 1); }
+    static String inPieces(String doc) { return outcome(doc, new XmlRuntime(1L, 2L, 16), 1); }
 
     /**
      * The document through a window of sixteen bytes that each refill fills: tags of nine to sixteen bytes fall short of the
@@ -39,7 +39,7 @@ class ShortTagsTest {
     private static String inSmallWindow(String doc, int chunk) { return outcome(doc, new XmlRuntime(1L, 2L, 16), chunk); }
 
     /** The outcome of every way of reading the document: all must equal {@code expected}. */
-    private static void sameEveryWay(String doc, String expected, String what) {
+    static void sameEveryWay(String doc, String expected, String what) {
         assertThat(whole(doc)).as(what).isEqualTo(expected);
         assertThat(inPieces(doc)).as(what + " in pieces").isEqualTo(expected);
         for (int chunk : new int[] {0, 5, 16}) {
