@@ -79,6 +79,26 @@ class DrainTest {
         }
     }
 
+    /**
+     * A bound the writer raises, on a pooled set that a parse of the same size used before, so the set comes back with its
+     * scanner as it was and is reset before {@link Xml#parse} rethrows: the error still has its line and column.
+     */
+    @Test
+    void an_error_of_the_writer_on_a_reused_set_keeps_its_line_and_column() {
+        int nodes = 5000;
+        XmlRuntime rt = lowered(DocNames.MAX_NAMES, DocNames.MAX_PREFIXES, nodes, 1 << 30, 1L << 30);
+        ParseEnv env = Docs.env(rt, L, new Docs.Counting());
+        byte[] fits = Docs.utf8("<r>" + "<e/>".repeat(nodes - 2) + "</r>");
+        byte[] over = Docs.utf8("<r>\n" + "<e/>".repeat(nodes - 1) + "</r>");
+        for (int i = 0; i < 2; i++) {
+            assertThat(Xml.parse(Docs.source(fits), Shape.DOCUMENT, env).nodes).isEqualTo(nodes);
+            ParseError e = Docs.error(over, Shape.DOCUMENT, env);
+            assertThat(e.reason()).isEqualTo(ParseError.Reason.TREE);
+            assertThat(new long[] {e.line(), e.column()}).as("offset %d", e.offset())
+                    .containsExactly(2, e.offset() - 4 + 1);
+        }
+    }
+
     /** Each limit the scanner raises, one above: the same error through {@link Xml#parse} and through {@link Xml#scan}. */
     @Test
     void a_limit_the_scanner_raises_ends_both_paths_alike() {
