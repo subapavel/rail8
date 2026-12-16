@@ -44,21 +44,26 @@ class DrainTest {
         }
     }
 
-    /** The writer's own bounds, lowered: the error the writer raises is placed alike on every path. */
+    /**
+     * The fixed bounds, lowered as the limits' tests lower them: distinct names and prefixes, which the scanner's name
+     * tables raise, and nodes, attributes and text, which the writer raises while it writes a token. Each error is placed
+     * alike on every path.
+     */
     @Test
-    void an_error_of_the_writer_is_placed_alike_on_every_path() {
+    void an_error_of_a_fixed_bound_is_placed_alike_on_every_path() {
         int nodes = 5000;
         int attrs = 2000;
         int text = 100_000;
         List<Object[]> docs = List.of(
-                new Object[] {lowered(3, 2, 1 << 30, 1 << 30, 1L << 30), "<n1><n2/><n3/><n4/></n1>"},
-                new Object[] {lowered(100, 3, 1 << 30, 1 << 30, 1L << 30), "<a xmlns:p='urn:1' xmlns:q='urn:2' xmlns:r='urn:3'/>"},
+                new Object[] {lowered(3, 2, 1 << 30, 1 << 30, 1L << 30), "<n1><n2/><n3/><n4/></n1>", ParseError.Reason.NAMES},
+                new Object[] {lowered(100, 3, 1 << 30, 1 << 30, 1L << 30), "<a xmlns:p='urn:1' xmlns:q='urn:2' xmlns:r='urn:3'/>",
+                    ParseError.Reason.NAMES},
                 new Object[] {lowered(DocNames.MAX_NAMES, DocNames.MAX_PREFIXES, nodes, 1 << 30, 1L << 30),
-                    "<r>\n" + "<e/>".repeat(nodes - 1) + "\n</r>"},
+                    "<r>\n" + "<e/>".repeat(nodes - 1) + "\n</r>", ParseError.Reason.TREE},
                 new Object[] {lowered(DocNames.MAX_NAMES, DocNames.MAX_PREFIXES, 1 << 30, attrs, 1L << 30),
-                    "<r>\n" + "<e x='1'/>".repeat(attrs + 1) + "\n</r>"},
+                    "<r>\n" + "<e x='1'/>".repeat(attrs + 1) + "\n</r>", ParseError.Reason.TREE},
                 new Object[] {lowered(DocNames.MAX_NAMES, DocNames.MAX_PREFIXES, 1 << 30, 1 << 30, text),
-                    "<r>\n" + "x".repeat(text + 1) + "\n</r>"});
+                    "<r>\n" + "x".repeat(text + 1) + "\n</r>", ParseError.Reason.TREE});
         for (Object[] d : docs) {
             XmlRuntime rt = (XmlRuntime) d[0];
             byte[] doc = Docs.utf8((String) d[1]);
@@ -66,7 +71,8 @@ class DrainTest {
                 Outcome a = read(rt, Docs.chunked(doc, chunk), doc.length, Shape.DOCUMENT, DrainTest::loop);
                 Outcome b = read(rt, Docs.chunked(doc, chunk), doc.length, Shape.DOCUMENT, XmlScanner::drain);
                 String parsed = parsed(rt, Docs.chunked(doc, chunk), Shape.DOCUMENT, null);
-                assertThat(a.error).as("%s, chunks of %d", d[1], chunk).isNotNull().doesNotContain(" -1 -1");
+                assertThat(a.error).as("%s, chunks of %d", d[1], chunk).isNotNull().startsWith(d[2] + " ")
+                        .doesNotContain(" -1 -1");
                 assertThat(b.error).as("%s, chunks of %d", d[1], chunk).isEqualTo(a.error);
                 assertThat(parsed).as("%s, chunks of %d, Xml.parse", d[1], chunk).isEqualTo(a.error);
             }
