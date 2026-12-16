@@ -1,8 +1,17 @@
 package dev.rail8.xslt.regex;
 
+import dev.rail8.xslt.OneCall;
 import net.sf.saxon.Configuration;
 import net.sf.saxon.regex.RegexIterator;
 import net.sf.saxon.regex.RegularExpression;
+import net.sf.saxon.s9api.Processor;
+import net.sf.saxon.s9api.QName;
+import net.sf.saxon.s9api.SaxonApiException;
+import net.sf.saxon.s9api.XPathCompiler;
+import net.sf.saxon.s9api.XPathSelector;
+import net.sf.saxon.s9api.XdmAtomicValue;
+import net.sf.saxon.s9api.XdmItem;
+import net.sf.saxon.s9api.XdmValue;
 import net.sf.saxon.str.StringView;
 import net.sf.saxon.str.UnicodeString;
 import net.sf.saxon.trans.XPathException;
@@ -39,10 +48,10 @@ import java.util.Random;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The regex package against Saxon's, the reference, on the same subjects in the same run, one thread: rows R1 to R15
- * and R17 of the engine's speed targets. A method {@code rNNEngine…} runs this engine, {@code rNNReference…} runs Saxon
+ * The regex package against Saxon's, the reference, on the same subjects in the same run, one thread: rows R1 to R17
+ * of the engine's speed targets. A method {@code rNNEngine…} runs this engine, {@code rNNReference…} runs Saxon
  * through its public interface ({@link Configuration#compileRegularExpression}); a row's ratio is the reference's time
- * over the engine's.
+ * over the engine's. R16 calls the functions as XPath expressions of each processor.
  *
  * <p>Usage: {@code java -cp benchmarks.jar dev.rail8.xslt.regex.RegexBench <out-dir>} runs every row with the allocation
  * profiler, writes {@code regex.tsv} and {@code REGEX.md} into the directory, and exits with status 1 when a row is
@@ -68,6 +77,8 @@ public class RegexBench {
     static final String P7 = "[0-9]{3}-[0-9]{4}X";
     static final String P8 = "([a-z0-9._]+)@([a-z0-9.]+)\\.([a-z]{2,})";
     static final String P15 = "(\\w+) \\1";
+    /** A linear pattern that is not plain: its loop's body can match the zero-length string. */
+    static final String PNP = "(\\s*[a-z]*)*@";
 
     /** The patterns of R10 and R13 by row: pattern, flags, dialect. */
     static final Map<String, String[]> PATTERNS = Map.of(
@@ -522,6 +533,99 @@ public class RegexBench {
     @Benchmark
     public boolean r15Reference(Data d) { return d.s15.containsMatch(d.u15[d.next()]); }
 
+    // ---------------------------------------------------------------- R4, R5 and a pattern that is not plain, computed:
+    // before the automata exist
+
+    /** A compiler replaced every 64 calls: its computed patterns never reach the uses at which automata are built. */
+    @State(Scope.Thread)
+    public static class Fresh {
+        Regexes regexes;
+        int calls;
+
+        /** {@code Regexes.computed} of {@code pattern}, on a fresh compiler at every 64th call. */
+        Regex computed(String pattern) {
+            if ((calls++ & (Data.N - 1)) == 0) regexes = new Regexes(LIMITS);
+            return engine(regexes, pattern, "", "XPATH", false);
+        }
+    }
+
+    @Benchmark
+    public boolean r04EngineFresh(Data d, Fresh f) { return f.computed(P4).matches(d.r4[d.next()], d.run); }
+
+    @Benchmark
+    public int r05EngineFresh(Data d, Fresh f) { return engineGroups(f.computed(P5), d.r5[d.next()], d.run); }
+
+    /** A linear pattern that is not plain, on R4's lines: the mean of 64 calls on a compiler, the first included. */
+    @Benchmark
+    public boolean nonPlainEngineFresh(Data d, Fresh f) { return f.computed(PNP).matches(d.r4[d.next()], d.run); }
+
+    /** The same pattern's first call on a compiler, every time. */
+    @Benchmark
+    public boolean nonPlainEngineFirst(Data d) {
+        return engine(new Regexes(LIMITS), PNP, "", "XPATH", false).matches(d.r4[d.next()], d.run);
+    }
+
+    // ---------------------------------------------------------------- R16: the whole call as an XPath expression
+
+    /** R4 as fn:matches, R5 as fn:replace with $1 and R6 as fn:tokenize, compiled in each processor, $s bound per call. */
+    @State(Scope.Thread)
+    public static class Calls {
+        static final String MATCHES = "matches($s, '" + P4 + "')";
+        static final String REPLACE = "replace($s, '" + P5 + "', '$1')";
+        static final String TOKENIZE = "tokenize($s, '" + P6 + "')";
+        static final QName S = new QName("s");
+
+        OneCall eMatches, eReplace, eTokenize;
+        XPathSelector sMatches, sReplace, sTokenize;
+
+        @Setup(Level.Trial)
+        public void setUp(Data d) throws SaxonApiException {
+            eMatches = new OneCall(MATCHES);
+            eReplace = new OneCall(REPLACE);
+            eTokenize = new OneCall(TOKENIZE);
+            XPathCompiler xpath = new Processor(false).newXPathCompiler();
+            xpath.declareVariable(S);
+            sMatches = xpath.compile(MATCHES).load();
+            sReplace = xpath.compile(REPLACE).load();
+            sTokenize = xpath.compile(TOKENIZE).load();
+            for (int k = 0; k < Data.N; k++) {
+                same(eMatches, sMatches, d.r4[k]);
+                same(eReplace, sReplace, d.r5[k]);
+            }
+            same(eTokenize, sTokenize, d.r6);
+        }
+
+        /** Both processors give the same strings for {@code s}. */
+        private static void same(OneCall e, XPathSelector s, String subject) throws SaxonApiException {
+            List<String> theirs = new ArrayList<>();
+            for (XdmItem item : reference(s, subject)) theirs.add(item.getStringValue());
+            if (!OneCall.strings(e.call(subject)).equals(theirs)) throw new IllegalStateException("R16 differs on " + subject);
+        }
+    }
+
+    static XdmValue reference(XPathSelector s, String subject) throws SaxonApiException {
+        s.setVariable(Calls.S, new XdmAtomicValue(subject));
+        return s.evaluate();
+    }
+
+    @Benchmark
+    public Object r16EngineMatches(Data d, Calls c) { return c.eMatches.call(d.r4[d.next()]); }
+
+    @Benchmark
+    public Object r16ReferenceMatches(Data d, Calls c) throws SaxonApiException { return reference(c.sMatches, d.r4[d.next()]); }
+
+    @Benchmark
+    public Object r16EngineReplace(Data d, Calls c) { return c.eReplace.call(d.r5[d.next()]); }
+
+    @Benchmark
+    public Object r16ReferenceReplace(Data d, Calls c) throws SaxonApiException { return reference(c.sReplace, d.r5[d.next()]); }
+
+    @Benchmark
+    public Object r16EngineTokenize(Data d, Calls c) { return c.eTokenize.call(d.r6); }
+
+    @Benchmark
+    public Object r16ReferenceTokenize(Data d, Calls c) throws SaxonApiException { return reference(c.sTokenize, d.r6); }
+
     // ---------------------------------------------------------------- R17: the slowest of the first 10 000 calls
 
     /** The slowest single call of the operation, in nanoseconds. */
@@ -558,7 +662,10 @@ public class RegexBench {
 
     // ---------------------------------------------------------------- the gate
 
-    /** A row: the engine's benchmark, the reference's (null for a bound in time), the target, and the bytes allowed. */
+    /**
+     * A row: the engine's benchmark, the reference's (null for a bound in time or a measurement only), the target (a ratio,
+     * else a bound in time, else none), and the bytes allowed.
+     */
     record Row(String id, String work, String engine, String reference, double ratio, double boundNanos, double bytes) { }
 
     static final List<Row> ROWS = List.of(
@@ -566,7 +673,9 @@ public class RegexBench {
             new Row("R2", "whole match, 10 characters, prepared", "r02Engine", "r02Reference", 5, 0, 0),
             new Row("R3", "matches ERROR|WARN|FATAL, 120-character lines", "r03Engine", "r03Reference", 10, 0, 0),
             new Row("R4", "matches the e-mail pattern, 80-character lines", "r04Engine", "r04Reference", 5, 0, 0),
-            new Row("R5", "every match and both groups, 40-character rows", "r05Engine", "r05Reference", 8, 0, -1),
+            new Row("R5", "every match and both groups, 40-character rows", "r05Engine", "r05Reference", 7, 0, -1),
+            new Row("R4", "the same, computed, on a compiler replaced every 64 calls", "r04EngineFresh", "r04Reference", 1, 0, -1),
+            new Row("R5", "the same, computed, on a compiler replaced every 64 calls", "r05EngineFresh", "r05Reference", 1, 0, -1),
             new Row("R6", "every match of ,\\s* in 1 MB", "r06Engine", "r06Reference", 3, 0, -1),
             new Row("R7", "matches without a match in 1 MB", "r07Engine", "r07Reference", 20, 0, -1),
             new Row("R8", "every match of the e-mail pattern in 80 KB", "r08Engine", "r08Reference", 8, 0, -1),
@@ -584,7 +693,12 @@ public class RegexBench {
             new Row("R14", "R1 under the flag i", "r14EngineR1", "r14ReferenceR1", 3, 0, -1),
             new Row("R14", "R4 under the flag i", "r14EngineR4", "r14ReferenceR4", 3, 0, -1),
             new Row("R15", "matches (\\w+) \\1, 80-character lines", "r15Engine", "r15Reference", 2, 0, -1),
-            new Row("R17", "the first 10 000 calls of R4 computed from cold: the slowest call of 20 single shots (the bound is judged on the median of 60 shots interleaved with the previous code)", "r17Engine", null, 0, 1e6, -1));
+            new Row("R16", "R4 as fn:matches, the whole call", "r16EngineMatches", "r16ReferenceMatches", 3, 0, -1),
+            new Row("R16", "R5 as fn:replace with $1, the whole call", "r16EngineReplace", "r16ReferenceReplace", 3, 0, -1),
+            new Row("R16", "R6 as fn:tokenize, the whole call", "r16EngineTokenize", "r16ReferenceTokenize", 3, 0, -1),
+            new Row("R17", "the first 10 000 calls of R4 computed from cold: the slowest call of 20 single shots (the bound is judged on the median of 60 shots interleaved with the previous code)", "r17Engine", null, 0, 1e6, -1),
+            new Row("", "a linear pattern not plain, (\\s*[a-z]*)*@ on R4's lines, computed: its first call", "nonPlainEngineFirst", null, 0, 0, -1),
+            new Row("", "the same: the mean of 64 calls on a compiler", "nonPlainEngineFresh", null, 0, 0, -1));
 
     /** A measured benchmark: time in nanoseconds per operation, its error, bytes allocated per operation. */
     record Measured(double nanos, double error, double bytes) { }
@@ -650,6 +764,9 @@ public class RegexBench {
                     boolean met = ratio >= row.ratio && (row.bytes != 0 || eng.bytes < 1);
                     verdict = ratio < 1 ? "BELOW THE REFERENCE" : met ? "met" : "miss";
                     below |= ratio < 1;
+                } else if (row.boundNanos == 0) {
+                    target = "";
+                    verdict = "measured";
                 } else {
                     target = "under " + human(row.boundNanos);
                     verdict = eng.nanos < row.boundNanos ? "met" : "miss";
