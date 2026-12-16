@@ -298,8 +298,28 @@ printf 'scenario\tmachine\tscore\tunit\ttolerance%%\nG1\tm1\t50\tms/op\t\n' > "$
 printf 'GROUP,PACKAGE,CLASS,INSTRUCTION_MISSED,INSTRUCTION_COVERED,BRANCH_MISSED,BRANCH_COVERED,LINE_MISSED,LINE_COVERED\noracle/query-core,p,A,0,0,10,90,9,91\n' > "$root/oracle/target/site/jacoco-aggregate/jacoco.csv"
 check "regen --all refuses a coverage drop" "$(run regen --all)" 1
 
+# --- regen --bench: bench.tsv only, its other lines kept ---
+fresh
+printf 'module\tlines %%\tbranches %%\nquery-core\t92\t85\n' > "$root/ratchet/coverage.tsv"
+printf 'module\tsurviving mutants\tgenerated mutants\nquery-core\t5\t100\n' > "$root/ratchet/mutation.tsv"
+printf 'scenario\tmachine\tscore\tunit\ttolerance%%\nG1\tm1\t100\tms/op\t\nG3\tm2\t100\tms/op\t10\n' > "$root/ratchet/bench.tsv"
+echo '[{"benchmark":"x.G5_1k","mode":"avgt","primaryMetric":{"score":7.5,"scoreUnit":"us/op"}}]' > "$root/jmh.json"
+check "regen --bench with no other report" "$(run regen --bench)" 0
+check "regen --bench adds the measured line and keeps the others" "$(printf 'scenario\tmachine\tscore\tunit\ttolerance%%\nG1\tm1\t100\tms/op\t\nG3\tm2\t100\tms/op\t10\nG5.1k\tm1\t7.5\tus/op\t\n' | cmp - "$root/ratchet/bench.tsv"; echo $?)" 0
+check "regen --bench leaves coverage.tsv" "$(printf 'module\tlines %%\tbranches %%\nquery-core\t92\t85\n' | cmp - "$root/ratchet/coverage.tsv"; echo $?)" 0
+check "regen --bench leaves mutation.tsv" "$(printf 'module\tsurviving mutants\tgenerated mutants\nquery-core\t5\t100\n' | cmp - "$root/ratchet/mutation.tsv"; echo $?)" 0
+check "regen --bench writes no pass list" "$(ls "$root/ratchet/oracle" | wc -l)" 0
+printf 'scenario\tmachine\tscore\tunit\ttolerance%%\nG5.1k\tm1\t5\tus/op\t10\n' > "$root/ratchet/bench.tsv"
+check "regen --bench refuses a loss beyond the tolerance" "$(run regen --bench)" 1
+has "regen --bench names the loss" 'bench G5.1k 7.5 is slower than 5 by more than 10 %'
+check "refused regen --bench leaves bench.tsv" "$(printf 'scenario\tmachine\tscore\tunit\ttolerance%%\nG5.1k\tm1\t5\tus/op\t10\n' | cmp - "$root/ratchet/bench.tsv"; echo $?)" 0
+rm "$root/jmh.json"
+check "regen --bench needs the JMH result" "$(run regen --bench)" 1
+has "regen --bench names the missing result" 'bench: no JMH result'
+
 echo "usage error"
 check "no arguments" "$(run)" 2
 check "unknown command" "$(run frobnicate)" 2
+check "regen --bench takes no more" "$(run regen --bench x)" 2
 
 exit $fails
