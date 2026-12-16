@@ -46,7 +46,7 @@ final class Flow {
         private void bindLets(Ctx c) {
             for (int i = 0; i < values.length; i++) {
                 c.run.tick();
-                c.slots[slots[i]] = c.hold(values[i].iterate(c));
+                c.slots[slots[i]] = values[i].held(c);
             }
         }
 
@@ -106,7 +106,7 @@ final class Flow {
                 while (k >= 0 && k < values.length) {
                     c.run.tick();
                     if (let[k]) {
-                        c.slots[slots[k]] = c.hold(values[k].iterate(c));
+                        c.slots[slots[k]] = values[k].held(c);
                         k++;
                         continue;
                     }

@@ -7,6 +7,7 @@ import dev.rail8.xslt.xdm.Compatibility;
 import dev.rail8.xslt.xdm.DoubleValue;
 import dev.rail8.xslt.xdm.FloatValue;
 import dev.rail8.xslt.xdm.FunctionItem;
+import dev.rail8.xslt.xdm.IntegerRange;
 import dev.rail8.xslt.xdm.Item;
 import dev.rail8.xslt.xdm.ItemType;
 import dev.rail8.xslt.xdm.Items;
@@ -99,6 +100,26 @@ final class Coerce {
         }
         c.run.chargeBuilt(16L * out.size());
         return Items.of(out);
+    }
+
+    /**
+     * {@code value} converted item by item as it is read, for a type {@code T*} of an atomic {@code T} outside XPath 1.0
+     * compatibility mode; a range of integers stays as it is when {@code T} admits integers.
+     */
+    Sequence streamed(Sequence value, String code, int at) {
+        if (value instanceof IntegerRange && BuiltInType.INTEGER.derivesFrom(atomic)) return value;
+        return () -> {
+            SequenceIterator it = Values.atomize(value.iterate(), at);
+            return () -> {
+                Item i = it.next();
+                return i == null ? null : convert((AtomicValue) i, value, code, at);
+            };
+        };
+    }
+
+    /** Whether {@link #streamed} applies: the type is {@code T*} of an atomic {@code T}, outside compatibility mode. */
+    boolean streams() {
+        return atomic != null && !compatible && type.occurrence() == dev.rail8.xslt.xdm.Occurrence.ZERO_OR_MORE;
     }
 
     private Sequence check(Sequence s, long n, Sequence original, String code, int at) {

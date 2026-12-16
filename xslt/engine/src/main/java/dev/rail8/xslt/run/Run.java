@@ -2,9 +2,12 @@ package dev.rail8.xslt.run;
 
 import dev.rail8.xslt.regex.RegexLimits;
 import dev.rail8.xslt.regex.RegexRun;
+import dev.rail8.xslt.tree.Ids;
+import dev.rail8.xslt.tree.Tree;
 import dev.rail8.xslt.xml.Checkpoint;
 
 import java.time.InstantSource;
+import java.util.IdentityHashMap;
 
 /**
  * The accounts of one run, used on the run's one thread: fuel, the deadline, the frames in use, the bytes built and the
@@ -40,6 +43,8 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
     private int frames;
     private long built;
     private RegexRun regexRun;
+    private IdentityHashMap<Tree, Integer> documents;
+    private java.util.Set<Tree> indexed;
 
     /**
      * A run that starts now on {@code clock}: at most {@code fuel} units of fuel, {@code timeLimitNanos} of time not
@@ -135,6 +140,31 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
 
     /** The bytes built so far. */
     public long built() { return built; }
+
+    /**
+     * The number of {@code t} in this run, from 1, in the order the run first asks: what {@code fn:generate-id} names a
+     * document by, so that the same run gives the same names.
+     */
+    int document(Tree t) {
+        if (documents == null) documents = new IdentityHashMap<>();
+        Integer n = documents.get(t);
+        if (n == null) {
+            chargeBuilt(48);
+            documents.put(t, n = documents.size() + 1);
+        }
+        return n;
+    }
+
+    /** The index of the IDs of {@code t}: its bytes and one unit of fuel per attribute charged on the run's first use. */
+    Ids ids(Tree t) {
+        if (indexed == null) indexed = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        Ids i = t.ids();
+        if (indexed.add(t)) {
+            charge(t.attributes);
+            chargeBuilt(i.bytes());
+        }
+        return i;
+    }
 
     /** The XML parser's meter: what a parse retains is built, and what it gives back stays counted. */
     public dev.rail8.xslt.xml.Meter xmlMeter() {

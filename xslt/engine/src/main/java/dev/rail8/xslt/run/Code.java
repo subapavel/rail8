@@ -32,6 +32,15 @@ public abstract class Code {
         return a;
     }
 
+    /**
+     * The value for a function that reads its argument as it needs it: by default a sequence that evaluates this code
+     * each time it is read; code whose value is cheap to hold whatever its length gives that value.
+     */
+    public Sequence lazy(Ctx c) { return Sequences.deferred(this, c); }
+
+    /** The value read in full and held, as a variable binds it. */
+    public Sequence held(Ctx c) { return c.hold(iterate(c)); }
+
     /** The effective boolean value. */
     public boolean ebv(Ctx c) { return Values.ebv(iterate(c), at); }
 

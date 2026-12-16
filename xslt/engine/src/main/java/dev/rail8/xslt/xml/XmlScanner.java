@@ -305,6 +305,9 @@ public final class XmlScanner implements AutoCloseable {
 
     String systemId() { return source == null ? null : source.systemId(); }
 
+    /** The base URI the tree is given when it differs from its system identifier, or null. */
+    String baseUri;
+
     /** Forgets the parse: tables cleared in proportion to their use, references to the input dropped. */
     void release() {
         if (qn != null) {
@@ -315,6 +318,7 @@ public final class XmlScanner implements AutoCloseable {
         dtd = null;
         feed = null;
         source = null;
+        baseUri = null;
         textSrc = null;
         meter = null;
         checkpoint = null;

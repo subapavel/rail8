@@ -67,6 +67,8 @@ final class Focus {
         return switch (f.name().local()) {
             case "position" -> POSITION;
             case "last" -> SIZE;
+            // the function it finds may be position or last, bound to the focus of the lookup
+            case "function-lookup" -> POSITION | SIZE;
             default -> 0;
         };
     }

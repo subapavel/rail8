@@ -4,12 +4,11 @@ import dev.rail8.xslt.ir.Callable;
 import dev.rail8.xslt.ir.Expr;
 import dev.rail8.xslt.xdm.ArrayItem;
 import dev.rail8.xslt.xdm.AtomicValue;
-import dev.rail8.xslt.xdm.BuiltInType;
 import dev.rail8.xslt.xdm.FunctionItem;
 import dev.rail8.xslt.xdm.Item;
 import dev.rail8.xslt.xdm.ItemType;
+import dev.rail8.xslt.xdm.Namespaces;
 import dev.rail8.xslt.xdm.MapItem;
-import dev.rail8.xslt.xdm.Occurrence;
 import dev.rail8.xslt.xdm.Sequence;
 import dev.rail8.xslt.xdm.SequenceIterator;
 import dev.rail8.xslt.xdm.SequenceType;
@@ -23,7 +22,12 @@ final class Calls {
     private Calls() { }
 
     static Code call(Compiler k, Expr.Call e) {
-        return new Static(e.at(), builtin(e.function()), k.all(e.args()), k.compatible);
+        Builtin b = builtin(e.function());
+        // a constructor function it finds resolves the prefix of a QName with the namespaces where it is called
+        if (b.arity() == 2 && b.name().local().equals("function-lookup") && Namespaces.FN.equals(b.name().uri())) {
+            b = b.with(Higher.lookup(k.namespaces));
+        }
+        return new Static(e.at(), b, k.all(e.args()), k.compatible);
     }
 
     static Builtin builtin(Callable f) {
@@ -83,13 +87,17 @@ final class Calls {
          * {@code xs:anyAtomicType*}; any other parameter type is converted at once.
          */
         private Sequence lazy(Code arg, Coerce coerce, Ctx c) {
-            if (coerce.none()) return Sequences.deferred(arg, c);
-            if (coerce.type().item() instanceof ItemType.Atomic t && t.type() == BuiltInType.ANY_ATOMIC_TYPE
-                    && coerce.type().occurrence() == Occurrence.ZERO_OR_MORE) {
-                return () -> Values.atomize(arg.iterate(c), at);
-            }
+            if (coerce.none()) return arg.lazy(c);
+            if (coerce.streams()) return coerce.streamed(arg.lazy(c), "XPTY0004", at);
             return coerce.apply(arg.eval(c), c, "XPTY0004", at);
         }
+
+        /** A call of a function that reads its arguments as it needs them is made at once: its result reads lazily. */
+        @Override
+        public Sequence lazy(Ctx c) { return function.lazy() && !partial ? eval(c) : super.lazy(c); }
+
+        @Override
+        public Sequence held(Ctx c) { return c.hold(eval(c)); }
     }
 
     static Code functionRef(Compiler k, Expr.FunctionRef r) {

@@ -45,6 +45,9 @@ public final class Builtin implements Callable {
         for (int i = 0; i < coerce.length; i++) coerce[i] = new Coerce(params.get(i), false);
     }
 
+    /** The same function done by {@code impl}: for a call that needs what the compiler knows of its place. */
+    Builtin with(Impl impl) { return new Builtin(name, params, result, flags, impl); }
+
     @Override public QName name() { return name; }
 
     @Override public int arity() { return params.size(); }

@@ -19,10 +19,10 @@ final class Constructors {
     private Constructors() { }
 
     /** The constructor function {@code name}, or the empty sequence when it names no type a cast may target. */
-    static Sequence function(QName name, int at) {
+    static Sequence function(QName name, UnaryOperator<String> namespaces) {
         BuiltInType t = BuiltInType.named(name);
         if (t == null || !t.isCastTarget()) return Items.EMPTY;
-        return new Constructor(t, null);
+        return new Constructor(t, namespaces);
     }
 
     /** {@code xs:T#1}: casts its argument, atomized, to T, with the namespaces of where it was named for QNames. */
@@ -42,8 +42,10 @@ final class Constructors {
         @Override
         public ItemType.FunctionTest signature() {
             ItemType result = type.isAtomic() ? new ItemType.Atomic(type) : new ItemType.Atomic(BuiltInType.ANY_ATOMIC_TYPE);
-            return new ItemType.FunctionTest(List.of(new SequenceType(new ItemType.Atomic(BuiltInType.ANY_ATOMIC_TYPE), Occurrence.ZERO_OR_ONE)),
-                    new SequenceType(result, type.isAtomic() ? Occurrence.ZERO_OR_ONE : Occurrence.ZERO_OR_MORE));
+            SequenceType param = new SequenceType(new ItemType.Atomic(BuiltInType.ANY_ATOMIC_TYPE), Occurrence.ZERO_OR_ONE);
+            // xs:error, a union without members, has no value: its constructor returns the empty sequence or fails
+            if (type == BuiltInType.ERROR) return new ItemType.FunctionTest(List.of(param), SequenceType.EMPTY);
+            return new ItemType.FunctionTest(List.of(param), new SequenceType(result, type.isAtomic() ? Occurrence.ZERO_OR_ONE : Occurrence.ZERO_OR_MORE));
         }
 
         @Override

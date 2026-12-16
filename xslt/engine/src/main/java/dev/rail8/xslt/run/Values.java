@@ -11,6 +11,7 @@ import dev.rail8.xslt.xdm.DoubleValue;
 import dev.rail8.xslt.xdm.DurationValue;
 import dev.rail8.xslt.xdm.FloatValue;
 import dev.rail8.xslt.xdm.FunctionItem;
+import dev.rail8.xslt.xdm.IntegerRange;
 import dev.rail8.xslt.xdm.IntegerValue;
 import dev.rail8.xslt.xdm.Item;
 import dev.rail8.xslt.xdm.MapItem;
@@ -352,6 +353,53 @@ public final class Values {
             }
         }
         return false;
+    }
+
+    /**
+     * A general comparison of the values {@code values} gives with the integers of {@code range}, read at its two ends
+     * only: some integer of the range is less than a value exactly when its last one is, greater exactly when its first
+     * one is, unequal exactly when one of its ends is, and equal exactly when the value lies between its ends and is a
+     * whole number. A pair with either end raises what any pair would. {@code rangeFirst} when the range is the left
+     * operand.
+     */
+    static boolean againstRange(Op op, SequenceIterator values, IntegerRange range, boolean rangeFirst, Ctx c, int at) {
+        Op o = rangeFirst ? switch (op) {
+            case GENERAL_LT -> Op.GENERAL_GT;
+            case GENERAL_LE -> Op.GENERAL_GE;
+            case GENERAL_GT -> Op.GENERAL_LT;
+            case GENERAL_GE -> Op.GENERAL_LE;
+            default -> op;
+        } : op;
+        int zone = c.env.implicitZone();
+        AtomicValue lo = range.min();
+        AtomicValue hi = range.max();
+        SequenceIterator it = atomize(values, at);
+        for (Item i; (i = it.next()) != null; ) {
+            c.run.tick();
+            AtomicValue x = (AtomicValue) i;
+            if (x.type() == BuiltInType.UNTYPED_ATOMIC) x = Casts.cast(x, BuiltInType.DOUBLE, null, at);
+            boolean withLo = generalPair(o, x, lo, zone, at);
+            boolean withHi = generalPair(o, x, hi, zone, at);
+            boolean holds = switch (o) {
+                case GENERAL_LT, GENERAL_LE -> withHi;
+                case GENERAL_GT, GENERAL_GE -> withLo;
+                case GENERAL_NE -> withLo || withHi;
+                default -> generalPair(Op.GENERAL_GE, x, lo, zone, at) && generalPair(Op.GENERAL_LE, x, hi, zone, at) && whole(x);
+            };
+            if (holds) return true;
+        }
+        return false;
+    }
+
+    /** Whether a number is a whole number. */
+    private static boolean whole(AtomicValue x) {
+        return switch (x) {
+            case IntegerValue _ -> true;
+            case DecimalValue d -> d.value().signum() == 0 || d.value().stripTrailingZeros().scale() <= 0;
+            case DoubleValue d -> d.value() == Math.rint(d.value()) && !Double.isInfinite(d.value());
+            case FloatValue f -> f.value() == Math.rint(f.value()) && !Float.isInfinite(f.value());
+            default -> false;
+        };
     }
 
     /** Whether one pair of a general comparison satisfies {@code op}, in XPath 1.0 compatibility mode or not. */

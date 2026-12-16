@@ -5,6 +5,7 @@ import dev.rail8.xslt.xdm.AtomicValue;
 import dev.rail8.xslt.xdm.BooleanValue;
 import dev.rail8.xslt.xdm.BuiltInType;
 import dev.rail8.xslt.xdm.Compatibility;
+import dev.rail8.xslt.xdm.IntegerRange;
 import dev.rail8.xslt.xdm.IntegerValue;
 import dev.rail8.xslt.xdm.Item;
 import dev.rail8.xslt.xdm.Items;
@@ -283,7 +284,14 @@ final class Ops {
         @Override
         public boolean ebv(Ctx c) {
             Sequence r = right.eval(c);
-            return Values.general(op, left.iterate(c), r, compatible, c, at);
+            if (compatible) return Values.general(op, left.iterate(c), r, true, c, at);
+            if (r instanceof IntegerRange range) return Values.againstRange(op, left.iterate(c), range, false, c, at);
+            if (left instanceof Range || left instanceof Compiler.Local || left instanceof Compiler.Const) {
+                Sequence l = left.eval(c);
+                if (l instanceof IntegerRange range) return Values.againstRange(op, r.iterate(), range, true, c, at);
+                return Values.general(op, l.iterate(), r, false, c, at);
+            }
+            return Values.general(op, left.iterate(c), r, false, c, at);
         }
 
         @Override public Sequence eval(Ctx c) { return BooleanValue.of(ebv(c)); }
@@ -379,11 +387,34 @@ final class Ops {
         }
 
         @Override
+        public Sequence held(Ctx c) { return eval(c); }
+
+        /** The range as a value that holds its two ends: XPDY0130 when it has more items than a long counts. */
+        @Override
+        public Sequence eval(Ctx c) {
+            c.run.tick();
+            IntegerValue a = bound(from, c);
+            IntegerValue b = bound(to, c);
+            if (a == null || b == null) return Items.EMPTY;
+            Sequence r = IntegerRange.of(a, b);
+            if (r == null) throw Errors.dynamic("XPDY0130", "a range this large cannot be computed", at);
+            return r;
+        }
+
+        @Override
         public SequenceIterator iterate(Ctx c) {
             IntegerValue a = bound(from, c);
             IntegerValue b = bound(to, c);
             if (a == null || b == null || a.compareTo(b) > 0) return SequenceIterator.EMPTY;
-            if (!a.isLong() || !b.isLong()) throw Errors.dynamic("XPDY0130", "a range this large cannot be computed", at);
+            if (!a.isLong() || !b.isLong()) {
+                Sequence r = IntegerRange.of(a, b);
+                if (r == null) throw Errors.dynamic("XPDY0130", "a range this large cannot be computed", at);
+                SequenceIterator it = r.iterate();
+                return () -> {
+                    c.run.tick();
+                    return it.next();
+                };
+            }
             long lo = a.longValue();
             long hi = b.longValue();
             return new SequenceIterator() {
@@ -401,6 +432,8 @@ final class Ops {
                 }
             };
         }
+
+        @Override public Sequence lazy(Ctx c) { return eval(c); }
     }
 
     // ----- types
