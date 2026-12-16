@@ -106,6 +106,66 @@ class CollectionsTest {
     }
 
     @Test
+    void aMapBuiltAtOnceIsTheMapOfItsPutsInTheSameOrder() {
+        Random random = new Random(11);
+        for (int n : new int[] {0, 1, 2, 7, 8, 9, 31, 32, 33, 100, 1_000, 5_000}) {
+            AtomicValue[] keys = new AtomicValue[n + 2];
+            Sequence[] values = new Sequence[n + 2];
+            Set<String> seen = new HashSet<>();
+            for (int i = 1; i <= n; i++) {
+                String k;
+                // keys whose hashes are all equal (made of "Aa" and "BB") among random ones
+                if (i % 10 == 0) {
+                    k = Integer.toBinaryString(i / 10).replace("0", "Aa").replace("1", "BB");
+                } else {
+                    do k = Long.toString(random.nextLong(), 36); while (seen.contains(k));
+                }
+                seen.add(k);
+                keys[i] = StringValue.of(k);
+                values[i] = IntegerValue.of(i);
+            }
+            MapItem bulk = MapItem.ofDistinct(keys, values, 1, n + 1);
+            MapItem put = MapItem.EMPTY;
+            for (int i = 1; i <= n; i++) put = put.put(keys[i], values[i]);
+            assertThat(bulk.size()).isEqualTo(n);
+            assertThat(order(bulk)).as("the order of %d keys", n).isEqualTo(order(put));
+            for (int i = 1; i <= n; i++) assertThat(bulk.get(keys[i])).isSameAs(values[i]);
+            assertThat(bulk.get(StringValue.of("absent"))).isNull();
+            if (n > 0) {
+                MapItem less = bulk.remove(keys[1]).put(StringValue.of("new"), IntegerValue.of(0));
+                assertThat(order(less)).isEqualTo(order(put.remove(keys[1]).put(StringValue.of("new"), IntegerValue.of(0))));
+            }
+        }
+    }
+
+    private static List<String> order(MapItem m) {
+        List<String> out = new ArrayList<>();
+        SequenceIterator it = m.keys();
+        for (Item k; (k = it.next()) != null; ) out.add(((AtomicValue) k).stringValue());
+        return out;
+    }
+
+    @Test
+    void anArrayBuiltAtOnceIsTheArrayOfItsAppends() {
+        for (int n : new int[] {0, 1, 31, 32, 33, 64, 65, 1_024, 1_055, 1_056, 1_057, 1_088, 32 * 32 * 32 + 32, 32 * 32 * 32 + 33,
+            40_000}) {
+            Sequence[] members = new Sequence[n + 3];
+            for (int i = 0; i < n; i++) members[i + 3] = IntegerValue.of(i);
+            ArrayItem bulk = ArrayItem.of(members, 3, n + 3);
+            assertThat(bulk.size()).isEqualTo(n);
+            for (int i = 0; i < n; i++) assertThat(bulk.get(i)).as("member %d of %d", i, n).isSameAs(members[i + 3]);
+            // appends, replacements and reads go on as on an array built by appends
+            ArrayItem more = bulk;
+            for (int i = n; i < n + 70; i++) more = more.append(IntegerValue.of(i));
+            for (int i = 0; i < n + 70; i++) assertThat(((IntegerValue) more.get(i)).longValue()).isEqualTo(i);
+            if (n > 0) assertThat(((IntegerValue) bulk.put(n - 1, IntegerValue.of(-1)).get(n - 1)).longValue()).isEqualTo(-1);
+            java.util.Iterator<Sequence> it = bulk.members();
+            for (int i = 0; i < n; i++) assertThat(it.next()).isSameAs(members[i + 3]);
+            assertThat(it.hasNext()).isFalse();
+        }
+    }
+
+    @Test
     void mapsAndArraysAreFunctionsAndMatchTheirTypes() {
         MapItem m = MapItem.EMPTY.put(StringValue.of("a"), IntegerValue.of(1));
         ArrayItem a = ArrayItem.of(List.of(IntegerValue.of(1), Items.EMPTY));
