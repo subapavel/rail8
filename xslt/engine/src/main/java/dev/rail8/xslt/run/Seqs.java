@@ -194,12 +194,12 @@ final class Seqs {
         Serialize.register(l);
         l.add("fn:json-doc(xs:string?) as item()?", CONTEXT, null);
         l.add("fn:json-doc(xs:string?, map(*)) as item()?", CONTEXT, null);
-        l.add("fn:parse-json(xs:string?) as item()?", PURE, null);
-        l.add("fn:parse-json(xs:string?, map(*)) as item()?", PURE, null);
-        l.add("fn:json-to-xml(xs:string?) as document-node()?", 0, null);
-        l.add("fn:json-to-xml(xs:string?, map(*)) as document-node()?", 0, null);
-        l.add("fn:xml-to-json(node()?) as xs:string?", 0, null);
-        l.add("fn:xml-to-json(node()?, map(*)) as xs:string?", 0, null);
+        l.add("fn:parse-json(xs:string?) as item()?", PURE, (c, a, at) -> JsonFunctions.parseJson(a[0], null, c, at));
+        l.add("fn:parse-json(xs:string?, map(*)) as item()?", PURE, (c, a, at) -> JsonFunctions.parseJson(a[0], a[1], c, at));
+        l.add("fn:json-to-xml(xs:string?) as document-node()?", CONTEXT, (c, a, at) -> JsonFunctions.jsonToXml(a[0], null, c, at));
+        l.add("fn:json-to-xml(xs:string?, map(*)) as document-node()?", CONTEXT, (c, a, at) -> JsonFunctions.jsonToXml(a[0], a[1], c, at));
+        l.add("fn:xml-to-json(node()?) as xs:string?", 0, (c, a, at) -> XmlToJson.apply(a[0], null, c, at));
+        l.add("fn:xml-to-json(node()?, map(*)) as xs:string?", 0, (c, a, at) -> XmlToJson.apply(a[0], a[1], c, at));
         // the engine has no XQuery processor: every call fails so, before its arguments are checked
         Builtin.Impl noXquery = (c, a, at) -> {
             throw Errors.dynamic("FOQM0006", "no XQuery processor is available to load a module", at);
