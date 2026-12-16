@@ -4,6 +4,73 @@ Every measured number with machine label, date, configuration and commit. A numb
 in this file does not exist (`AGENTS.md`, Evidence vocabulary). Written by the architect from
 verifier output; newest section first.
 
+## #1141: in-place sites, loop owner cells and string appends, before and after, 2026-12-16
+
+- Machine: `claude-cloud-4vcpu` (4 × Intel Xeon Processor @ 2.30 GHz, Linux 6.18.44-fc-v2641), JDK
+  25.0.5.1, JMH 1.37. Load average 1.1 to 1.8 throughout; nothing else ran.
+- Baseline: `7c5901f` in a worktree. #1141: its branch, built twice: first with the string arm
+  first in `+`'s in-place form, then with the numeric arm first. Each built with
+  `../mvnw -B -q -Pbench -pl bench/jmh,jq-cli -am package -DskipTests -Djacoco.skip=true` and run
+  from its own `jq/`, so G7.process.1k starts its own launcher.
+- Round A, the string arm first: `java -jar <jar> Diagnostics -p cell=recur-E.1e6,recur-Eu.1e6
+  -foe true`, then `java -jar <jar> 'Gates\.' -foe true`; three rounds, the baseline then #1141 in
+  each. Round B, the same build: the diagnostics and `'Gates\.(G4_1e4|G3_10m|G3_100k)$'` with
+  `-f 6`, three rounds alternating. E OPTIMISED was slower beyond noise there, so the numeric arm
+  moved first. Round C, the numeric arm first: the diagnostics and `'Gates\.(G4_1e4|G5_1k)$'` with
+  `-f 6`, three rounds alternating.
+- E's `. + $a[$i]` is a STRINGS site: in a loop that owns its run, a `+` may be given two strings,
+  so it now calls the in-place form. Only programs with a Reduce or Foreach build sites or owner
+  cells; G1, G2, G3, G6 and G7 hold none, so round A covers them for both builds. G4's `. + [$x]` is
+  a site, and G5's Update keeps its owner cell, so round C measures them again.
+
+Round A, three runs each, µs/op unless marked:
+
+| Cell | 7c5901f | #1141, string arm first |
+| --- | --- | --- |
+| recur-E.1e6 OPTIMISED | 155 305 – 204 099 | 162 786 – 207 176 |
+| recur-E.1e6 CONSERVATIVE | 48 619 – 50 559 | 47 862 – 53 140 |
+| recur-Eu.1e6 OPTIMISED | 47 511 – 52 578 | 47 339 – 52 100 |
+| recur-Eu.1e6 CONSERVATIVE | 45 635 – 51 261 | 48 387 – 50 148 |
+| G1.1k | 1.957 – 2.302 | 1.953 – 2.116 |
+| G1.100k | 194.5 – 212.8 | 180.0 – 205.2 |
+| G1.10m | 19 312 – 19 772 | 17 746 – 20 414 |
+| G2.1k | 4.069 – 4.517 | 3.829 – 5.471 |
+| G2.100k | 370.5 – 493.3 | 360.3 – 426.8 |
+| G2.10m | 37 517 – 45 080 | 36 676 – 48 045 |
+| G3.100k | 2 646 – 3 002 | 2 531 – 4 095 |
+| G3.10m | 1 548 245 – 1 879 829 | 1 619 359 – 2 152 458 |
+| G4.1e4 | 191 153 – 244 209 | 200 097 – 218 470 |
+| G5.1k | 9.962 – 12.84 | 9.396 – 10.07 |
+| G5.100k | 909.0 – 1 045.9 | 818.8 – 932.3 |
+| G5.10m | 117 965 – 132 862 | 111 145 – 139 752 |
+| G6.compact.10m | 41 137 – 50 895 | 39 329 – 40 979 |
+| G6.pretty.10m | 47 946 – 55 830 | 46 187 – 48 140 |
+| G7.engine.1k ms/op | 91.0 – 105.0 | 87.2 – 90.0 |
+| G7.process.1k ms/op | 195.0 – 224.3 | 193.2 – 228.4 |
+
+Round B, `-f 6`, three runs each, µs/op:
+
+| Cell | 7c5901f | #1141, string arm first |
+| --- | --- | --- |
+| recur-E.1e6 OPTIMISED | 149 441 – 152 819 | 155 599 – 156 448 |
+| recur-E.1e6 CONSERVATIVE | 44 997 – 45 815 | 45 085 – 46 820 |
+| recur-Eu.1e6 OPTIMISED | 45 445 – 45 871 | 45 237 – 45 894 |
+| recur-Eu.1e6 CONSERVATIVE | 44 341 – 46 631 | 45 371 – 46 221 |
+| G3.100k | 2 513 – 2 629 | 2 515 – 2 542 |
+| G3.10m | 1 492 428 – 1 570 629 | 1 480 138 – 1 533 321 |
+| G4.1e4 | 194 129 – 202 811 | 193 683 – 198 776 |
+
+Round C, `-f 6`, three runs each, µs/op:
+
+| Cell | 7c5901f | #1141, numeric arm first |
+| --- | --- | --- |
+| recur-E.1e6 OPTIMISED | 150 974 – 153 966 | 139 724 – 146 496 |
+| recur-E.1e6 CONSERVATIVE | 44 598 – 45 554 | 44 821 – 45 526 |
+| recur-Eu.1e6 OPTIMISED | 44 789 – 45 169 | 44 723 – 46 330 |
+| recur-Eu.1e6 CONSERVATIVE | 44 687 – 45 204 | 44 120 – 46 257 |
+| G4.1e4 | 190 578 – 199 655 | 195 086 – 199 590 |
+| G5.1k | 8.942 – 9.391 | 9.079 – 9.373 |
+
 ## #1139: the licence analysis, gates and compile before and after, 2026-12-16
 
 - Machine: `claude-cloud-4vcpu` (4 × Intel Xeon Processor @ 2.30 GHz, Linux 6.18.44-fc-v2641), JDK
