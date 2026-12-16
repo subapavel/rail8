@@ -47,10 +47,12 @@ public abstract sealed class AtomicValue implements Item
         };
     }
 
+    private static final QName FORG0001 = QName.of(Namespaces.ERR, "FORG0001");
+
     /** FORG0001 for {@code lexical}, which is no lexical form of {@code type}. */
     static XdmError invalid(BuiltInType type, String lexical) {
         String shown = lexical.length() > 40 ? lexical.substring(0, 40) + "…" : lexical;
-        return XdmError.of("FORG0001", "\"" + shown + "\" is not a valid " + type);
+        return new XdmError(FORG0001, "\"" + shown + "\" is not a valid " + type, -1);
     }
 
     @Override

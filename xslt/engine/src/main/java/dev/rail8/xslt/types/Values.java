@@ -67,22 +67,22 @@ final class Values {
 
     /**
      * The order of durations: by months when their seconds agree, by seconds when their months agree, and otherwise the
-     * order of the four reference dateTimes each is added to, when all four agree.
+     * order of the four reference dateTimes each is added to, when all four give the same answer, equal included.
      */
     private static int duration(DurationValue a, DurationValue b) {
         int bySeconds = Long.compare(a.seconds(), b.seconds());
         if (bySeconds == 0) bySeconds = Integer.compare(a.nanos(), b.nanos());
         if (a.months() == b.months()) return Integer.signum(bySeconds);
         if (bySeconds == 0) return Long.compare(a.months(), b.months()) < 0 ? -1 : 1;
-        int result = 0;
+        int result = INCOMPARABLE;
         for (long[] ref : REFERENCES) {
             int c = Long.compare(shifted(ref, a), shifted(ref, b));
             if (c == 0) c = Integer.compare(a.nanos(), b.nanos());
             c = Integer.signum(c);
-            if (result != 0 && c != result) return INCOMPARABLE;
+            if (result != INCOMPARABLE && c != result) return INCOMPARABLE;
             result = c;
         }
-        return result == 0 ? INCOMPARABLE : result;
+        return result;
     }
 
     /** The seconds from the epoch of the reference date's first instant plus the duration. */
@@ -189,11 +189,14 @@ final class Values {
         };
     }
 
-    /** The hash of a decimal: that of its long when it is whole and fits one, so that 5 and 5.0 hash alike. */
+    /** The hash of a decimal: that of its long when it is whole and fits one, so that 5, 5.0 and the integer 5 hash alike. */
     private static int decimalHash(BigDecimal d) {
         if (d.signum() == 0) return 0;
         BigDecimal s = d.stripTrailingZeros();
-        if (s.scale() <= 0 && s.precision() - s.scale() < 19) return Long.hashCode(s.longValueExact());
+        if (s.scale() <= 0 && s.precision() - s.scale() <= 19) {
+            BigInteger whole = s.toBigIntegerExact();
+            if (whole.bitLength() < 64) return Long.hashCode(whole.longValue());
+        }
         return s.hashCode();
     }
 

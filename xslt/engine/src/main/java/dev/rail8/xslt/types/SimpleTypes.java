@@ -26,7 +26,6 @@ import dev.rail8.xslt.regex.Dialect;
 import dev.rail8.xslt.regex.Meter;
 import dev.rail8.xslt.regex.Regex;
 import dev.rail8.xslt.regex.RegexError;
-import dev.rail8.xslt.regex.RegexLimits;
 import dev.rail8.xslt.regex.RegexRun;
 import dev.rail8.xslt.regex.Regexes;
 import dev.rail8.xslt.schema.XsdVersion;
@@ -36,6 +35,7 @@ import dev.rail8.xslt.xdm.BuiltInType;
 import dev.rail8.xslt.xdm.BuiltInType.Variety;
 import dev.rail8.xslt.xdm.DateTimeValue;
 import dev.rail8.xslt.xdm.DecimalValue;
+import dev.rail8.xslt.xdm.DurationValue;
 import dev.rail8.xslt.xdm.IntegerValue;
 import dev.rail8.xslt.xdm.Namespaces;
 import dev.rail8.xslt.xdm.QName;
@@ -84,9 +84,6 @@ public final class SimpleTypes {
 
     /** The prefixes of a literal that is no QName: none is bound. */
     private static final UnaryOperator<String> NO_NAMESPACES = p -> null;
-    private static final Meter NO_METER = units -> { };
-    /** The scratch memory of the pattern matches of a thread. */
-    private static final ThreadLocal<RegexRun> RUN = ThreadLocal.withInitial(() -> new RegexRun(RegexLimits.defaults(), NO_METER));
 
     private static final SimpleType[] TYPES_10 = builtIns(XsdVersion.V1_0);
     private static final SimpleType[] TYPES_11 = builtIns(XsdVersion.V1_1);
@@ -234,6 +231,7 @@ public final class SimpleTypes {
         List<Regex> patterns = null;
         List<Object> values = null;
         List<Facet> assertions = null;
+        RegexRun run = null;
         for (int i = 0; i < kinds.length; i++) {
             Facet f = facets.get(i);
             int k = kinds[i];
@@ -284,8 +282,9 @@ public final class SimpleTypes {
                 }
                 case ENUMERATION -> {
                     if (values == null) values = new ArrayList<>();
+                    if (run == null) run = new RegexRun(regexes.limits(), meter);
                     try {
-                        values.add(value(base, f.lexical(), f.ns()));
+                        values.add(value(base, f.lexical(), f.ns(), run));
                     } catch (TypeProblem p) {
                         throw new TypeProblem("enumeration-valid-restriction", f.where(), "an enumeration value is not of " + base);
                     }
@@ -365,17 +364,24 @@ public final class SimpleTypes {
             throw restriction(f, k, base);
         }
         if (digitsAndTimezoneBroken(base, b) != null) throw restriction(f, k, base);
-        boolean ok = switch (k) {
-            case MAX_INCLUSIVE -> atMost(b, base.maxInclusive, base, k) && below(b, base.maxExclusive) && atLeast(b, base.minInclusive)
-                    && above(b, base.minExclusive);
-            case MAX_EXCLUSIVE -> atMost(b, base.maxExclusive, base, k) && atMost(b, base.maxInclusive, null, k)
-                    && above(b, base.minInclusive) && above(b, base.minExclusive);
-            case MIN_EXCLUSIVE -> atLeast(b, base.minExclusive, base, k) && atLeast(b, base.minInclusive) && below(b, base.maxInclusive)
-                    && below(b, base.maxExclusive);
-            default -> atLeast(b, base.minInclusive, base, k) && above(b, base.minExclusive) && atMost(b, base.maxInclusive, null, k)
-                    && below(b, base.maxExclusive);
+        // a bound breaks its base only where the order says so: one that is incomparable with a base's bound is allowed
+        boolean broken = switch (k) {
+            case MAX_INCLUSIVE -> is(b, base.maxInclusive, 1, 1) || is(b, base.maxExclusive, 1, 0) || is(b, base.minInclusive, -1, -1)
+                    || is(b, base.minExclusive, -1, 0);
+            case MAX_EXCLUSIVE -> is(b, base.maxExclusive, 1, 1) || is(b, base.maxInclusive, 1, 1) || is(b, base.minInclusive, -1, 0)
+                    || is(b, base.minExclusive, -1, 0);
+            case MIN_EXCLUSIVE -> is(b, base.minExclusive, -1, -1) || is(b, base.minInclusive, -1, -1) || is(b, base.maxInclusive, 1, 0)
+                    || is(b, base.maxExclusive, 1, 0);
+            default -> is(b, base.minInclusive, -1, -1) || is(b, base.minExclusive, -1, 0) || is(b, base.maxInclusive, 1, 1)
+                    || is(b, base.maxExclusive, 1, 0);
         };
-        if (!ok) throw restriction(f, k, base);
+        AtomicValue sameKind = switch (k) {
+            case MAX_INCLUSIVE -> base.maxInclusive;
+            case MAX_EXCLUSIVE -> base.maxExclusive;
+            case MIN_EXCLUSIVE -> base.minExclusive;
+            default -> base.minInclusive;
+        };
+        if (broken || base.isFixed(k) && sameKind != null && Values.compare(b, sameKind) != 0) throw restriction(f, k, base);
         switch (k) {
             case MAX_INCLUSIVE, MAX_EXCLUSIVE -> {
                 d.maxInclusive = k == MAX_INCLUSIVE ? b : null;
@@ -390,20 +396,22 @@ public final class SimpleTypes {
         }
     }
 
-    /** Whether {@code v} is at most {@code limit}, or equal to it when {@code base} is given and has it fixed as {@code k}. */
-    private static boolean atMost(AtomicValue v, AtomicValue limit, SimpleType base, int k) {
-        if (limit == null) return true;
+    /** Whether {@code limit} is there and {@code v} compares to it as {@code c1} or {@code c2}. */
+    private static boolean is(AtomicValue v, AtomicValue limit, int c1, int c2) {
+        if (limit == null) return false;
         int c = Values.compare(v, limit);
-        return base != null && base.isFixed(k) ? c == 0 : c == 0 || c == -1;
+        return c == c1 || c == c2;
     }
 
-    private static boolean atLeast(AtomicValue v, AtomicValue limit, SimpleType base, int k) {
-        if (limit == null) return true;
+    private static boolean atMost(AtomicValue v, AtomicValue limit) {
         int c = Values.compare(v, limit);
-        return base != null && base.isFixed(k) ? c == 0 : c == 0 || c == 1;
+        return c == 0 || c == -1;
     }
 
-    private static boolean atLeast(AtomicValue v, AtomicValue limit) { return atLeast(v, limit, null, 0); }
+    private static boolean atLeast(AtomicValue v, AtomicValue limit) {
+        int c = Values.compare(v, limit);
+        return c == 0 || c == 1;
+    }
 
     private static boolean below(AtomicValue v, AtomicValue limit) { return limit == null || Values.compare(v, limit) == -1; }
 
@@ -516,18 +524,20 @@ public final class SimpleTypes {
      * The value of {@code lexical} in {@code t}: an atomic value of its nearest built-in type, or for a list an
      * immutable list of them; {@code xs:untypedAtomic} for {@code xs:anySimpleType} and {@code xs:anyAtomicType}.
      * {@code ns} resolves the prefixes of a QName or NOTATION, the default namespace as the prefix {@code ""}; null
-     * when none is in scope. A problem names the rule the literal breaks and no facet place.
+     * when none is in scope. {@code run} is the run's regex context: the pattern facets are matched under its limits
+     * and charged to its meter, whose LIMIT or cancellation error passes through. A problem names the rule the literal
+     * breaks and no facet place.
      */
-    public static Object value(SimpleType t, String lexical, NamespaceLookup ns) throws TypeProblem {
+    public static Object value(SimpleType t, String lexical, NamespaceLookup ns, RegexRun run) throws TypeProblem {
         return switch (t.variety) {
-            case ATOMIC -> atomic(t, lexical, ns);
-            case LIST -> list(t, lexical, ns);
-            case UNION -> union(t, lexical, ns);
+            case ATOMIC -> atomic(t, lexical, ns, run);
+            case LIST -> list(t, lexical, ns, run);
+            case UNION -> union(t, lexical, ns, run);
             default -> StringValue.untyped(lexical);
         };
     }
 
-    private static AtomicValue atomic(SimpleType t, String lexical, NamespaceLookup ns) throws TypeProblem {
+    private static AtomicValue atomic(SimpleType t, String lexical, NamespaceLookup ns, RegexRun run) throws TypeProblem {
         if (t.kind == null) return StringValue.untyped(lexical);
         AtomicValue v;
         try {
@@ -535,7 +545,7 @@ public final class SimpleTypes {
         } catch (XdmError e) {
             throw new TypeProblem("cvc-datatype-valid", -1, "the literal is not a value of " + t, e);
         }
-        checkFacets(t, v, lexical);
+        checkFacets(t, v, lexical, run);
         return v;
     }
 
@@ -549,12 +559,12 @@ public final class SimpleTypes {
     }
 
     /** Checks the value of {@code lexical} against the facets of the atomic type {@code t}, its patterns last. */
-    private static void checkFacets(SimpleType t, AtomicValue v, String lexical) throws TypeProblem {
+    private static void checkFacets(SimpleType t, AtomicValue v, String lexical, RegexRun run) throws TypeProblem {
         if (t.checks != 0) check(t, v);
-        if (t.patterns.length != 0) patterns(t, normalize(lexical, t.whiteSpace));
+        if (t.patterns.length != 0) patterns(t, normalize(lexical, t.whiteSpace), run);
     }
 
-    private static List<Object> list(SimpleType t, String lexical, NamespaceLookup ns) throws TypeProblem {
+    private static List<Object> list(SimpleType t, String lexical, NamespaceLookup ns, RegexRun run) throws TypeProblem {
         Object[] values = null;
         int n = 0;
         int end = lexical.length();
@@ -568,7 +578,7 @@ public final class SimpleTypes {
             while (to < end && !XmlChars.isSpace(lexical.charAt(to))) to++;
             if (values == null) values = new Object[4];
             else if (n == values.length) values = Arrays.copyOf(values, n * 2);
-            values[n++] = value(t.item, lexical.substring(from, to), ns);
+            values[n++] = value(t.item, lexical.substring(from, to), ns, run);
             from = to;
         }
         List<Object> items = n == 0 ? List.of() : List.of(n == values.length ? values : Arrays.copyOf(values, n));
@@ -578,19 +588,19 @@ public final class SimpleTypes {
             if (t.has(MAX_LENGTH) && n > t.maxLength) throw facet(t, "cvc-maxLength-valid");
             if (t.enumeration != null && !t.enumeration.contains(items)) throw facet(t, "cvc-enumeration-valid");
         }
-        if (t.patterns.length != 0) patterns(t, XmlChars.collapse(lexical));
+        if (t.patterns.length != 0) patterns(t, XmlChars.collapse(lexical), run);
         return items;
     }
 
-    private static Object union(SimpleType t, String lexical, NamespaceLookup ns) throws TypeProblem {
+    private static Object union(SimpleType t, String lexical, NamespaceLookup ns, RegexRun run) throws TypeProblem {
         for (SimpleType m : t.members) {
             Object v;
             try {
-                v = value(m, lexical, ns);
+                v = value(m, lexical, ns, run);
             } catch (TypeProblem p) {
                 continue;
             }
-            if (t.patterns.length != 0) patterns(t, normalize(lexical, whiteSpace(m, lexical, ns)));
+            if (t.patterns.length != 0) patterns(t, normalize(lexical, whiteSpace(m, lexical, ns, run)), run);
             if (t.enumeration != null && !t.enumeration.contains(v)) throw facet(t, "cvc-enumeration-valid");
             return v;
         }
@@ -598,12 +608,12 @@ public final class SimpleTypes {
     }
 
     /** The whiteSpace of the member of a union that reads {@code lexical}, which {@code m} reads. */
-    private static int whiteSpace(SimpleType m, String lexical, NamespaceLookup ns) {
+    private static int whiteSpace(SimpleType m, String lexical, NamespaceLookup ns, RegexRun run) {
         if (m.variety != Variety.UNION) return m.variety == Variety.LIST ? COLLAPSE : m.whiteSpace;
         for (SimpleType inner : m.members) {
             try {
-                value(inner, lexical, ns);
-                return whiteSpace(inner, lexical, ns);
+                value(inner, lexical, ns, run);
+                return whiteSpace(inner, lexical, ns, run);
             } catch (TypeProblem p) {
                 // the next member
             }
@@ -620,8 +630,7 @@ public final class SimpleTypes {
     }
 
     /** Checks that one pattern of each step matches {@code s}. */
-    private static void patterns(SimpleType t, String s) throws TypeProblem {
-        RegexRun run = RUN.get();
+    private static void patterns(SimpleType t, String s, RegexRun run) throws TypeProblem {
         for (Regex[] step : t.patterns) {
             boolean any = false;
             for (int i = 0; i < step.length && !any; i++) any = step[i].matches(s, run);
@@ -663,7 +672,7 @@ public final class SimpleTypes {
             }
         }
         if ((c & BOUNDS) != 0) {
-            if (t.maxInclusive != null && !atMost(v, t.maxInclusive, null, 0)) throw facet(t, "cvc-maxInclusive-valid");
+            if (t.maxInclusive != null && !atMost(v, t.maxInclusive)) throw facet(t, "cvc-maxInclusive-valid");
             if (t.maxExclusive != null && !below(v, t.maxExclusive)) throw facet(t, "cvc-maxExclusive-valid");
             if (t.minExclusive != null && !above(v, t.minExclusive)) throw facet(t, "cvc-minExclusive-valid");
             if (t.minInclusive != null && !atLeast(v, t.minInclusive)) throw facet(t, "cvc-minInclusive-valid");
@@ -700,17 +709,18 @@ public final class SimpleTypes {
      * XPath's cast of {@code v} to {@code t}, an atomic, list or union type, after the caller has cast it to the
      * primitive type of {@code t} (for a union, to that of one of its members). A string or {@code xs:untypedAtomic}
      * value, or one of a type derived from {@code xs:string}, is cast as the literal it is, as {@link #cast(SimpleType,
-     * String, NamespaceLookup)} casts it. Any other value keeps its value and takes the nearest built-in type of
+     * String, NamespaceLookup, RegexRun)} casts it. Any other value keeps its value and takes the nearest built-in type of
      * {@code t}; an {@code xs:decimal} cast to an integer type loses its fraction. Cast to a union, a value whose type
      * is a built-in member of it stays as it is; otherwise it takes the first member of its primitive it casts to.
-     * FORG0001 when the result breaks a facet of {@code t}, its patterns matched against the result's canonical form.
+     * FORG0001 when the result breaks a facet of {@code t}, its patterns matched against the result's canonical form
+     * under {@code run}, the run's regex context, whose LIMIT or cancellation error passes through.
      */
-    public static Object cast(SimpleType t, AtomicValue v, NamespaceLookup ns) {
+    public static Object cast(SimpleType t, AtomicValue v, NamespaceLookup ns, RegexRun run) {
         BuiltInType p = v.type().primitive();
-        if (p == BuiltInType.STRING || p == BuiltInType.UNTYPED_ATOMIC) return cast(t, v.stringValue(), ns);
+        if (p == BuiltInType.STRING || p == BuiltInType.UNTYPED_ATOMIC) return cast(t, v.stringValue(), ns, run);
         return switch (t.variety) {
-            case ATOMIC -> castAtomic(t, v);
-            case UNION -> castUnion(t, v);
+            case ATOMIC -> castAtomic(t, v, run);
+            case UNION -> castUnion(t, v, run);
             default -> throw XdmError.of("XPTY0004", "only a string casts to " + t);
         };
     }
@@ -719,13 +729,13 @@ public final class SimpleTypes {
      * XPath's cast of the literal {@code lexical} to {@code t}: its value in {@code t}, as {@link #value} reads it.
      * {@code ns} resolves the prefix of a QName and is null when none is in scope. The error of the literal's reading:
      * FORG0001 when it is not of {@code t}, FODT0001 or FODT0002 when a date or duration is too large, FONS0004 when a
-     * prefix is unbound.
+     * prefix is unbound. The patterns are matched under {@code run}, as {@link #value} matches them.
      */
-    public static Object cast(SimpleType t, String lexical, NamespaceLookup ns) {
+    public static Object cast(SimpleType t, String lexical, NamespaceLookup ns, RegexRun run) {
         try {
-            if (t.variety != Variety.ATOMIC || t.kind == null) return value(t, lexical, ns);
+            if (t.variety != Variety.ATOMIC || t.kind == null) return value(t, lexical, ns, run);
             AtomicValue v = read(t, lexical, ns);
-            checkFacets(t, v, lexical);
+            checkFacets(t, v, lexical, run);
             return v;
         } catch (TypeProblem p) {
             if (p.getCause() instanceof XdmError e) throw e;
@@ -733,14 +743,14 @@ public final class SimpleTypes {
         }
     }
 
-    private static AtomicValue castAtomic(SimpleType t, AtomicValue v) {
+    private static AtomicValue castAtomic(SimpleType t, AtomicValue v, RegexRun run) {
         if (t.kind == null) return v;
         if (t.kind.primitive() != v.type().primitive()) throw new IllegalArgumentException(v.type() + " is not of the primitive of " + t);
         AtomicValue r = v.type() == t.kind ? v : relabel(t.kind, v);
         if (t.version == XsdVersion.V1_0 && !in10(r, r.stringValue())) throw XdmError.of("FORG0001", "not a value of " + t + " in XML Schema 1.0");
         try {
             if (t.checks != 0) check(t, r);
-            if (t.patterns.length != 0) patterns(t, r.stringValue());
+            if (t.patterns.length != 0) patterns(t, r.stringValue(), run);
         } catch (TypeProblem p) {
             throw XdmError.of("FORG0001", p.getMessage());
         }
@@ -749,6 +759,13 @@ public final class SimpleTypes {
 
     /** {@code v} as a value of {@code kind}, a built-in type of its primitive. */
     private static AtomicValue relabel(BuiltInType kind, AtomicValue v) {
+        if (v instanceof DurationValue d) {
+            return switch (kind) {
+                case DAY_TIME_DURATION -> DurationValue.of(0, d.seconds(), d.nanos(), kind);
+                case YEAR_MONTH_DURATION -> DurationValue.of(d.months(), 0, 0, kind);
+                default -> DurationValue.of(d.months(), d.seconds(), d.nanos(), kind);
+            };
+        }
         if (v instanceof DateTimeValue d) {
             if (kind == BuiltInType.DATE_TIME_STAMP && !d.hasTimezone()) throw XdmError.of("FORG0001", "an xs:dateTimeStamp has a timezone");
             return DateTimeValue.of(kind, d.year(), d.month(), d.day(), d.hour(), d.minute(), d.second(), d.nano(), d.timezone());
@@ -759,7 +776,7 @@ public final class SimpleTypes {
         return i.isLong() ? IntegerValue.of(i.longValue(), kind) : IntegerValue.of(i.bigValue(), kind);
     }
 
-    private static Object castUnion(SimpleType t, AtomicValue v) {
+    private static Object castUnion(SimpleType t, AtomicValue v, RegexRun run) {
         Object r = null;
         for (SimpleType m : t.members) {
             if (m.builtIn != null && m.variety == Variety.ATOMIC && v.type().derivesFrom(m.builtIn)) {
@@ -772,7 +789,7 @@ public final class SimpleTypes {
             boolean samePrimitive = m.variety == Variety.UNION || m.kind != null && m.kind.primitive() == v.type().primitive();
             if (!samePrimitive) continue;
             try {
-                r = cast(m, v, null);
+                r = cast(m, v, null, run);
             } catch (XdmError e) {
                 // the next member
             }
@@ -780,7 +797,7 @@ public final class SimpleTypes {
         if (r == null) throw XdmError.of("FORG0001", "no member of " + t + " takes the value");
         if (t.enumeration != null && !t.enumeration.contains(r)) throw XdmError.of("FORG0001", "the value breaks a facet of " + t);
         try {
-            if (t.patterns.length != 0) patterns(t, ((AtomicValue) r).stringValue());
+            if (t.patterns.length != 0) patterns(t, ((AtomicValue) r).stringValue(), run);
         } catch (TypeProblem p) {
             throw XdmError.of("FORG0001", p.getMessage());
         }

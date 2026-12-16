@@ -52,6 +52,9 @@ public final class Regexes {
         this.room = new Room(limits.literalDfaBytes());
     }
 
+    /** The bounds its patterns are compiled and, by a run made with them, matched under. */
+    public RegexLimits limits() { return limits; }
+
     /**
      * A pattern written in the stylesheet or the schema. Compiled and prepared now, its automata included; the caller
      * keeps it for the program's life.
