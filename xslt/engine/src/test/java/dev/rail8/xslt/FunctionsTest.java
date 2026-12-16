@@ -84,6 +84,21 @@ class FunctionsTest {
     }
 
     @Test
+    void aSubsequenceComparesPositionsAsDoubles() {
+        Engine e = starved();
+        // 9007199254740995 is 2^53 + 3, which as a double rounds to 2^53 + 4 and so is not below a start of 2^53 + 4
+        for (String[] c : new String[][] {
+                {"subsequence(1 to 9007199254741000, 9007199254740996)[1]", "9007199254740995"},
+                {"count(subsequence(1 to 9007199254741000, 9007199254740996))", "6"},
+                {"count(subsequence(1 to 9007199254741000, 1, 9007199254740996))", "9007199254740994"},
+                {"count(subsequence(1 to 9007199254741000, 4503599627370497))", "4503599627370504"},
+                {"subsequence(1 to 10, 0.49999999999999994, 2)", "1"},
+        }) {
+            assertThat(compile(e, c[0]).run(Input.absent(), Want.strings(10), Bindings.none())).as(c[0]).containsExactly(c[1]);
+        }
+    }
+
+    @Test
     void aRangeMayLieBeyondTheLongs() {
         assertThat(eval("1000000000000000000000 to 1000000000000000000002"))
                 .containsExactly("1000000000000000000000", "1000000000000000000001", "1000000000000000000002");
@@ -134,6 +149,15 @@ class FunctionsTest {
         assertCode(error("let $y := 65536*65536 return codepoints-to-string(65 to $y)"), "FOCH0001");
         assertThat(eval("codepoints-to-string((72, 105))")).containsExactly("Hi");
         assertCode(error("codepoints-to-string((65, 'a'))"), "XPTY0004");
+    }
+
+    @Test
+    void codepointsToStringMakesOnlyXml10Characters() {
+        for (String cps : List.of("(1, 65)", "8", "11", "12", "31", "65534", "55296", "1114112")) {
+            assertCode(error("codepoints-to-string(" + cps + ")"), "FOCH0001");
+        }
+        assertThat(eval("string-to-codepoints(codepoints-to-string((9, 10, 13, 32, 55295, 57344, 65533, 65536, 1114111)))"))
+                .containsExactly("9", "10", "13", "32", "55295", "57344", "65533", "65536", "1114111");
     }
 
     // ----- numbers
@@ -301,6 +325,11 @@ class FunctionsTest {
     void aQNameConstructorLookedUpResolvesItsPrefixStatically() {
         assertThat(eval("function-lookup(fn:QName('http://www.w3.org/2001/XMLSchema', 'QName'), 1)('fn:QName')"))
                 .containsExactly("fn:QName");
+        for (String x : List.of("function-lookup#2(xs:QName('xs:QName'), 1)('fn:QName')",
+                "xs:QName('xs:QName') => function-lookup(1) => (function($f) { $f('fn:QName') })()",
+                "function-lookup(xs:QName('fn:function-lookup'), 2)(xs:QName('xs:QName'), 1)('fn:QName')")) {
+            assertThat(eval(x)).as(x).containsExactly("fn:QName");
+        }
     }
 
     @Test

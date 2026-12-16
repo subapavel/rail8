@@ -1387,8 +1387,8 @@ fn-codepoint-equal/fn-codepoint-equal-8
 fn-codepoint-equal/fn-codepoint-equal-9
 fn-codepoints-to-string/K-CodepointToStringFunc-1
 fn-codepoints-to-string/K-CodepointToStringFunc-10
-fn-codepoints-to-string/K-CodepointToStringFunc-11b
-fn-codepoints-to-string/K-CodepointToStringFunc-12b
+fn-codepoints-to-string/K-CodepointToStringFunc-11
+fn-codepoints-to-string/K-CodepointToStringFunc-12
 fn-codepoints-to-string/K-CodepointToStringFunc-14
 fn-codepoints-to-string/K-CodepointToStringFunc-15
 fn-codepoints-to-string/K-CodepointToStringFunc-16
@@ -1411,7 +1411,7 @@ fn-codepoints-to-string/K-CodepointToStringFunc-4
 fn-codepoints-to-string/K-CodepointToStringFunc-5
 fn-codepoints-to-string/K-CodepointToStringFunc-6
 fn-codepoints-to-string/K-CodepointToStringFunc-7
-fn-codepoints-to-string/K-CodepointToStringFunc-8a
+fn-codepoints-to-string/K-CodepointToStringFunc-8
 fn-codepoints-to-string/K-CodepointToStringFunc-9
 fn-codepoints-to-string/cbcl-codepoints-to-string-005
 fn-codepoints-to-string/cbcl-codepoints-to-string-006
@@ -1430,6 +1430,8 @@ fn-codepoints-to-string/cbcl-codepoints-to-string-019
 fn-codepoints-to-string/cbcl-codepoints-to-string-020
 fn-codepoints-to-string/cbcl-codepoints-to-string-021
 fn-codepoints-to-string/cbcl-codepoints-to-string-022
+fn-codepoints-to-string/cbcl-codepoints-to-string-023
+fn-codepoints-to-string/cbcl-codepoints-to-string-024
 fn-codepoints-to-string/cbcl-codepoints-to-string-025
 fn-codepoints-to-string/cbcl-codepoints-to-string-026
 fn-codepoints-to-string/cbcl-codepoints-to-string-027
@@ -1624,7 +1626,6 @@ fn-contains-token/fn-contains-token-16
 fn-contains-token/fn-contains-token-17
 fn-contains-token/fn-contains-token-18
 fn-contains-token/fn-contains-token-19
-fn-contains-token/fn-contains-token-20
 fn-contains-token/fn-contains-token-21
 fn-contains-token/fn-contains-token-22
 fn-contains-token/fn-contains-token-39
@@ -1638,7 +1639,6 @@ fn-contains-token/fn-contains-token-46
 fn-contains-token/fn-contains-token-47
 fn-contains-token/fn-contains-token-48
 fn-contains-token/fn-contains-token-49
-fn-contains-token/fn-contains-token-50
 fn-contains-token/fn-contains-token-51
 fn-contains-token/fn-contains-token-52
 fn-contains-token/fn-contains-token-60
@@ -3788,10 +3788,6 @@ fn-in-scope-prefixes/fn-in-scope-prefixes-22
 fn-in-scope-prefixes/fn-in-scope-prefixes-23
 fn-in-scope-prefixes/fn-in-scope-prefixes-25
 fn-in-scope-prefixes/fn-in-scope-prefixes-26
-fn-in-scope-prefixes/fn-in-scope-prefixes-27
-fn-in-scope-prefixes/fn-in-scope-prefixes-28
-fn-in-scope-prefixes/fn-in-scope-prefixes-29
-fn-in-scope-prefixes/fn-in-scope-prefixes-30
 fn-index-of/K-SeqIndexOfFunc-1
 fn-index-of/K-SeqIndexOfFunc-10
 fn-index-of/K-SeqIndexOfFunc-11
@@ -6828,7 +6824,6 @@ fn-tokenize/fn-tokenize-46
 fn-tokenize/fn-tokenize-47
 fn-tokenize/fn-tokenize-48
 fn-tokenize/fn-tokenize-49
-fn-tokenize/fn-tokenize-50
 fn-tokenize/fn-tokenize-51
 fn-tokenize/fn-tokenize-52
 fn-trace/K-TraceFunc-1

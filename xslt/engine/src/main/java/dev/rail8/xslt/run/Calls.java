@@ -22,17 +22,24 @@ final class Calls {
     private Calls() { }
 
     static Code call(Compiler k, Expr.Call e) {
-        Builtin b = builtin(e.function());
-        // a constructor function it finds resolves the prefix of a QName with the namespaces where it is called
-        if (b.arity() == 2 && b.name().local().equals("function-lookup") && Namespaces.FN.equals(b.name().uri())) {
-            b = b.with(Higher.lookup(k.namespaces));
-        }
-        return new Static(e.at(), b, k.all(e.args()), k.compatible);
+        return new Static(e.at(), builtin(k, e.function()), k.all(e.args()), k.compatible);
     }
 
     static Builtin builtin(Callable f) {
         if (f instanceof Builtin b) return b;
         throw new IllegalStateException("not a built-in function: " + f.name().eqName());
+    }
+
+    /**
+     * The built-in function {@code f} as it is named where {@code k} compiles: {@code fn:function-lookup#2}, called or
+     * referred to, looks up a constructor function that resolves the prefix of a QName with the namespaces of that place.
+     */
+    static Builtin builtin(Compiler k, Callable f) {
+        Builtin b = builtin(f);
+        if (b.arity() == 2 && b.name().local().equals("function-lookup") && Namespaces.FN.equals(b.name().uri())) {
+            return b.with(Higher.lookup(k.namespaces));
+        }
+        return b;
     }
 
     /** A static call of a built-in function: no frame of its own, in the caller's focus. */
@@ -102,7 +109,7 @@ final class Calls {
     }
 
     static Code functionRef(Compiler k, Expr.FunctionRef r) {
-        return new Ref(r.at(), builtin(r.function()));
+        return new Ref(r.at(), builtin(k, r.function()));
     }
 
     /** {@code name#arity}: the function item, with the focus it is made in when the function reads the focus. */
@@ -130,7 +137,7 @@ final class Calls {
             Expr.Applied ap = a.calls().get(i);
             Code[] args = k.all(ap.args());
             calls[i] = ap.function() != null
-                    ? new Applied(ap.at(), builtin(ap.function()), null, args, k.compatible)
+                    ? new Applied(ap.at(), builtin(k, ap.function()), null, args, k.compatible)
                     : new Applied(ap.at(), null, k.compile(ap.dynamic()), args, k.compatible);
         }
         return new Arrow(a.at(), k.compile(a.base()), calls);
