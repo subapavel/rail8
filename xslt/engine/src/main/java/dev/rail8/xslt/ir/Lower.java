@@ -9,6 +9,7 @@ import dev.rail8.xslt.xdm.XdmError;
 import dev.rail8.xslt.xpath.Ast;
 import dev.rail8.xslt.xpath.Op;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -31,9 +32,11 @@ public final class Lower {
     /**
      * @param functions the built-in functions, by name and arity
      * @param globals   the external variables the expression may use, in the order of their indexes
+     * @param check     called every {@link #CHECK_EVERY} nodes; it throws to end the build
      */
-    public Lower(BiFunction<QName, Integer, Callable> functions, List<QName> globals) {
+    public Lower(BiFunction<QName, Integer, Callable> functions, List<QName> globals, Runnable check) {
         this.functions = functions;
+        this.check = check;
         this.globals = new HashMap<>();
         for (QName g : globals) this.globals.putIfAbsent(g, this.globals.size());
     }
@@ -41,11 +44,17 @@ public final class Lower {
     /** The number of slots the expression's own frame needs, once {@link #lower} has run. */
     public int frameSize() { return frame.size; }
 
-    /** One frame of slots: the variables in scope, innermost last, and what it captured from the frame around it. */
+    /** How many nodes are lowered between two calls of the build's check. */
+    static final int CHECK_EVERY = 4096;
+
+    /**
+     * One frame of slots: the variables in scope, innermost last, each name's slots with the innermost first, and what it
+     * captured from the frame around it.
+     */
     private static final class Frame {
         final Frame outer;
         final List<QName> names = new ArrayList<>();
-        final List<Integer> slots = new ArrayList<>();
+        final Map<QName, ArrayDeque<Integer>> inScope = new HashMap<>();
         final Map<QName, Integer> captured = new HashMap<>();
         final List<Integer> from = new ArrayList<>();
         final List<Integer> into = new ArrayList<>();
@@ -56,20 +65,23 @@ public final class Lower {
         int bind(QName name) {
             int slot = size++;
             names.add(name);
-            slots.add(slot);
+            inScope.computeIfAbsent(name, k -> new ArrayDeque<>(1)).push(slot);
             return slot;
         }
 
         void unbind(int n) {
             for (int i = 0; i < n; i++) {
-                names.removeLast();
-                slots.removeLast();
+                QName name = names.removeLast();
+                ArrayDeque<Integer> s = inScope.get(name);
+                s.pop();
+                if (s.isEmpty()) inScope.remove(name);
             }
         }
 
         /** The slot of {@code name} in this frame, capturing it from around when it is there; -1 when nowhere. */
         int resolve(QName name) {
-            for (int i = names.size() - 1; i >= 0; i--) if (names.get(i).equals(name)) return slots.get(i);
+            ArrayDeque<Integer> s = inScope.get(name);
+            if (s != null) return s.peek();
             Integer c = captured.get(name);
             if (c != null) return c;
             if (outer == null) return -1;
@@ -87,9 +99,10 @@ public final class Lower {
     public long nodes() { return nodes; }
 
     private long nodes;
+    private final Runnable check;
 
     public Expr lower(Ast ast) {
-        nodes++;
+        if (++nodes % CHECK_EVERY == 0) check.run();
         return switch (ast) {
             case Ast.Literal l -> new Expr.Const(l.at(), l.value());
             case Ast.VarRef v -> variable(v.at(), v.name());

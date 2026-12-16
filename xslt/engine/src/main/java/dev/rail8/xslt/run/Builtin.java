@@ -32,7 +32,7 @@ public final class Builtin implements Callable {
     private final List<SequenceType> params;
     private final SequenceType result;
     private final int flags;
-    private final Impl impl;
+    final Impl impl;
     final Coerce[] coerce;
 
     Builtin(QName name, List<SequenceType> params, SequenceType result, int flags, Impl impl) {

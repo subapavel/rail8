@@ -68,7 +68,7 @@ public final class Engine {
         };
         Supplier<Run> folds = () -> new Run(host.clock(), lowered.fuel(),
                 Math.max(0, Math.min(lowered.deadline().toNanos(), budget - (nanos() - start))), lowered.frames(),
-                lowered.builtBytes(), RegexLimits.defaults());
+                lowered.builtBytes(), lowered.ioStall().toNanos(), RegexLimits.defaults());
         try {
             Ast ast = XPathParser.parse(text, context);
             check.run();

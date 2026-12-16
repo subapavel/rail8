@@ -9,6 +9,16 @@ Rail8's XSLT 3.0 and XPath 3.1 engine, and what measures it. It is built on its 
 | `w3c` | The runners of the W3C suites: QT3 (XPath 3.1), XSLT 3.0, XSD 1.0/1.1 and the XML Conformance Test Suite. A runner reads a suite's catalog, decides from the engine's profile which cases apply, runs each one on a candidate, checks its result and writes a report. |
 | `bench` | The baselines: today's `xslt` step and `xpath` conditions on Saxon-HE, in JMH, and the profile of the step. Built with `-Pbench`; see `bench/BASELINES.md` and `bench/PROFILE.md`. `RegexBench` runs the engine's regex package and Saxon's on the same subjects, writes `bench/REGEX.md` and `bench/regex.tsv`, and fails when a row is slower than Saxon (`java -cp bench/target/benchmarks.jar dev.rail8.xslt.regex.RegexBench bench`). `TypesBench` casts to the built-in derived types and checks literals against user types with facets, writes `bench/TYPES.md` and `bench/types.tsv`, and fails when a cast is slower than Saxon's (`java -cp bench/target/benchmarks.jar dev.rail8.xslt.types.TypesBench bench`). `Gates` runs the XML reader's speed gates: nine alternating forks of each benchmark, each side's median with the 95% interval of the median, written to `gates.md` and `samples.tsv` in the directory it is given (`java -cp bench/target/benchmarks.jar dev.rail8.xslt.bench.Gates <directory>`). |
 
+## The stack the engine needs
+
+A run nests at most 5 000 calls (`Limits.frames`), and each nested call is Java frames on the run's thread. Measured on
+the four shapes of nested calls in `RunLimitsTest`, a call takes 0.8 to 1.5 KB of stack before the JIT compiles it and
+0.25 to 1 KB after, so 5 000 of them need up to 7.3 MB. The engine's host runs it with `-Xss16m`: threads of 16 MiB of
+stack, which a virtual thread's stack follows as well. The build runs the tests with it, the W3C runners give each case a
+thread of 64 MiB, and the bench gives it to the forks that run the engine. A run whose calls outgrow a smaller stack, or
+whose function bodies nest deeper than these, ends with `LIMIT-FRAMES` and leaves nothing half-changed behind it: the
+next run on the same engine and the same input runs as if it had not happened.
+
 ## The W3C suites
 
 The suites are never copied into the repository or modified. `ratchet/suites.tsv` pins each one to a commit, or to the

@@ -144,6 +144,8 @@
           <configuration>
             <!-- Unit tests run on the class path: white-box access stays simple. -->
             <useModulePath>false</useModulePath>
+            <!-- The stack the engine's README asks of its host: 5 000 nested calls fit it, on a virtual thread too. -->
+            <argLine>-Xss16m</argLine>
             <systemPropertyVariables>
               <xslt.root>${xslt.root}</xslt.root>
             </systemPropertyVariables>

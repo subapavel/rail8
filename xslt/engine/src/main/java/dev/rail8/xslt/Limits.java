@@ -4,8 +4,9 @@ import java.time.Duration;
 
 /**
  * The engine's limits. A step may lower any of them, never raise one. Compiling an expression is bounded by the size of
- * its source and by its time; a run by its fuel, its deadline, the non-tail frames it nests, and the bytes it builds. The platform's
- * streams bound the time one read or write of a run may block ({@link #ioStall()}); the engine starts no timer of its own.
+ * its source and by its time; a run by its fuel, its deadline, the non-tail frames it nests, the bytes it builds, and the time
+ * one read or write of its streams blocks ({@link #ioStall()}), measured on the host's clock when the read returns. The
+ * engine starts no timer of its own: a read that never returns is ended by the platform's stream.
  */
 public final class Limits {
 
@@ -49,7 +50,10 @@ public final class Limits {
     /** The bytes a run may build (sequences, strings, maps, arrays, trees), counted as they are made: 256 MiB by default. */
     public long builtBytes() { return builtBytes; }
 
-    /** The longest one read or write of a run's stream may block, which the platform's streams apply: 60 s by default. */
+    /**
+     * The longest one read or write of a run's stream may block: 60 s by default. A read that returns after longer ends
+     * the run with LIMIT-IO, as does a stream of the platform's that gives up on a read.
+     */
     public Duration ioStall() { return ioStall; }
 
     /** The time a compile may take: 60 s by default. */
