@@ -12,7 +12,10 @@ public final class RunError extends XmlError {
 
     /** What a run error is about. */
     public enum Kind {
-        /** A dynamic error of the specs, {@code fn:error} or a terminating message. */
+        /**
+         * A dynamic error of the specs, {@code fn:error}, a terminating message, or a static error in a binding's
+         * expression.
+         */
         DYNAMIC,
         /** A type error, XPTY or XTTE. */
         TYPE,

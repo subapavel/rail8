@@ -186,6 +186,10 @@ public final class Names {
     }
 
     /** Adds a string to space {@code which} (0 namespaces, 1 local names) under the lock; its code. */
+    /*
+     * add and addName make every call they make before their first write that a reader or a later add can see, so a
+     * stack that runs out within them leaves the table as it was.
+     */
     private int add(int which, String s) {
         byte[] b = s.getBytes(StandardCharsets.UTF_8);
         int code = which == 0 ? nUris : nLocals;

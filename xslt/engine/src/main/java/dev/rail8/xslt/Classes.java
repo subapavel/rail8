@@ -1,0 +1,130 @@
+package dev.rail8.xslt;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.MathContext;
+import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
+import java.text.Normalizer;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+
+/**
+ * Initializes, once and before any run, the classes a run would otherwise initialize on first use: every class of the
+ * engine that has a static initializer, and the JDK's classes behind the normalization forms, the charsets an input may
+ * be decoded from, URIs, time zones, dates, decimals and the strings of numbers. A class whose initializer meets the end
+ * of the stack fails, and stays failed for the life of the JVM; one initialized here, by {@link Engine} as it loads,
+ * never runs its initializer deep in a run.
+ */
+final class Classes {
+
+    private Classes() { }
+
+    /** The engine's classes that have a static initializer, by binary name. */
+    static final String[] WITH_INITIALIZERS = {
+            "dev.rail8.xslt.Bindings",
+            "dev.rail8.xslt.Input",
+            "dev.rail8.xslt.Limits",
+            "dev.rail8.xslt.Options",
+            "dev.rail8.xslt.Program$1",
+            "dev.rail8.xslt.RunError$Kind",
+            "dev.rail8.xslt.Want",
+            "dev.rail8.xslt.Want$Kind",
+            "dev.rail8.xslt.ir.Lower$1",
+            "dev.rail8.xslt.ir.Optimizer$1",
+            "dev.rail8.xslt.regex.CharSet",
+            "dev.rail8.xslt.regex.Dialect",
+            "dev.rail8.xslt.regex.Literal",
+            "dev.rail8.xslt.regex.NameChars",
+            "dev.rail8.xslt.regex.Parser",
+            "dev.rail8.xslt.regex.RegexError$Kind",
+            "dev.rail8.xslt.regex.RegexLimits",
+            "dev.rail8.xslt.regex.Unicode",
+            "dev.rail8.xslt.regex.Unicode$Blocks",
+            "dev.rail8.xslt.regex.Unicode$Categories",
+            "dev.rail8.xslt.regex.Unicode$Variants",
+            "dev.rail8.xslt.run.Arith$1",
+            "dev.rail8.xslt.run.Casts$1",
+            "dev.rail8.xslt.run.Compiled",
+            "dev.rail8.xslt.run.Compiler",
+            "dev.rail8.xslt.run.Ctx",
+            "dev.rail8.xslt.run.Library",
+            "dev.rail8.xslt.run.Match",
+            "dev.rail8.xslt.run.Match$AnyAttribute",
+            "dev.rail8.xslt.run.Match$AnyNode",
+            "dev.rail8.xslt.run.Nav$10",
+            "dev.rail8.xslt.run.Nodes2",
+            "dev.rail8.xslt.run.Ops$1",
+            "dev.rail8.xslt.run.Values$4",
+            "dev.rail8.xslt.tree.Hashing",
+            "dev.rail8.xslt.xdm.ArrayItem",
+            "dev.rail8.xslt.xdm.AtomicValue$1",
+            "dev.rail8.xslt.xdm.BinaryValue",
+            "dev.rail8.xslt.xdm.BooleanValue",
+            "dev.rail8.xslt.xdm.BuiltInType",
+            "dev.rail8.xslt.xdm.BuiltInType$Variety",
+            "dev.rail8.xslt.xdm.DateTimeValue$1",
+            "dev.rail8.xslt.xdm.DoubleValue",
+            "dev.rail8.xslt.xdm.IntegerValue",
+            "dev.rail8.xslt.xdm.IntegerValue$1",
+            "dev.rail8.xslt.xdm.ItemType",
+            "dev.rail8.xslt.xdm.ItemType$AnyArrayTest",
+            "dev.rail8.xslt.xdm.ItemType$AnyFunctionTest",
+            "dev.rail8.xslt.xdm.ItemType$AnyItem",
+            "dev.rail8.xslt.xdm.ItemType$AnyMapTest",
+            "dev.rail8.xslt.xdm.ItemType$AnyNode",
+            "dev.rail8.xslt.xdm.Items",
+            "dev.rail8.xslt.xdm.MapItem",
+            "dev.rail8.xslt.xdm.MapItem$BitmapNode",
+            "dev.rail8.xslt.xdm.Occurrence",
+            "dev.rail8.xslt.xdm.SequenceIterator",
+            "dev.rail8.xslt.xdm.SequenceType",
+            "dev.rail8.xslt.xdm.StringValue",
+            "dev.rail8.xslt.xdm.StringValue$1",
+            "dev.rail8.xslt.xml.Feed$Kind",
+            "dev.rail8.xslt.xml.ParseError$Reason",
+            "dev.rail8.xslt.xml.Rule",
+            "dev.rail8.xslt.xml.Shape",
+            "dev.rail8.xslt.xml.XmlRuntime$Bounds",
+            "dev.rail8.xslt.xml.XmlScanner",
+            "dev.rail8.xslt.xpath.Axis",
+            "dev.rail8.xslt.xpath.Lexer",
+            "dev.rail8.xslt.xpath.Op",
+            "dev.rail8.xslt.xpath.StaticContext",
+            "dev.rail8.xslt.xpath.XPathParser"
+    };
+
+    /** Initializes them all; an engine class that is missing is an error of the build. */
+    static void initialize() {
+        ClassLoader loader = Classes.class.getClassLoader();
+        for (String name : WITH_INITIALIZERS) {
+            try {
+                Class.forName(name, true, loader);
+            } catch (ClassNotFoundException e) {
+                throw new IllegalStateException("an engine class is missing: " + name, e);
+            }
+        }
+        for (Normalizer.Form f : Normalizer.Form.values()) Normalizer.normalize("\u00C5\uFB01", f);
+        for (Charset c : Charset.availableCharsets().values()) {
+            try {
+                c.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+                        .decode(ByteBuffer.wrap(new byte[] {'<', '?'}));
+            } catch (CharacterCodingException | RuntimeException notOneThatDecodesThese) {
+                // its classes are initialized all the same
+            }
+        }
+        URI.create("http://a.example/b/c").resolve("../d?e#f").normalize();
+        var _ = LocalDateTime.ofInstant(Instant.EPOCH, ZoneOffset.ofHours(1)).atOffset(ZoneOffset.UTC).getOffset().getRules();
+        for (String at : new String[] {"1970-01-01T00:00:00Z", "2024-05-06T07:08:09Z", "2200-07-01T00:00:00Z"}) {
+            var _ = ZoneId.of("Europe/London").getRules().getOffset(Instant.parse(at));
+        }
+        var _ = new BigDecimal("1.50").divide(BigDecimal.valueOf(3), MathContext.DECIMAL128).toPlainString();
+        var _ = BigInteger.TEN.pow(40).toString();
+        var _ = Double.toString(1.5e300) + Float.toString(1.5f);
+    }
+}

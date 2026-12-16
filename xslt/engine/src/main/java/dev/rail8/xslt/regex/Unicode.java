@@ -4,7 +4,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The tables of Unicode the patterns read: the general categories, the blocks and the code points that have a case
@@ -66,8 +65,7 @@ final class Unicode {
 
     /** The code points of the category {@code name} (such as {@code Lu} or {@code P}), or null for another name. */
     static int[] category(String name) {
-        int[] types = CATEGORY_TYPES.get(name);
-        return types == null ? null : Categories.SETS.computeIfAbsent(name, n -> Categories.ranges(types));
+        return Categories.SETS.get(name);
     }
 
     /**
@@ -114,7 +112,8 @@ final class Unicode {
     static final class Categories {
         static final int[] STARTS;
         static final byte[] TYPES;
-        static final Map<String, int[]> SETS = new ConcurrentHashMap<>();
+        /** Each category's code points, built when the class is initialized and never changed after. */
+        static final Map<String, int[]> SETS;
 
         static {
             Ints starts = new Ints(4096);
@@ -132,6 +131,9 @@ final class Unicode {
             }
             STARTS = starts.toArray();
             TYPES = Arrays.copyOf(types, n);
+            Map<String, int[]> sets = new HashMap<>();
+            CATEGORY_TYPES.forEach((name, t) -> sets.put(name, ranges(t)));
+            SETS = Map.copyOf(sets);
         }
 
         static int[] ranges(int[] types) {

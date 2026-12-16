@@ -73,7 +73,15 @@ public final class Ctx {
             buffer[n++] = item;
         }
         run.charge(n);
-        return Items.wrap(buffer, 0, n);
+        return Items.owned(buffer, n, run);
+    }
+
+    /**
+     * {@code a} followed by {@code b}, both held: each item written into the result is one unit of fuel, and only the
+     * slots added are built, so a sequence built one item at a time, at either end, costs each item once.
+     */
+    public Sequence append(Sequence a, Sequence b) {
+        return Items.append(a, b, run, run::chargeBuilt, run::charge);
     }
 
     /** {@code s} held in memory: as it is when it is already, else read through once. */

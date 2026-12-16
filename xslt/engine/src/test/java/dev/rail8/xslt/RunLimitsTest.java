@@ -14,6 +14,7 @@ import java.time.InstantSource;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
@@ -119,6 +120,59 @@ class RunLimitsTest {
         assertLimit(runError(stalls, slow), "LIMIT-IO");
         Program waits = compile(engine(clock, Limits.defaults().ioStall(Duration.ofSeconds(3))), "string(/a)");
         assertThat(run(waits, slow)).containsExactly("x");
+    }
+
+    /** Returns once {@code t} has started and is no longer running: blocked, or waiting. */
+    private static void untilItWaits(Thread t) {
+        while (t.getState() == Thread.State.NEW || t.getState() == Thread.State.RUNNABLE) Thread.onSpinWait();
+    }
+
+    @Test
+    void aRunThatWaitsForAnotherRunsParseOfItsInputEndsAtItsOwnDeadlineOrWhenCancelled() throws InterruptedException {
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
+        InstantSource clock = now::get;
+        Engine e = engine(clock, Limits.defaults().deadline(Duration.ofSeconds(10)));
+        Program p = compile(e, "count(//b)");
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        byte[] xml = "<a><b/><b/></a>".getBytes(StandardCharsets.UTF_8);
+        Input in = Input.of(() -> new ByteArrayInputStream(xml) {
+            @Override
+            public synchronized int read(byte[] b, int off, int len) {
+                reading.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+                return super.read(b, off, len);
+            }
+        }, xml.length, xml.length);
+        AtomicReference<Object> parses = new AtomicReference<>();
+        Thread parser = Thread.ofPlatform().start(() -> parses.set(outcome(() -> run(p, in))));
+        reading.await();
+        // a second run on the same input waits for that parse, and its deadline passes while it waits
+        AtomicReference<Object> late = new AtomicReference<>();
+        Thread waiter = Thread.ofPlatform().start(() -> late.set(outcome(() -> run(p, in))));
+        untilItWaits(waiter);
+        now.set(now.get().plusSeconds(11));
+        waiter.join(Duration.ofSeconds(5));
+        assertThat(waiter.isAlive()).as("a run waiting past its deadline").isFalse();
+        assertThat(late.get()).isInstanceOf(RunError.class);
+        assertLimit((RunError) late.get(), "LIMIT-TIME");
+        // a third one, started now, waits until it is interrupted
+        AtomicReference<Object> cancelled = new AtomicReference<>();
+        Thread third = Thread.ofPlatform().start(() -> cancelled.set(outcome(() -> run(p, in))));
+        untilItWaits(third);
+        third.interrupt();
+        third.join(Duration.ofSeconds(5));
+        assertThat(third.isAlive()).as("an interrupted run").isFalse();
+        assertThat(cancelled.get()).isInstanceOf(RunError.class);
+        assertLimit((RunError) cancelled.get(), "CANCELLED");
+        release.countDown();
+        parser.join();
+        assertThat(parses.get()).isEqualTo(List.of("2"));
+        assertThat(run(p, in)).containsExactly("2");
     }
 
     @Test
@@ -240,6 +294,55 @@ class RunLimitsTest {
                 "LIMIT-BUILT");
         assertThat(run(compile(e, "string-length(string-join(for $i in 1 to 10 return 'abcdef'))"), Input.absent()))
                 .containsExactly("60");
+    }
+
+    @Test
+    void aCompileThatOutgrowsItsStackIsLimitDepthAndLeavesTheEngineReadyForTheNextCompile() throws InterruptedException {
+        Engine e = engine(new FakeClock(Duration.ZERO), Limits.defaults());
+        // nested as deep as the parser allows, which a stack of 256 KiB does not hold
+        String deep = "1 + (".repeat(250) + "1" + ")".repeat(250);
+        Object out = onStackOf(256 << 10, () -> compile(e, deep));
+        assertThat(out).isInstanceOf(BuildError.class);
+        assertThat(((BuildError) out).code()).isEqualTo(new QName(XmlError.ENGINE_CODES, "LIMIT-DEPTH"));
+        assertThat(run(compile(e, deep), Input.absent())).containsExactly("251");
+        // each compile starts deeper in a small stack, so the stack runs out at each point of a compile in turn, until it
+        // runs out before the compile starts; each one names a variable and an element no compile has named before
+        int compiled = 0;
+        int overflowed = 0;
+        for (int d = 0; ; d += 8) {
+            int depth = d;
+            String text = "let $v" + d + " := 1 + (1 + (1 + 1)) return count(()/x" + d + ") + $v" + d;
+            Object o = onStackOf(256 << 10, () -> below(depth, () -> compile(e, text)));
+            if (o instanceof StackOverflowError) break;
+            if (o instanceof BuildError b) {
+                assertThat(b.code()).isEqualTo(new QName(XmlError.ENGINE_CODES, "LIMIT-DEPTH"));
+                overflowed++;
+            } else {
+                assertThat(o).isInstanceOf(Program.class);
+                compiled++;
+            }
+            assertThat(run(compile(e, text), Input.absent())).containsExactly("4");
+        }
+        assertThat(compiled).isPositive();
+        assertThat(overflowed).isPositive();
+    }
+
+    @Test
+    void aSequenceBuiltOneItemAtATimeCountsEachItemOnce() {
+        // 100 000 items appended one by one: linear in the bytes built, where a copy at each step would be quadratic
+        Engine e = engine(new FakeClock(Duration.ZERO), Limits.defaults().builtBytes(16L << 20));
+        Program p = compile(e, "count(fold-left(1 to 100000, (), function($a, $b) { ($a, $b) }))");
+        assertThat(run(p, Input.absent())).containsExactly("100000");
+        Program before = compile(e, "count(fold-left(1 to 100000, (), function($a, $b) { ($b, $a) }))");
+        assertThat(run(before, Input.absent())).containsExactly("100000");
+        // sequences that share an array stay apart: each one appended at either end, all of them alive at once
+        Program branches = compile(e, "let $s := fold-left(1 to 3, (), function($a, $b) { ($a, $b) })"
+                + " return string-join((insert-before(($s, 11), 9, ($s, 12)), insert-before((0, $s), 9, (9, $s)), $s,"
+                + " fold-left(1 to 3, (), function($a, $b) {"
+                + "   if ($b = 3) then (insert-before((0, $a), 9, (9, $a)), insert-before(($a, 11), 9, ($a, 12)), $a)"
+                + "   else ($b, $a) })) ! string(), ',')");
+        assertThat(run(branches, Input.absent())).containsExactly(
+                "1,2,3,11,1,2,3,12,0,1,2,3,9,1,2,3,1,2,3,0,2,1,9,2,1,2,1,11,2,1,12,2,1");
     }
 
     @Test

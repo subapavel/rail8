@@ -1,9 +1,9 @@
 package dev.rail8.xslt.regex;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Reads a pattern into its syntax tree: the grammar of XSD 1.1 Part 2, Appendix G, with its rules for the hyphen in a
@@ -18,8 +18,22 @@ final class Parser {
     static final int X = 8;
     static final int Q = 16;
 
-    /** The sets of the multi-character escapes and of {@code .}, built once per JVM. */
-    private static final Map<String, int[]> ESCAPES = new ConcurrentHashMap<>();
+    /**
+     * The sets of the multi-character escapes, each also complemented (its name and {@code !}), and of {@code .} without
+     * and with the flag {@code s}: all built when the class is initialized, and never changed after.
+     */
+    static final Map<String, int[]> ESCAPES = escapes();
+
+    private static Map<String, int[]> escapes() {
+        Map<String, int[]> m = new HashMap<>();
+        for (String name : new String[] {"s", "i5", "c5", "i2", "c2", "d", "w"}) {
+            m.put(name, build(name));
+            m.put(name + "!", build(name + "!"));
+        }
+        m.put("dot", build("dot"));
+        m.put("dotall", build("dotall"));
+        return Map.copyOf(m);
+    }
 
     private final String p;
     private final Dialect dialect;
@@ -373,7 +387,7 @@ final class Parser {
 
     /** The code points of a multi-character escape or of {@code .}, charged as the ranges it reads. */
     private int[] escape(String name) throws RegexError {
-        int[] set = ESCAPES.computeIfAbsent(name, Parser::build);
+        int[] set = ESCAPES.get(name);
         ctx.work(set.length >> 1);
         ctx.sized(set.length);
         return set;
