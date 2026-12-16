@@ -101,6 +101,10 @@ final class Apply {
 
     private static void one(Ctx c, Ctx pc, Item item, long pos, long size, Mode m, XCtx.Args args, XCtx.Tunnel t, Emit out, int at) {
         c.run.tick();
+        if (m.typed && item instanceof NodeItem n && (n.kind() == NodeItem.ELEMENT || n.kind() == NodeItem.ATTRIBUTE)) {
+            throw XdmError.at("XTTE3100", "mode " + (m.name == null ? "#unnamed" : m.name.lexical())
+                    + " is typed and the node is untyped", at);
+        }
         Rule r = m.find(pc, item, -1, Integer.MIN_VALUE, Integer.MAX_VALUE, null);
         if (r != null) r.template.invoke(c, item, pos, size, r, m, args, t, out, at);
         else builtin(c, item, pos, size, m, args, t, out, at);
@@ -146,7 +150,9 @@ final class Apply {
                     children(c, n, true, m, args, t, out, at);
                 }
             }
-            case DEEP_SKIP -> { }
+            case DEEP_SKIP -> {
+                if (item instanceof NodeItem n && n.kind() == NodeItem.DOCUMENT) children(c, n, false, m, args, t, out, at);
+            }
             case FAIL -> throw XdmError.at("XTDE0555", "no template rule of mode " + (m.name == null ? "#unnamed" : m.name.lexical())
                     + " matches the item", at);
         }

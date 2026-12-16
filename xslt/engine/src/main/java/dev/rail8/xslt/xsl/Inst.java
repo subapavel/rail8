@@ -155,6 +155,21 @@ abstract class Inst extends Code {
         @Override void push(Ctx c, Emit out) { out.text(text); }
     }
 
+    /** The body of an abstract component that no using package overrides: invoking it is XTDE3052. */
+    static final class Abstract extends Inst {
+        final String what;
+
+        Abstract(int at, String what) {
+            super(at);
+            this.what = what;
+        }
+
+        @Override
+        void push(Ctx c, Emit out) {
+            throw XdmError.at("XTDE3052", "the abstract " + what + " is invoked and no package overrides it", at);
+        }
+    }
+
     /** {@code xsl:value-of}, and an expression of a text value template: text made of a value. */
     static final class ValueOf extends Inst {
         final Code select;
