@@ -100,9 +100,6 @@ final class LicenceAnalysis {
    */
   record Tables(byte[][] licences, int[][] activations, int[][] escapes, long visits) {}
 
-  /** The tables of a program with no Reduce, Foreach or Update in any body: its arrays are null. */
-  private static final Tables NONE = new Tables(null, null, null, 0);
-
   /** The licence a licence byte holds. */
   static Licence licence(byte code) {
     return LICENCES[code & LICENCE];
@@ -185,18 +182,13 @@ final class LicenceAnalysis {
   }
 
   private static Tables tables(Numbering numbering, Cardinality[][] cardinality, Shape[][] shapes, int bodies) {
-    byte[][] licences = null;
-    int[][] activations = null;
-    int[][] escapes = null;
+    byte[][] licences = new byte[bodies][];
+    int[][] activations = new int[bodies][];
+    int[][] escapes = new int[bodies][];
     long visits = 0;
     for (int body = 0; body < bodies; body++) {
       if (!numbering.holdsLoopOrUpdate(body - 1)) {
         continue;
-      }
-      if (licences == null) {
-        licences = new byte[bodies][];
-        activations = new int[bodies][];
-        escapes = new int[bodies][];
       }
       LicenceAnalysis analysis =
           new LicenceAnalysis(numbering.nodes(body - 1), cardinality == null ? null : cardinality[body], shapes == null ? null : shapes[body]);
@@ -206,7 +198,7 @@ final class LicenceAnalysis {
       escapes[body] = analysis.escape;
       visits += analysis.visits;
     }
-    return licences == null ? NONE : new Tables(licences, activations, escapes, visits);
+    return new Tables(licences, activations, escapes, visits);
   }
 
   private void run() {

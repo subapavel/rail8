@@ -90,6 +90,16 @@ public final class Numbering {
     return holds[body + 1];
   }
 
+  /** Whether some body holds a Reduce, a Foreach or an Update. */
+  boolean holdsLoopOrUpdate() {
+    for (boolean h : holds) {
+      if (h) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** The number of functions of the numbered program. */
   int functions() {
     return bodies.size() - 1;
