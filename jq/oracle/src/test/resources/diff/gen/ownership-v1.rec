@@ -1,9 +1,9 @@
 # jq-1.8.2 sha256 b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
 
 case gen/ownership-v1/0
-def 148af827b719
+def 836faf3c06e0
 rc 0
-stdout "x[1]xx2x[1]xxx[1]xx"\n
+stdout "aaaaaaaaaaaaa"\n
 stderr
 end
 
@@ -15,9 +15,9 @@ stderr
 end
 
 case gen/ownership-v1/2
-def 380cfe010406
+def d01b6c6685fe
 rc 0
-stdout "a0"\n
+stdout "aa"\n
 stderr
 end
 
@@ -85,9 +85,9 @@ stderr
 end
 
 case gen/ownership-v1/12
-def ae9715af9ef8
+def d7d38742368e
 rc 0
-stdout "bcbbcbcbbbcbcbbcbcbbb"\n
+stdout "1c12c1c123c1c12c1c123"\n
 stderr
 end
 
@@ -134,7 +134,7 @@ stderr
 end
 
 case gen/ownership-v1/19
-def df9959dbb404
+def 61011c7c4f0f
 rc 0
 stdout []\n
 stderr
@@ -232,7 +232,7 @@ stderr
 end
 
 case gen/ownership-v1/33
-def ee1d8e746ee5
+def 7707ad3ca250
 rc 0
 stdout {"a":[0],"b":{"c":[1]},"s":["xcc","xcccc","xcccccc"]}\n
 stderr
@@ -372,16 +372,16 @@ stderr jq: error (at <stdin>:1) (not a string): []\n
 end
 
 case gen/ownership-v1/53
-def f7db34d8a242
+def abf7916008a4
 rc 0
 stdout ["x","x"]\n
 stderr
 end
 
 case gen/ownership-v1/54
-def cd576ff89204
+def 11900a726337
 rc 0
-stdout "a1aaaa1a2a1aaaa1a"\n
+stdout "b1bbbb1b2b1bbbb1b"\n
 stderr
 end
 
@@ -463,14 +463,14 @@ stderr
 end
 
 case gen/ownership-v1/66
-def a855db6e07de
+def 6865433581f6
 rc 0
-stdout "a"\n
+stdout "b"\n
 stderr
 end
 
 case gen/ownership-v1/67
-def 469cb79158ed
+def 090d77db06eb
 rc 0
 stdout []\n
 stderr
@@ -533,7 +533,7 @@ stderr
 end
 
 case gen/ownership-v1/76
-def c0c72dd34270
+def 39e14d33fac2
 rc 0
 stdout []\n
 stderr
@@ -547,9 +547,9 @@ stderr
 end
 
 case gen/ownership-v1/78
-def b80f5fe85c65
+def 9014552e50b2
 rc 0
-stdout "011001220110012"\n
+stdout "01aa012a01aa012"\n
 stderr
 end
 
@@ -561,9 +561,9 @@ stderr
 end
 
 case gen/ownership-v1/80
-def ec78189d37cc
+def f45f5cf2b423
 rc 0
-stdout "b"\n
+stdout "3"\n
 stderr
 end
 
@@ -617,9 +617,9 @@ stderr
 end
 
 case gen/ownership-v1/88
-def ae92d977c59b
+def bc8b5cc8a540
 rc 0
-stdout ["c","2","2c","22","22c","22[1]"]\n
+stdout ["c","a","ac","aa","aac","aaa"]\n
 stderr
 end
 
@@ -729,9 +729,9 @@ stderr
 end
 
 case gen/ownership-v1/104
-def 10135de51f38
+def 8e71552dcbf9
 rc 0
-stdout "[3]aaxaa"\n
+stdout "[3]bbxbb"\n
 stderr
 end
 
@@ -743,9 +743,9 @@ stderr
 end
 
 case gen/ownership-v1/106
-def 949baaf9a3cc
+def dce4e4c5be3a
 rc 0
-stdout ["[","["]\n
+stdout ["a","a"]\n
 stderr
 end
 
@@ -792,9 +792,9 @@ stderr jq: error (at <stdin>:1) (not a string): [[[[0],0,2],[[0],0]],null,2]\n
 end
 
 case gen/ownership-v1/113
-def 16e002b4c231
+def d8b817249791
 rc 0
-stdout ["ab1c2c","ab"]\n
+stdout ["abacac","ab"]\n
 stderr
 end
 
@@ -806,9 +806,9 @@ stderr
 end
 
 case gen/ownership-v1/115
-def 35371da4d7c4
+def 37fa5a0fa4b4
 rc 0
-stdout ["b","b","b"]\n
+stdout ["0","0","0"]\n
 stderr
 end
 
@@ -1037,9 +1037,9 @@ stderr
 end
 
 case gen/ownership-v1/148
-def 40ddf3b260b4
+def 9d67cb658997
 rc 0
-stdout "aaaaaaaa"\n
+stdout "bbbbbbbb"\n
 stderr
 end
 
@@ -1198,9 +1198,9 @@ stderr
 end
 
 case gen/ownership-v1/171
-def af02d4af6cc2
+def f1e689bebf39
 rc 0
-stdout [[0],{"c":[1]},"x0b1b2b"]\n
+stdout [[0],{"c":[1]},"x001122"]\n
 stderr
 end
 
@@ -1247,9 +1247,9 @@ stderr
 end
 
 case gen/ownership-v1/178
-def b72748c5e051
+def dae4129822cb
 rc 0
-stdout ["0","0"]\n
+stdout ["a","0"]\n
 stderr
 end
 
@@ -1268,14 +1268,14 @@ stderr
 end
 
 case gen/ownership-v1/181
-def 6e90c0501521
+def ff4273caba88
 rc 0
-stdout ["ab","abb"]\n
+stdout ["aa","aab"]\n
 stderr
 end
 
 case gen/ownership-v1/182
-def af699aa55aa9
+def 2809f7cb56af
 rc 0
 stdout ["0","0","0"]\n
 stderr
@@ -1289,7 +1289,7 @@ stderr
 end
 
 case gen/ownership-v1/184
-def 8b3c63328c39
+def 411394f4c8ea
 rc 0
 stdout ["a","a"]\n
 stderr
@@ -1499,9 +1499,9 @@ stderr
 end
 
 case gen/ownership-v1/214
-def 5977644fdeb0
+def 6ffabef09b5e
 rc 0
-stdout "aaaaabbaaaaab"\n
+stdout "aaaaaaaaaaaaa"\n
 stderr
 end
 
@@ -1520,7 +1520,7 @@ stderr
 end
 
 case gen/ownership-v1/217
-def 901e39fdd06e
+def 1cae83f2421a
 rc 0
 stdout ["a",null,"n",null]\n
 stderr
@@ -1541,9 +1541,9 @@ stderr
 end
 
 case gen/ownership-v1/220
-def 247cb15f4c4c
+def 92dcfc5a7402
 rc 0
-stdout ["a1","1"]\n
+stdout ["ba","a"]\n
 stderr
 end
 
@@ -1646,9 +1646,9 @@ stderr
 end
 
 case gen/ownership-v1/235
-def dec816bb29ed
+def 975612a20255
 rc 0
-stdout [["a{\\"a\\":3}a{\\"a\\":3}","a{\\"a\\":3}a{\\"a\\":3}"],["a{\\"a\\":3}a{\\"a\\":3}nulla{\\"a\\":3}a{\\"a\\":3}null","a{\\"a\\":3}a{\\"a\\":3}nulla{\\"a\\":3}a{\\"a\\":3}null"],["a{\\"a\\":3}a{\\"a\\":3}nulla{\\"a\\":3}a{\\"a\\":3}nullnulla{\\"a\\":3}a{\\"a\\":3}nulla{\\"a\\":3}a{\\"a\\":3}nullnull","a{\\"a\\":3}a{\\"a\\":3}nulla{\\"a\\":3}a{\\"a\\":3}nullnulla{\\"a\\":3}a{\\"a\\":3}nulla{\\"a\\":3}a{\\"a\\":3}nullnull"]]\n
+stdout [["aaaa","aaaa"],["aaaaaaaaaa","aaaaaaaaaa"],["aaaaaaaaaaaaaaaaaaaaaa","aaaaaaaaaaaaaaaaaaaaaa"]]\n
 stderr
 end
 
@@ -1695,7 +1695,7 @@ stderr
 end
 
 case gen/ownership-v1/242
-def 995951e7f9ed
+def 6fb2886e93ee
 rc 0
 stdout "c"\n
 stderr
@@ -1730,9 +1730,9 @@ stderr
 end
 
 case gen/ownership-v1/247
-def 8e7cd4aa25a1
+def 3adfdf11d44f
 rc 0
-stdout ["ab","abb","abbb"]\n
+stdout ["a1","a12","a123"]\n
 stderr
 end
 
@@ -1751,10 +1751,10 @@ stderr
 end
 
 case gen/ownership-v1/250
-def 105364b36d88
+def c2e82ec495a8
 rc 5
 stdout
-stderr jq: error (at <stdin>:1): bc\n
+stderr jq: error (at <stdin>:1): 3c\n
 end
 
 case gen/ownership-v1/251
@@ -1933,14 +1933,14 @@ stderr jq: error (at <stdin>:1): number (2) and array ([2]) cannot be added\n
 end
 
 case gen/ownership-v1/276
-def 80b7cc0994f7
+def dfd9c2807e3c
 rc 0
-stdout "bcbc"\n
+stdout "1c2c"\n
 stderr
 end
 
 case gen/ownership-v1/277
-def 612b5f8e9ac6
+def dd00db92a019
 rc 0
 stdout [null,null]\n
 stderr
@@ -2052,7 +2052,7 @@ stderr
 end
 
 case gen/ownership-v1/293
-def 18778a04a059
+def c371ccfb2dd2
 rc 0
 stdout ["ab"]\n
 stderr
@@ -2122,9 +2122,9 @@ stderr
 end
 
 case gen/ownership-v1/303
-def 5c92c533ff6f
+def e9b19063580f
 rc 0
-stdout {"a":[0],"b":{"c":[1]},"s":"xaaa"}\n
+stdout {"a":[0],"b":{"c":[1]},"s":"xbbb"}\n
 stderr
 end
 
@@ -2157,9 +2157,9 @@ stderr
 end
 
 case gen/ownership-v1/308
-def 1adf48ad82bb
+def cf3e0d13fa88
 rc 0
-stdout "bbb"\n
+stdout "121"\n
 stderr
 end
 
@@ -2192,9 +2192,9 @@ stderr
 end
 
 case gen/ownership-v1/313
-def 717018373aa4
+def 28fd348b9ced
 rc 0
-stdout [["a","a"]]\n
+stdout [["b","b"]]\n
 stderr
 end
 
@@ -2276,9 +2276,9 @@ stderr
 end
 
 case gen/ownership-v1/325
-def 3ce586283334
+def 3ef86b7f6c6b
 rc 0
-stdout ["x","x","x0","0","0[1]","0[1]"]\n
+stdout ["a","a","aa","0","0a","0a"]\n
 stderr
 end
 
@@ -2339,7 +2339,7 @@ stderr
 end
 
 case gen/ownership-v1/334
-def 9689b01ff835
+def 1bde852ff1bd
 rc 0
 stdout [["a0","a0"],["a0","a0"]]\n
 stderr
@@ -2353,9 +2353,9 @@ stderr
 end
 
 case gen/ownership-v1/336
-def f120ec8d12c0
+def 6b738e370325
 rc 0
-stdout "aaa"\n
+stdout "bbb"\n
 stderr
 end
 
@@ -2689,9 +2689,9 @@ stderr
 end
 
 case gen/ownership-v1/384
-def 4c5d3e6ba394
+def 8ecb630896cb
 rc 0
-stdout "aaaaaba"\n
+stdout "abaabba"\n
 stderr
 end
 
@@ -2780,9 +2780,9 @@ stderr
 end
 
 case gen/ownership-v1/397
-def 27079e13748f
+def 3865fe8ce839
 rc 0
-stdout ["aa","aaaa"]\n
+stdout ["bb","bbbb"]\n
 stderr
 end
 
@@ -2948,7 +2948,7 @@ stderr
 end
 
 case gen/ownership-v1/421
-def f24e6cf77245
+def 1307a19ab9ce
 rc 0
 stdout []\n
 stderr
@@ -3088,17 +3088,17 @@ stderr
 end
 
 case gen/ownership-v1/441
-def 474705df43f2
+def 9cb60f65e24c
 rc 0
 stdout {"a":[0],"b":{"c":[1]},"s":[]}\n
 stderr
 end
 
 case gen/ownership-v1/442
-def 9d5d1ff1a2cb
+def e95978076c10
 rc 5
 stdout
-stderr jq: error (at <stdin>:1): a0\n
+stderr jq: error (at <stdin>:1): aa\n
 end
 
 case gen/ownership-v1/443
@@ -3172,7 +3172,7 @@ stderr
 end
 
 case gen/ownership-v1/453
-def ee1873a82254
+def db75323188ce
 rc 0
 stdout {"a":[0],"b":{"c":[1]},"s":"x"}\n
 stderr
@@ -3235,9 +3235,9 @@ stderr
 end
 
 case gen/ownership-v1/462
-def 6f9886f2b357
+def af2a7d0f4563
 rc 0
-stdout "aaaa"\n
+stdout "abbb"\n
 stderr
 end
 
@@ -3312,9 +3312,9 @@ stderr
 end
 
 case gen/ownership-v1/473
-def f1268ef001a4
+def 7d25862be5f0
 rc 0
-stdout ["ab","ab1a2a"]\n
+stdout ["ab","ab1b2b"]\n
 stderr
 end
 
@@ -3431,9 +3431,9 @@ stderr
 end
 
 case gen/ownership-v1/490
-def 127f170f98f9
+def edfc270d274f
 rc 0
-stdout ["aa"]\n
+stdout ["bb"]\n
 stderr
 end
 
@@ -3487,14 +3487,14 @@ stderr
 end
 
 case gen/ownership-v1/498
-def 5a947314f06d
+def f027f0ab12d5
 rc 0
-stdout "aab"\n
+stdout "aaa"\n
 stderr
 end
 
 case gen/ownership-v1/499
-def fdf56aace9e4
+def c64e264c9434
 rc 0
 stdout [2,12,72]\n
 stderr
@@ -3578,16 +3578,16 @@ stderr
 end
 
 case gen/ownership-v1/511
-def 37891a20a7b7
+def ffdb7c3ce373
 rc 0
 stdout ["c","cc","ccc"]\n
 stderr
 end
 
 case gen/ownership-v1/512
-def 8f0036d2a642
+def ce044d0f2100
 rc 0
-stdout "1212111212"\n
+stdout "1aa2a11a12"\n
 stderr
 end
 
@@ -3774,7 +3774,7 @@ stderr
 end
 
 case gen/ownership-v1/539
-def 731ae05a139b
+def e6f802d933b5
 rc 0
 stdout ["x"]\n
 stderr
@@ -3858,7 +3858,7 @@ stderr
 end
 
 case gen/ownership-v1/551
-def bd3dc35242f1
+def 2f8b1031ce45
 rc 0
 stdout ["x","x"]\n
 stderr
@@ -4075,9 +4075,9 @@ stderr
 end
 
 case gen/ownership-v1/582
-def 092e8515a88c
+def 5bc04f908934
 rc 0
-stdout "012"\n
+stdout "aaa"\n
 stderr
 end
 
@@ -4152,7 +4152,7 @@ stderr
 end
 
 case gen/ownership-v1/593
-def 70df23b9b947
+def 61731edae94e
 rc 0
 stdout ["x"]\n
 stderr
@@ -4278,7 +4278,7 @@ stderr jq: error (at <stdin>:1): number (0) and array ([1]) cannot be added\n
 end
 
 case gen/ownership-v1/611
-def a19a0709557a
+def ebc6cefa3f11
 rc 0
 stdout ["x","x"]\n
 stderr
@@ -4299,9 +4299,9 @@ stderr
 end
 
 case gen/ownership-v1/614
-def b251e832acc4
+def 235eb08b8280
 rc 0
-stdout "{\\"a\\":1}{\\"a\\":1}[0][0]"\n
+stdout "aaaa"\n
 stderr
 end
 
@@ -4425,7 +4425,7 @@ stderr
 end
 
 case gen/ownership-v1/632
-def 49b83dc870ea
+def 59225386c871
 rc 0
 stdout "1cnullcac"\n
 stderr
@@ -4474,9 +4474,9 @@ stderr
 end
 
 case gen/ownership-v1/639
-def 38fa56df0811
+def 6f4760f160f5
 rc 0
-stdout {"a":[0],"b":{"c":[1]},"s":"x[0]b"}\n
+stdout {"a":[0],"b":{"c":[1]},"s":"x[0]3"}\n
 stderr
 end
 
@@ -4509,16 +4509,16 @@ stderr
 end
 
 case gen/ownership-v1/644
-def 5ec9da11d468
+def a557060cca07
 rc 0
-stdout "aaaaaa"\n
+stdout "bbbbbb"\n
 stderr
 end
 
 case gen/ownership-v1/645
-def 0709e1303d3f
+def 39234b172b43
 rc 0
-stdout {"a":[0],"b":{"c":[1]},"s":"x1ax1a2a3a"}\n
+stdout {"a":[0],"b":{"c":[1]},"s":"x1bx1babab"}\n
 stderr
 end
 
@@ -4565,7 +4565,7 @@ stderr
 end
 
 case gen/ownership-v1/652
-def 3c4752d53241
+def 2db3049e9126
 rc 0
 stdout [3,5,7]\n
 stderr
@@ -4593,9 +4593,9 @@ stderr
 end
 
 case gen/ownership-v1/656
-def 73181e59de2c
+def eab3777bd51a
 rc 0
-stdout "a"\n
+stdout "b"\n
 stderr
 end
 
@@ -4754,7 +4754,7 @@ stderr
 end
 
 case gen/ownership-v1/679
-def da72fbff02a3
+def e92b55724f16
 rc 0
 stdout []\n
 stderr
@@ -4775,7 +4775,7 @@ stderr
 end
 
 case gen/ownership-v1/682
-def ca8e69c0b623
+def d6487b2d77b2
 rc 0
 stdout []\n
 stderr
@@ -4943,9 +4943,9 @@ stderr
 end
 
 case gen/ownership-v1/706
-def d2d3a221dba0
+def ce82e9f9a2d8
 rc 0
-stdout ["bbb"]\n
+stdout ["121"]\n
 stderr
 end
 
@@ -4957,9 +4957,9 @@ stderr
 end
 
 case gen/ownership-v1/708
-def d1e8f6ceefde
+def e6897442a524
 rc 0
-stdout "ab0ab1ab2a"\n
+stdout "a00a11a22a"\n
 stderr
 end
 
@@ -5076,7 +5076,7 @@ stderr jq: error (at <stdin>:1) (not a string): {"b":[0],"a":[0]}\n
 end
 
 case gen/ownership-v1/725
-def ba04e4e4b7ab
+def 13ae0fec6eb7
 rc 0
 stdout ["ab","ab"]\n
 stderr
@@ -5090,9 +5090,9 @@ stderr
 end
 
 case gen/ownership-v1/727
-def fcb1e78bd6d9
+def cbd0697517ff
 rc 0
-stdout ["b","1","1b","12","12b","123"]\n
+stdout ["1","a","a2","aa","aa3","aaa"]\n
 stderr
 end
 
@@ -5146,7 +5146,7 @@ stderr
 end
 
 case gen/ownership-v1/735
-def 255d1331cde5
+def 3c47e04b7b85
 rc 0
 stdout [[0],{"c":[1]},[]]\n
 stderr
@@ -5181,9 +5181,9 @@ stderr
 end
 
 case gen/ownership-v1/740
-def efe1699a01b3
+def c10981a0ffc4
 rc 0
-stdout "abb"\n
+stdout "aab"\n
 stderr
 end
 
@@ -5370,9 +5370,9 @@ stderr
 end
 
 case gen/ownership-v1/767
-def 7f524b458fdc
+def 23a527dade95
 rc 0
-stdout ["x","xaxaxax"]\n
+stdout ["x","xbxbxbx"]\n
 stderr
 end
 
@@ -5384,9 +5384,9 @@ stderr
 end
 
 case gen/ownership-v1/769
-def 1f41b506389d
+def bffce6491afc
 rc 0
-stdout ["aba","abababa"]\n
+stdout ["aaa","aaabaaa"]\n
 stderr
 end
 
@@ -5454,7 +5454,7 @@ stderr jq: error (at <stdin>:1) (not a string): {"h":null,"a":[1]}\n
 end
 
 case gen/ownership-v1/779
-def 81ba2a4d93fd
+def 76f157ff37bd
 rc 0
 stdout ["ab","ab"]\n
 stderr
@@ -5524,7 +5524,7 @@ stderr
 end
 
 case gen/ownership-v1/789
-def 64df06d18c8c
+def c729625b8531
 rc 0
 stdout {"a":[0],"b":{"c":[1]},"s":[]}\n
 stderr
@@ -5818,7 +5818,7 @@ stderr
 end
 
 case gen/ownership-v1/831
-def d43ec2bc8d62
+def 95ab4857cfd7
 rc 0
 stdout [[0],{"c":[1]},["x","x","x"]]\n
 stderr
@@ -5839,9 +5839,9 @@ stderr
 end
 
 case gen/ownership-v1/834
-def d36fa28b741b
+def 3105136c8b83
 rc 0
-stdout "b"\n
+stdout "a"\n
 stderr
 end
 
@@ -5874,7 +5874,7 @@ stderr
 end
 
 case gen/ownership-v1/839
-def 49e992fbc7c6
+def d3131e491a84
 rc 0
 stdout ["x","x"]\n
 stderr
@@ -6077,7 +6077,7 @@ stderr
 end
 
 case gen/ownership-v1/868
-def 74acbd89b40e
+def 5bce7f732646
 rc 5
 stdout
 stderr jq: error (at <stdin>:1): ac\n
@@ -6098,7 +6098,7 @@ stderr
 end
 
 case gen/ownership-v1/871
-def f52210935b56
+def aa653b6b6f87
 rc 0
 stdout ["a","a","a","a"]\n
 stderr
@@ -6119,7 +6119,7 @@ stderr
 end
 
 case gen/ownership-v1/874
-def d0ab1dbe278c
+def 3c26cfc0ccfe
 rc 0
 stdout ["a"]\n
 stderr
@@ -6231,9 +6231,9 @@ stderr
 end
 
 case gen/ownership-v1/890
-def de89e020ce99
+def 12df6896587a
 rc 0
-stdout ["[","b","b","b"]\n
+stdout ["[","[","[","["]\n
 stderr
 end
 
@@ -6301,7 +6301,7 @@ stderr
 end
 
 case gen/ownership-v1/900
-def f630b07f9e49
+def 938d1eb3db13
 rc 0
 stdout "a"\n
 stderr
@@ -6322,9 +6322,9 @@ stderr
 end
 
 case gen/ownership-v1/903
-def 20eadd7b5279
+def c408abbd4197
 rc 0
-stdout [[0],{"c":[1]},"xaaaa"]\n
+stdout [[0],{"c":[1]},"xbbbb"]\n
 stderr
 end
 
@@ -6427,9 +6427,9 @@ stderr
 end
 
 case gen/ownership-v1/918
-def 3afabc2729db
+def 9f983ebe64ec
 rc 0
-stdout "11211231121123"\n
+stdout "a1aa12aa1aa123"\n
 stderr
 end
 
@@ -6511,16 +6511,16 @@ stderr
 end
 
 case gen/ownership-v1/930
-def 8c49bb9e7fae
+def a4dbf21872e7
 rc 0
-stdout "ab"\n
+stdout "aa"\n
 stderr
 end
 
 case gen/ownership-v1/931
-def 0cc06ba52bf2
+def 84a7d52b6306
 rc 0
-stdout ["a1","a12"]\n
+stdout ["aa","aaa"]\n
 stderr
 end
 
@@ -6588,7 +6588,7 @@ stderr jq: error (at <stdin>:1) (not a string): [1,[]]\n
 end
 
 case gen/ownership-v1/941
-def 207f5e9cd2ba
+def 6dc94d4f3225
 rc 0
 stdout ["ab","ab"]\n
 stderr
@@ -6602,9 +6602,9 @@ stderr
 end
 
 case gen/ownership-v1/943
-def d952b07a3775
+def 6b8c7d26a0f0
 rc 0
-stdout [4,4,3,3]\n
+stdout [1,1,1,1]\n
 stderr
 end
 
@@ -6721,16 +6721,16 @@ stderr
 end
 
 case gen/ownership-v1/960
-def 3eeb3a8336ac
+def 52b4440fa860
 rc 0
-stdout "aaaaaaaaaaaaaaa"\n
+stdout "abababababababa"\n
 stderr
 end
 
 case gen/ownership-v1/961
-def 85c466866203
+def 7092cd56855b
 rc 0
-stdout ["bx","xbbxb3","bbxb3bxbbxb3bx"]\n
+stdout ["xx","x3xx33","3xx33xx3xx33xx"]\n
 stderr
 end
 
@@ -6910,7 +6910,7 @@ stderr
 end
 
 case gen/ownership-v1/987
-def 57933bcadb12
+def 175930249819
 rc 0
 stdout [[0],{"c":[1]},"x"]\n
 stderr
@@ -7043,9 +7043,9 @@ stderr
 end
 
 case gen/ownership-v1/1006
-def d2c4a93101a1
+def 58a62129a2cf
 rc 0
-stdout ["a2a","a2a"]\n
+stdout ["aab","aab"]\n
 stderr
 end
 
@@ -7141,9 +7141,9 @@ stderr
 end
 
 case gen/ownership-v1/1020
-def 64824dcccbab
+def fe25122b2484
 rc 0
-stdout "bbbbbbb"\n
+stdout "1213121"\n
 stderr
 end
 
@@ -7211,7 +7211,7 @@ stderr
 end
 
 case gen/ownership-v1/1030
-def 0ae2c8862dc6
+def 2daf57656866
 rc 0
 stdout []\n
 stderr
@@ -7246,7 +7246,7 @@ stderr
 end
 
 case gen/ownership-v1/1035
-def 4e7200a9f085
+def 6399ced31313
 rc 0
 stdout {"a":[0],"b":{"c":[1]},"s":[]}\n
 stderr
@@ -7358,16 +7358,16 @@ stderr
 end
 
 case gen/ownership-v1/1051
-def 8015c810447d
+def 2f90eebce2f6
 rc 0
-stdout ["b","b","b","b","b","b","b","b","b","b","b","b"]\n
+stdout ["{","{","{","{","{","{","{","{","{","{","{","{"]\n
 stderr
 end
 
 case gen/ownership-v1/1052
-def d59dc5a24161
+def b073eeb664ad
 rc 0
-stdout "0c"\n
+stdout "ac"\n
 stderr
 end
 
@@ -7421,9 +7421,9 @@ stderr
 end
 
 case gen/ownership-v1/1060
-def d398e884e8bf
+def fc591c05e2ba
 rc 0
-stdout ["1a"]\n
+stdout ["1b"]\n
 stderr
 end
 
@@ -7568,7 +7568,7 @@ stderr
 end
 
 case gen/ownership-v1/1081
-def 976f81d82b7a
+def 2a061da88519
 rc 0
 stdout [null,null,null,null,null]\n
 stderr
@@ -7659,7 +7659,7 @@ stderr
 end
 
 case gen/ownership-v1/1094
-def dae968ff1bd8
+def b58d393bb2be
 rc 0
 stdout ""\n
 stderr
@@ -7736,9 +7736,9 @@ stderr
 end
 
 case gen/ownership-v1/1105
-def 95ba380cdc0e
+def 93777d6d5b67
 rc 0
-stdout ["aaa"]\n
+stdout ["abb"]\n
 stderr
 end
 
@@ -7820,7 +7820,7 @@ stderr
 end
 
 case gen/ownership-v1/1117
-def 34c6082d106b
+def 3abdbed6c1cc
 rc 0
 stdout []\n
 stderr
@@ -7897,7 +7897,7 @@ stderr
 end
 
 case gen/ownership-v1/1128
-def b4a9f0f55340
+def 55236286c9a6
 rc 0
 stdout "true"\n
 stderr
@@ -8086,9 +8086,9 @@ stderr
 end
 
 case gen/ownership-v1/1155
-def 374a65d611ff
+def c0754c8624d7
 rc 0
-stdout [[0],{"c":[1]},"[2]null"]\n
+stdout [[0],{"c":[1]},"anull"]\n
 stderr
 end
 
@@ -8114,9 +8114,9 @@ stderr
 end
 
 case gen/ownership-v1/1159
-def fbdaaa019071
+def 73fe5c535a8a
 rc 0
-stdout ["ab","abb","abbb"]\n
+stdout ["a1","a12","a123"]\n
 stderr
 end
 
@@ -8149,9 +8149,9 @@ stderr
 end
 
 case gen/ownership-v1/1164
-def b751a113ff63
+def a300eba16827
 rc 0
-stdout "[3]"\n
+stdout "a"\n
 stderr
 end
 
@@ -8205,7 +8205,7 @@ stderr
 end
 
 case gen/ownership-v1/1172
-def 110340155ceb
+def 111745641d0d
 rc 0
 stdout ""\n
 stderr
@@ -8275,9 +8275,9 @@ stderr jq: error (at <stdin>:1): Cannot index number with number (0)\n
 end
 
 case gen/ownership-v1/1182
-def ee2038f55b1f
+def e1a628f4ace8
 rc 0
-stdout "a2a23a2a23aa2a23a2a23a[1]a2a23a2a23aa2a23a2a23a[1]"\n
+stdout "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"\n
 stderr
 end
 
