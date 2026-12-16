@@ -29,3 +29,13 @@ XML 1.0 and 1.1 section 5.1 let a processor that does not validate leave the ext
 reads it, so an error inside it is not seen.
 
 Conformance case that cannot pass: `ibm/ibm-1-1-not-wf-P77-ibm77n14.xml`, whose only error is in its external DTD.
+
+## Evaluation
+
+### A run limit ends the run, with an error of its own
+
+A run has finite limits of fuel, time, blocked input, call depth and built bytes. A run that reaches one ends with a
+`LIMIT` error whose code, in the namespace `urn:rail8:xslt`, names the limit (`LIMIT-FUEL`, `LIMIT-TIME`, `LIMIT-IO`,
+`LIMIT-FRAMES`, `LIMIT-BUILT`). It is not one of the error codes of XPath 3.1, not even `XPDY0130` where that code would
+fit, and `xsl:catch` cannot catch it: a limit protects the node that runs the transformation, and a stylesheet that could
+catch it could run on past it.

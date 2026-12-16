@@ -1,0 +1,364 @@
+package dev.rail8.xslt.run;
+
+import dev.rail8.xslt.xdm.AtomicValue;
+import dev.rail8.xslt.xdm.BooleanValue;
+import dev.rail8.xslt.xdm.BuiltInType;
+import dev.rail8.xslt.xdm.DateTimeValue;
+import dev.rail8.xslt.xdm.DecimalValue;
+import dev.rail8.xslt.xdm.DoubleValue;
+import dev.rail8.xslt.xdm.DurationValue;
+import dev.rail8.xslt.xdm.FloatValue;
+import dev.rail8.xslt.xdm.IntegerValue;
+import dev.rail8.xslt.xdm.Item;
+import dev.rail8.xslt.xdm.Items;
+import dev.rail8.xslt.xdm.Sequence;
+import dev.rail8.xslt.xdm.SequenceIterator;
+import dev.rail8.xslt.xdm.StringValue;
+import dev.rail8.xslt.xdm.XdmError;
+import dev.rail8.xslt.xpath.Op;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static dev.rail8.xslt.run.Builtin.CONTEXT;
+import static dev.rail8.xslt.run.Builtin.FOCUS;
+import static dev.rail8.xslt.run.Builtin.LAZY;
+import static dev.rail8.xslt.run.Builtin.PURE;
+import static dev.rail8.xslt.run.Functions.collation;
+import static dev.rail8.xslt.run.Functions.integer;
+
+/** The functions on sequences: general ones, cardinality checks, comparisons, aggregates and the focus functions. */
+final class Seqs {
+
+    private Seqs() { }
+
+    static void register(Library l) {
+        l.add("fn:boolean(item()*) as xs:boolean", PURE | LAZY, (c, a, at) -> BooleanValue.of(Values.ebv(a[0].iterate(), at)));
+        l.add("fn:not(item()*) as xs:boolean", PURE | LAZY, (c, a, at) -> BooleanValue.of(!Values.ebv(a[0].iterate(), at)));
+        l.add("fn:true() as xs:boolean", PURE, (c, a, at) -> BooleanValue.TRUE);
+        l.add("fn:false() as xs:boolean", PURE, (c, a, at) -> BooleanValue.FALSE);
+
+        l.add("fn:empty(item()*) as xs:boolean", PURE | LAZY, (c, a, at) -> BooleanValue.of(a[0].iterate().next() == null));
+        l.add("fn:exists(item()*) as xs:boolean", PURE | LAZY, (c, a, at) -> BooleanValue.of(a[0].iterate().next() != null));
+        l.add("fn:head(item()*) as item()?", PURE | LAZY, (c, a, at) -> Functions.opt(a[0].iterate().next()));
+        l.add("fn:tail(item()*) as item()*", PURE | LAZY, (c, a, at) -> {
+            SequenceIterator it = a[0].iterate();
+            it.next();
+            return c.hold(it);
+        });
+        l.add("fn:insert-before(item()*, xs:integer, item()*) as item()*", PURE, (c, a, at) -> {
+            long p = Math.max(1, integer(a[1]));
+            List<Item> out = new ArrayList<>();
+            SequenceIterator it = a[0].iterate();
+            long i = 1;
+            boolean done = false;
+            for (Item x; (x = it.next()) != null; i++) {
+                if (i == p) {
+                    add(out, a[2], c);
+                    done = true;
+                }
+                out.add(x);
+            }
+            if (!done) add(out, a[2], c);
+            return Functions.ofList(out, c);
+        });
+        l.add("fn:remove(item()*, xs:integer) as item()*", PURE, (c, a, at) -> {
+            long p = integer(a[1]);
+            List<Item> out = new ArrayList<>();
+            SequenceIterator it = a[0].iterate();
+            long i = 1;
+            for (Item x; (x = it.next()) != null; i++) {
+                c.run.tick();
+                if (i != p) out.add(x);
+            }
+            return Functions.ofList(out, c);
+        });
+        l.add("fn:reverse(item()*) as item()*", PURE, (c, a, at) -> {
+            Sequence s = c.hold(a[0]);
+            int n = (int) s.count();
+            Item[] out = new Item[n];
+            SequenceIterator it = s.iterate();
+            for (int i = n - 1; i >= 0; i--) out[i] = it.next();
+            c.run.chargeBuilt(16L * n);
+            return Items.wrap(out, 0, n);
+        });
+        l.add("fn:subsequence(item()*, xs:double) as item()*", PURE | LAZY,
+                (c, a, at) -> subsequence(a[0], ((DoubleValue) a[1].first()).value(), Double.POSITIVE_INFINITY, c));
+        l.add("fn:subsequence(item()*, xs:double, xs:double) as item()*", PURE | LAZY,
+                (c, a, at) -> subsequence(a[0], ((DoubleValue) a[1].first()).value(), ((DoubleValue) a[2].first()).value(), c));
+        l.add("fn:unordered(item()*) as item()*", PURE | LAZY, (c, a, at) -> c.hold(a[0]));
+        l.add("fn:zero-or-one(item()*) as item()?", PURE, (c, a, at) -> {
+            if (a[0].count() > 1) throw Errors.dynamic("FORG0003", "fn:zero-or-one was given more than one item", at);
+            return a[0];
+        });
+        l.add("fn:one-or-more(item()*) as item()+", PURE, (c, a, at) -> {
+            if (a[0].isEmpty()) throw Errors.dynamic("FORG0004", "fn:one-or-more was given an empty sequence", at);
+            return a[0];
+        });
+        l.add("fn:exactly-one(item()*) as item()", PURE, (c, a, at) -> {
+            if (a[0].count() != 1) throw Errors.dynamic("FORG0005", "fn:exactly-one was not given exactly one item", at);
+            return a[0];
+        });
+        l.add("fn:distinct-values(xs:anyAtomicType*) as xs:anyAtomicType*", PURE, (c, a, at) -> distinct(a[0], c));
+        l.add("fn:distinct-values(xs:anyAtomicType*, xs:string) as xs:anyAtomicType*", PURE, (c, a, at) -> {
+            collation(a[1], at);
+            return distinct(a[0], c);
+        });
+        l.add("fn:index-of(xs:anyAtomicType*, xs:anyAtomicType) as xs:integer*", PURE, (c, a, at) -> indexOf(a[0], (AtomicValue) a[1].first(), c));
+        l.add("fn:index-of(xs:anyAtomicType*, xs:anyAtomicType, xs:string) as xs:integer*", PURE, (c, a, at) -> {
+            collation(a[2], at);
+            return indexOf(a[0], (AtomicValue) a[1].first(), c);
+        });
+        l.add("fn:deep-equal(item()*, item()*) as xs:boolean", PURE, (c, a, at) -> BooleanValue.of(Values.deepEqual(a[0], a[1], c, at)));
+        l.add("fn:deep-equal(item()*, item()*, xs:string) as xs:boolean", PURE, (c, a, at) -> {
+            collation(a[2], at);
+            return BooleanValue.of(Values.deepEqual(a[0], a[1], c, at));
+        });
+
+        l.add("fn:count(item()*) as xs:integer", PURE | LAZY, (c, a, at) -> {
+            Sequence s = a[0];
+            if (s instanceof Item || s instanceof Items) return IntegerValue.of(s.count());
+            long n = 0;
+            SequenceIterator it = s.iterate();
+            while (it.next() != null) {
+                n++;
+                c.run.tick();
+            }
+            return IntegerValue.of(n);
+        });
+        l.add("fn:avg(xs:anyAtomicType*) as xs:anyAtomicType?", PURE, (c, a, at) -> {
+            if (a[0].isEmpty()) return Items.EMPTY;
+            AtomicValue total = sum(a[0], c, at);
+            long n = a[0].count();
+            if (total instanceof DurationValue) return Arith.apply(Op.DIV, total, DoubleValue.of(n), c.env.implicitZone(), at);
+            return Arith.apply(Op.DIV, total, IntegerValue.of(n), c.env.implicitZone(), at);
+        });
+        l.add("fn:sum(xs:anyAtomicType*) as xs:anyAtomicType", PURE, (c, a, at) -> a[0].isEmpty() ? IntegerValue.ZERO : sum(a[0], c, at));
+        l.add("fn:sum(xs:anyAtomicType*, xs:anyAtomicType?) as xs:anyAtomicType?", PURE, (c, a, at) -> a[0].isEmpty() ? a[1] : sum(a[0], c, at));
+        l.add("fn:max(xs:anyAtomicType*) as xs:anyAtomicType?", PURE, (c, a, at) -> extreme(a[0], 1, c, at));
+        l.add("fn:max(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?", PURE, (c, a, at) -> {
+            collation(a[1], at);
+            return extreme(a[0], 1, c, at);
+        });
+        l.add("fn:min(xs:anyAtomicType*) as xs:anyAtomicType?", PURE, (c, a, at) -> extreme(a[0], -1, c, at));
+        l.add("fn:min(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?", PURE, (c, a, at) -> {
+            collation(a[1], at);
+            return extreme(a[0], -1, c, at);
+        });
+
+        l.add("fn:position() as xs:integer", FOCUS, (c, a, at) -> {
+            if (c.item == null) throw Errors.noFocus(at);
+            return IntegerValue.of(c.pos);
+        });
+        l.add("fn:last() as xs:integer", FOCUS, (c, a, at) -> {
+            if (c.item == null) throw Errors.noFocus(at);
+            return IntegerValue.of(c.size);
+        });
+        l.add("fn:default-collation() as xs:string", PURE, (c, a, at) -> StringValue.of(Functions.CODEPOINT));
+        l.add("fn:default-language() as xs:language", PURE, (c, a, at) -> StringValue.of("en"));
+        l.add("fn:static-base-uri() as xs:anyURI?", CONTEXT, (c, a, at) -> {
+            String b = c.env.staticBaseUri();
+            return b == null ? Items.EMPTY : StringValue.uri(b);
+        });
+        l.add("fn:environment-variable(xs:string) as xs:string?", CONTEXT, (c, a, at) -> Items.EMPTY);
+        l.add("fn:available-environment-variables() as xs:string*", CONTEXT, (c, a, at) -> Items.EMPTY);
+
+        l.add("fn:doc(xs:string?) as document-node()?", CONTEXT, null);
+        l.add("fn:doc-available(xs:string?) as xs:boolean", CONTEXT, null);
+        l.add("fn:collection() as item()*", CONTEXT, null);
+        l.add("fn:collection(xs:string?) as item()*", CONTEXT, null);
+        l.add("fn:uri-collection() as xs:anyURI*", CONTEXT, null);
+        l.add("fn:uri-collection(xs:string?) as xs:anyURI*", CONTEXT, null);
+        l.add("fn:unparsed-text(xs:string?) as xs:string?", CONTEXT, null);
+        l.add("fn:unparsed-text(xs:string?, xs:string) as xs:string?", CONTEXT, null);
+        l.add("fn:unparsed-text-lines(xs:string?) as xs:string*", CONTEXT, null);
+        l.add("fn:unparsed-text-lines(xs:string?, xs:string) as xs:string*", CONTEXT, null);
+        l.add("fn:unparsed-text-available(xs:string?) as xs:boolean", CONTEXT, null);
+        l.add("fn:unparsed-text-available(xs:string?, xs:string) as xs:boolean", CONTEXT, null);
+        l.add("fn:parse-xml(xs:string?) as document-node()?", 0, null);
+        l.add("fn:parse-xml-fragment(xs:string?) as document-node()?", 0, null);
+        l.add("fn:serialize(item()*) as xs:string", 0, null);
+        l.add("fn:serialize(item()*, item()?) as xs:string", 0, null);
+        l.add("fn:json-doc(xs:string?) as item()?", CONTEXT, null);
+        l.add("fn:json-doc(xs:string?, map(*)) as item()?", CONTEXT, null);
+        l.add("fn:parse-json(xs:string?) as item()?", PURE, null);
+        l.add("fn:parse-json(xs:string?, map(*)) as item()?", PURE, null);
+        l.add("fn:json-to-xml(xs:string?) as document-node()?", 0, null);
+        l.add("fn:json-to-xml(xs:string?, map(*)) as document-node()?", 0, null);
+        l.add("fn:xml-to-json(node()?) as xs:string?", 0, null);
+        l.add("fn:xml-to-json(node()?, map(*)) as xs:string?", 0, null);
+        l.add("fn:load-xquery-module(xs:string) as map(*)", 0, null);
+        l.add("fn:load-xquery-module(xs:string, map(*)) as map(*)", 0, null);
+        l.add("fn:transform(map(*)) as map(*)", 0, null);
+    }
+
+    private static void add(List<Item> out, Sequence s, Ctx c) {
+        SequenceIterator it = s.iterate();
+        for (Item x; (x = it.next()) != null; ) {
+            c.run.tick();
+            out.add(x);
+        }
+    }
+
+    /** {@code fn:subsequence}: the items at positions p with {@code round(start) <= p < round(start) + round(length)}. */
+    static Sequence subsequence(Sequence s, double start, double length, Ctx c) {
+        double from = Double.isNaN(start) || Double.isInfinite(start) ? start : Math.floor(start + 0.5);
+        double to = from + (Double.isNaN(length) || Double.isInfinite(length) ? length : Math.floor(length + 0.5));
+        if (Double.isNaN(from) || Double.isNaN(to) || to <= 1 || from == Double.POSITIVE_INFINITY) return Items.EMPTY;
+        SequenceIterator it = s.iterate();
+        long p = 1;
+        while (p < from) {
+            c.run.tick();
+            if (it.next() == null) return Items.EMPTY;
+            p++;
+        }
+        List<Item> out = new ArrayList<>();
+        for (Item x; p < to && (x = it.next()) != null; p++) {
+            c.run.tick();
+            out.add(x);
+        }
+        return Functions.ofList(out, c);
+    }
+
+    /** The key under which {@code fn:distinct-values} and {@code fn:index-of} hash a value: values that are eq share one. */
+    private static int hash(AtomicValue v, int zone) {
+        if (v instanceof DateTimeValue d) {
+            long s = d.hasTimezone() ? d.epochSeconds() : d.epochSeconds() - zone * 60L;
+            return Long.hashCode(s) * 31 + d.nano();
+        }
+        if (v instanceof StringValue s) return s.value().hashCode();
+        return v.keyHash();
+    }
+
+    private static boolean eq(AtomicValue a, AtomicValue b, int zone) {
+        try {
+            return Values.equalValues(a, b, zone);
+        } catch (XdmError e) {
+            return false;
+        }
+    }
+
+    private static Sequence distinct(Sequence s, Ctx c) {
+        int zone = c.env.implicitZone();
+        Map<Integer, List<AtomicValue>> seen = new HashMap<>();
+        List<Item> out = new ArrayList<>();
+        SequenceIterator it = s.iterate();
+        outer:
+        for (Item x; (x = it.next()) != null; ) {
+            c.run.tick();
+            AtomicValue v = (AtomicValue) x;
+            List<AtomicValue> bucket = seen.computeIfAbsent(hash(v, zone), k -> new ArrayList<>(1));
+            for (AtomicValue w : bucket) {
+                c.run.tick();
+                if (eq(v, w, zone)) continue outer;
+            }
+            bucket.add(v);
+            out.add(v);
+        }
+        c.run.chargeBuilt(64L * out.size());
+        return Functions.ofList(out, c);
+    }
+
+    private static Sequence indexOf(Sequence s, AtomicValue search, Ctx c) {
+        int zone = c.env.implicitZone();
+        List<Item> out = new ArrayList<>();
+        SequenceIterator it = s.iterate();
+        long i = 1;
+        for (Item x; (x = it.next()) != null; i++) {
+            c.run.tick();
+            if (eq((AtomicValue) x, search, zone)) out.add(IntegerValue.of(i));
+        }
+        return Functions.ofList(out, c);
+    }
+
+    /** Untyped values as doubles, for the aggregate functions. */
+    private static AtomicValue numeric(AtomicValue v) {
+        return v.type() == BuiltInType.UNTYPED_ATOMIC ? Casts.cast(v, BuiltInType.DOUBLE, null, -1) : v;
+    }
+
+    private static AtomicValue sum(Sequence s, Ctx c, int at) {
+        SequenceIterator it = s.iterate();
+        AtomicValue total = numeric((AtomicValue) it.next());
+        int kind = kind(total, at);
+        for (Item x; (x = it.next()) != null; ) {
+            c.run.tick();
+            AtomicValue v = numeric((AtomicValue) x);
+            if (kind(v, at) != kind) throw Errors.dynamic("FORG0006", "the values to add are of different kinds", at);
+            total = Arith.apply(Op.PLUS, total, v, c.env.implicitZone(), at);
+        }
+        return total;
+    }
+
+    /** 0 for a number, 1 for a year-month duration, 2 for a day-time duration; FORG0006 for anything else. */
+    private static int kind(AtomicValue v, int at) {
+        BuiltInType t = v.type();
+        if (t.isNumeric()) return 0;
+        if (t == BuiltInType.YEAR_MONTH_DURATION) return 1;
+        if (t == BuiltInType.DAY_TIME_DURATION) return 2;
+        throw Errors.dynamic("FORG0006", "the value " + v.stringValue() + " cannot be added", at);
+    }
+
+    /** {@code fn:max} ({@code sign} 1) and {@code fn:min} (-1). */
+    private static Sequence extreme(Sequence s, int sign, Ctx c, int at) {
+        SequenceIterator it = s.iterate();
+        Item first = it.next();
+        if (first == null) return Items.EMPTY;
+        AtomicValue best = promote(numeric((AtomicValue) first));
+        check(best, at);
+        int widest = best.type().isNumeric() ? width(best) : -1;
+        boolean nan = Values.isNaN(best);
+        for (Item x; (x = it.next()) != null; ) {
+            c.run.tick();
+            AtomicValue v = promote(numeric((AtomicValue) x));
+            check(v, at);
+            if (widest >= 0) {
+                if (!v.type().isNumeric()) throw Errors.dynamic("FORG0006", "the values cannot be compared", at);
+                widest = Math.max(widest, width(v));
+            }
+            if (Values.isNaN(v)) nan = true;
+            if (nan) continue;
+            int r;
+            try {
+                r = Values.compare(v, best, true, c.env.implicitZone(), at);
+            } catch (XdmError e) {
+                throw Errors.dynamic("FORG0006", "the values cannot be compared", at);
+            }
+            if (r * sign > 0) best = v;
+        }
+        if (widest < 0) return best;
+        if (nan) return widest == 2 ? FloatValue.of(Float.NaN) : DoubleValue.NaN;
+        return switch (widest) {
+            case 3 -> best instanceof DoubleValue ? best : DoubleValue.of(Arith.toDouble(best));
+            case 2 -> best instanceof FloatValue ? best : FloatValue.of((float) Arith.toDouble(best));
+            case 1 -> best instanceof IntegerValue i ? DecimalValue.of(i.decimalValue()) : best;
+            default -> best;
+        };
+    }
+
+    /** The rank of a number among the numeric types it may be promoted to: integer 0, decimal 1, float 2, double 3. */
+    private static int width(AtomicValue v) {
+        return switch (v) {
+            case DoubleValue _ -> 3;
+            case FloatValue _ -> 2;
+            case DecimalValue _ -> 1;
+            default -> 0;
+        };
+    }
+
+    /** anyURI is compared as a string. */
+    private static AtomicValue promote(AtomicValue v) {
+        return v.type() == BuiltInType.ANY_URI ? StringValue.of(v.stringValue()) : v;
+    }
+
+    private static void check(AtomicValue v, int at) {
+        BuiltInType p = v.type().primitive();
+        if (p == BuiltInType.QNAME || p == BuiltInType.NOTATION
+                || v.type() == BuiltInType.DURATION || p == BuiltInType.G_DAY || p == BuiltInType.G_MONTH
+                || p == BuiltInType.G_MONTH_DAY || p == BuiltInType.G_YEAR || p == BuiltInType.G_YEAR_MONTH) {
+            throw Errors.dynamic("FORG0006", "values of type " + v.type() + " have no order", at);
+        }
+    }
+}

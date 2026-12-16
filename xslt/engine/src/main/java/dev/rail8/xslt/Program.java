@@ -1,22 +1,202 @@
 package dev.rail8.xslt;
 
-import dev.rail8.xslt.xpath.Ast;
+import dev.rail8.xslt.regex.RegexLimit;
+import dev.rail8.xslt.regex.RegexLimits;
+import dev.rail8.xslt.run.Compiled;
+import dev.rail8.xslt.run.Ctx;
+import dev.rail8.xslt.run.Env;
+import dev.rail8.xslt.run.Limit;
+import dev.rail8.xslt.run.Run;
+import dev.rail8.xslt.run.Values;
+import dev.rail8.xslt.xdm.BuiltInType;
+import dev.rail8.xslt.xdm.DateTimeValue;
+import dev.rail8.xslt.xdm.Item;
+import dev.rail8.xslt.xdm.NodeItem;
+import dev.rail8.xslt.xdm.Sequence;
+import dev.rail8.xslt.xdm.SequenceIterator;
+import dev.rail8.xslt.xdm.XdmError;
+import dev.rail8.xslt.xml.ParseError;
 import dev.rail8.xslt.xpath.StaticContext;
+import dev.rail8.xslt.xpath.XPathParser;
+
+import javax.xml.namespace.QName;
+import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.io.UncheckedIOException;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
 
 /** A compiled source. Immutable, so concurrent runs share one. */
 public final class Program {
 
-    private final Ast expression;
-    private final StaticContext context;
+    private final Engine engine;
+    private final Compiled compiled;
+    private final String text;
+    private final Limits limits;
 
-    Program(Ast expression, StaticContext context) {
-        this.expression = expression;
-        this.context = context;
+    Program(Engine engine, Compiled compiled, String text, Limits limits) {
+        this.engine = engine;
+        this.compiled = compiled;
+        this.text = text;
+        this.limits = limits;
     }
 
-    /** The syntax tree of the expression. */
-    Ast expression() { return expression; }
+    /**
+     * Runs the program on {@code input}, its document node the context item, and gives back what {@code want} asks for.
+     * The current dateTime is the host clock's reading when the run starts. An error, a limit reached, an input that is
+     * not well-formed and an interrupt of the running thread ({@code CANCELLED}) are each a {@link RunError}; a function
+     * the engine does not implement yet is an {@link UnsupportedOperationException}. A thread whose stack ends before the
+     * limit of frames is reached ends the run as that limit does ({@code LIMIT-FRAMES}).
+     */
+    public <R> R run(Input input, Want<R> want, Bindings bindings) {
+        Objects.requireNonNull(input, "input");
+        Objects.requireNonNull(want, "want");
+        Objects.requireNonNull(bindings, "bindings");
+        Run run = start();
+        try {
+            Ctx c = context(run, input, bindings, Map.of());
+            Object result = switch (want.kind()) {
+                case TRUTH -> compiled.truth(c);
+                case STRINGS -> strings(compiled.iterate(c), want.max());
+                case SERIALIZED, PARTS -> throw new UnsupportedOperationException("serialization is not available yet");
+            };
+            @SuppressWarnings("unchecked")
+            R r = (R) result;
+            return r;
+        } catch (Exception e) {
+            throw error(e);
+        } catch (StackOverflowError e) {
+            throw stack();
+        }
+    }
 
-    /** The static context it was compiled in. */
-    StaticContext context() { return context; }
+    /** Whether a run for {@code kind} with {@code bindings} can take the streaming path: none can yet. */
+    public boolean streamable(Want.Kind kind, Bindings bindings) {
+        Objects.requireNonNull(kind, "kind");
+        Objects.requireNonNull(bindings, "bindings");
+        return false;
+    }
+
+    /** An estimate, fixed at the end of the build, of the bytes the program holds. */
+    long retainedBytes() { return compiled.retainedBytes(); }
+
+    /** A run that starts now, under the program's limits. */
+    Run start() {
+        return new Run(engine.host().clock(), limits.fuel(), limits.deadline().toNanos(), limits.frames(),
+                limits.builtBytes(), RegexLimits.defaults());
+    }
+
+    /**
+     * The context of a run on {@code input} with {@code bindings}, every binding evaluated, and the external variables
+     * named in {@code values} bound to what each gives in the run.
+     */
+    Ctx context(Run run, Input input, Bindings bindings, Map<dev.rail8.xslt.xdm.QName, Function<Run, Sequence>> values) {
+        Env env = env(run, bindings, values);
+        Item item = input.isAbsent() ? null : NodeItem.of(input.tree(engine.xml(), run), 0);
+        return compiled.context(run, env, item);
+    }
+
+    /** The value of a run, held: what the W3C runner's assertions read. Errors as {@link #run}. */
+    Sequence value(Input input, Bindings bindings, Map<dev.rail8.xslt.xdm.QName, Function<Run, Sequence>> values) {
+        Run run = start();
+        try {
+            Ctx c = context(run, input, bindings, values);
+            return c.hold(compiled.iterate(c));
+        } catch (Exception e) {
+            throw error(e);
+        } catch (StackOverflowError e) {
+            throw stack();
+        }
+    }
+
+    /** The engine that compiled the program. */
+    Engine engine() { return engine; }
+
+    private Env env(Run run, Bindings bindings, Map<dev.rail8.xslt.xdm.QName, Function<Run, Sequence>> raw) {
+        Instant now = run.started();
+        int zone = engine.host().implicitZone().getRules().getOffset(now).getTotalSeconds() / 60;
+        LocalDateTime t = LocalDateTime.ofInstant(now, ZoneOffset.ofTotalSeconds(zone * 60));
+        DateTimeValue current = DateTimeValue.of(BuiltInType.DATE_TIME, t.getYear(), t.getMonthValue(), t.getDayOfMonth(),
+                t.getHour(), t.getMinute(), t.getSecond(), t.getNano(), zone);
+        Env bare = new Env(new Sequence[0], current, zone, null, engine.xml());
+        List<dev.rail8.xslt.xdm.QName> globals = compiled.globals();
+        Sequence[] values = new Sequence[globals.size()];
+        for (Map.Entry<String, String> p : bindings.params().entrySet()) {
+            int i = globals.indexOf(eqName(p.getKey()));
+            if (i >= 0) values[i] = evaluate(p.getValue(), run, bare);
+        }
+        for (var v : raw.entrySet()) {
+            int i = globals.indexOf(v.getKey());
+            if (i >= 0) values[i] = v.getValue().apply(run);
+        }
+        return new Env(values, current, zone, null, engine.xml());
+    }
+
+    /** The value of a binding's expression, compiled and evaluated in {@code run} with no focus. */
+    private Sequence evaluate(String expression, Run run, Env env) {
+        StaticContext context = StaticContext.xpath(Map.of());
+        Compiled value = Compiled.xpath(XPathParser.parse(expression, context), expression, context, List.of(),
+                engine.xml().names(), engine.xml(), () -> run, run::check);
+        Ctx c = value.context(run, env, null);
+        return c.hold(value.iterate(c));
+    }
+
+    /** {@code Q{uri}local}, or a local name in no namespace. */
+    private static dev.rail8.xslt.xdm.QName eqName(String s) {
+        if (s.startsWith("Q{")) {
+            int close = s.indexOf('}');
+            if (close < 0) throw new IllegalArgumentException("not an EQName: " + s);
+            return dev.rail8.xslt.xdm.QName.of(s.substring(2, close), s.substring(close + 1));
+        }
+        return dev.rail8.xslt.xdm.QName.of("", s);
+    }
+
+    /** The string values of the first {@code max} + 1 items. */
+    private static List<String> strings(SequenceIterator it, int max) {
+        List<String> out = new ArrayList<>();
+        for (Item i; out.size() <= max && (i = it.next()) != null; ) out.add(Values.string(i, -1));
+        return out;
+    }
+
+    /** The public error for what ended a run; an exception of no kind of the run's own as it is. */
+    RuntimeException error(Exception e) {
+        return switch (e) {
+            case XdmError x -> {
+                String local = x.code().local();
+                RunError.Kind kind = local.startsWith("XPTY") || local.startsWith("XTTE") || local.startsWith("FOTY")
+                        ? RunError.Kind.TYPE : RunError.Kind.DYNAMIC;
+                yield new RunError(kind, new QName(x.code().uri(), local), x.offset() < 0 ? null : Engine.where(text, x.offset()),
+                        "a " + (kind == RunError.Kind.TYPE ? "type" : "dynamic") + " error", x.getMessage());
+            }
+            case Limit l -> limit(l.code(), l.getMessage());
+            case RegexLimit r -> limit("LIMIT-REGEX", "a regular expression reached its limit");
+            case ParseError p -> new RunError(RunError.Kind.INPUT, Engine.engineCode("INPUT"), null, p.getMessage(), p.detail());
+            case IOException io -> io(io);
+            case UncheckedIOException u -> io(u.getCause());
+            case RuntimeException r -> r;
+            default -> new IllegalStateException(e);
+        };
+    }
+
+    /** The run's thread ran out of stack before the limit of frames: the run ends as at that limit. */
+    private static RunError stack() {
+        return limit("LIMIT-FRAMES", "the calls nest deeper than the thread's stack allows");
+    }
+
+    private static RunError limit(String code, String message) {
+        return new RunError(RunError.Kind.LIMIT, Engine.engineCode(code), null, message, null);
+    }
+
+    /** A failed read of the input: its stream stalled (LIMIT-IO), the run was cancelled, or the stream failed. */
+    static RunError io(IOException e) {
+        if (Thread.currentThread().isInterrupted()) return limit("CANCELLED", "the run was cancelled");
+        if (e instanceof InterruptedIOException) return limit("LIMIT-IO", "a read of the input blocked longer than its limit");
+        return new RunError(RunError.Kind.INPUT, Engine.engineCode("INPUT"), null, "the input could not be read", null);
+    }
 }

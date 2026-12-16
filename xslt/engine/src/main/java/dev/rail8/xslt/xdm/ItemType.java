@@ -49,7 +49,7 @@ public sealed interface ItemType {
             PITest, CommentTest, TextTest, NamespaceNodeTest {
 
         @Override
-        default boolean matches(Item item) { return false; }
+        default boolean matches(Item item) { return item instanceof NodeItem n && n.matches(this); }
 
         @Override
         default boolean subtypeOf(ItemType other) {

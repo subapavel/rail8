@@ -39,17 +39,32 @@ final class AstText {
                 nodeTest(s.test());
                 for (Ast p : s.predicates()) bracketed(p);
             }
-            case Ast.Filter f -> {
-                parenthesized(f.base());
-                bracketed(f.predicate());
+            case Ast.Postfix p -> {
+                out.append('(');
+                parenthesized(p.base());
+                for (Ast.Suffix x : p.suffixes()) {
+                    switch (x) {
+                        case Ast.Predicate q -> bracketed(q.test());
+                        case Ast.Arguments a -> arguments(a.args());
+                        case Ast.Lookup l -> key(l.key());
+                    }
+                }
+                out.append(')');
+            }
+            case Ast.Arrow a -> {
+                out.append('(');
+                parenthesized(a.base());
+                for (Ast.Applied x : a.calls()) {
+                    out.append(" => ");
+                    if (x.name() != null) name(x.name());
+                    else parenthesized(x.function());
+                    arguments(x.args());
+                }
+                out.append(')');
             }
             case Ast.Call c -> {
                 name(c.name());
                 arguments(c.args());
-            }
-            case Ast.DynamicCall d -> {
-                parenthesized(d.function());
-                arguments(d.args());
             }
             case Ast.Placeholder _ -> out.append('?');
             case Ast.FunctionRef r -> {
@@ -98,10 +113,7 @@ final class AstText {
             }
             case Ast.Lookup l -> {
                 out.append('(');
-                if (l.base() != null) parenthesized(l.base());
-                out.append('?');
-                if (l.key() == null) out.append('*');
-                else parenthesized(l.key());
+                key(l.key());
                 out.append(')');
             }
             case Ast.Comma c -> {
@@ -114,6 +126,15 @@ final class AstText {
                 parenthesized(b.left());
                 out.append(' ').append(b.op().spelling()).append(' ');
                 parenthesized(b.right());
+                out.append(')');
+            }
+            case Ast.Chain c -> {
+                out.append('(');
+                parenthesized(c.first());
+                for (Ast.Link l : c.rest()) {
+                    out.append(' ').append(l.op().spelling()).append(' ');
+                    parenthesized(l.operand());
+                }
                 out.append(')');
             }
             case Ast.Unary u -> {
@@ -178,6 +199,12 @@ final class AstText {
         name(type.qname());
         if (optional) out.append('?');
         out.append(')');
+    }
+
+    private void key(Ast key) {
+        out.append('?');
+        if (key == null) out.append('*');
+        else parenthesized(key);
     }
 
     private void parenthesized(Ast ast) {

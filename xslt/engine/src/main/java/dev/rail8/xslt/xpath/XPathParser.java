@@ -181,22 +181,34 @@ public class XPathParser {
         return new Ast.If(at, condition, then, exprSingle());
     }
 
-    /** The binary operators from {@code minLevel} up, by precedence climbing. */
+    /**
+     * The binary operators from {@code minLevel} up, by precedence climbing. The operators of a level that chains are
+     * read in a loop into one {@link Ast.Chain}, so a long chain costs no depth.
+     */
     private Ast binary(int minLevel) {
         Ast left = typed();
         while (true) {
             Op op = operator();
             if (op == null || op.level() < minLevel) return left;
             int at = lx.start;
-            lx.next();
-            Ast right = binary(op.level() + 1);
-            left = new Ast.Binary(at, op, left, right);
             if (op.nonAssociative()) {
+                lx.next();
+                left = new Ast.Binary(at, op, left, binary(op.level() + 1));
                 Op next = operator();
                 if (next != null && next.level() == op.level()) {
                     throw error("XPST0003", "'" + next.spelling() + "' cannot follow '" + op.spelling() + "' without parentheses");
                 }
+                continue;
             }
+            int level = op.level();
+            List<Ast.Link> rest = new ArrayList<>();
+            while (op != null && op.level() == level) {
+                int opAt = lx.start;
+                lx.next();
+                rest.add(new Ast.Link(opAt, op, binary(level + 1)));
+                op = operator();
+            }
+            left = new Ast.Chain(at, left, rest);
         }
     }
 
@@ -277,81 +289,82 @@ public class XPathParser {
         return true;
     }
 
-    /** {@code =>}: each application becomes the call it stands for, the left operand its first argument. */
+    /** {@code =>}: the applications, in a loop, as one {@link Ast.Arrow}. */
     private Ast arrow() {
         Ast e = unary();
+        if (lx.kind != ARROW) return e;
+        int start = lx.start;
+        List<Ast.Applied> calls = new ArrayList<>();
         while (lx.kind == ARROW) {
             int at = lx.start;
             lx.next();
             if (lx.kind == NAME || lx.kind == EQNAME) {
                 QName name = name(context.defaultFunctionNamespace());
-                e = new Ast.Call(at, name, prepend(e, arguments()));
+                calls.add(new Ast.Applied(at, name, null, arguments()));
             } else if (lx.kind == DOLLAR) {
                 Ast f = new Ast.VarRef(lx.start, varName());
-                e = new Ast.DynamicCall(at, f, prepend(e, arguments()));
+                calls.add(new Ast.Applied(at, null, f, arguments()));
             } else if (lx.kind == LPAR) {
                 Ast f = parenthesized();
-                e = new Ast.DynamicCall(at, f, prepend(e, arguments()));
+                calls.add(new Ast.Applied(at, null, f, arguments()));
             } else {
                 throw expected("a function name, a variable or a parenthesized expression after '=>'");
             }
         }
-        return e;
+        return new Ast.Arrow(start, e, calls);
     }
 
-    private static List<Ast> prepend(Ast first, List<Ast> rest) {
-        List<Ast> all = new ArrayList<>(rest.size() + 1);
-        all.add(first);
-        all.addAll(rest);
-        return all;
-    }
-
+    /** Signs, then a simple map: the signs as one {@link Ast.Unary}, negating when their {@code -} are odd. */
     private Ast unary() {
         if (lx.kind != PLUS && lx.kind != MINUS) return simpleMap();
-        List<int[]> signs = new ArrayList<>();
+        int at = lx.start;
+        boolean minus = false;
         while (lx.kind == PLUS || lx.kind == MINUS) {
-            signs.add(new int[] {lx.start, lx.kind == MINUS ? 1 : 0});
+            minus ^= lx.kind == MINUS;
             lx.next();
         }
-        Ast e = simpleMap();
-        for (int i = signs.size() - 1; i >= 0; i--) e = new Ast.Unary(signs.get(i)[0], signs.get(i)[1] == 1, e);
-        return e;
+        return new Ast.Unary(at, minus, simpleMap());
     }
 
     private Ast simpleMap() {
         Ast e = path();
+        if (lx.kind != BANG) return e;
+        int start = lx.start;
+        List<Ast.Link> rest = new ArrayList<>();
         while (lx.kind == BANG) {
             int at = lx.start;
             lx.next();
-            e = new Ast.Binary(at, Op.MAP, e, path());
+            rest.add(new Ast.Link(at, Op.MAP, path()));
         }
-        return e;
+        return new Ast.Chain(start, e, rest);
     }
 
-    /** {@code PathExpr}: a lone {@code /}, a path from the root, or a relative path. */
+    /** {@code PathExpr}: a lone {@code /}, a path from the root, or a relative path; a path of two or more steps is one {@link Ast.Chain}. */
     private Ast path() {
-        Ast e;
+        int start = lx.start;
+        Ast first;
+        List<Ast.Link> rest = new ArrayList<>(0);
         if (lx.kind == SLASH) {
-            int at = lx.start;
             lx.next();
-            Ast root = new Ast.Root(at);
-            if (!startsStep()) return root;
-            e = new Ast.Binary(at, Op.SLASH, root, step());
+            first = new Ast.Root(start);
+            if (!startsStep()) return first;
+            rest.add(new Ast.Link(start, Op.SLASH, step()));
         } else if (lx.kind == SLASHSLASH) {
-            int at = lx.start;
             lx.next();
-            e = new Ast.Binary(at, Op.SLASH, new Ast.Binary(at, Op.SLASH, new Ast.Root(at), descendants(at)), step());
+            first = new Ast.Root(start);
+            rest.add(new Ast.Link(start, Op.SLASH, descendants(start)));
+            rest.add(new Ast.Link(start, Op.SLASH, step()));
         } else {
-            e = step();
+            first = step();
         }
         while (lx.kind == SLASH || lx.kind == SLASHSLASH) {
             int at = lx.start;
             boolean twice = lx.kind == SLASHSLASH;
             lx.next();
-            if (twice) e = new Ast.Binary(at, Op.SLASH, e, descendants(at));
-            e = new Ast.Binary(at, Op.SLASH, e, step());
+            if (twice) rest.add(new Ast.Link(at, Op.SLASH, descendants(at)));
+            rest.add(new Ast.Link(at, Op.SLASH, step()));
         }
-        return e;
+        return rest.isEmpty() ? first : new Ast.Chain(start, first, rest);
     }
 
     private static Ast descendants(int at) { return new Ast.Step(at, Axis.DESCENDANT_OR_SELF, ItemType.AnyNode.INSTANCE, List.of()); }
@@ -448,27 +461,32 @@ public class XPathParser {
         }
     }
 
-    /** {@code PostfixExpr}: a primary expression, then predicates, argument lists and lookups. */
+    /** {@code PostfixExpr}: a primary expression, then its predicates, argument lists and lookups as one {@link Ast.Postfix}. */
     private Ast postfix() {
+        int start = lx.start;
         Ast e = primary();
+        List<Ast.Suffix> suffixes = null;
         while (true) {
             int at = lx.start;
+            Ast.Suffix s;
             switch (lx.kind) {
                 case LBRACKET -> {
                     lx.next();
                     Ast predicate = expr();
                     expect(RBRACKET);
-                    e = new Ast.Filter(at, e, predicate);
+                    s = new Ast.Predicate(at, predicate);
                 }
-                case LPAR -> e = new Ast.DynamicCall(at, e, arguments());
+                case LPAR -> s = new Ast.Arguments(at, arguments());
                 case QUESTION -> {
                     lx.next();
-                    e = new Ast.Lookup(at, e, keySpecifier());
+                    s = new Ast.Lookup(at, keySpecifier());
                 }
                 default -> {
-                    return e;
+                    return suffixes == null ? e : new Ast.Postfix(start, e, suffixes);
                 }
             }
+            if (suffixes == null) suffixes = new ArrayList<>();
+            suffixes.add(s);
         }
     }
 
@@ -515,7 +533,7 @@ public class XPathParser {
             }
             case QUESTION -> {
                 lx.next();
-                return new Ast.Lookup(at, null, keySpecifier());
+                return new Ast.Lookup(at, keySpecifier());
             }
             case LBRACKET -> {
                 lx.next();

@@ -1,0 +1,155 @@
+package dev.rail8.xslt.run;
+
+import dev.rail8.xslt.regex.RegexLimits;
+import dev.rail8.xslt.regex.RegexRun;
+import dev.rail8.xslt.xml.Checkpoint;
+
+import java.time.InstantSource;
+
+/**
+ * The accounts of one run, used on the run's one thread: fuel, the deadline, the frames in use, the bytes built and the
+ * interrupt. One unit of fuel stands for roughly 10 ns of work: a node visited, an item produced, an operator applied, a
+ * call made. Every {@link #CHECK_EVERY} units, and at every {@link #check()}, it reads the clock and the thread's interrupt
+ * flag; so an interrupt ends a run within that much work, as {@code CANCELLED}, and the flag stays set.
+ *
+ * <p>The deadline counts the time the run does not spend blocked on its input or output streams: those report the time
+ * they were blocked through {@link #blocked(long)}. Built bytes are what the run made that it may hold (sequences,
+ * strings, maps, arrays, trees), counted as they are made and never given back.
+ *
+ * <p>It is the meter of the regex package (fuel, deadline, interrupt) and the XML parser's checkpoint; {@link #xmlMeter()}
+ * is the parser's meter, which counts what a parse retains as built.
+ */
+public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
+
+    /** The fuel spent between two readings of the clock and the interrupt flag. */
+    public static final long CHECK_EVERY = 1L << 16;
+
+    private final InstantSource clock;
+    private final long fuelLimit;
+    private final long timeLimitNanos;
+    private final int maxFrames;
+    private final long maxBuilt;
+    private final java.time.Instant started;
+    private final long startNanos;
+    private final RegexLimits regexLimits;
+
+    private long fuel;
+    private long untilCheck = CHECK_EVERY;
+    private long blockedNanos;
+    private int frames;
+    private long built;
+    private RegexRun regexRun;
+
+    /**
+     * A run that starts now on {@code clock}: at most {@code fuel} units of fuel, {@code timeLimitNanos} of time not
+     * blocked on its streams, {@code maxFrames} non-tail frames and {@code maxBuilt} bytes built.
+     */
+    public Run(InstantSource clock, long fuel, long timeLimitNanos, int maxFrames, long maxBuilt, RegexLimits regexLimits) {
+        this.clock = clock;
+        this.fuelLimit = fuel;
+        this.fuel = fuel;
+        this.timeLimitNanos = timeLimitNanos;
+        this.maxFrames = maxFrames;
+        this.maxBuilt = maxBuilt;
+        this.regexLimits = regexLimits;
+        this.started = clock.instant();
+        this.startNanos = nanos(started);
+    }
+
+    private long nanos() { return nanos(clock.instant()); }
+
+    private static long nanos(java.time.Instant t) { return t.getEpochSecond() * 1_000_000_000L + t.getNano(); }
+
+    /** The clock's reading when the run started: the one instant the run reads as the current dateTime. */
+    public java.time.Instant started() { return started; }
+
+    /** Charges {@code units} of fuel: LIMIT-FUEL when it is spent; every so often the deadline and the interrupt too. */
+    @Override
+    public void charge(long units) {
+        fuel -= units;
+        if (fuel < 0) {
+            fuel = -1;
+            throw new Limit("LIMIT-FUEL", "the run used more than " + fuelLimit + " units of fuel");
+        }
+        untilCheck -= units;
+        if (untilCheck <= 0 || units == 0) check();
+    }
+
+    /** One unit of fuel. */
+    public void tick() {
+        if (--fuel < 0) charge(0);
+        if (--untilCheck <= 0) check();
+    }
+
+    /** CANCELLED when the thread is interrupted; LIMIT-TIME when the deadline has passed. */
+    @Override
+    public void check() {
+        untilCheck = CHECK_EVERY;
+        if (fuel < 0) {
+            throw new Limit("LIMIT-FUEL", "the run used more than " + fuelLimit + " units of fuel");
+        }
+        if (Thread.currentThread().isInterrupted()) throw new Limit("CANCELLED", "the run was cancelled");
+        if (nanos() - startNanos - blockedNanos > timeLimitNanos) {
+            throw new Limit("LIMIT-TIME", "the run took longer than " + timeLimitNanos / 1_000_000 + " ms");
+        }
+    }
+
+    /** Takes {@code nanos} the run spent blocked on its input or output streams off its time. */
+    public void blocked(long nanos) { blockedNanos += nanos; }
+
+    /** The clock's reading now, in nanoseconds; for a stream that measures how long it was blocked. */
+    public long now() { return nanos(); }
+
+    /** The fuel left. */
+    public long fuelLeft() { return Math.max(fuel, 0); }
+
+    /** The fuel spent so far. */
+    public long fuelSpent() { return fuelLimit - Math.max(fuel, 0); }
+
+    /** The run's deadline on its clock, in nanoseconds since the epoch, not counting time blocked on streams so far. */
+    public long deadline() { return startNanos + blockedNanos + timeLimitNanos; }
+
+    /** The time the run may take, in nanoseconds. */
+    public long timeLimit() { return timeLimitNanos; }
+
+    /** Counts {@code bytes} built: LIMIT-BUILT when the run has built more than its limit. */
+    public void chargeBuilt(long bytes) {
+        built += bytes;
+        if (built > maxBuilt) {
+            built = maxBuilt + 1;
+            throw new Limit("LIMIT-BUILT", "the run built more than " + maxBuilt + " bytes");
+        }
+    }
+
+    /** The bytes built so far. */
+    public long built() { return built; }
+
+    /** The XML parser's meter: what a parse retains is built, and what it gives back stays counted. */
+    public dev.rail8.xslt.xml.Meter xmlMeter() {
+        return new dev.rail8.xslt.xml.Meter() {
+            @Override public void charge(long bytes) { chargeBuilt(bytes); }
+
+            @Override public void release(long bytes) { }
+        };
+    }
+
+    /** Enters a non-tail frame: LIMIT-FRAMES past the limit. */
+    public void enter() {
+        if (++frames > maxFrames) {
+            frames--;
+            throw new Limit("LIMIT-FRAMES", "the run nested more than " + maxFrames + " calls");
+        }
+    }
+
+    /** Leaves a frame entered with {@link #enter()}. */
+    public void leave() { frames--; }
+
+    /** The frames in use. */
+    public int frames() { return frames; }
+
+    /** The run's regex state, made on first use. */
+    public RegexRun regexRun() {
+        if (regexRun == null) regexRun = new RegexRun(regexLimits, this);
+        return regexRun;
+    }
+}
