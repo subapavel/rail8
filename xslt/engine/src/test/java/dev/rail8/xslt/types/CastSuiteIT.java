@@ -2,6 +2,8 @@ package dev.rail8.xslt.types;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.rail8.xslt.regex.RegexLimits;
+import dev.rail8.xslt.regex.RegexRun;
 import dev.rail8.xslt.schema.XsdVersion;
 import dev.rail8.xslt.xdm.AtomicValue;
 import dev.rail8.xslt.xdm.BuiltInType;
@@ -34,6 +36,7 @@ import org.w3c.dom.Node;
 class CastSuiteIT {
 
     private static final String QT3 = "http://www.w3.org/2010/09/qt-fots-catalog";
+    private static final RegexRun RUN = new RegexRun(RegexLimits.defaults(), units -> { });
 
     private final Path root = Path.of(System.getProperty("xslt.root", ".."));
     private final Path suite = Path.of(System.getProperty("w3c.suites", root.resolve("w3c/target/w3c").toString())).resolve("qt3");
@@ -139,7 +142,7 @@ class CastSuiteIT {
         BuiltInType from = v.type().primitive();
         boolean literal = from == BuiltInType.STRING || from == BuiltInType.UNTYPED_ATOMIC;
         if (!literal && from != t.primitive()) throw new NotHere("a cast from " + from + " to " + t.primitive());
-        return SimpleTypes.cast(SimpleTypes.builtIn(t, version), v, null);
+        return SimpleTypes.cast(SimpleTypes.builtIn(t, version), v, null, RUN);
     }
 
     /** Why {@code result} does not meet {@code expected}; null when it does. */

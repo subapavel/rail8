@@ -102,6 +102,8 @@ class AtomicValueTest {
             "date | 99999999999-01-01 | FODT0001",
             "gYearMonth | 99999999999999999999999999999-XX | FORG0001",
             "date | 99999999999-01-32 | FORG0001",
+            "date | 99999999999-02-29 | FORG0001",
+            "date | 99999999996-02-29 | FODT0001",
             "gDay | ---32 | FORG0001",
             "hexBinary | abc | FORG0001",
             "base64Binary | AQJ= | FORG0001",

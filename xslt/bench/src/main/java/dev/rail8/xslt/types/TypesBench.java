@@ -2,6 +2,7 @@ package dev.rail8.xslt.types;
 
 import dev.rail8.xslt.regex.Meter;
 import dev.rail8.xslt.regex.RegexLimits;
+import dev.rail8.xslt.regex.RegexRun;
 import dev.rail8.xslt.regex.Regexes;
 import dev.rail8.xslt.schema.XsdVersion;
 import dev.rail8.xslt.xdm.AtomicValue;
@@ -52,7 +53,7 @@ import org.openjdk.jmh.runner.options.OptionsBuilder;
 
 /**
  * The check of a value against a simple type, the work a typed value costs on every message, against Saxon-HE's
- * conversions on the same values in the same run, one thread. Rows T1 to T12 cast to a built-in derived type, from a
+ * conversions on the same values in the same run, one thread. Rows T1 to T13 cast to a built-in derived type, from a
  * literal or from a value of the same primitive: {@code tNNEngine} runs {@link SimpleTypes#cast}, {@code tNNReference}
  * Saxon's converter of the same type; a row's ratio is the reference's time over the engine's. Rows U1 to U5 check
  * literals against user types with facets; Saxon-HE has no schema processor, so they are reported without a
@@ -77,6 +78,7 @@ public class TypesBench {
     public static class Data {
         final Configuration config = new Configuration();
         final ConversionRules rules = config.getConversionRules();
+        final RegexRun run = new RegexRun(RegexLimits.defaults(), FREE);
         int i;
 
         String[] ints, bytes, shorts, tokens, ncnames, languages, stamps, durations, nmtokens, bad, prices, codes, enums, unions, triples;
@@ -152,9 +154,9 @@ public class TypesBench {
             for (int k = 0; k < N; k++) {
                 String integer = bytes[k];
                 String decimal = rnd.nextInt(1_000_000) + "." + rnd.nextInt(100);
-                eIntegers[k] = (AtomicValue) SimpleTypes.value(SimpleTypes.builtIn(BuiltInType.INTEGER), integer, null);
-                eDecimals[k] = (AtomicValue) SimpleTypes.value(SimpleTypes.builtIn(BuiltInType.DECIMAL), decimal, null);
-                eDateTimes[k] = (AtomicValue) SimpleTypes.value(SimpleTypes.builtIn(BuiltInType.DATE_TIME), stamps[k], null);
+                eIntegers[k] = (AtomicValue) SimpleTypes.value(SimpleTypes.builtIn(BuiltInType.INTEGER), integer, null, run);
+                eDecimals[k] = (AtomicValue) SimpleTypes.value(SimpleTypes.builtIn(BuiltInType.DECIMAL), decimal, null, run);
+                eDateTimes[k] = (AtomicValue) SimpleTypes.value(SimpleTypes.builtIn(BuiltInType.DATE_TIME), stamps[k], null, run);
                 sIntegers[k] = atomic(sInteger.convertString(StringView.of(integer)));
                 sDecimals[k] = atomic(sDecimal.convertString(StringView.of(decimal)));
                 sDateTimes[k] = atomic(sDateTime.convertString(StringView.of(stamps[k])));
@@ -190,7 +192,7 @@ public class TypesBench {
                 for (SimpleType t : List.of(price, code, enumerated, union, triple)) {
                     String[] in = t == price ? prices : t == code ? codes : t == enumerated ? enums : t == union ? unions : triples;
                     try {
-                        SimpleTypes.value(t, in[k], null);
+                        SimpleTypes.value(t, in[k], null, run);
                     } catch (TypeProblem p) {
                         throw new IllegalStateException(in[k] + " is not of its user type", p);
                     }
@@ -201,7 +203,7 @@ public class TypesBench {
         private void same(SimpleType t, String s, StringConverter c) {
             boolean engine;
             try {
-                SimpleTypes.cast(t, s, null);
+                SimpleTypes.cast(t, s, null, run);
                 engine = true;
             } catch (XdmError e) {
                 engine = false;
@@ -248,39 +250,39 @@ public class TypesBench {
 
     // ------------------------------------------------------------------ built-in derived types, from a literal
 
-    @Benchmark public Object t01Engine(Data d) { return SimpleTypes.cast(d.tInt, d.ints[d.next()], null); }
+    @Benchmark public Object t01Engine(Data d) { return SimpleTypes.cast(d.tInt, d.ints[d.next()], null, d.run); }
 
     @Benchmark public Object t01Reference(Data d) { return d.cInt.convertString(d.uInts[d.next()]); }
 
-    @Benchmark public Object t02Engine(Data d) { return SimpleTypes.cast(d.tByte, d.bytes[d.next()], null); }
+    @Benchmark public Object t02Engine(Data d) { return SimpleTypes.cast(d.tByte, d.bytes[d.next()], null, d.run); }
 
     @Benchmark public Object t02Reference(Data d) { return d.cByte.convertString(d.uBytes[d.next()]); }
 
-    @Benchmark public Object t03Engine(Data d) { return SimpleTypes.cast(d.tShort, d.shorts[d.next()], null); }
+    @Benchmark public Object t03Engine(Data d) { return SimpleTypes.cast(d.tShort, d.shorts[d.next()], null, d.run); }
 
     @Benchmark public Object t03Reference(Data d) { return d.cShort.convertString(d.uShorts[d.next()]); }
 
-    @Benchmark public Object t04Engine(Data d) { return SimpleTypes.cast(d.tToken, d.tokens[d.next()], null); }
+    @Benchmark public Object t04Engine(Data d) { return SimpleTypes.cast(d.tToken, d.tokens[d.next()], null, d.run); }
 
     @Benchmark public Object t04Reference(Data d) { return d.cToken.convertString(d.uTokens[d.next()]); }
 
-    @Benchmark public Object t05Engine(Data d) { return SimpleTypes.cast(d.tNcname, d.ncnames[d.next()], null); }
+    @Benchmark public Object t05Engine(Data d) { return SimpleTypes.cast(d.tNcname, d.ncnames[d.next()], null, d.run); }
 
     @Benchmark public Object t05Reference(Data d) { return d.cNcname.convertString(d.uNcnames[d.next()]); }
 
-    @Benchmark public Object t06Engine(Data d) { return SimpleTypes.cast(d.tLanguage, d.languages[d.next()], null); }
+    @Benchmark public Object t06Engine(Data d) { return SimpleTypes.cast(d.tLanguage, d.languages[d.next()], null, d.run); }
 
     @Benchmark public Object t06Reference(Data d) { return d.cLanguage.convertString(d.uLanguages[d.next()]); }
 
-    @Benchmark public Object t07Engine(Data d) { return SimpleTypes.cast(d.tStamp, d.stamps[d.next()], null); }
+    @Benchmark public Object t07Engine(Data d) { return SimpleTypes.cast(d.tStamp, d.stamps[d.next()], null, d.run); }
 
     @Benchmark public Object t07Reference(Data d) { return d.cStamp.convertString(d.uStamps[d.next()]); }
 
-    @Benchmark public Object t08Engine(Data d) { return SimpleTypes.cast(d.tDuration, d.durations[d.next()], null); }
+    @Benchmark public Object t08Engine(Data d) { return SimpleTypes.cast(d.tDuration, d.durations[d.next()], null, d.run); }
 
     @Benchmark public Object t08Reference(Data d) { return d.cDuration.convertString(d.uDurations[d.next()]); }
 
-    @Benchmark public Object t09Engine(Data d) { return SimpleTypes.cast(d.tNmtokens, d.nmtokens[d.next()], null); }
+    @Benchmark public Object t09Engine(Data d) { return SimpleTypes.cast(d.tNmtokens, d.nmtokens[d.next()], null, d.run); }
 
     @Benchmark
     public Object t09Reference(Data d) throws XPathException {
@@ -290,7 +292,7 @@ public class TypesBench {
     @Benchmark
     public Object t10Engine(Data d) {
         try {
-            return SimpleTypes.cast(d.tInt, d.bad[d.next()], null);
+            return SimpleTypes.cast(d.tInt, d.bad[d.next()], null, d.run);
         } catch (XdmError e) {
             return e;
         }
@@ -300,29 +302,29 @@ public class TypesBench {
 
     // ------------------------------------------------------------------ built-in derived types, from a value
 
-    @Benchmark public Object t11Engine(Data d) { return SimpleTypes.cast(d.tByte, d.eIntegers[d.next()], null); }
+    @Benchmark public Object t11Engine(Data d) { return SimpleTypes.cast(d.tByte, d.eIntegers[d.next()], null, d.run); }
 
     @Benchmark public Object t11Reference(Data d) { return d.cIntegerToByte.convert(d.sIntegers[d.next()]); }
 
-    @Benchmark public Object t12Engine(Data d) { return SimpleTypes.cast(d.tInt, d.eDecimals[d.next()], null); }
+    @Benchmark public Object t12Engine(Data d) { return SimpleTypes.cast(d.tInt, d.eDecimals[d.next()], null, d.run); }
 
     @Benchmark public Object t12Reference(Data d) { return d.cDecimalToInt.convert(d.sDecimals[d.next()]); }
 
-    @Benchmark public Object t13Engine(Data d) { return SimpleTypes.cast(d.tStamp, d.eDateTimes[d.next()], null); }
+    @Benchmark public Object t13Engine(Data d) { return SimpleTypes.cast(d.tStamp, d.eDateTimes[d.next()], null, d.run); }
 
     @Benchmark public Object t13Reference(Data d) { return d.cDateTimeToStamp.convert(d.sDateTimes[d.next()]); }
 
     // ------------------------------------------------------------------ user types with facets, no reference
 
-    @Benchmark public Object u01Engine(Data d) throws TypeProblem { return SimpleTypes.value(d.price, d.prices[d.next()], null); }
+    @Benchmark public Object u01Engine(Data d) throws TypeProblem { return SimpleTypes.value(d.price, d.prices[d.next()], null, d.run); }
 
-    @Benchmark public Object u02Engine(Data d) throws TypeProblem { return SimpleTypes.value(d.code, d.codes[d.next()], null); }
+    @Benchmark public Object u02Engine(Data d) throws TypeProblem { return SimpleTypes.value(d.code, d.codes[d.next()], null, d.run); }
 
-    @Benchmark public Object u03Engine(Data d) throws TypeProblem { return SimpleTypes.value(d.enumerated, d.enums[d.next()], null); }
+    @Benchmark public Object u03Engine(Data d) throws TypeProblem { return SimpleTypes.value(d.enumerated, d.enums[d.next()], null, d.run); }
 
-    @Benchmark public Object u04Engine(Data d) throws TypeProblem { return SimpleTypes.value(d.union, d.unions[d.next()], null); }
+    @Benchmark public Object u04Engine(Data d) throws TypeProblem { return SimpleTypes.value(d.union, d.unions[d.next()], null, d.run); }
 
-    @Benchmark public Object u05Engine(Data d) throws TypeProblem { return SimpleTypes.value(d.triple, d.triples[d.next()], null); }
+    @Benchmark public Object u05Engine(Data d) throws TypeProblem { return SimpleTypes.value(d.triple, d.triples[d.next()], null, d.run); }
 
     // ------------------------------------------------------------------ the report
 

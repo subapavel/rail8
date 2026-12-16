@@ -92,6 +92,7 @@ public enum BuiltInType {
     private final BuiltInType base;
     private final Variety variety;
     private final QName name;
+    private final String shown;
     private BuiltInType primitive;
 
     BuiltInType(String local, BuiltInType base, Variety variety) {
@@ -99,6 +100,7 @@ public enum BuiltInType {
         this.base = base;
         this.variety = variety;
         this.name = new QName(Namespaces.XS, local, "xs");
+        this.shown = "xs:" + local;
     }
 
     /** The type named {@code local} in the XML Schema namespace, or null. */
@@ -191,5 +193,5 @@ public enum BuiltInType {
     }
 
     @Override
-    public String toString() { return "xs:" + local; }
+    public String toString() { return shown; }
 }

@@ -184,7 +184,10 @@ public final class DateTimeValue extends AtomicValue {
             return v;
         }
 
-        /** A year: four digits or more, no leading zero past four, an optional minus; 2000 when it has more than nine. */
+        /**
+         * A year: four digits or more, no leading zero past four, an optional minus. One of more than nine digits stands
+         * as a year from 2000 to 2399 that is a leap year when it is, so that its days are checked as its own.
+         */
         int year() {
             boolean minus = at('-');
             if (minus) i++;
@@ -194,7 +197,7 @@ public final class DateTimeValue extends AtomicValue {
             if (n < 4 || n > 4 && s.charAt(from) == '0') throw invalid();
             if (n > 9) {
                 yearTooLarge = true;
-                return 2000;
+                return 2000 + Integer.parseInt(s, i - 4, i, 10) % 400;
             }
             int y = Integer.parseInt(s, from, i, 10);
             return minus ? -y : y;

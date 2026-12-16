@@ -3,8 +3,11 @@ package dev.rail8.xslt.types;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
+import dev.rail8.xslt.RunError;
+import dev.rail8.xslt.XmlError;
 import dev.rail8.xslt.regex.Meter;
 import dev.rail8.xslt.regex.RegexLimits;
+import dev.rail8.xslt.regex.RegexRun;
 import dev.rail8.xslt.regex.Regexes;
 import dev.rail8.xslt.schema.XsdVersion;
 import dev.rail8.xslt.xdm.AtomicValue;
@@ -47,6 +50,7 @@ class SimpleTypesTest {
 
     private static final Regexes REGEXES = new Regexes(RegexLimits.defaults());
     private static final Meter METER = units -> { };
+    private static final RegexRun RUN = new RegexRun(RegexLimits.defaults(), METER);
 
     private static SimpleType restrict(SimpleType base, List<Facet> facets, XsdVersion v) throws TypeProblem {
         return SimpleTypes.restrict(base, facets, v, REGEXES, METER);
@@ -56,7 +60,7 @@ class SimpleTypesTest {
 
     private static SimpleType r10(SimpleType base, Facet... facets) throws TypeProblem { return restrict(base, List.of(facets), V10); }
 
-    private static Object v(SimpleType t, String lexical) throws TypeProblem { return SimpleTypes.value(t, lexical, NS); }
+    private static Object v(SimpleType t, String lexical) throws TypeProblem { return SimpleTypes.value(t, lexical, NS, RUN); }
 
     private static String problem(Step step) {
         try {
@@ -404,6 +408,12 @@ class SimpleTypesTest {
         SimpleType days = r(b(BuiltInType.DAY_TIME_DURATION), f("minExclusive", "PT1H"));
         valid(days, "PT61M", "P1D");
         invalid(days, "cvc-minExclusive-valid", "PT3600S");
+        SimpleType year = r(b(BuiltInType.DURATION), f("minInclusive", "P365D"));
+        valid(year, "P365D", "P2Y");
+        invalid(year, "cvc-minInclusive-valid", "P1Y", "P364D");
+        SimpleType half = r(b(BuiltInType.DURATION), f("maxInclusive", "P181D"));
+        valid(half, "P181D", "P5M");
+        invalid(half, "cvc-maxInclusive-valid", "P6M", "P182D");
     }
 
     @Test
@@ -436,6 +446,12 @@ class SimpleTypesTest {
         SimpleType zoned = r(b(BuiltInType.DATE_TIME), f("explicitTimezone", "required"));
         assertThat(problem(() -> r(zoned, f("minInclusive", "2000-01-01T00:00:00Z")))).isEqualTo("ok");
         assertThat(problem(() -> r(zoned, f("minInclusive", "2000-01-01T00:00:00")))).isEqualTo("minInclusive-valid-restriction");
+        SimpleType days30 = r(b(BuiltInType.DURATION), f("maxInclusive", "P30D"));
+        assertThat(problem(() -> r(days30, f("maxInclusive", "P1M")))).isEqualTo("ok");
+        assertThat(problem(() -> r(days30, f("maxInclusive", "P2M")))).isEqualTo("maxInclusive-valid-restriction");
+        assertThat(problem(() -> r(days30, f("maxExclusive", "P1M")))).isEqualTo("ok");
+        assertThat(problem(() -> r(days30, f("minInclusive", "P1M")))).isEqualTo("ok");
+        assertThat(problem(() -> r(days30, f("minInclusive", "P2M")))).isEqualTo("minInclusive-valid-restriction");
     }
 
     @Test
@@ -676,7 +692,7 @@ class SimpleTypesTest {
         assertThat(((QNameValue) v(q, "a:x")).name()).isEqualTo(QName.of("urn:a", "x"));
         invalid(q, "cvc-datatype-valid", "c:x");
         assertThat(check(b(BuiltInType.QNAME), "x")).isEqualTo("ok");
-        assertThat(problem(() -> SimpleTypes.value(b(BuiltInType.QNAME), "a:x", null))).isEqualTo("cvc-datatype-valid");
+        assertThat(problem(() -> SimpleTypes.value(b(BuiltInType.QNAME), "a:x", null, RUN))).isEqualTo("cvc-datatype-valid");
     }
 
     @Test
@@ -694,7 +710,7 @@ class SimpleTypesTest {
 
     private static String castProblem(SimpleType t, AtomicValue v) {
         try {
-            SimpleTypes.cast(t, v, NS);
+            SimpleTypes.cast(t, v, NS, RUN);
         } catch (XdmError e) {
             return e.code().local();
         }
@@ -703,14 +719,21 @@ class SimpleTypesTest {
 
     @Test
     void aValueCastsWithinItsPrimitiveKeepingItsValue() throws TypeProblem {
-        assertThat(SimpleTypes.cast(b(BuiltInType.BYTE), IntegerValue.of(100), NS)).hasToString("xs:byte(\"100\")");
+        assertThat(SimpleTypes.cast(b(BuiltInType.BYTE), IntegerValue.of(100), NS, RUN)).hasToString("xs:byte(\"100\")");
         assertThat(castProblem(b(BuiltInType.BYTE), IntegerValue.of(200))).isEqualTo("FORG0001");
-        assertThat(SimpleTypes.cast(b(BuiltInType.INT), DecimalValue.of(new BigDecimal("-10.9")), NS)).hasToString("xs:int(\"-10\")");
-        assertThat(SimpleTypes.cast(b(BuiltInType.DECIMAL), IntegerValue.of(5, BuiltInType.SHORT), NS)).hasToString("xs:decimal(\"5\")");
-        assertThat(SimpleTypes.cast(b(BuiltInType.INTEGER), IntegerValue.of(5, BuiltInType.SHORT), NS)).hasToString("xs:integer(\"5\")");
+        assertThat(SimpleTypes.cast(b(BuiltInType.INT), DecimalValue.of(new BigDecimal("-10.9")), NS, RUN)).hasToString("xs:int(\"-10\")");
+        assertThat(SimpleTypes.cast(b(BuiltInType.DECIMAL), IntegerValue.of(5, BuiltInType.SHORT), NS, RUN)).hasToString("xs:decimal(\"5\")");
+        assertThat(SimpleTypes.cast(b(BuiltInType.INTEGER), IntegerValue.of(5, BuiltInType.SHORT), NS, RUN)).hasToString("xs:integer(\"5\")");
         AtomicValue day = (AtomicValue) v(b(BuiltInType.DURATION), "P1D");
-        assertThat(SimpleTypes.cast(b(BuiltInType.DAY_TIME_DURATION), day, NS)).hasToString("xs:dayTimeDuration(\"P1D\")");
-        assertThat(castProblem(b(BuiltInType.DAY_TIME_DURATION), (AtomicValue) v(b(BuiltInType.DURATION), "P1M"))).isEqualTo("FORG0001");
+        assertThat(SimpleTypes.cast(b(BuiltInType.DAY_TIME_DURATION), day, NS, RUN)).hasToString("xs:dayTimeDuration(\"P1D\")");
+        assertThat(SimpleTypes.cast(b(BuiltInType.DAY_TIME_DURATION), (AtomicValue) v(b(BuiltInType.DURATION), "P1M"), NS, RUN))
+                .hasToString("xs:dayTimeDuration(\"PT0S\")");
+        assertThat(SimpleTypes.cast(b(BuiltInType.DAY_TIME_DURATION), (AtomicValue) v(b(BuiltInType.DURATION), "-P1Y2DT3S"), NS, RUN))
+                .hasToString("xs:dayTimeDuration(\"-P2DT3S\")");
+        assertThat(SimpleTypes.cast(b(BuiltInType.YEAR_MONTH_DURATION), (AtomicValue) v(b(BuiltInType.DURATION), "P1Y2DT3S"), NS, RUN))
+                .hasToString("xs:yearMonthDuration(\"P1Y\")");
+        assertThat(SimpleTypes.cast(b(BuiltInType.DURATION), (AtomicValue) v(b(BuiltInType.DAY_TIME_DURATION), "P2D"), NS, RUN))
+                .hasToString("xs:duration(\"P2D\")");
         assertThat(castProblem(b(BuiltInType.DATE_TIME_STAMP), (AtomicValue) v(b(BuiltInType.DATE_TIME), "2000-01-01T00:00:00")))
                 .isEqualTo("FORG0001");
         assertThat(castProblem(SimpleTypes.builtIn(BuiltInType.DATE, V10), (AtomicValue) v(b(BuiltInType.DATE), "0000-01-01")))
@@ -729,12 +752,12 @@ class SimpleTypesTest {
 
     @Test
     void aStringCastsAsTheLiteralItIs() {
-        assertThat(SimpleTypes.cast(b(BuiltInType.TOKEN), StringValue.of(" a  b "), NS)).hasToString("xs:token(\"a b\")");
+        assertThat(SimpleTypes.cast(b(BuiltInType.TOKEN), StringValue.of(" a  b "), NS, RUN)).hasToString("xs:token(\"a b\")");
         assertThat(castProblem(b(BuiltInType.INT), StringValue.untyped("x"))).isEqualTo("FORG0001");
         assertThat(castProblem(b(BuiltInType.QNAME), StringValue.of("a:x"))).isEqualTo("ok");
         assertThat(castProblem(b(BuiltInType.QNAME), StringValue.of("c:x"))).isEqualTo("FONS0004");
         assertThat(castProblem(b(BuiltInType.DATE), StringValue.of("25252734927766555-07-29"))).isEqualTo("FODT0001");
-        assertThat((List<?>) SimpleTypes.cast(b(BuiltInType.NMTOKENS), StringValue.of(" a b "), NS)).hasSize(2);
+        assertThat((List<?>) SimpleTypes.cast(b(BuiltInType.NMTOKENS), StringValue.of(" a b "), NS, RUN)).hasSize(2);
         assertThat(castProblem(b(BuiltInType.NMTOKENS), IntegerValue.of(1))).isEqualTo("XPTY0004");
     }
 
@@ -751,8 +774,8 @@ class SimpleTypesTest {
     @Test
     void aCastToAUnionKeepsAMembersValueOrTakesTheFirstMemberItCastsTo() throws TypeProblem {
         SimpleType u = SimpleTypes.union(List.of(b(BuiltInType.INT), b(BuiltInType.DATE)), V11);
-        assertThat(SimpleTypes.cast(u, IntegerValue.of(5, BuiltInType.SHORT), NS)).hasToString("xs:short(\"5\")");
-        assertThat(SimpleTypes.cast(u, DecimalValue.of(new BigDecimal("5.5")), NS)).hasToString("xs:int(\"5\")");
+        assertThat(SimpleTypes.cast(u, IntegerValue.of(5, BuiltInType.SHORT), NS, RUN)).hasToString("xs:short(\"5\")");
+        assertThat(SimpleTypes.cast(u, DecimalValue.of(new BigDecimal("5.5")), NS, RUN)).hasToString("xs:int(\"5\")");
         assertThat(castProblem(u, IntegerValue.of(1L << 40))).isEqualTo("FORG0001");
         SimpleType one = r(u, f("enumeration", "1"));
         assertThat(castProblem(one, IntegerValue.of(1))).isEqualTo("ok");
@@ -769,6 +792,86 @@ class SimpleTypesTest {
         assertThat(Values.equal(one, List.of(one))).isTrue();
         assertThat(Values.equal(List.of(one, one), one)).isFalse();
         assertThat(Values.hash(List.of(one))).isEqualTo(Values.hash(one));
+    }
+
+    @Test
+    void equalNumbersHashAlike() {
+        for (String n : List.of("1000000000000000000", "9223372036854775807", "-9223372036854775808", "99999999999999999999")) {
+            AtomicValue integer = IntegerValue.of(new java.math.BigInteger(n));
+            AtomicValue decimal = DecimalValue.of(new BigDecimal(n));
+            assertThat(Values.equal(integer, decimal)).as(n).isTrue();
+            assertThat(Values.hash(integer)).as(n).isEqualTo(Values.hash(decimal));
+        }
+    }
+
+    // ------------------------------------------------------------------ the run's meter
+
+    private static final javax.xml.namespace.QName LIMIT_FUEL = new javax.xml.namespace.QName(XmlError.ENGINE_CODES, "LIMIT-FUEL");
+    private static final javax.xml.namespace.QName CANCELLED = new javax.xml.namespace.QName(XmlError.ENGINE_CODES, "CANCELLED");
+
+    /** A meter with {@code fuel} units, which throws the run's LIMIT-FUEL error once they are spent. */
+    private static Meter fuel(long fuel) {
+        long[] left = {fuel};
+        return units -> {
+            left[0] -= units;
+            if (left[0] < 0) throw new RunError(RunError.Kind.LIMIT, LIMIT_FUEL, null, "the fuel is spent", null);
+        };
+    }
+
+    /** A meter that throws the run's CANCELLED error once the thread is interrupted. */
+    private static final Meter CANCELLING = units -> {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new RunError(RunError.Kind.LIMIT, CANCELLED, null, "the run was cancelled", null);
+        }
+    };
+
+    private static javax.xml.namespace.QName runError(Step step) {
+        try {
+            step.run();
+        } catch (RunError e) {
+            return e.code();
+        } catch (TypeProblem e) {
+            return new javax.xml.namespace.QName(e.code());
+        }
+        return new javax.xml.namespace.QName("ok");
+    }
+
+    @Test
+    void aPatternIsMatchedOnTheRunsFuel() throws TypeProblem {
+        SimpleType letters = r(b(BuiltInType.STRING), f("pattern", "[a-z]*"));
+        String mega = "a".repeat(1 << 20);
+        RegexRun plenty = new RegexRun(RegexLimits.defaults(), fuel(Long.MAX_VALUE));
+        assertThat(((AtomicValue) SimpleTypes.value(letters, mega, NS, plenty)).stringValue().length()).isEqualTo(1 << 20);
+        RegexRun little = new RegexRun(RegexLimits.defaults(), fuel(1000));
+        assertThat(runError(() -> SimpleTypes.value(letters, mega, NS, little))).isEqualTo(LIMIT_FUEL);
+        RegexRun little2 = new RegexRun(RegexLimits.defaults(), fuel(1000));
+        assertThat(runError(() -> SimpleTypes.cast(letters, mega, NS, little2))).isEqualTo(LIMIT_FUEL);
+        RegexRun little3 = new RegexRun(RegexLimits.defaults(), fuel(1000));
+        assertThat(runError(() -> SimpleTypes.cast(letters, StringValue.of(mega), NS, little3))).isEqualTo(LIMIT_FUEL);
+        SimpleType words = r(SimpleTypes.list(letters, V11), f("pattern", "[a-z ]*"));
+        RegexRun little4 = new RegexRun(RegexLimits.defaults(), fuel(1000));
+        assertThat(runError(() -> SimpleTypes.value(words, mega, NS, little4))).isEqualTo(LIMIT_FUEL);
+    }
+
+    @Test
+    void aPatternMatchEndsWhenTheRunIsCancelled() throws TypeProblem {
+        SimpleType letters = r(b(BuiltInType.STRING), f("pattern", "[a-z]*"));
+        String mega = "a".repeat(1 << 20);
+        RegexRun run = new RegexRun(RegexLimits.defaults(), CANCELLING);
+        Thread.currentThread().interrupt();
+        try {
+            assertThat(runError(() -> SimpleTypes.value(letters, mega, NS, run))).isEqualTo(CANCELLED);
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void anEnumerationIsReadOnTheProgramsMeter() throws TypeProblem {
+        String mega = "a".repeat(1 << 20);
+        SimpleType letters = r(b(BuiltInType.STRING), f("pattern", "[a-z]*"));
+        assertThat(runError(() -> SimpleTypes.restrict(letters, List.of(f("enumeration", mega)), V11, REGEXES, fuel(1000))))
+                .isEqualTo(LIMIT_FUEL);
     }
 
     // ------------------------------------------------------------------ availability
