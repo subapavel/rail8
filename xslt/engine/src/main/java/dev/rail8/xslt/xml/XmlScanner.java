@@ -1510,10 +1510,11 @@ public final class XmlScanner implements AutoCloseable {
      * The high bit set in the first byte of {@code x} that is below 0x20, 0x7F or above, or equal to a byte of c1 to c4,
      * and possibly in bytes above it; in no byte when there is none. Below that first byte every byte is printable ASCII
      * and differs from c1 to c4, so no carry or borrow crosses into it: its sum and differences are exact, and each of
-     * them sets its high bit for its kind of byte. A byte equal to c is 0 after the xor, and 0 − 1 is 0xFF.
+     * them sets its high bit for its kind of byte. Adding 1 sets it for 0x7F to 0xFE; taking 0x20 away, for a byte below
+     * 0x20 and for 0xA0 to 0xFF. A byte equal to c is 0 after the xor, and 0 − 1 is 0xFF.
      */
     private static long stops(long x, long c1, long c2, long c3, long c4) {
-        return x | (x + ONES) | (x - B_SPACE) | ((x ^ c1) - ONES) | ((x ^ c2) - ONES) | ((x ^ c3) - ONES) | ((x ^ c4) - ONES);
+        return (x + ONES) | (x - B_SPACE) | ((x ^ c1) - ONES) | ((x ^ c2) - ONES) | ((x ^ c3) - ONES) | ((x ^ c4) - ONES);
     }
 
     private static final int CUT = -1, SHORT = 0, OK = 1;
