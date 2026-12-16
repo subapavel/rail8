@@ -71,7 +71,7 @@ public final class DurationValue extends AtomicValue {
                 fractionStart = i;
                 while (i < n && s.charAt(i) >= '0' && s.charAt(i) <= '9') i++;
             }
-            if (i >= n || start == i || fractionStart == start + 1 && i == fractionStart) throw invalid(type, lexical);
+            if (i >= n || digitsEnd == start || fractionStart == i) throw invalid(type, lexical);
             char designator = s.charAt(i++);
             int rank = switch (designator) {
                 case 'Y' -> time ? -1 : 0;
@@ -83,7 +83,7 @@ public final class DurationValue extends AtomicValue {
             };
             if (rank < order || rank < 0 || fractionStart >= 0 && designator != 'S') throw invalid(type, lexical);
             order = rank + 1;
-            long value = digitsEnd == start ? 0 : number(s, start, digitsEnd);
+            long value = number(s, start, digitsEnd);
             switch (rank) {
                 case 0 -> years = value;
                 case 1 -> monthPart = value;

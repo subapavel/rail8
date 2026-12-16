@@ -62,27 +62,28 @@ class XPathParserTest {
     }
 
     @Test
-    void multiplicationBindsTighterThanAdditionAndBothAreLeftAssociative() {
-        Ast.Binary plus = (Ast.Binary) parse("1 + 2 * 3 - 4");
-        assertThat(plus.op()).isEqualTo(Op.MINUS);
-        Ast.Binary left = (Ast.Binary) plus.left();
-        assertThat(left.op()).isEqualTo(Op.PLUS);
-        assertThat(((Ast.Binary) left.right()).op()).isEqualTo(Op.MULTIPLY);
+    void multiplicationBindsTighterThanAdditionAndOneLevelIsOneChain() {
+        Ast.Chain sum = (Ast.Chain) parse("1 + 2 * 3 - 4");
+        assertThat(sum.first()).isInstanceOf(Ast.Literal.class);
+        assertThat(sum.rest()).extracting(Ast.Link::op).containsExactly(Op.PLUS, Op.MINUS);
+        assertThat(((Ast.Chain) sum.rest().get(0).operand()).rest().getFirst().op()).isEqualTo(Op.MULTIPLY);
     }
 
     @Test
     void operatorsByLevel() {
-        assertThat(((Ast.Binary) parse("1 or 2 and 3")).op()).isEqualTo(Op.OR);
+        assertThat(((Ast.Chain) parse("1 or 2 and 3")).rest().getFirst().op()).isEqualTo(Op.OR);
         assertThat(((Ast.Binary) parse("1 = 2 || 3")).op()).isEqualTo(Op.GENERAL_EQ);
-        assertThat(((Ast.Binary) parse("1 || 2 to 3")).op()).isEqualTo(Op.CONCAT);
-        assertThat(((Ast.Binary) parse("$a | $b intersect $c")).op()).isEqualTo(Op.UNION);
-        assertThat(((Ast.Binary) parse("$a ! $b / $c")).op()).isEqualTo(Op.MAP);
+        assertThat(((Ast.Chain) parse("1 || 2 to 3")).rest().getFirst().op()).isEqualTo(Op.CONCAT);
+        assertThat(((Ast.Chain) parse("$a | $b intersect $c")).rest().getFirst().op()).isEqualTo(Op.UNION);
+        assertThat(((Ast.Chain) parse("$a ! $b / $c")).rest().getFirst().op()).isEqualTo(Op.MAP);
+        assertThat(((Ast.Unary) parse("- - -1")).minus()).isTrue();
+        assertThat(((Ast.Unary) parse("-+-1")).minus()).isFalse();
     }
 
     @Test
     void aMinusAfterANameNeedsNoSpaceButIsPartOfIt() {
         assertThat(parse("a-b")).isInstanceOf(Ast.Step.class);
-        assertThat(((Ast.Binary) parse("a -b")).op()).isEqualTo(Op.MINUS);
+        assertThat(((Ast.Chain) parse("a -b")).rest().getFirst().op()).isEqualTo(Op.MINUS);
     }
 
     @Test
@@ -98,11 +99,10 @@ class XPathParserTest {
 
     @Test
     void doubleSlashIsTheDescendantOrSelfStep() {
-        Ast.Binary path = (Ast.Binary) parse("//a");
-        assertThat(path.right()).isEqualTo(new Ast.Step(2, Axis.CHILD, new NodeTest.NameTest("", "a"), List.of()));
-        Ast.Binary rootAndAll = (Ast.Binary) path.left();
-        assertThat(rootAndAll.left()).isInstanceOf(Ast.Root.class);
-        assertThat(((Ast.Step) rootAndAll.right()).axis()).isEqualTo(Axis.DESCENDANT_OR_SELF);
+        Ast.Chain path = (Ast.Chain) parse("//a");
+        assertThat(path.first()).isInstanceOf(Ast.Root.class);
+        assertThat(((Ast.Step) path.rest().get(0).operand()).axis()).isEqualTo(Axis.DESCENDANT_OR_SELF);
+        assertThat(path.rest().get(1).operand()).isEqualTo(new Ast.Step(2, Axis.CHILD, new NodeTest.NameTest("", "a"), List.of()));
     }
 
     @Test
@@ -122,19 +122,23 @@ class XPathParserTest {
     }
 
     @Test
-    void anArrowIsTheCallItStandsFor() {
-        Ast.Call call = (Ast.Call) parse("$s => upper-case() => concat('!')");
-        assertThat(call.name()).isEqualTo(QName.of(Namespaces.FN, "concat"));
-        assertThat(((Ast.Call) call.args().get(0)).name()).isEqualTo(QName.of(Namespaces.FN, "upper-case"));
-        assertThat(parse("$s => $f(1)")).isInstanceOf(Ast.DynamicCall.class);
+    void arrowsAreOneChainOfApplications() {
+        Ast.Arrow arrow = (Ast.Arrow) parse("$s => upper-case() => concat('!')");
+        assertThat(arrow.base()).isInstanceOf(Ast.VarRef.class);
+        assertThat(arrow.calls()).extracting(Ast.Applied::name)
+                .containsExactly(QName.of(Namespaces.FN, "upper-case"), QName.of(Namespaces.FN, "concat"));
+        assertThat(arrow.calls().get(1).args()).hasSize(1);
+        assertThat(((Ast.Arrow) parse("$s => $f(1)")).calls().getFirst().function()).isInstanceOf(Ast.VarRef.class);
     }
 
     @Test
     void lookupsMapsAndArrays() {
-        Ast.Lookup lookup = (Ast.Lookup) parse("$m?name");
+        Ast.Postfix postfix = (Ast.Postfix) parse("$m?name[1](2)");
+        Ast.Lookup lookup = (Ast.Lookup) postfix.suffixes().getFirst();
         assertThat(((Ast.Literal) lookup.key()).value().stringValue()).isEqualTo("name");
+        assertThat(postfix.suffixes().get(1)).isInstanceOf(Ast.Predicate.class);
+        assertThat(postfix.suffixes().get(2)).isInstanceOf(Ast.Arguments.class);
         assertThat(((Ast.Lookup) parse("?*")).key()).isNull();
-        assertThat(((Ast.Lookup) parse("?*")).base()).isNull();
         assertThat(((Ast.MapConstructor) parse("map{1: 'a', 'b': (2, 3)}")).keys()).hasSize(2);
         assertThat(((Ast.ArrayConstructor) parse("[1, (2, 3)]")).members()).hasSize(2);
         assertThat(((Ast.ArrayConstructor) parse("array{1, 2}")).members()).hasSize(1);

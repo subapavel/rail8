@@ -1,18 +1,27 @@
 package dev.rail8.xslt;
 
+import dev.rail8.xslt.regex.RegexLimits;
+import dev.rail8.xslt.run.Compiled;
+import dev.rail8.xslt.run.Limit;
+import dev.rail8.xslt.run.Run;
 import dev.rail8.xslt.xdm.XdmError;
+import dev.rail8.xslt.xml.XmlRuntime;
+import dev.rail8.xslt.xpath.Ast;
 import dev.rail8.xslt.xpath.StaticContext;
 import dev.rail8.xslt.xpath.XPathParser;
 
 import javax.xml.namespace.QName;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /** Compiles sources into programs. Thread-safe; one per node. */
 public final class Engine {
 
     private final Host host;
     private final Limits limits;
+    private final XmlRuntime xml = XmlRuntime.create();
 
     /** An engine for {@code host}, under {@code limits}. */
     public Engine(Host host, Limits limits) {
@@ -22,32 +31,75 @@ public final class Engine {
 
     /**
      * The program of {@code source}. A static error in it, or a compile limit it reaches, is a {@link BuildError} that
-     * says where. Listed documents are not read yet: a source that lists one is refused with an
+     * says where; so is an interrupt of the compiling thread, as {@code CANCELLED}. A variable the expression does not
+     * bind itself is XPST0008. Listed documents are not read yet: a source that lists one is refused with an
      * {@link UnsupportedOperationException}.
      */
     public Program compile(Source source) {
         XPathSource xpath = switch (source) {
             case XPathSource s -> s;
         };
+        return compile(xpath, List.of());
+    }
+
+    /** The program of {@code xpath}, whose free variables may be {@code externals}, bound at each run. */
+    Program compile(XPathSource xpath, List<dev.rail8.xslt.xdm.QName> externals) {
         if (!xpath.documents().names().isEmpty()) {
             throw new UnsupportedOperationException("listed documents are not read yet");
         }
         String text = xpath.text();
-        long max = limits.lower(xpath.options().limits()).sourceBytes();
+        Limits lowered = limits.lower(xpath.options().limits());
+        long max = lowered.sourceBytes();
         if (utf8Length(text, max) > max) {
-            throw new BuildError(new QName(XmlError.ENGINE_CODES, "LIMIT-SOURCE"), new Where(Where.EXPRESSION, 1, 1),
+            throw new BuildError(engineCode("LIMIT-SOURCE"), new Where(Where.EXPRESSION, 1, 1),
                     "the source is longer than " + max + " bytes", List.of());
         }
         StaticContext context = StaticContext.xpath(xpath.namespaces());
+        long start = nanos();
+        long budget = lowered.compileTime().toNanos();
+        Runnable check = () -> {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new BuildError(engineCode("CANCELLED"), new Where(Where.EXPRESSION, 1, 1), "the compile was cancelled", List.of());
+            }
+            if (nanos() - start > budget) {
+                throw new BuildError(engineCode("LIMIT-COMPILE"), new Where(Where.EXPRESSION, 1, 1),
+                        "the compile took longer than " + budget / 1_000_000 + " ms", List.of());
+            }
+        };
+        Supplier<Run> folds = () -> new Run(host.clock(), lowered.fuel(),
+                Math.max(0, Math.min(lowered.deadline().toNanos(), budget - (nanos() - start))), lowered.frames(),
+                lowered.builtBytes(), RegexLimits.defaults());
         try {
-            return new Program(XPathParser.parse(text, context), context);
+            Ast ast = XPathParser.parse(text, context);
+            check.run();
+            Compiled compiled = Compiled.xpath(ast, text, context, externals, xml.names(), xml, folds, check);
+            return new Program(this, compiled, text, lowered);
         } catch (XdmError e) {
-            int[] at = XPathParser.lineAndColumn(text, Math.max(e.offset(), 0));
             dev.rail8.xslt.xdm.QName code = e.code();
-            throw new BuildError(new QName(code.uri(), code.local()), new Where(Where.EXPRESSION, at[0], at[1]),
-                    e.getMessage(), List.of());
+            throw new BuildError(new QName(code.uri(), code.local()), where(text, e.offset()), e.getMessage(), List.of());
+        } catch (Limit l) {
+            throw new BuildError(engineCode(l.code()), new Where(Where.EXPRESSION, 1, 1), l.getMessage(), List.of());
         }
     }
+
+    /** The place of {@code offset} in {@code text}: its start when the offset is not known. */
+    static Where where(String text, int offset) {
+        int[] at = XPathParser.lineAndColumn(text, Math.max(offset, 0));
+        return new Where(Where.EXPRESSION, at[0], at[1]);
+    }
+
+    static QName engineCode(String local) { return new QName(XmlError.ENGINE_CODES, local); }
+
+    private long nanos() {
+        Instant now = host.clock().instant();
+        return now.getEpochSecond() * 1_000_000_000L + now.getNano();
+    }
+
+    /** The XML runtime of the engine: its names, and the trees it builds. */
+    XmlRuntime xml() { return xml; }
+
+    /** The limits the engine was made with. */
+    Limits limits() { return limits; }
 
     /** The host the engine was made for. */
     Host host() { return host; }

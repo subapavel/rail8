@@ -1,0 +1,151 @@
+package dev.rail8.xslt.run;
+
+import dev.rail8.xslt.ir.Callable;
+import dev.rail8.xslt.xdm.BuiltInType;
+import dev.rail8.xslt.xdm.ItemType;
+import dev.rail8.xslt.xdm.Namespaces;
+import dev.rail8.xslt.xdm.Occurrence;
+import dev.rail8.xslt.xdm.QName;
+import dev.rail8.xslt.xdm.SequenceType;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The built-in functions of XPath 3.1 (F&O 3.1): every function's name and signature, so that a call is bound at build
+ * and an unknown one is XPST0017, and the implementations the engine has. {@code fn:concat} takes any number of
+ * arguments from two.
+ */
+public final class Library {
+
+    /** The library, built once. */
+    public static final Library INSTANCE = new Library();
+
+    private final Map<String, Builtin> table = new HashMap<>();
+    private final Set<QName> names = new HashSet<>();
+
+    private Library() {
+        Functions.register(this);
+    }
+
+    private static String key(QName name, int arity) { return name.uri() + "\u0000" + name.local() + "\u0000" + arity; }
+
+    /** The function {@code name} of {@code arity}, or null when there is none. */
+    public Callable lookup(QName name, int arity) {
+        Builtin b = table.get(key(name, arity));
+        if (b != null) return b;
+        if (arity >= 2 && name.uri().equals(Namespaces.FN) && name.local().equals("concat")) {
+            List<SequenceType> params = new ArrayList<>();
+            for (int i = 0; i < arity; i++) params.add(type("xs:anyAtomicType?"));
+            return new Builtin(name, params, type("xs:string"), Builtin.PURE, Functions::concat);
+        }
+        return null;
+    }
+
+    /** Whether some arity of {@code name} is a built-in function. */
+    public boolean known(QName name) { return names.contains(name); }
+
+    /**
+     * Adds a function: {@code signature} is {@code "prefix:local(type, ...) as type"} with the prefixes {@code fn},
+     * {@code math}, {@code map} and {@code array}; {@code impl} null when the engine does not implement it yet.
+     */
+    void add(String signature, int flags, Builtin.Impl impl) {
+        int open = signature.indexOf('(');
+        String lexical = signature.substring(0, open);
+        int colon = lexical.indexOf(':');
+        String prefix = colon < 0 ? "fn" : lexical.substring(0, colon);
+        String uri = switch (prefix) {
+            case "fn" -> Namespaces.FN;
+            case "math" -> Namespaces.MATH;
+            case "map" -> Namespaces.MAP;
+            case "array" -> Namespaces.ARRAY;
+            default -> throw new IllegalArgumentException(prefix);
+        };
+        QName name = new QName(uri, lexical.substring(colon + 1), prefix);
+        int close = matching(signature, open);
+        List<SequenceType> params = new ArrayList<>();
+        String inside = signature.substring(open + 1, close).trim();
+        if (!inside.isEmpty()) for (String p : split(inside)) params.add(type(p.trim()));
+        String rest = signature.substring(close + 1).trim();
+        SequenceType result = rest.isEmpty() ? SequenceType.ANY : type(rest.substring(rest.indexOf("as") + 2).trim());
+        Builtin b = new Builtin(name, params, result, flags, impl);
+        if (table.put(key(name, params.size()), b) != null) throw new IllegalStateException("twice: " + signature);
+        names.add(name);
+    }
+
+    private static int matching(String s, int open) {
+        int depth = 0;
+        for (int i = open; i < s.length(); i++) {
+            if (s.charAt(i) == '(') depth++;
+            else if (s.charAt(i) == ')' && --depth == 0) return i;
+        }
+        throw new IllegalArgumentException(s);
+    }
+
+    /** {@code s} split at the commas outside parentheses. */
+    private static List<String> split(String s) {
+        List<String> out = new ArrayList<>();
+        int depth = 0;
+        int from = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch == '(') depth++;
+            else if (ch == ')') depth--;
+            else if (ch == ',' && depth == 0) {
+                out.add(s.substring(from, i));
+                from = i + 1;
+            }
+        }
+        out.add(s.substring(from));
+        return out;
+    }
+
+    /** The sequence type a signature writes, in the small syntax the table uses. */
+    static SequenceType type(String s) {
+        s = s.trim();
+        if (s.startsWith("function(") && !s.startsWith("function(*)")) return new SequenceType(itemType(s), Occurrence.ONE);
+        if (s.equals("empty-sequence()")) return SequenceType.EMPTY;
+        if (s.equals("none")) return SequenceType.ANY;
+        Occurrence occ = Occurrence.ONE;
+        char last = s.charAt(s.length() - 1);
+        if ((last == '?' || last == '*' || last == '+') && !s.endsWith("(*)")) {
+            occ = last == '?' ? Occurrence.ZERO_OR_ONE : last == '*' ? Occurrence.ZERO_OR_MORE : Occurrence.ONE_OR_MORE;
+            s = s.substring(0, s.length() - 1).trim();
+        } else if (s.endsWith(")*") && !s.endsWith("(*)")) {
+            occ = Occurrence.ZERO_OR_MORE;
+            s = s.substring(0, s.length() - 1);
+        }
+        return new SequenceType(itemType(s), occ);
+    }
+
+    private static ItemType itemType(String s) {
+        if (s.startsWith("xs:")) return new ItemType.Atomic(BuiltInType.named(s.substring(3)));
+        if (s.startsWith("function(") && !s.equals("function(*)")) {
+            int close = matching(s, s.indexOf('('));
+            List<SequenceType> params = new ArrayList<>();
+            String inside = s.substring(s.indexOf('(') + 1, close).trim();
+            if (!inside.isEmpty()) for (String p : split(inside)) params.add(type(p));
+            String rest = s.substring(close + 1).trim();
+            return new ItemType.FunctionTest(params, type(rest.substring(2).trim()));
+        }
+        return switch (s) {
+            case "item()" -> ItemType.AnyItem.INSTANCE;
+            case "node()" -> ItemType.AnyNode.INSTANCE;
+            case "element()" -> new ItemType.ElementTest(null, null, false);
+            case "document-node()" -> new ItemType.DocumentTest(null);
+            case "function(*)" -> ItemType.AnyFunctionTest.INSTANCE;
+            case "map(*)" -> ItemType.AnyMapTest.INSTANCE;
+            case "array(*)" -> ItemType.AnyArrayTest.INSTANCE;
+            default -> s.startsWith("map(") ? ItemType.AnyMapTest.INSTANCE
+                    : s.startsWith("array(") ? ItemType.AnyArrayTest.INSTANCE : fail(s);
+        };
+    }
+
+    private static ItemType fail(String s) {
+        throw new IllegalArgumentException(s);
+    }
+}

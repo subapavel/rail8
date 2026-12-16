@@ -1,10 +1,10 @@
 package dev.rail8.xslt.xdm;
 
 /**
- * An XDM item: an atomic value or a function item, maps and arrays among them. An item is also the sequence that holds
- * it alone. Nodes join this hierarchy with the tree.
+ * An XDM item: a node, an atomic value or a function item, maps and arrays among them. An item is also the sequence that
+ * holds it alone.
  */
-public sealed interface Item extends Sequence permits AtomicValue, FunctionItem {
+public sealed interface Item extends Sequence permits NodeItem, AtomicValue, FunctionItem {
 
     @Override
     default SequenceIterator iterate() {

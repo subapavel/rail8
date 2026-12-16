@@ -4,7 +4,7 @@ package dev.rail8.xslt.xdm;
  * A value of one of the eight date and time primitives, or of {@code xs:dateTimeStamp}: the fields its type has, with
  * an optional timezone as an offset in minutes. Years follow XSD 1.1: year 0 is 1 BCE and is a leap year. Fractional
  * seconds past the ninth digit are dropped. A field the type lacks holds the value of the reference date 1972-12-31,
- * so that values of one type compare field by field.
+ * except that a missing day is the last day of the value's month, so that values of one type compare field by field.
  */
 public final class DateTimeValue extends AtomicValue {
 
@@ -53,7 +53,9 @@ public final class DateTimeValue extends AtomicValue {
         boolean hasMonth = type != BuiltInType.TIME && type != BuiltInType.G_YEAR && type != BuiltInType.G_DAY;
         boolean hasDay = type != BuiltInType.TIME && type != BuiltInType.G_YEAR_MONTH && type != BuiltInType.G_YEAR && type != BuiltInType.G_MONTH;
         boolean hasTime = type == BuiltInType.DATE_TIME || type == BuiltInType.DATE_TIME_STAMP || type == BuiltInType.TIME;
-        return new DateTimeValue(type, hasYear ? year : 1972, hasMonth ? month : 12, hasDay ? day : 31,
+        int y = hasYear ? year : 1972;
+        int m = hasMonth ? month : 12;
+        return new DateTimeValue(type, y, m, hasDay ? day : m >= 1 && m <= 12 ? daysIn(y, m) : 31,
                 hasTime ? hour : 0, hasTime ? minute : 0, hasTime ? second : 0, hasTime ? nano : 0, timezone);
     }
 
@@ -74,7 +76,7 @@ public final class DateTimeValue extends AtomicValue {
         Cursor c = new Cursor(XmlChars.trim(lexical), type, lexical);
         int year = 1972;
         int month = 12;
-        int day = 31;
+        int day = 1;
         int hour = 0;
         int minute = 0;
         int second = 0;
@@ -207,7 +209,7 @@ public final class DateTimeValue extends AtomicValue {
     }
 
     /** The days from 1970-01-01 to the given date of the proleptic Gregorian calendar. */
-    static long daysFromCivil(long y, int m, int d) {
+    public static long daysFromCivil(long y, int m, int d) {
         y -= m <= 2 ? 1 : 0;
         long era = Math.floorDiv(y, 400);
         long yoe = y - era * 400;
@@ -217,7 +219,7 @@ public final class DateTimeValue extends AtomicValue {
     }
 
     /** The date of the proleptic Gregorian calendar {@code days} after 1970-01-01, as year, month and day. */
-    static int[] civilFromDays(long days) {
+    public static int[] civilFromDays(long days) {
         long z = days + 719_468;
         long era = Math.floorDiv(z, 146_097);
         long doe = z - era * 146_097;
