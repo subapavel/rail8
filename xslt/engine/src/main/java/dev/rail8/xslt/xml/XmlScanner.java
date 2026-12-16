@@ -550,7 +550,8 @@ public final class XmlScanner implements AutoCloseable {
                         int k = markup();
                         if (k >= 0) return k;
                     } else {
-                        int k = text(false);
+                        int k = shortText();
+                        if (k < 0) k = text(false);
                         if (k >= 0) return k;
                     }
                 }
@@ -1565,6 +1566,28 @@ public final class XmlScanner implements AutoCloseable {
         piece(hold, 0, holdLen, true, true, true);
         holdLen = 0;
         return true;
+    }
+
+    /**
+     * Text from {@link #pos} that starts with a byte other than white space and ends at a tag within {@link #RUN} bytes,
+     * with nothing but printable ASCII and white space: returns TEXT with the whole node as one piece, as {@link #text}
+     * would. Returns −1 and moves nothing for any other text, which {@link #text} then reads.
+     */
+    private int shortText() {
+        byte[] bb = b;
+        byte[] t = xml11 ? TXT11 : TXT10;
+        int p = pos;
+        if (t[bb[p] & 0xFF] != 0) return -1;
+        // the tag's second byte must be in the window too: only "<!" can start a CDATA section
+        int stop = Math.min(lim - 1, p + RUN);
+        int q = p + 1;
+        while (q < stop && t[bb[q] & 0xFF] <= 1) q++;
+        if (q >= stop || bb[q] != '<' || bb[q + 1] == '!') return -1;
+        inText = false;
+        tokStart = p;
+        wr = q;
+        pos = q;
+        return piece(bb, p, q - p, false, true, false);
     }
 
     /**
