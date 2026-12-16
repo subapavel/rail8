@@ -62,14 +62,16 @@ class KeptResultsTest {
 
   /**
    * The cases cover the differential cases of updates that write in place and the generated path cases: every case of
-   * the families own-owner and gen/paths-v1 runs.
+   * the families own-owner, gen/paths-v1 and gen/ownership-v1 runs.
    */
   @Test
   void theCasesCoverTheUpdateFamilies() {
     List<String> run = cases().stream().map(Case::id).toList();
     List<String> families =
-        Corpus.cases().stream().map(e -> e.c().id()).filter(id -> id.startsWith("own-owner/") || id.startsWith("gen/paths-v1/")).toList();
-    assertThat(families).as("the cases of the two families").hasSizeGreaterThan(100);
+        Corpus.cases().stream().map(e -> e.c().id()).filter(id -> id.startsWith("own-owner/") || id.startsWith("gen/paths-v1/") || id.startsWith("gen/ownership-v1/"))
+            .toList();
+    assertThat(families.stream().filter(id -> id.startsWith("gen/ownership-v1/"))).as("the cases of gen/ownership-v1").hasSizeGreaterThan(1000);
+    assertThat(families).as("the cases of the three families").hasSizeGreaterThan(100);
     assertThat(run).as("the cases run").containsAll(families);
   }
 

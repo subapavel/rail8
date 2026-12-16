@@ -9,6 +9,7 @@ import dev.rail8.jq.oracle.diff.Outcome;
 import dev.rail8.jq.oracle.diff.Recording;
 import dev.rail8.jq.oracle.gen.BuiltinsMathV1;
 import dev.rail8.jq.oracle.gen.CoreV1;
+import dev.rail8.jq.oracle.gen.OwnershipV1;
 import dev.rail8.jq.oracle.gen.PathsV1;
 import dev.rail8.jq.oracle.gen.ValuesV1;
 import java.io.IOException;
@@ -32,7 +33,7 @@ import java.util.function.LongFunction;
  * <pre>
  *   Recorder &lt;family.cases&gt;...          writes &lt;family&gt;.rec beside each case file
  *   Recorder --verify &lt;family.rec&gt;...    re-records in memory and fails on any byte difference
- *   Recorder --generate values-v1|core-v1|builtins-math-v1|paths-v1 &lt;from&gt; &lt;to&gt; &lt;diff-dir&gt;
+ *   Recorder --generate values-v1|core-v1|builtins-math-v1|paths-v1|ownership-v1 &lt;from&gt; &lt;to&gt; &lt;diff-dir&gt;
  *                                        writes gen/&lt;generator&gt;.cases and .rec below diff-dir for the seeds [from, to)
  * </pre>
  *
@@ -86,7 +87,8 @@ public final class Recorder {
           new Generator(ValuesV1.NAME, seed -> ValuesV1.generate(seed).block(), ValuesV1::file),
           new Generator(CoreV1.NAME, seed -> CoreV1.generate(seed).block(), CoreV1::file),
           new Generator(BuiltinsMathV1.NAME, seed -> BuiltinsMathV1.generate(seed).block(), BuiltinsMathV1::file),
-          new Generator(PathsV1.NAME, seed -> PathsV1.generate(seed).block(), PathsV1::file));
+          new Generator(PathsV1.NAME, seed -> PathsV1.generate(seed).block(), PathsV1::file),
+          new Generator(OwnershipV1.NAME, seed -> OwnershipV1.generate(seed).block(), OwnershipV1::file));
 
   /**
    * A generated family: its name, the text of its case file and the recordings of the seeds that were not dropped.
@@ -164,7 +166,7 @@ public final class Recorder {
   static int generate(List<String> args, Reference reference) throws IOException, InterruptedException {
     long[] range = range(args);
     if (range == null) {
-      System.err.println("usage: scripts/oracle-record.sh --generate values-v1|core-v1|builtins-math-v1|paths-v1 <from> <to>, 0 <= from < to");
+      System.err.println("usage: scripts/oracle-record.sh --generate values-v1|core-v1|builtins-math-v1|paths-v1|ownership-v1 <from> <to>, 0 <= from < to");
       return 2;
     }
     long from = range[0];
