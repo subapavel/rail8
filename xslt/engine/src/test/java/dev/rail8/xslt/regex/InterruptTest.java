@@ -19,8 +19,9 @@ class InterruptTest {
     /** A pattern whose automata take several chunks of work to build. */
     private static final String BUILD = "[a-z]*a(?:[a-z]|[a-z]|[a-z]|[a-z]){8}";
 
+    /** No call of the meter carries more than a chunk of work; a call with 0 sees the deadline and the interrupt. */
     private static void chargesAreChunked(Probe.Counting meter) {
-        for (long c : meter.charges) assertThat(c).isBetween(1L, MAX_CHARGE);
+        for (long c : meter.charges) assertThat(c).isBetween(0L, MAX_CHARGE);
     }
 
     @Test
@@ -160,7 +161,7 @@ class InterruptTest {
         RegexRun measure = Probe.run();
         measure.force = RegexRun.FORCE_DFA;
         assertThat(whole.matches(subject, measure)).isTrue();
-        assertThat(measure.work.total).isGreaterThan(2 * Work.CHUNK);
+        assertThat(measure.free.total).isGreaterThan(2 * Work.CHUNK);
         assertThatThrownBy(() -> r.matches(subject, run)).isInstanceOf(Probe.Stop.class);
         assertThat(r.automata).isNull();
         assertThat(r.builds.get()).isZero();

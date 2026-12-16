@@ -37,10 +37,10 @@ class CompileFuelTest {
             RegexRun run = Probe.run();
             for (int i = 0; i < 2 * Regex.BUILD_AT; i++) first.matches("AB12C-34 x", run);
             assertThat(first.compileFuel()).as(p[0]).isEqualTo(fuel);
-            // a hit charges the meter a unit and carries the same value
+            // a hit charges the meter the same value in one call
             Probe.Counting hitMeter = new Probe.Counting();
             assertThat(cache.computed(p[0], p[1], Dialect.XPATH, hitMeter).compileFuel()).as(p[0]).isEqualTo(fuel);
-            assertThat(hitMeter.fuel).isEqualTo(1);
+            assertThat(hitMeter.charges).containsExactly(fuel);
             // a fresh cache, and the same pattern written in the stylesheet, whose automata are built ahead
             assertThat(new Regexes(RegexLimits.defaults()).computed(p[0], p[1], Dialect.XPATH, Probe.FREE).compileFuel())
                     .as(p[0]).isEqualTo(fuel);
@@ -52,8 +52,9 @@ class CompileFuelTest {
     @Test
     void aLargerPatternCostsMore() throws RegexError {
         Regexes cache = new Regexes(RegexLimits.defaults());
-        long small = cache.computed("[a-z]b", "", Dialect.XPATH, Probe.FREE).compileFuel();
-        long large = cache.computed("[a-z]b".repeat(1_000), "", Dialect.XPATH, Probe.FREE).compileFuel();
+        // both carry the share of a linear pattern
+        long small = cache.computed("[a-z]b", "", Dialect.XPATH, Probe.FREE).compileFuel() - Regex.SHARE;
+        long large = cache.computed("[a-z]b".repeat(1_000), "", Dialect.XPATH, Probe.FREE).compileFuel() - Regex.SHARE;
         assertThat(large).isGreaterThan(100 * small);
     }
 }

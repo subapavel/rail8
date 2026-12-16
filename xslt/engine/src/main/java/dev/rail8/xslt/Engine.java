@@ -1,6 +1,7 @@
 package dev.rail8.xslt;
 
 import dev.rail8.xslt.regex.RegexLimits;
+import dev.rail8.xslt.regex.Regexes;
 import dev.rail8.xslt.run.Compiled;
 import dev.rail8.xslt.run.Ctx;
 import dev.rail8.xslt.run.Limit;
@@ -138,9 +139,10 @@ public final class Engine {
                         "the compile took longer than " + budget / 1_000_000 + " ms", List.of());
             }
         };
+        Regexes foldRegexes = new Regexes(RegexLimits.defaults());
         Supplier<Run> folds = () -> new Run(host.clock(), lowered.fuel(),
                 Math.max(0, Math.min(lowered.deadline().toNanos(), budget - (nanos() - start))), lowered.frames(),
-                lowered.builtBytes(), lowered.ioStall().toNanos(), RegexLimits.defaults());
+                lowered.builtBytes(), lowered.ioStall().toNanos(), foldRegexes);
         try {
             Ast ast = XPathParser.parse(text, context);
             check.run();

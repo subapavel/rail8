@@ -37,10 +37,10 @@ class OnePassTest {
         Regex r = Probe.literal(pattern, "", Dialect.XPATH);
         RegexRun run = Probe.run(RegexRun.FORCE_DFA, false);
         run.noOnePass = !onePass;
-        long before = run.work.total;
+        long before = run.free.total;
         out.addAll(Probe.scanIn(r, subject, 0, true, run));
         assertThat(run.straightPasses).isEqualTo(onePass ? out.size() : 0);
-        return new long[] {run.work.total - before, run.steps};
+        return new long[] {run.free.total - before, run.steps};
     }
 
     @Test
@@ -68,11 +68,11 @@ class OnePassTest {
             RegexRun run = new RegexRun(limits, Probe.FREE);
             run.subject(subject);
             if (grown > 0) run.scratch(RegexRun.STACK, grown);
-            long before = run.work.total;
+            long before = run.free.total;
             ends[i] = i == 0
-                    ? Vm.straight(c, run, start, Long.MAX_VALUE, caps[i])
-                    : Vm.find(c, run, start, false, Long.MAX_VALUE, false, caps[i]);
-            counted[i] = new long[] {run.work.total - before, run.steps, run.used};
+                    ? Vm.straight(c, run, start, caps[i])
+                    : Vm.find(c, run, start, false, false, caps[i]);
+            counted[i] = new long[] {run.free.total - before, run.steps, run.used};
         }
         String what = subject + " from " + start;
         assertThat(ends[0]).as(what).isEqualTo(ends[1]);

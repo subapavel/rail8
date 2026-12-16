@@ -2,6 +2,7 @@ package dev.rail8.xslt;
 
 import dev.rail8.xslt.regex.RegexLimit;
 import dev.rail8.xslt.regex.RegexLimits;
+import dev.rail8.xslt.regex.Regexes;
 import dev.rail8.xslt.run.Compiled;
 import dev.rail8.xslt.run.Ctx;
 import dev.rail8.xslt.run.Env;
@@ -36,7 +37,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 
-/** A compiled source. Immutable, so concurrent runs share one. */
+/** A compiled source. Thread-safe, so concurrent runs share one; it keeps the patterns its runs compute. */
 public final class Program {
 
     private final Engine engine;
@@ -45,6 +46,8 @@ public final class Program {
     private final Limits limits;
     /** The compiled stylesheet, or null for an XPath program. */
     private final Sheet sheet;
+    /** The patterns this object's runs compute, kept between its runs. */
+    private final Regexes computed = new Regexes(RegexLimits.defaults());
 
     Program(Engine engine, Compiled compiled, String text, Limits limits) {
         this.engine = engine;
@@ -178,7 +181,7 @@ public final class Program {
     /** A run that starts now, under the program's limits. */
     Run start() {
         return new Run(engine.host().clock(), limits.fuel(), limits.deadline().toNanos(), limits.frames(),
-                limits.builtBytes(), limits.ioStall().toNanos(), RegexLimits.defaults());
+                limits.builtBytes(), limits.ioStall().toNanos(), computed);
     }
 
     /**

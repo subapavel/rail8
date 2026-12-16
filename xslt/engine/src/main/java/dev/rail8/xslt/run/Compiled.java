@@ -4,6 +4,9 @@ import dev.rail8.xslt.ir.Callable;
 import dev.rail8.xslt.ir.Expr;
 import dev.rail8.xslt.ir.Lower;
 import dev.rail8.xslt.ir.Optimizer;
+import dev.rail8.xslt.regex.RegexLimit;
+import dev.rail8.xslt.regex.RegexLimits;
+import dev.rail8.xslt.regex.Regexes;
 import dev.rail8.xslt.tree.Names;
 import dev.rail8.xslt.xdm.BuiltInType;
 import dev.rail8.xslt.xdm.DateTimeValue;
@@ -60,12 +63,13 @@ public final class Compiled {
         Expr e = lower.lower(ast);
         check.run();
         UnaryOperator<String> namespaces = p -> p.isEmpty() ? context.defaultElementNamespace() : context.namespace(p);
-        Compiler compiler = new Compiler(names, namespaces, context.backwardsCompatible(), check);
+        Regexes regexes = new Regexes(RegexLimits.defaults());
+        Compiler compiler = new Compiler(names, namespaces, context.backwardsCompatible(), check, regexes);
         Env env = new Env(new Sequence[0], BUILD_INSTANT, DateTimeValue.NO_TIMEZONE, null, xml);
         e = new Optimizer(x -> fold(x, compiler, env, folds, check), check).optimize(e);
         check.run();
         Code code = compiler.compile(e);
-        long retained = NODE_BYTES * (lower.nodes() + 1) + 2L * text.length() + 16L * globals.size();
+        long retained = NODE_BYTES * (lower.nodes() + 1) + 2L * text.length() + 16L * globals.size() + regexes.bytes();
         return new Compiled(code, lower.frameSize(), List.copyOf(globals), retained);
     }
 
@@ -99,7 +103,7 @@ public final class Compiled {
             if (l.code().equals("CANCELLED")) throw l;
             check.run();
             return null;
-        } catch (XdmError | Unavailable u) {
+        } catch (XdmError | Unavailable | RegexLimit u) {
             return null;
         }
     }

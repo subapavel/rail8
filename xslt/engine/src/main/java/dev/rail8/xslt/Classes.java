@@ -68,6 +68,8 @@ final class Classes {
             "dev.rail8.xslt.run.Nodes2",
             "dev.rail8.xslt.run.Nodes2$1",
             "dev.rail8.xslt.run.Ops$1",
+            "dev.rail8.xslt.run.Patterns",
+            "dev.rail8.xslt.run.Patterns$1",
             "dev.rail8.xslt.run.Random",
             "dev.rail8.xslt.run.Random$Next",
             "dev.rail8.xslt.run.Random$Permute",

@@ -23,7 +23,9 @@ final class Calls {
 
     static Code call(Compiler k, Expr.Call e) {
         if (e.function() instanceof UserFunction u) return new UserFunction.StaticCall(e.at(), u, k.all(e.args()));
-        return new Static(e.at(), builtin(k, e.function()), k.all(e.args()), k.compatible);
+        Builtin b = builtin(k, e.function());
+        Code[] args = k.all(e.args());
+        return new Static(e.at(), Patterns.site(k, b, args), args, k.compatible);
     }
 
     static Builtin builtin(Callable f) {

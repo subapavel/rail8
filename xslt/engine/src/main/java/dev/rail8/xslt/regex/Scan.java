@@ -16,8 +16,9 @@ public final class Scan {
     private final int limit;
     private final boolean ascii;
     final boolean groups;
-    /** The VM's allowance for the whole scan, and the work it has done against it. */
-    final long allowance;
+    /** The work charged to the scan and the walk's finished calls, from which the VM's allowance for the walk grows. */
+    long charged;
+    /** The VM's count over the walk. */
     long vmUsed;
     /** Whether the VM passed its allowance, so the rest of the scan runs on another matcher. */
     boolean vmOff;
@@ -30,7 +31,8 @@ public final class Scan {
     private int end = -1;
     private final int[] offsets;
 
-    Scan(Regex regex, RegexRun run, byte[] bytes, String text, int base, int limit, boolean ascii, boolean groups) {
+    Scan(Regex regex, RegexRun run, byte[] bytes, String text, int base, int limit, boolean ascii, boolean groups,
+         long charged) {
         this.regex = regex;
         this.run = run;
         this.bytes = bytes;
@@ -39,19 +41,24 @@ public final class Scan {
         this.limit = limit;
         this.ascii = ascii;
         this.groups = groups;
-        this.allowance = 16L * (limit - base) + 1024;
+        this.charged = charged;
         this.pos = base;
         this.offsets = new int[groups ? 2 * regex.groupCount : 0];
     }
 
     /** Moves to the next match; false when there is none. */
     public boolean next() {
-        if (done) return false;
+        if (done) {
+            regex.ended(run);
+            return false;
+        }
         if (text != null) run.subject(text);
         else run.subject(bytes, base, limit - base, ascii);
+        long before = run.work.total;
         try {
             return regex.next(this, run);
         } finally {
+            charged += run.work.total - before;
             run.work.settle();
         }
     }

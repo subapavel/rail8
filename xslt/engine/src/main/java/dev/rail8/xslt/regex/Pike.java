@@ -6,7 +6,8 @@ import java.util.Arrays;
  * The linear matcher: the expanded program over all paths at once. Its threads are kept in priority order, each place in
  * the program is entered at most once per position of the subject (the first path to reach it keeps it), and each thread
  * has its own captures. When a thread reaches MATCH it is recorded and the threads behind it are dropped; the last one
- * recorded is the answer. Its work is at most the subject's length times the program's size: one unit per thread step.
+ * recorded is the answer. Its work is at most the subject's length times the program's size: one unit per thread step,
+ * all of it charged. It leaves where it stopped reading in {@link RegexRun#stop}.
  */
 final class Pike {
 
@@ -30,7 +31,10 @@ final class Pike {
         int pikeInts = 2 * listInts + 4 * size + 4 + nslots;
         // lists larger than 64 KiB are charged a unit of work per 16 bytes, by what this call needs
         long need = (long) pikeInts + size;
-        if (need * 4 > 65_536) r.work.add(need * 4 / 16);
+        if (need * 4 > 65_536) {
+            r.work.add(need * 4 / 16);
+            r.pikeCharged += need * 4 / 16;
+        }
         int[] ints = r.scratch(RegexRun.PIKE, pikeInts);
         int[] marks = r.scratch(RegexRun.MARKS, size);
         // two lists of up to size threads: pcs at [list, list + size), captures at [list + size, list + listInts)
@@ -56,7 +60,7 @@ final class Pike {
                 pos += r.n;
                 gen = r.nextGen(marks);
                 r.pikeWork++;
-                settle(r, false);
+                settle(r, false, pos);
                 continue;
             }
             int c = 0;
@@ -80,13 +84,14 @@ final class Pike {
                     System.arraycopy(ints, cl + size + i * nslots, out, 0, nslots);
                     out[1] = pos;
                     if (any) {
-                        settle(r, true);
+                        settle(r, true, pos);
+                        r.stop = pos;
                         return found;
                     }
                     break;
                 }
             }
-            settle(r, false);
+            settle(r, false, pos);
             if (pos >= end || pos == knownEnd) break;
             int t = cl;
             cl = nl;
@@ -95,13 +100,17 @@ final class Pike {
             pos = next;
             gen = ngen;
         }
-        settle(r, true);
+        settle(r, true, pos);
+        r.stop = pos;
         return found;
     }
 
-    private static void settle(RegexRun r, boolean all) {
+    /** Charges the count so far when it is large enough or {@code all}, noting the position read up to. */
+    private static void settle(RegexRun r, boolean all, int pos) {
         if (all || r.pikeWork >= 4_096) {
+            r.reached(pos);
             r.work.add(r.pikeWork);
+            r.pikeCharged += r.pikeWork;
             r.pikeWork = 0;
         }
     }

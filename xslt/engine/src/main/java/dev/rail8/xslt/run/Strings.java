@@ -105,10 +105,7 @@ final class Strings {
         l.add("fn:substring-before(xs:string?, xs:string?, xs:string) as xs:string", PURE, (c, a, at) -> around(a, c, at, true));
         l.add("fn:substring-after(xs:string?, xs:string?) as xs:string", PURE, (c, a, at) -> around(a, c, at, false));
         l.add("fn:substring-after(xs:string?, xs:string?, xs:string) as xs:string", PURE, (c, a, at) -> around(a, c, at, false));
-        l.add("fn:matches(xs:string?, xs:string) as xs:boolean", PURE, null);
-        l.add("fn:matches(xs:string?, xs:string, xs:string) as xs:boolean", PURE, null);
-        l.add("fn:replace(xs:string?, xs:string, xs:string) as xs:string", PURE, null);
-        l.add("fn:replace(xs:string?, xs:string, xs:string, xs:string) as xs:string", PURE, null);
+        Patterns.register(l);
         l.add("fn:tokenize(xs:string?) as xs:string*", PURE, (c, a, at) -> {
             String s = XmlChars.collapse(str(a[0]));
             work(c, s.length());
@@ -117,10 +114,6 @@ final class Strings {
             for (String t : s.split(" ")) out.add(StringValue.of(t));
             return Functions.ofList(out, c);
         });
-        l.add("fn:tokenize(xs:string?, xs:string) as xs:string*", PURE, null);
-        l.add("fn:tokenize(xs:string?, xs:string, xs:string) as xs:string*", PURE, null);
-        l.add("fn:analyze-string(xs:string?, xs:string) as element()", 0, null);
-        l.add("fn:analyze-string(xs:string?, xs:string, xs:string) as element()", 0, null);
         l.add("fn:contains-token(xs:string*, xs:string) as xs:boolean", PURE, (c, a, at) -> containsToken(a[0], str(a[1]), c));
         l.add("fn:contains-token(xs:string*, xs:string, xs:string) as xs:boolean", PURE, (c, a, at) -> {
             collation(a[2], at);

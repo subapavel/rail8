@@ -1,7 +1,7 @@
 package dev.rail8.xslt.run;
 
-import dev.rail8.xslt.regex.RegexLimits;
 import dev.rail8.xslt.regex.RegexRun;
+import dev.rail8.xslt.regex.Regexes;
 import dev.rail8.xslt.tree.Ids;
 import dev.rail8.xslt.tree.Tree;
 import dev.rail8.xslt.xml.Checkpoint;
@@ -37,7 +37,7 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
     private final long ioStallNanos;
     private final java.time.Instant started;
     private final long startNanos;
-    private final RegexLimits regexLimits;
+    private final Regexes regexes;
 
     private long fuel;
     private long untilCheck = CHECK_EVERY;
@@ -45,6 +45,8 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
     private int frames;
     private long built;
     private RegexRun regexRun;
+    /** What each regex call site keeps for this run: the last pattern it compiled. */
+    private IdentityHashMap<Object, Object> sites;
     private IdentityHashMap<Tree, Integer> documents;
     private java.util.Set<Tree> indexed;
     private java.util.HashMap<Object, Sequence> remembered;
@@ -55,10 +57,10 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
     /**
      * A run that starts now on {@code clock}: at most {@code fuel} units of fuel, {@code timeLimitNanos} of time not
      * blocked on its streams, {@code maxFrames} non-tail frames, {@code maxBuilt} bytes built, and {@code ioStallNanos}
-     * blocked in one read of a stream.
+     * blocked in one read of a stream; the patterns it computes are compiled into, and served from, {@code regexes}.
      */
     public Run(InstantSource clock, long fuel, long timeLimitNanos, int maxFrames, long maxBuilt, long ioStallNanos,
-               RegexLimits regexLimits) {
+               Regexes regexes) {
         this.clock = clock;
         this.fuelLimit = fuel;
         this.fuel = fuel;
@@ -66,7 +68,7 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
         this.maxFrames = maxFrames;
         this.maxBuilt = maxBuilt;
         this.ioStallNanos = ioStallNanos;
-        this.regexLimits = regexLimits;
+        this.regexes = regexes;
         this.started = clock.instant();
         this.startNanos = nanos(started);
     }
@@ -208,7 +210,19 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
 
     /** The run's regex state, made on first use. */
     public RegexRun regexRun() {
-        if (regexRun == null) regexRun = new RegexRun(regexLimits, this);
+        if (regexRun == null) regexRun = new RegexRun(regexes.limits(), this);
         return regexRun;
+    }
+
+    /** The regexes the patterns this run computes are compiled into and served from. */
+    public Regexes regexes() { return regexes; }
+
+    /** What call site {@code site} keeps for this run; null before it kept anything. */
+    Object site(Object site) { return sites == null ? null : sites.get(site); }
+
+    /** Keeps {@code value} for call site {@code site} in this run, in place of what it kept. */
+    void site(Object site, Object value) {
+        if (sites == null) sites = new IdentityHashMap<>();
+        sites.put(site, value);
     }
 }

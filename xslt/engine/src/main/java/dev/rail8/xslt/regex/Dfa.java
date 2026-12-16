@@ -309,7 +309,8 @@ final class Dfa {
 
     /**
      * Runs forward from {@code from}: the last position at which the state accepts, or -1. With {@code any} it returns
-     * at the first accepting position; with {@code atEnd} only the end of the subject counts.
+     * at the first accepting position; with {@code atEnd} only the end of the subject counts. Without {@code any} it
+     * leaves where it stopped reading in {@link RegexRun#stop}. Its reads are free work.
      */
     int forward(RegexRun r, int from, boolean any, boolean atEnd) {
         int s = start;
@@ -336,7 +337,8 @@ final class Dfa {
                         break;
                     }
                 }
-                r.work.add(i - begin);
+                r.reached(i);
+                r.free.add(i - begin);
                 if (early && s >= af) return i;
             }
         } else if (r.text != null) {
@@ -362,7 +364,8 @@ final class Dfa {
                         break;
                     }
                 }
-                r.work.add(i - begin);
+                r.reached(i);
+                r.free.add(i - begin);
                 if (early && s >= af) return i;
             }
         } else {
@@ -371,7 +374,8 @@ final class Dfa {
                 s = next(s, r, i);
                 i += r.n;
                 if (++w == Work.CHUNK) {
-                    r.work.add(w);
+                    r.reached(i);
+                    r.free.add(w);
                     w = 0;
                 }
                 if (s >= af) {
@@ -379,14 +383,19 @@ final class Dfa {
                     if (early) break;
                 }
             }
-            r.work.add(w);
+            r.reached(i);
+            r.free.add(w);
             if (early && s >= af) return i;
         }
+        r.stop = i;
         if (atEnd) return i == end && s >= af ? end : -1;
         return last;
     }
 
-    /** Runs backward from {@code from} down to {@code low} at the least: the lowest position at which it accepts. */
+    /**
+     * Runs backward from {@code from} down to {@code low} at the least: the lowest position at which it accepts. Its
+     * reads are free work.
+     */
     int backward(RegexRun r, int from, int low) {
         int s = start;
         int first = s >= acceptFrom ? from : -1;
@@ -397,12 +406,12 @@ final class Dfa {
             i -= r.n;
             s = table[s + (c < 128 ? alphabet.ascii[c] : alphabet.classOf(c))];
             if (++w == Work.CHUNK) {
-                r.work.add(w);
+                r.free.add(w);
                 w = 0;
             }
             if (s >= acceptFrom) first = i;
         }
-        r.work.add(w);
+        r.free.add(w);
         return first;
     }
 }

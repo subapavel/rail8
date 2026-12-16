@@ -1,6 +1,7 @@
 package dev.rail8.xslt.ser;
 
 import dev.rail8.xslt.regex.RegexLimits;
+import dev.rail8.xslt.regex.Regexes;
 import dev.rail8.xslt.run.Run;
 import dev.rail8.xslt.tree.Tree;
 import dev.rail8.xslt.xdm.Items;
@@ -29,7 +30,7 @@ class MethodTest {
 
     private static Run run() {
         return new Run(InstantSource.fixed(Instant.EPOCH), 1_000_000_000L, 10_000_000_000L, 5000, 256L << 20,
-                60_000_000_000L, RegexLimits.defaults());
+                60_000_000_000L, new Regexes(RegexLimits.defaults()));
     }
 
     private static NodeItem document(String xml) {

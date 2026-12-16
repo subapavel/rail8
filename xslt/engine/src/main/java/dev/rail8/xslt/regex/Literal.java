@@ -7,9 +7,10 @@ import java.util.List;
 /**
  * A run of characters that every match of a pattern contains, taken from its tree, and the search for it in a subject.
  * A subject that does not contain it has no match, which one search finds out much faster than any matcher. The search
- * counts a unit of work per eight units it reads, in reads of at most {@link #WINDOW} units, so it is charged as it goes
- * and can be interrupted. The literal is at most {@link #LONGEST} units long in either form, so the search compares at
- * most that many units at a position. Immutable.
+ * is charged a unit of work per eight units from where it starts to the end of the first occurrence, or to the subject's
+ * end when there is none, rounded up; it reads at most {@link #WINDOW} units at a time and charges what it owes after each
+ * read, so it can be interrupted. The literal is at most {@link #LONGEST} units long in either form, so the search
+ * compares at most that many units at a position. Immutable.
  */
 final class Literal {
 
@@ -27,7 +28,7 @@ final class Literal {
 
     /** The literal as {@code char}s and as UTF-8 bytes. */
     final String text;
-    private final byte[] utf8;
+    final byte[] utf8;
 
     private Literal(String text) {
         this.text = text;
@@ -120,22 +121,29 @@ final class Literal {
 
     /**
      * The first position at or after {@code from} where the literal starts in the run's subject and ends before its end;
-     * -1 when there is none. Counts the units it reads, and calls the meter after each read, so at least every
+     * -1 when there is none. Charges by the positions it covers, and calls the meter after each read, so at least every
      * {@link #WINDOW} units it compares.
      */
     int find(RegexRun run, int from) {
         int len = run.text != null ? text.length() : utf8.length;
         int positions = Math.max(1, WINDOW / len);
         int end = run.end;
+        long owed = 0;
+        int at = -1;
         for (int begin = from; begin <= end - len; ) {
             int stop = (int) Math.min(end, (long) begin + positions + len - 1);
-            int at = run.text != null ? in(run.text, begin, stop) : in(run.bytes, begin, stop);
-            run.work.add(((at < 0 ? stop : at + len) - begin + 7) >> 3);
+            run.compared += (long) (stop - begin) * len;
+            at = run.text != null ? in(run.text, begin, stop) : in(run.bytes, begin, stop);
+            if (at >= 0) break;
+            // what the units read so far owe: never more than the search's charge, whose end lies further on
+            long now = (stop - from) >> 3;
+            run.work.add(now - owed);
+            owed = now;
             run.work.meter.charge(0);
-            if (at >= 0) return at;
             begin = stop - len + 1;
         }
-        return -1;
+        run.work.add(((at < 0 ? end : at + len) - from + 7L >> 3) - owed);
+        return at;
     }
 
     private int in(String s, int begin, int stop) {
