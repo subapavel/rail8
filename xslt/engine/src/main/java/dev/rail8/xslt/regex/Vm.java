@@ -29,7 +29,7 @@ final class Vm {
     private static final int F_LSPAN = 6;
     private static final int F_ITER = 7;
 
-    /** Work counted between two looks at the allowance and two hand-overs to the meter. */
+    /** Work counted between two looks at the allowance and two hand-overs to the meter at the most. */
     private static final int FLUSH = 4_096;
     /** The units a span, a back-reference or the prefilter reads between two hand-overs of their work. */
     private static final int SLICE = 8 * FLUSH;
@@ -145,12 +145,14 @@ final class Vm {
         int saves = 0;
         long before = run.used;
         long w = 0;
+        int look = run.look(FLUSH);
         main:
         while (true) {
-            if (++w >= FLUSH) {
+            if (++w >= look) {
                 flush(run, w);
                 w = 0;
                 if (run.over()) return ABORT;
+                look = run.look(FLUSH);
             }
             // the VM's stack bound, read from the frames it would hold
             if (sp + 8 > stackInts) {
@@ -179,14 +181,17 @@ final class Vm {
                     int max = code[pc + 3];
                     int mark = pos;
                     int count = 0;
+                    int slice = slice(look, w);
                     while ((max == Node.UNBOUNDED || count < max) && pos < end && set.contains(run.cp(pos))) {
                         pos += run.n;
                         count++;
-                        if (pos - mark >= SLICE) {
+                        if (pos - mark >= slice) {
                             flush(run, w + ((pos - mark) >> 3));
                             w = 0;
                             mark = pos;
                             if (run.over()) return ABORT;
+                            look = run.look(FLUSH);
+                            slice = slice(look, 0);
                         }
                     }
                     w += (pos - mark) >> 3;
@@ -249,11 +254,13 @@ final class Vm {
         // the furthest position at which a path failed
         int far = run.far;
         long w = 0;
+        int look = run.look(FLUSH);
         main:
         while (true) {
-            if (++w >= FLUSH) {
+            if (++w >= look) {
                 if (tick(run, w, far, pos)) return ABORT;
                 w = 0;
+                look = run.look(FLUSH);
             }
             int cell = code[pc];
             // make room for the largest frame an instruction pushes; the bound is read from the frames
@@ -292,13 +299,16 @@ final class Vm {
                     int max = code[pc + 3];
                     int mark = pos;
                     int count = 0;
+                    int slice = slice(look, w);
                     while (count < min && pos < end && set.contains(run.cp(pos))) {
                         pos += run.n;
                         count++;
-                        if (pos - mark >= SLICE) {
+                        if (pos - mark >= slice) {
                             if (tick(run, w + ((pos - mark) >> 3), far, pos)) return ABORT;
                             w = 0;
                             mark = pos;
+                            look = run.look(FLUSH);
+                            slice = slice(look, 0);
                         }
                     }
                     if (count < min) {
@@ -321,10 +331,12 @@ final class Vm {
                     while ((max == Node.UNBOUNDED || count < max) && pos < end && set.contains(run.cp(pos))) {
                         pos += run.n;
                         count++;
-                        if (pos - mark >= SLICE) {
+                        if (pos - mark >= slice) {
                             if (tick(run, w + ((pos - mark) >> 3), far, pos)) return ABORT;
                             w = 0;
                             mark = pos;
+                            look = run.look(FLUSH);
+                            slice = slice(look, 0);
                         }
                     }
                     w += (pos - mark) >> 3;
@@ -517,9 +529,10 @@ final class Vm {
                     throw new RegexLimit("backtrack steps");
                 }
                 run.steps++;
-                if (++w >= FLUSH) {
+                if (++w >= look) {
                     if (tick(run, w, far, pos)) return ABORT;
                     w = 0;
+                    look = run.look(FLUSH);
                 }
                 switch (st[--sp]) {
                     case F_ALT -> {
@@ -602,6 +615,14 @@ final class Vm {
         st[sp++] = r;
         st[sp++] = F_REP;
         return sp;
+    }
+
+    /**
+     * The units a span may read before the VM looks at its allowance: those whose work, an eighth of a unit each, brings
+     * the {@code w} units counted to {@code look}, and {@link #SLICE} at the most.
+     */
+    private static int slice(int look, long w) {
+        return (int) Math.min(SLICE, 8 * Math.max(1, look - w));
     }
 
     /** Counts {@code w} units of the VM's work: charged on a pattern only the VM runs, else free. */

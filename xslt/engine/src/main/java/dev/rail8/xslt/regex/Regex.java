@@ -290,6 +290,7 @@ public final class Regex {
     }
 
     private boolean pikeMatches(RegexRun run, int[] caps) {
+        run.pikeMatches++;
         return Pike.run(expanded(run), run, run.base, !xsd, true, -1, xsd, 2, caps) >= 0;
     }
 
