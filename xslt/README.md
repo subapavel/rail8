@@ -17,7 +17,11 @@ the four shapes of nested calls in `RunLimitsTest`, a call takes 0.8 to 1.5 KB o
 stack, which a virtual thread's stack follows as well. The build runs the tests with it, the W3C runners give each case a
 thread of 64 MiB, and the bench gives it to the forks that run the engine. A run whose calls outgrow a smaller stack, or
 whose function bodies nest deeper than these, ends with `LIMIT-FRAMES` and leaves nothing half-changed behind it: the
-next run on the same engine and the same input runs as if it had not happened.
+next run on the same engine and the same input runs as if it had not happened. A compile whose expression nests deeper
+than its thread's stack holds ends with `LIMIT-DEPTH`, the error of an expression that nests deeper than the parser
+allows, and leaves the engine as it was. A class whose static initializer meets the end of the stack stays broken for
+the life of the JVM, so the engine, as it loads, initializes each of its classes that has one and the JDK's classes
+behind what a run calls: about half a second, once per JVM.
 
 ## The W3C suites
 

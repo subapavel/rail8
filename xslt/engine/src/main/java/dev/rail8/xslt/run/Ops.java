@@ -26,13 +26,23 @@ final class Ops {
 
     private Ops() { }
 
-    /** {@code a, b, ...}: each member's items in turn, members read one after another in a loop. */
+    /**
+     * {@code a, b, ...}: each member's items in turn, members read one after another in a loop. Its value appends each
+     * member's to the one before, so {@code ($s, $x)} adds to {@code $s} in place when it can.
+     */
     static final class Concatenation extends Code {
         final Code[] items;
 
         Concatenation(int at, Code[] items) {
             super(at);
             this.items = items;
+        }
+
+        @Override
+        public Sequence eval(Ctx c) {
+            Sequence v = c.hold(items[0].eval(c));
+            for (int i = 1; i < items.length; i++) v = c.append(v, c.hold(items[i].eval(c)));
+            return v;
         }
 
         @Override

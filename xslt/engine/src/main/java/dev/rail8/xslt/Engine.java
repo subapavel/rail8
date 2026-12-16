@@ -19,6 +19,10 @@ import java.util.function.Supplier;
 /** Compiles sources into programs. Thread-safe; one per node. */
 public final class Engine {
 
+    static {
+        Classes.initialize();
+    }
+
     private final Host host;
     private final Limits limits;
     private final XmlRuntime xml = XmlRuntime.create();
@@ -79,13 +83,22 @@ public final class Engine {
             throw new BuildError(new QName(code.uri(), code.local()), where(text, e.offset()), e.getMessage(), List.of());
         } catch (Limit l) {
             throw new BuildError(engineCode(l.code()), new Where(Where.EXPRESSION, 1, 1), l.getMessage(), List.of());
+        } catch (StackOverflowError e) {
+            // the compile shares only the engine's table of names, which an overflow leaves as it was
+            throw new BuildError(engineCode("LIMIT-DEPTH"), new Where(Where.EXPRESSION, 1, 1),
+                    "the expression nests deeper than the thread's stack allows", List.of());
         }
     }
 
     /** The place of {@code offset} in {@code text}: its start when the offset is not known. */
     static Where where(String text, int offset) {
+        return where(Where.EXPRESSION, text, offset);
+    }
+
+    /** The place of {@code offset} in {@code text}, the text of {@code module}: its start when the offset is not known. */
+    static Where where(String module, String text, int offset) {
         int[] at = XPathParser.lineAndColumn(text, Math.max(offset, 0));
-        return new Where(Where.EXPRESSION, at[0], at[1]);
+        return new Where(module, at[0], at[1]);
     }
 
     static QName engineCode(String local) { return new QName(XmlError.ENGINE_CODES, local); }

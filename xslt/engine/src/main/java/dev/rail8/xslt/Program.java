@@ -129,7 +129,7 @@ public final class Program {
         Sequence[] values = new Sequence[globals.size()];
         for (Map.Entry<String, String> p : bindings.params().entrySet()) {
             int i = globals.indexOf(eqName(p.getKey()));
-            if (i >= 0) values[i] = evaluate(p.getValue(), run, bare);
+            if (i >= 0) values[i] = evaluate(p.getKey(), p.getValue(), run, bare);
         }
         for (var v : raw.entrySet()) {
             int i = globals.indexOf(v.getKey());
@@ -138,13 +138,20 @@ public final class Program {
         return new Env(values, current, zone, null, engine.xml());
     }
 
-    /** The value of a binding's expression, compiled and evaluated in {@code run} with no focus. */
-    private Sequence evaluate(String expression, Run run, Env env) {
-        StaticContext context = StaticContext.xpath(Map.of());
-        Compiled value = Compiled.xpath(XPathParser.parse(expression, context), expression, context, List.of(),
-                engine.xml().names(), engine.xml(), () -> run, run::check);
-        Ctx c = value.context(run, env, null);
-        return c.hold(value.iterate(c));
+    /**
+     * The value of the expression bound to {@code name}, compiled and evaluated in {@code run} with no focus. An error in
+     * it, static or dynamic, is placed in that expression, the module {@code binding:} and the name.
+     */
+    private Sequence evaluate(String name, String expression, Run run, Env env) {
+        try {
+            StaticContext context = StaticContext.xpath(Map.of());
+            Compiled value = Compiled.xpath(XPathParser.parse(expression, context), expression, context, List.of(),
+                    engine.xml().names(), engine.xml(), () -> run, run::check);
+            Ctx c = value.context(run, env, null);
+            return c.hold(value.iterate(c));
+        } catch (XdmError x) {
+            throw error(x, "binding:" + name, expression);
+        }
     }
 
     /** {@code Q{uri}local}, or a local name in no namespace. */
@@ -167,13 +174,7 @@ public final class Program {
     /** The public error for what ended a run; an exception of no kind of the run's own as it is. */
     RuntimeException error(Exception e) {
         return switch (e) {
-            case XdmError x -> {
-                String local = x.code().local();
-                RunError.Kind kind = local.startsWith("XPTY") || local.startsWith("XTTE")
-                        ? RunError.Kind.TYPE : RunError.Kind.DYNAMIC;
-                yield new RunError(kind, new QName(x.code().uri(), local), x.offset() < 0 ? null : Engine.where(text, x.offset()),
-                        "a " + (kind == RunError.Kind.TYPE ? "type" : "dynamic") + " error", x.getMessage());
-            }
+            case XdmError x -> error(x, Where.EXPRESSION, text);
             case Limit l -> limit(l.code(), l.getMessage());
             case RegexLimit r -> limit("LIMIT-REGEX", "a regular expression reached its limit");
             case ParseError p -> new RunError(RunError.Kind.INPUT, Engine.engineCode("INPUT"), null, p.getMessage(), p.detail());
@@ -182,6 +183,16 @@ public final class Program {
             case RuntimeException r -> r;
             default -> new IllegalStateException(e);
         };
+    }
+
+    /** The error {@code x} raised in {@code source}, the text of {@code module}. */
+    private static RunError error(XdmError x, String module, String source) {
+        String local = x.code().local();
+        RunError.Kind kind = local.startsWith("XPTY") || local.startsWith("XTTE")
+                ? RunError.Kind.TYPE : RunError.Kind.DYNAMIC;
+        String sort = local.startsWith("XPST") ? "static" : kind == RunError.Kind.TYPE ? "type" : "dynamic";
+        Where where = x.offset() < 0 ? null : Engine.where(module, source, x.offset());
+        return new RunError(kind, new QName(x.code().uri(), local), where, "a " + sort + " error", x.getMessage());
     }
 
     /** The run's thread ran out of stack before the limit of frames: the run ends as at that limit. */

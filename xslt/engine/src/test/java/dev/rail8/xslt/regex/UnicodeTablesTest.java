@@ -65,6 +65,16 @@ class UnicodeTablesTest {
             Map.entry("Cn", new int[] {Character.UNASSIGNED}));
 
     @Test
+    void everySetOfAnEscapeAndOfACategoryIsBuiltWhenItsClassIsInitializedAndNeverChangedAfter() {
+        assertThat(new TreeSet<>(Parser.ESCAPES.keySet())).containsExactly("c2", "c2!", "c5", "c5!", "d", "d!", "dot",
+                "dotall", "i2", "i2!", "i5", "i5!", "s", "s!", "w", "w!");
+        assertThat(Unicode.Categories.SETS.keySet()).isEqualTo(TYPES.keySet());
+        assertThatThrownBy(() -> Parser.ESCAPES.put("x", new int[0])).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> Unicode.Categories.SETS.put("x", new int[0]))
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
     void everyCategoryAgainstTheJdk() throws RegexError {
         for (Map.Entry<String, int[]> e : TYPES.entrySet()) {
             CharSet set = new CharSet(Unicode.category(e.getKey()));

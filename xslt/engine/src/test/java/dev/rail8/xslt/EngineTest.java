@@ -4,6 +4,7 @@ import dev.rail8.xslt.xpath.XPathParser;
 import org.junit.jupiter.api.Test;
 
 import javax.xml.namespace.QName;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -126,5 +127,19 @@ class EngineTest {
                 () -> compile("let $f := function() { 1 } return data($f)").run(Input.absent(), Want.strings(2), Bindings.none()));
         assertThat(function.code()).isEqualTo(new QName(ERR, "FOTY0013"));
         assertThat(function.kind()).isEqualTo(RunError.Kind.DYNAMIC);
+    }
+
+    @Test
+    void anErrorInABindingsExpressionIsPlacedInThatExpressionNotInTheProgram() {
+        Program p = Raw.compile(engine, "1 +\n  $x", Map.of(), List.of("x"));
+        RunError parse = catchThrowableOfType(RunError.class, () -> p.run(Input.absent(), Want.strings(2),
+                Bindings.builder().param("x", "(1,\n 2 +)").build()));
+        assertThat(parse.code()).isEqualTo(new QName(ERR, "XPST0003"));
+        assertThat(parse.where()).contains(new Where("binding:x", 2, 5));
+        RunError division = catchThrowableOfType(RunError.class, () -> p.run(Input.absent(), Want.strings(2),
+                Bindings.builder().param("x", "1 div 0").build()));
+        assertThat(division.code()).isEqualTo(new QName(ERR, "FOAR0001"));
+        assertThat(division.where()).contains(new Where("binding:x", 1, 3));
+        assertThat(p.run(Input.absent(), Want.strings(2), Bindings.builder().param("x", "2").build())).containsExactly("3");
     }
 }
