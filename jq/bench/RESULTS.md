@@ -4,6 +4,38 @@ Every measured number with machine label, date, configuration and commit. A numb
 in this file does not exist (`AGENTS.md`, Evidence vocabulary). Written by the architect from
 verifier output; newest section first.
 
+## #1139: the licence analysis, gates and compile before and after, 2026-12-16
+
+- Machine: `claude-cloud-4vcpu` (4 × Intel Xeon Processor @ 2.30 GHz, Linux 6.18.44-fc-v2641), JDK
+  25.0.5.1, JMH 1.37. Load average 1.1 to 1.6 throughout; nothing else ran.
+- #1139: `b273fad` with `LicenceCompile.java`. Baseline: `5d44a78` in a worktree with the same
+  `LicenceCompile.java` copied in. Each built with `../mvnw -o -B -q -Pbench -pl bench/jmh,jq-cli
+  -am package -DskipTests -Djacoco.skip=true` and run from its own `jq/`, so G7.process.1k starts
+  its own launcher.
+- Command: `java -jar <jar> 'Gates\.(G7_engine_1k|G7_process_1k|G4_1e4|G5_1k)$' -foe true`, then
+  `java -jar <jar> LicenceCompile -foe true`; three rounds, the baseline then #1139 in each. G5.1k
+  then three more single runs each, alternately, and two more with `-f 6` each, alternately.
+- The gates' run paths do not change: no backend reads the licences yet, and G7.engine.1k's `.a`
+  has no loop or Update, so the analysis skips its body.
+
+| Gate | 5d44a78, three runs | #1139, three runs |
+| --- | --- | --- |
+| G4.1e4 µs/op | 204 200 – 220 500 | 188 000 – 244 600 |
+| G5.1k µs/op | 8.571 – 8.778 | 8.389 – 9.410 |
+| G5.1k µs/op, `-f 6`, two runs | 8.539 ± 0.59, 8.830 ± 0.71 | 8.259 ± 0.16, 8.358 ± 0.13 |
+| G7.engine.1k ms/op | 80.63 – 102.5 | 68.23 – 90.37 |
+| G7.process.1k ms/op | 210.7 – 221.9 | 173.5 – 236.2 |
+
+`LicenceCompile`, the optimised compile of each filter on a built engine, µs/op, three runs each:
+
+| Filter | 5d44a78 | #1139 |
+| --- | --- | --- |
+| `reduce .[] as $x ([]; . + [$x])` (G4) | 7.837 – 8.189 | 8.413 – 9.071 |
+| `INDEX(.id)` | 24.41 – 24.54 | 25.63 – 29.17 |
+| `join(",")` | 25.04 – 30.09 | 26.62 – 32.72 |
+| `pick(.a)` | 22.36 – 25.23 | 22.43 – 27.28 |
+| `fromstream(.[])` | 77.97 – 81.70 | 75.37 – 91.31 |
+
 ## #199: the calibration rule per lowest pair, `b` 192 and reserve 184 320 (ADR-0046 #199), 2026-11-16
 
 - Machine: `claude-cloud-4vcpu` (`nproc` 4), Oracle Corporation 25.0.5.0.3+1-LTS-2 (the record's
