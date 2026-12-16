@@ -17,18 +17,22 @@ import org.junit.jupiter.api.Test;
  * The owner cell of a Reduce or Foreach that owns, and the in-place site that reads it, at the op seam, over a toy
  * format of strings. Each result of the init writes a new owner into the cell before {@code each} runs, every site call
  * of that run gets it, and the end of the run writes null; in run, eval and the heap form alike. A path variant writes
- * no owner and its site calls the value form.
+ * no owner, and every site it runs calls the value form: its own sites, and a site it runs by value, as an If's
+ * condition, which finds no owner in the cell.
  *
  * <p>The frame: cell 0 the state slot, cell 1 the owner cell. The site {@code . + "x"} appends to its argument 0, the
- * state, and records the owner and bits of each in-place call; its value form records a null owner.
+ * state, and records the owner and bits of each in-place call; its value form records that it ran.
  */
 class OwnerCellTest {
   private static final long UNLIMITED = Long.MAX_VALUE;
   private static final int STATE = 0;
   private static final int OWNER = 1;
 
-  /** The owner of each call of {@link #SITE}, in order: null for a call of its value form. */
-  private final List<Owner> owners = new ArrayList<>();
+  /** What a call of the site's value form records in {@link #owners}. */
+  private static final Object VALUE_FORM = "value form";
+
+  /** The owner of each call of the site, in order, as the call gives it; {@link #VALUE_FORM} for its value form. */
+  private final List<Object> owners = new ArrayList<>();
 
   /** The bits of each in-place call. */
   private final List<Integer> hows = new ArrayList<>();
@@ -39,7 +43,7 @@ class OwnerCellTest {
       new Site() {
         @Override
         public Object apply(RunState s, Object in, Object a, Object b) {
-          owners.add(null);
+          owners.add(VALUE_FORM);
           return (String) a + b;
         }
 
@@ -145,7 +149,20 @@ class OwnerCellTest {
       assertThat(pushed[OWNER]).as("the owner cell after the push path variant").isSameAs(MARK);
       assertThat(heaped[OWNER]).as("the owner cell after the heap path variant").isSameAs(MARK);
     }
-    assertThat(owners).as("each site call's owner").hasSize(8).containsOnlyNulls();
+    assertThat(owners).as("each site call's owner").hasSize(8).containsOnly(VALUE_FORM);
+  }
+
+  @Test
+  void aSiteRunByValueUnderAPathVariantCallsTheValueForm() {
+    Op cond = new InPlace2Op(true, site, Argument.input(), Argument.constant("x"), ResultPath.UNTRACKED, OWNER, 0);
+    Op each = new IfOp(false, cond, false, new IdentityOp(false), new IdentityOp(false), v -> true);
+    Op reduce = new ReduceOp(false, new ConstOp(false, "a"), STATE, each, OWNER);
+    Op foreach = new ForeachOp(false, new ConstOp(false, "a"), STATE, each, OWNER);
+    for (Op loop : List.of(reduce, foreach)) {
+      loop.runPath(state(), new Object[2], "in", Path.ROOT, (v, p) -> true);
+      Trampoline.runPath(state(), loop, new Object[2], "in", Path.ROOT, (v, p) -> true);
+    }
+    assertThat(owners).as("each call of the condition's site").hasSize(4).containsOnly(VALUE_FORM);
   }
 
   /**
@@ -153,7 +170,7 @@ class OwnerCellTest {
    * each run, never {@link Owner#NONE}, and no bits.
    */
   private void assertOwnersByRun(int runs, int calls) {
-    assertThat(owners).as("each site call's owner").hasSize(runs * calls).doesNotContainNull().doesNotContain(Owner.NONE);
+    assertThat(owners).as("each site call's owner").hasSize(runs * calls).doesNotContainNull().doesNotContain(Owner.NONE, VALUE_FORM);
     for (int r = 0; r < runs; r++) {
       assertThat(owners.subList(r * calls, (r + 1) * calls)).as("the owners of run %s", r).containsOnly(owners.get(r * calls));
       for (int q = 0; q < r; q++) {

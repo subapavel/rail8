@@ -996,7 +996,7 @@ class ValueFormTest {
             new IfOp(true, twice(), false, new IdentityOp(true), new IdentityOp(true), v -> true),
             "A value-form If's branch gave a result after its many condition"),
         Arguments.argumentSet(
-            "a Foreach", new ForeachOp(true, twice(), 0, new IdentityOp(true)), "A value-form Foreach's each gave a result after its many init"),
+            "a Foreach", new ForeachOp(true, twice(), 0, new IdentityOp(true), -1), "A value-form Foreach's each gave a result after its many init"),
         Arguments.argumentSet(
             "a Binds",
             new BindsOp(true, new Op[] {twice()}, new boolean[] {false}, new int[] {0}, new IdentityOp(true)),

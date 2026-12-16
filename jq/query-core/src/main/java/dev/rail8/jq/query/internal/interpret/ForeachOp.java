@@ -25,10 +25,6 @@ public final class ForeachOp extends Op {
   /** The owner cell of the running frame, or -1 for a Foreach that owns nothing. */
   private final int owner;
 
-  public ForeachOp(boolean valueForm, Op init, int slot, Op each) {
-    this(valueForm, init, slot, each, -1);
-  }
-
   /** A Foreach whose runs keep their owner in the cell {@code owner} of the running frame, or none for -1. */
   public ForeachOp(boolean valueForm, Op init, int slot, Op each, int owner) {
     super(valueForm);
