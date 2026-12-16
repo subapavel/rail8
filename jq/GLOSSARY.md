@@ -315,7 +315,8 @@ _Avoid_: AST (that is the parser's output), bytecode (that is jq's own or the JV
 What an intrinsic IR node calls: a navigation step or a native builtin of one format, described by
 the facts the analyses need: its call form says how many results, and its `Facts` its path rule,
 whether it is pure, whether it reads the input stream (`reads`; only `input`), whether it keeps
-an argument, and whether its one result is its input itself (`forwards`) (ADR-0048, F-79).
+an argument, whether its one result is its input itself (`forwards`), and whether an error it
+raises may hold its input or an argument (`payload`; only `error`) (ADR-0048, F-79).
 _Avoid_: primitive, opcode
 
 **Navigation step**:

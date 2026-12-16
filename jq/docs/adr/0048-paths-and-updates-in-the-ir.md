@@ -1,6 +1,6 @@
 # Paths and updates in the IR: `PathOf`, `Update` and its Kind, operation `Facts` with one path rule, and `Tracking` on binds
 
-Status: proposed (2026-11-14, grilling-adviser for the owner under the delegation of 2026-11-14, spec 3 rounds 1–2); amends ADR-0005 (kinds 21 and 22, `Update.Kind`, `Facts` on `Operation`), ADR-0009 (`getpath` is KEY_LIST), ADR-0010 (who passes the path on), ADR-0038, ADR-0041 and ADR-0043 (`Tracking` on pattern, loop and `Binds` values) and ADR-0042 (`_modify/2`, `_assign/2`); records F-59 and F-60; amended by the path-mode contract (2026-11-19, owner-proxy, #153) and by where an ITEM keeps its path (2026-11-20, owner-proxy, #297); `Facts` gain `forwards` by the in-place run-time contract (2026-12-14, owner-proxy, #1132, amendment N1)
+Status: proposed (2026-11-14, grilling-adviser for the owner under the delegation of 2026-11-14, spec 3 rounds 1–2); amends ADR-0005 (kinds 21 and 22, `Update.Kind`, `Facts` on `Operation`), ADR-0009 (`getpath` is KEY_LIST), ADR-0010 (who passes the path on), ADR-0038, ADR-0041 and ADR-0043 (`Tracking` on pattern, loop and `Binds` values) and ADR-0042 (`_modify/2`, `_assign/2`); records F-59 and F-60; amended by the path-mode contract (2026-11-19, owner-proxy, #153) and by where an ITEM keeps its path (2026-11-20, owner-proxy, #297); `Facts` gain `forwards` by the in-place run-time contract (2026-12-14, owner-proxy, #1132, amendment N1); `Facts` gain `payload` by the in-place licence analysis (2026-12-16, owner-proxy, #1139, amendment A2)
 
 ADR-0005 names `PathOf` and `Update` (`|=`) and lets each `Operation` fact join with its first
 user (ADR-0034); 2b keeps `Operation` as `(name, form)` (ADR-0045). Spec 3 builds path mode
@@ -218,3 +218,24 @@ Accepted 2026-12-14, owner-proxy, with the run-time contract of in-place updates
 - **Tests:** `forwardsIsSound` (property) checks that each operation that forwards gives, on random
   inputs and arguments, at most one result and that result its input itself; the facts of every
   operation are pinned by name beside `keepsArgsIsSound`.
+
+## Amendment (2026-12-16, the `payload` fact)
+
+Accepted 2026-12-16, owner-proxy, with the design of the in-place licence analysis (issue #1139, amendment A2).
+
+- **`Facts`** is `record Facts(PathRule path, boolean pure, boolean reads, boolean keepsArgs, boolean
+  forwards, boolean payload)`. `payload` means an error the operation raises may hold its input or
+  an argument, at any depth.
+- **Why:** `error` is pure and keeps no argument, yet the payload of its error is its input; a `try`
+  handler then gets that value. ADR-0022 counts "`error` with the chain as payload" as an escape,
+  and no other fact can find it: `keepsArgs` could carry it only by refusing every navigation step
+  in a condition (`if .e`), whose errors are fresh strings.
+- **Safe value:** true (`Facts.UNTRACKED` has it).
+- **Declarations:** `error` declares it true; every other operation declares it false. Each of them
+  raises errors whose payload is a fresh string.
+- **Tests:** `keepsArgsIsSound` runs over every registered operation, not a chosen list. It drives
+  each with wrong-type inputs and arguments and with values nested past the comparison depth, and
+  fails when an error holds the input or an argument of an operation that declares `payload`
+  false. An operation that declares it false and that no call made raise fails too, unless it is on
+  the pinned list of those that cannot raise. `onlyErrorRaisesWhatItWasGiven` pins `error` as the
+  one operation that declares it.
