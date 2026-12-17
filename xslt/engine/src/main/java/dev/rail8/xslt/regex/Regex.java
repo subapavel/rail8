@@ -60,6 +60,8 @@ public final class Regex {
      * automaton's state stays its start over every unit before it, so a search goes straight to it.
      */
     private final int leadUnit;
+    /** Whether a match holds {@link #leadUnit} at its start alone, so its start is the last one before its end. */
+    private final boolean leadOnce;
     private final long baseBytes;
     /** The work counted by the compile: the parse and the program, never an automaton. */
     final long compileWork;
@@ -116,6 +118,7 @@ public final class Regex {
         this.code = code;
         this.leadUnit = code != null && code.prefix.length > 0 && code.prefix[0] < 0x80 && !xsd && !startAnchored
                 ? code.prefix[0] : -1;
+        this.leadOnce = leadUnit >= 0 && code.leadOnce();
         this.expanded = expanded;
         this.limits = limits;
         this.owner = owner;
@@ -456,16 +459,26 @@ public final class Regex {
 
     /** The next match by the automata: its end, its start in {@code caps[0]}; -1 when there is none. */
     private int dfaLocate(Automata a, RegexRun run, int p, int[] caps) {
+        // the units the search reads before the forward automaton, counted with its first chunk
+        int begin = p;
         if (leadUnit >= 0) {
-            p = run.seek(leadUnit, p);
-            if (p < 0) {
-                run.stop = run.end;
-                return -1;
+            int k = run.unitIn(leadUnit, p);
+            if (k < 0) {
+                int stop = (int) Math.min(run.end, p + Work.CHUNK);
+                run.reached(stop);
+                run.free.add(stop - p);
+                k = stop < run.end ? run.seek(leadUnit, stop) : -1;
+                if (k < 0) {
+                    run.stop = run.end;
+                    return -1;
+                }
+                begin = k;
             }
+            p = k;
         }
-        int e = a.forward.forward(run, p, false, endAnchored);
+        int e = a.forward.forward(run, p, false, endAnchored, begin);
         if (e < 0) return -1;
-        caps[0] = startAnchored ? run.base : a.reverse.backward(run, e, p);
+        caps[0] = startAnchored ? run.base : leadOnce ? run.lastUnit(leadUnit, p, e) : a.reverse.backward(run, e, p);
         caps[1] = e;
         return e;
     }

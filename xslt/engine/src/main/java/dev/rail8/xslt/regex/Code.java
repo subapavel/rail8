@@ -423,6 +423,36 @@ final class Code {
         return true;
     }
 
+    /**
+     * Whether a match holds the first unit of the prefix at its start alone: no instruction but the prefix's first reads
+     * that unit, and no jump goes back to it. False also when an instruction's operand could point at or before it.
+     */
+    boolean leadOnce() {
+        if (prefix.length == 0) return false;
+        int lead = prefix[0];
+        int at = 0;
+        while (op(code[at]) == SAVE) at += 4;
+        for (int pc = 0; pc < code.length; pc += width(code[pc])) {
+            int cell = code[pc];
+            switch (op(cell)) {
+                case CHAR -> {
+                    if (pc != at && code[pc + 1] == lead) return false;
+                }
+                case SET, SPAN -> {
+                    if (sets[code[pc + 1]].contains(lead)) return false;
+                }
+                case BACKREF -> {
+                    return false;
+                }
+                case SAVE, BOL, EOL, MBOL, MEOL, MATCH -> { }
+                default -> {
+                    for (int k = 1; k < width(cell); k++) if (code[pc + k] >= 0 && code[pc + k] <= at) return false;
+                }
+            }
+        }
+        return true;
+    }
+
     private static int[] prefix(int[] code) {
         Ints out = new Ints(4);
         int pc = 0;

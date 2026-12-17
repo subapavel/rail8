@@ -113,6 +113,40 @@ public final class RegexRun {
     }
 
     /**
+     * The first position at or after {@code from} that holds the unit {@code u}, below 128, in the chunk of units that
+     * starts at {@code from}; -1 when the chunk does not hold it. It counts nothing: the caller counts what it read.
+     */
+    int unitIn(int u, int from) {
+        int stop = (int) Math.min(end, from + Work.CHUNK);
+        if (text != null) return text.indexOf(u, from, stop);
+        for (int j = from; j < stop; j++) if (bytes[j] == u) return j;
+        return -1;
+    }
+
+    /**
+     * The last position below {@code to} and at or after {@code from} that holds the unit {@code u}, below 128, which the
+     * caller knows is there; the units it reads count as free work.
+     */
+    int lastUnit(int u, int from, int to) {
+        for (int i = to; i > from; ) {
+            int low = (int) Math.max(from, i - Work.CHUNK);
+            int k = i - 1;
+            if (text != null) {
+                while (k >= low && text.charAt(k) != u) k--;
+            } else {
+                while (k >= low && bytes[k] != u) k--;
+            }
+            if (k >= low) {
+                free.add(i - k);
+                return k;
+            }
+            free.add(i - low);
+            i = low;
+        }
+        throw new IllegalStateException("no lead unit before the match's end");
+    }
+
+    /**
      * The first position at or after {@code from} that holds the unit {@code u}, below 128; -1 when there is none. It
      * notes what it has read and counts it as free work, a chunk at a time.
      */

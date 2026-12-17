@@ -316,10 +316,25 @@ final class Dfa {
      * leaves where it stopped reading in {@link RegexRun#stop}. Its reads are free work.
      */
     int forward(RegexRun r, int from, boolean any, boolean atEnd) {
+        return forward(r, from, any, atEnd, from);
+    }
+
+    /**
+     * {@link #forward(RegexRun, int, boolean, boolean)}, counting with its reads the units from {@code begin}, less than
+     * a chunk before {@code from}, that the caller read and did not count.
+     */
+    int forward(RegexRun r, int from, boolean any, boolean atEnd, int begin) {
         int s = start;
         int end = r.end;
         int af = acceptFrom;
         int last = !atEnd && s >= af ? from : -1;
+        boolean chunks = r.ascii && r.bytes != null || r.text != null;
+        if (begin < from && (!chunks || any && last >= 0 || s == 0 || from >= end)) {
+            // counted here when no chunk below counts it
+            r.reached(from);
+            r.free.add(from - begin);
+            begin = from;
+        }
         if (any && last >= 0) return last;
         boolean early = any && !atEnd;
         int i = from;
@@ -328,8 +343,7 @@ final class Dfa {
             byte[] cls = alphabet.ascii;
             int[] t = table;
             while (i < end && s != 0) {
-                int stop = (int) Math.min(end, i + Work.CHUNK);
-                int begin = i;
+                int stop = (int) Math.min(end, begin + Work.CHUNK);
                 while (i < stop) {
                     s = t[s + cls[b[i] & 0x7F]];
                     i++;
@@ -342,6 +356,7 @@ final class Dfa {
                 }
                 r.reached(i);
                 r.free.add(i - begin);
+                begin = i;
                 if (early && s >= af) return i;
             }
         } else if (r.text != null) {
@@ -349,8 +364,7 @@ final class Dfa {
             byte[] cls = alphabet.ascii;
             int[] t = table;
             while (i < end && s != 0) {
-                int stop = (int) Math.min(end, i + Work.CHUNK);
-                int begin = i;
+                int stop = (int) Math.min(end, begin + Work.CHUNK);
                 while (i < stop) {
                     char c = text.charAt(i);
                     if (c < 128) {
@@ -369,6 +383,7 @@ final class Dfa {
                 }
                 r.reached(i);
                 r.free.add(i - begin);
+                begin = i;
                 if (early && s >= af) return i;
             }
         } else {
