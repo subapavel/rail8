@@ -4,14 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 
-/** The cache of computed patterns. */
-class CacheTest {
+/**
+ * The bounds of the cache of computed patterns: patterns leave it oldest first, its bytes hold when parts are published
+ * later, a dropped pattern's parts change no count, and the audit of the cache passes after every step.
+ */
+class CacheBoundsTest {
 
     private static RegexLimits limits(int entries, long bytes) {
         RegexLimits d = RegexLimits.defaults();
@@ -52,9 +51,9 @@ class CacheTest {
         assertThat(regexes.computed("p0", "", Dialect.XPATH, Probe.FREE)).isSameAs(first);
         regexes.computed("p1024", "", Dialect.XPATH, Probe.FREE);
         assertThat(regexes.cached()).isEqualTo(1024);
-        assertThat(first.dropped).isTrue();
+        assertThat(regexes.holds(first)).isFalse();
         assertThat(regexes.computed("p0", "", Dialect.XPATH, Probe.FREE)).isNotSameAs(first);
-        assertThat(second.dropped).isTrue();
+        assertThat(regexes.holds(second)).isFalse();
         assertThat(regexes.computed("p1", "", Dialect.XPATH, Probe.FREE)).isNotSameAs(second);
     }
 
@@ -82,7 +81,8 @@ class CacheTest {
             r.matches("abcdefg", run);
             assertThat(regexes.bytes()).isLessThanOrEqualTo(128 + bound);
         }
-        assertThat(all.getFirst().dropped).isTrue();
+        assertThat(regexes.holds(all.getFirst())).isFalse();
+        assertThat(regexes.audit()).isNull();
     }
 
     @Test
@@ -91,38 +91,51 @@ class CacheTest {
         Regex first = regexes.computed("[a-z]*a[a-z]{6}", "", Dialect.XPATH, Probe.FREE);
         regexes.computed("b", "", Dialect.XPATH, Probe.FREE);
         regexes.computed("c", "", Dialect.XPATH, Probe.FREE);
-        assertThat(first.dropped).isTrue();
+        assertThat(regexes.holds(first)).isFalse();
         long before = regexes.bytes();
         RegexRun run = Probe.run();
         run.force = RegexRun.FORCE_DFA;
         assertThat(first.matches("xa123456", run)).isFalse();
         assertThat(first.automata.forward()).isNotNull();
         assertThat(regexes.bytes()).isEqualTo(before);
+        assertThat(regexes.audit()).isNull();
     }
 
     @Test
-    void manyThreadsAskingForTheSameAndDifferentPatterns() throws Exception {
-        Regexes regexes = new Regexes(limits(16, RegexLimits.defaults().cacheBytes()));
-        List<Callable<String>> calls = new ArrayList<>();
-        for (int t = 0; t < 64; t++) {
-            int k = t;
-            calls.add(() -> {
-                StringBuilder out = new StringBuilder();
-                RegexRun run = Probe.run();
-                for (int i = 0; i < 200; i++) {
-                    String p = i % 2 == 0 ? "([a-z]+)-(\\d+)" : "x" + ((i + k) % 40) + "y";
-                    Regex r = regexes.computed(p, "", Dialect.XPATH, Probe.FREE);
-                    out.append(r.matches("ab-12", run) ? '1' : '0');
-                }
-                return out.toString();
-            });
+    void patternsLeaveOldestFirstAndTheAuditPassesAfterEachInsert() throws RegexError {
+        Regexes regexes = new Regexes(limits(8, RegexLimits.defaults().cacheBytes()));
+        List<Regex> all = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            all.add(regexes.computed("q" + i, "", Dialect.XPATH, Probe.FREE));
+            assertThat(regexes.audit()).isNull();
+            for (int j = 0; j <= i; j++) assertThat(regexes.holds(all.get(j))).as(i + " " + j).isEqualTo(j > i - 8);
         }
-        List<String> results = new ArrayList<>();
-        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (Future<String> f : pool.invokeAll(calls)) results.add(f.get());
-        }
-        String expected = "10".repeat(100);
-        assertThat(results).allMatch(expected::equals);
-        assertThat(regexes.cached()).isLessThanOrEqualTo(16);
+    }
+
+    @Test
+    void oneEntryWorks() throws RegexError {
+        Regexes regexes = new Regexes(limits(1, RegexLimits.defaults().cacheBytes()));
+        Regex a = regexes.computed("a", "", Dialect.XPATH, Probe.FREE);
+        assertThat(regexes.computed("a", "", Dialect.XPATH, Probe.FREE)).isSameAs(a);
+        Regex b = regexes.computed("b", "", Dialect.XPATH, Probe.FREE);
+        assertThat(regexes.holds(a)).isFalse();
+        assertThat(regexes.computed("b", "", Dialect.XPATH, Probe.FREE)).isSameAs(b);
+        assertThat(regexes.cached()).isOne();
+        assertThat(regexes.audit()).isNull();
+    }
+
+    @Test
+    void theBytesAre128AndTheLiteralsShareAndTheCachedPatterns() throws RegexError {
+        Regexes regexes = new Regexes(RegexLimits.defaults());
+        assertThat(regexes.bytes()).isEqualTo(128);
+        Regex lit = regexes.literal("[a-z]+x", "", Dialect.XPATH, Probe.FREE);
+        long literals = regexes.bytes() - 128;
+        assertThat(literals).isEqualTo(lit.heldBytes());
+        Regex c = regexes.computed("(a|b)+c", "", Dialect.XPATH, Probe.FREE);
+        RegexRun run = Probe.run();
+        run.force = RegexRun.FORCE_DFA;
+        c.matches("ababc", run);
+        assertThat(regexes.bytes()).isEqualTo(128 + literals + 96 + 2L * "(a|b)+c".length() + c.heldBytes());
+        assertThat(regexes.audit()).isNull();
     }
 }

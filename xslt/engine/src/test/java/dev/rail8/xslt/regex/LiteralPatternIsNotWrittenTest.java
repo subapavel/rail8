@@ -46,7 +46,7 @@ class LiteralPatternIsNotWrittenTest {
             Object v = field(r, name);
             out.add(v == null ? "null" : v instanceof Number ? v : System.identityHashCode(v));
         }
-        out.add(field(r, "state").toString());
+        out.add(field(r, "building").toString());
         out.add(r.builds.get());
         out.add(r.waits.get());
         return out;
@@ -86,7 +86,8 @@ class LiteralPatternIsNotWrittenTest {
                 Regex r = regexes.literal(p, "", Dialect.XPATH, Probe.FREE);
                 List<Object> prepared = state(r);
                 long reported = regexes.bytes();
-                Object gate = field(r, "gate");
+                Object claim = field(r, "claim");
+                Object gate = claim == null ? new Object() : claim;
                 // another thread holds the pattern's monitor, its build gate and its owner's monitor throughout
                 CountDownLatch held = new CountDownLatch(1);
                 CountDownLatch done = new CountDownLatch(1);

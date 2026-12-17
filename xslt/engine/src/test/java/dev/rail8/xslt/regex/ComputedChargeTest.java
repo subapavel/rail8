@@ -17,7 +17,9 @@ import org.junit.jupiter.api.Test;
 /**
  * {@code Regexes.computed} charges a pattern's {@code compileFuel()} on every call: on a miss, on a hit, after the cache
  * dropped the pattern, and when two threads miss together; a pattern that does not compile is charged the same on every
- * call. A linear pattern's {@code compileFuel()} is its compile's fuel plus the share of 128, prepared or not.
+ * call. A linear pattern's {@code compileFuel()} is its compile's fuel plus the share of 128, prepared or not. The same
+ * charge holds for a pattern served without being cached, for a key over a limit of the hash, and on the first call
+ * after a write cut short.
  */
 class ComputedChargeTest {
 
@@ -51,7 +53,7 @@ class ComputedChargeTest {
             assertThat(hit.calls).as("a hit calls the meter once").isOne();
             // the cache holds one entry: the next pattern drops this one, which then compiles afresh
             regexes.computed(p + "z", "", Dialect.XPATH, Probe.FREE);
-            assertThat(r.dropped).isTrue();
+            assertThat(regexes.holds(r)).isFalse();
             assertThat(charged(regexes, p)).as(p + " after the drop").isEqualTo(fuel);
             assertThat(charged(new Regexes(RegexLimits.defaults()), p)).as(p + " on a fresh cache").isEqualTo(fuel);
         }
@@ -132,6 +134,54 @@ class ComputedChargeTest {
                 assertThat(meter.fuel).as(p + " call " + i).isEqualTo(first);
             }
             assertThat(regexes.cached()).isZero();
+        }
+    }
+
+    @Test
+    void aPatternServedWithoutBeingCachedIsChargedTheCompileFuel() throws RegexError {
+        for (String p : PATTERNS) {
+            // every hash is 0, so the 16 patterns before it fill its chain
+            Regexes regexes = Caches.make(Caches.limits(1000, Long.MAX_VALUE / 4), 0, point -> {});
+            for (int i = 0; i < 16; i++) regexes.computed(p + i, "", Dialect.XPATH, Probe.FREE);
+            for (int call = 0; call < 2; call++) {
+                Probe.Counting meter = new Probe.Counting();
+                Regex r = regexes.computed(p, "", Dialect.XPATH, meter);
+                assertThat(regexes.holds(r)).as(p).isFalse();
+                assertThat(meter.fuel).as(p + " call " + call).isEqualTo(r.compileFuel());
+            }
+        }
+    }
+
+    @Test
+    void aKeyOverALimitOfTheHashIsChargedTheCompileFuel() throws RegexError {
+        String flags = "i".repeat(Regexes.MAX_FLAGS + 1);
+        for (String p : PATTERNS) {
+            Regexes regexes = new Regexes(RegexLimits.defaults());
+            for (int call = 0; call < 2; call++) {
+                Probe.Counting meter = new Probe.Counting();
+                Regex r = regexes.computed(p, flags, Dialect.XPATH, meter);
+                assertThat(meter.fuel).as(p + " call " + call).isEqualTo(r.compileFuel());
+            }
+            assertThat(regexes.cached()).isZero();
+        }
+    }
+
+    @Test
+    void theFirstCallAfterAWriteCutShortIsChargedTheCompileFuel() throws RegexError {
+        for (String p : PATTERNS) {
+            boolean[] cut = {true};
+            Regexes regexes = Caches.make(Caches.limits(1000, Long.MAX_VALUE / 4), -1L, point -> {
+                if (point == 7 && cut[0]) {
+                    cut[0] = false;
+                    throw new Caches.Cut(point);
+                }
+            });
+            assertThatThrownBy(() -> regexes.computed(p, "", Dialect.XPATH, Probe.FREE))
+                    .isInstanceOf(Caches.Cut.class);
+            Probe.Counting meter = new Probe.Counting();
+            Regex r = regexes.computed(p, "", Dialect.XPATH, meter);
+            assertThat(meter.fuel).as(p).isEqualTo(r.compileFuel());
+            assertThat(regexes.audit()).isNull();
         }
     }
 }

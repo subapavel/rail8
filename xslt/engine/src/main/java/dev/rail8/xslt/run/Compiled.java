@@ -76,12 +76,12 @@ public final class Compiled {
 
     /**
      * The code of {@code e}, an expression lowered elsewhere (by the XSLT front end): optimised, its constant parts
-     * evaluated at build as {@link #xpath} evaluates them, then compiled. {@code fn:function-lookup} finds what
-     * {@code lookup} gives when the built-in functions have no such function.
+     * evaluated at build as {@link #xpath} evaluates them, then compiled, its constant patterns into {@code regexes}.
+     * {@code fn:function-lookup} finds what {@code lookup} gives when the built-in functions have no such function.
      */
     public static Code code(Expr e, Names names, UnaryOperator<String> namespaces, boolean compatible, XmlRuntime xml,
-                            Supplier<Run> folds, Runnable check, BiFunction<QName, Integer, Callable> lookup) {
-        Compiler compiler = new Compiler(names, namespaces, compatible, check);
+                            Supplier<Run> folds, Regexes regexes, Runnable check, BiFunction<QName, Integer, Callable> lookup) {
+        Compiler compiler = new Compiler(names, namespaces, compatible, check, regexes);
         compiler.lookup = lookup;
         Env env = new Env(new Sequence[0], BUILD_INSTANT, DateTimeValue.NO_TIMEZONE, null, xml);
         e = new Optimizer(x -> fold(x, compiler, env, folds, check), check).optimize(e);

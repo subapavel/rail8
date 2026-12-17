@@ -10,6 +10,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -96,33 +97,31 @@ class LinearMatcherStaysOutTest {
                     Thread.onSpinWait();
                 }
                 List<Future<Answer>> calls = new ArrayList<>();
-                List<Thread> threads = new ArrayList<>();
+                AtomicReferenceArray<Thread> threads = new AtomicReferenceArray<>(WAITERS);
                 for (int i = 0; i < WAITERS; i++) {
                     String subject = i % 2 == 0 ? YES : NO;
+                    int k = i;
                     calls.add(pool.submit(() -> {
-                        synchronized (threads) {
-                            threads.add(Thread.currentThread());
-                        }
+                        threads.set(k, Thread.currentThread());
                         return call(r, subject, new Interruptible());
                     }));
                 }
                 waitFor(r, WAITERS, calls);
+                Future<Answer> interrupted = null;
                 if (interrupt) {
-                    synchronized (threads) {
-                        threads.getFirst().interrupt();
-                    }
-                    // the interrupted call ends while the build is still held
-                    Future<Answer> gone = null;
-                    while (gone == null) {
-                        for (Future<Answer> f : calls) if (f.isDone()) gone = f;
+                    // the call waits to enter the build's monitor; an interrupt does not end that wait
+                    Thread waiting = threads.get(0);
+                    while (waiting.getState() != Thread.State.BLOCKED) {
+                        if (calls.getFirst().isDone()) throw new AssertionError("ended: " + state(calls.getFirst()));
                         Thread.onSpinWait();
                     }
-                    Future<Answer> ended = gone;
-                    assertThatThrownBy(ended::get).hasCauseInstanceOf(Probe.Stop.class);
+                    waiting.interrupt();
+                    interrupted = calls.removeFirst();
+                    assertThat(interrupted.isDone()).isFalse();
                     assertThat(r.building()).isTrue();
-                    calls.remove(ended);
                 }
                 go.countDown();
+                if (interrupted != null) assertThatThrownBy(interrupted::get).hasCauseInstanceOf(Probe.Stop.class);
                 if (end == End.GO_ON) {
                     assertThat(first.get()).isEqualTo(new Answer(true, true, 0, true));
                 } else {
@@ -159,7 +158,7 @@ class LinearMatcherStaysOutTest {
     }
 
     @Test
-    void anInterruptedWaitingCallEndsWithItsMetersErrorAndTheOthersAnswer() throws Exception {
+    void anInterruptedWaitingCallEndsWithItsMetersErrorWhenTheBuildEndsAndTheOthersAnswer() throws Exception {
         held(End.GO_ON, true);
     }
 
