@@ -54,8 +54,13 @@ class HitTakesNoLockTest {
                         throw new AssertionError(e);
                     }
                 });
+                // A thread that has returned from the lookup and is ending waits for its own monitor, which
+                // Thread.start holds while it starts the thread: that state is BLOCKED too, and is not the hit's. The
+                // state is read before the hit, so a BLOCKED read while the hit is still unset is the lookup's own.
                 while (t.isAlive()) {
-                    assertThat(t.getState()).as("the hit waits for a monitor").isNotEqualTo(Thread.State.BLOCKED);
+                    Thread.State state = t.getState();
+                    if (hit.get() != null) break;
+                    assertThat(state).as("the hit waits for a monitor").isNotEqualTo(Thread.State.BLOCKED);
                     Thread.onSpinWait();
                 }
             }
