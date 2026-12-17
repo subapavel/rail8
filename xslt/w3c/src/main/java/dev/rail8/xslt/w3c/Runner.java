@@ -115,13 +115,20 @@ public final class Runner {
             }
             Candidate.Outcome outcome = c.suite() == Suite.QT3 ? candidate.xpath(c) : candidate.xslt(c);
             Verdicts.Checked checked = Verdicts.check(Catalog.child(c.element(), "result")
-                    .orElseThrow(() -> new Candidate.NotRun("the case has no result element")), outcome, c.setFile());
+                    .orElseThrow(() -> new Candidate.NotRun("the case has no result element")), outcome, c.setFile(), serialized(c));
             return new Line(c.id(), checked.verdict(), checked.detail());
         } catch (Candidate.NotRun e) {
             return new Line(c.id(), Verdict.NOT_RUN, e.getMessage());
         } catch (RuntimeException | StackOverflowError | OutOfMemoryError e) {
             return new Line(c.id(), Verdict.FAIL, "the candidate threw " + Verdicts.oneLine(e.toString()));
         }
+    }
+
+    /** Whether an XSLT case asks for its principal result serialized. */
+    private static boolean serialized(Catalog.Case c) {
+        if (c.suite() != Suite.XSLT30) return false;
+        return Catalog.child(c.element(), "test").flatMap(t -> Catalog.child(t, "output"))
+                .map(o -> "yes".equals(o.getAttribute("serialize"))).orElse(false);
     }
 
     /** Writes the report and, beside it as {@code <report>-sets.tsv}, the counts per test set. */

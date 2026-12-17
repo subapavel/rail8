@@ -26,12 +26,16 @@ public final class Verdicts {
 
     private Verdicts() { }
 
-    /** The verdict on {@code outcome} for the expected {@code result} element, whose files resolve against {@code base}. */
-    public static Checked check(Element result, Outcome outcome, Path base) throws Candidate.NotRun {
+    /**
+     * The verdict on {@code outcome} for the expected {@code result} element, whose files resolve against {@code base}.
+     * When {@code serialized} is true the case serializes its result, and an error the serialization raises is an error
+     * the case may expect.
+     */
+    public static Checked check(Element result, Outcome outcome, Path base, boolean serialized) throws Candidate.NotRun {
         Element assertion = Catalog.children(result).stream().findFirst()
                 .orElseThrow(() -> new Candidate.NotRun("the result element holds no assertion"));
         if (outcome instanceof Outcome.Incapable i) return new Checked(Verdict.FAIL, "incapable: " + i.what());
-        Optional<String> wrong = wrong(assertion, outcome, base);
+        Optional<String> wrong = wrong(assertion, outcome, base, serialized);
         return wrong.isEmpty() ? new Checked(Verdict.PASS, "") : new Checked(Verdict.FAIL, wrong.get());
     }
 
@@ -60,13 +64,13 @@ public final class Verdicts {
     }
 
     /** Empty when {@code outcome} meets {@code a}; else what was wrong. */
-    static Optional<String> wrong(Element a, Outcome outcome, Path base) throws Candidate.NotRun {
+    static Optional<String> wrong(Element a, Outcome outcome, Path base, boolean serialized) throws Candidate.NotRun {
         String name = a.getLocalName();
         switch (name) {
             case "any-of" -> {
                 String last = "any-of holds no assertion";
                 for (Element e : Catalog.children(a)) {
-                    Optional<String> w = wrong(e, outcome, base);
+                    Optional<String> w = wrong(e, outcome, base, serialized);
                     if (w.isEmpty()) return w;
                     last = w.get();
                 }
@@ -74,20 +78,22 @@ public final class Verdicts {
             }
             case "all-of" -> {
                 for (Element e : Catalog.children(a)) {
-                    Optional<String> w = wrong(e, outcome, base);
+                    Optional<String> w = wrong(e, outcome, base, serialized);
                     if (w.isPresent()) return w;
                 }
                 return Optional.empty();
             }
             case "not" -> {
                 Element inner = Catalog.children(a).getFirst();
-                return wrong(inner, outcome, base).isPresent() ? Optional.empty() : Optional.of("not: " + inner.getLocalName() + " held");
+                return wrong(inner, outcome, base, serialized).isPresent() ? Optional.empty() : Optional.of("not: " + inner.getLocalName() + " held");
             }
             case "error" -> {
-                if (!(outcome instanceof Outcome.Raised r)) return Optional.of("expected error " + a.getAttribute("code") + ", got a result");
                 String code = a.getAttribute("code");
-                return code.equals("*") || sameCode(code, r.code()) ? Optional.empty()
-                        : Optional.of("expected error " + code + ", got " + r.code());
+                String raised = outcome instanceof Outcome.Raised r ? r.code()
+                        : serialized && outcome instanceof Result r ? r.serialized().errorCode() : null;
+                if (raised == null) return Optional.of("expected error " + code + ", got a result");
+                return code.equals("*") || sameCode(code, raised) ? Optional.empty()
+                        : Optional.of("expected error " + code + ", got " + raised);
             }
             default -> { }
         }
@@ -163,7 +169,7 @@ public final class Verdicts {
 
     private static Optional<String> allOf(List<Element> assertions, Result r, Path base, String where) throws Candidate.NotRun {
         for (Element e : assertions) {
-            Optional<String> w = wrong(e, r, base);
+            Optional<String> w = wrong(e, r, base, false);
             if (w.isPresent()) return Optional.of(where + ": " + w.get());
         }
         return Optional.empty();

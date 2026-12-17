@@ -130,6 +130,20 @@ abstract class Emit {
             Pending(QName name) { this.name = name; }
         }
 
+        /**
+         * Whether the tree is the principal result built to be serialized: a function item, attribute or namespace node
+         * at its top level is then the serializer's SENR0001, as the raw result's sequence normalization raises it.
+         */
+        private boolean serialized;
+
+        Content serialized(boolean serialized) {
+            this.serialized = serialized;
+            return this;
+        }
+
+        /** The error of a function item, attribute or namespace node at the top level: SENR0001 when serialized. */
+        private String topLevel(String code) { return serialized && depth == 0 && documentDepth != 0 ? "SENR0001" : code; }
+
         /** A tree for a document node, or for one parentless element when {@code document} is false. */
         Content(Ctx c, boolean document) {
             this.c = c;
@@ -200,7 +214,7 @@ abstract class Emit {
         @Override
         void attribute(QName name, String value, int at) {
             if (pending == null) {
-                if (depth == 0 || depth == documentDepth) throw XdmError.at("XTDE0420", "an attribute in the content of a document node", at);
+                if (depth == 0 || depth == documentDepth) throw XdmError.at(topLevel("XTDE0420"), "an attribute in the content of a document node", at);
                 throw XdmError.at("XTDE0410", "an attribute after the children of its element", at);
             }
             if (Names.XMLNS.equals(name.uri()) || (name.uri().isEmpty() && name.local().equals("xmlns"))) {
@@ -214,7 +228,7 @@ abstract class Emit {
         @Override
         void namespace(String prefix, String uri, int at) {
             if (pending == null) {
-                if (depth == 0 || depth == documentDepth) throw XdmError.at("XTDE0420", "a namespace node in the content of a document node", at);
+                if (depth == 0 || depth == documentDepth) throw XdmError.at(topLevel("XTDE0420"), "a namespace node in the content of a document node", at);
                 throw XdmError.at("XTDE0420", "a namespace node after the children of its element", at);
             }
             String had = pending.ns.get(prefix);
@@ -292,7 +306,7 @@ abstract class Emit {
                 case ArrayItem a -> {
                     for (var m = a.members(); m.hasNext(); ) items(m.next().iterate(), at);
                 }
-                case FunctionItem f -> throw XdmError.at("XTDE0450", "a function item in the content of a node", at);
+                case FunctionItem f -> throw XdmError.at(topLevel("XTDE0450"), "a function item in the content of a node", at);
                 default -> throw new IllegalStateException(item.getClass().getName());
             }
         }

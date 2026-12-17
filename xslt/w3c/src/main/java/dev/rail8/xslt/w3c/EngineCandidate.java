@@ -135,12 +135,14 @@ public final class EngineCandidate implements Candidate {
         String principal = null;
         Input source = Input.absent();
         String select = null;
+        boolean serialize = false;
         Map<String, String> statics = new LinkedHashMap<>();
         Bindings.Builder bindings = Bindings.builder();
         for (Element x : parts) {
             Path base = x.getParentNode() == test ? c.setFile() : env.get().declaredIn();
             switch (x.getLocalName()) {
-                case "description", "created", "modified", "output", "resource" -> { }
+                case "description", "created", "modified", "resource" -> { }
+                case "output" -> serialize = "yes".equals(x.getAttribute("serialize"));
                 case "schema" -> { return new Outcome.Incapable("a schema: the engine validates nothing yet"); }
                 case "stylesheet" -> {
                     if (!x.hasAttribute("file")) throw new NotRun("an inline stylesheet");
@@ -189,7 +191,7 @@ public final class EngineCandidate implements Candidate {
         try {
             Program p = engine.compile(Source.stylesheet(principal, suiteFiles(c.catalog().root()), dev.rail8.xslt.Files.none(),
                     Options.defaults().staticParams(statics)));
-            return EngineRuns.transform(p, source, bindings.build(), select);
+            return EngineRuns.transform(p, source, bindings.build(), select, serialize);
         } catch (XmlError e) {
             return new Outcome.Raised(e.code().getLocalPart(), e.getMessage());
         } catch (UnsupportedOperationException e) {
