@@ -302,9 +302,14 @@ public final class Regex {
             allow(run, Long.MAX_VALUE, false, run.base);
             return Vm.find(code, run, run.base, !xsd, true, caps) >= 0;
         }
-        run.work.add(MATCHES);
-        if (absent(run, run.base)) return false;
-        run.work.add(n);
+        if (n < run.prefilterFrom || required == Literal.NONE) {
+            // no search for the literal comes between the two charges: one add
+            run.work.add(MATCHES + n);
+        } else {
+            run.work.add(MATCHES);
+            if (absent(run, run.base)) return false;
+            run.work.add(n);
+        }
         run.vmCharged = false;
         run.used = 0;
         int force = run.force;
