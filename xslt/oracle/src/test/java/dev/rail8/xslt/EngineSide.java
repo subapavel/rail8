@@ -16,20 +16,30 @@ import dev.rail8.xslt.xdm.Sequence;
 import dev.rail8.xslt.xdm.SequenceIterator;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.InstantSource;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
  * The engine as a side: an expression compiled and run through the public contract for its effective boolean value and
  * its first string values, and through the engine's package-private hook for its whole value, which the oracle writes in
- * canonical form. The clock is fixed at the oracle's instant, in UTC. A function the engine does not implement yet makes
- * the case one it {@link Outcome.Cannot cannot} run; so does every stylesheet, until the engine compiles them.
+ * canonical form; a stylesheet compiled with the modules beside it and run on the input, its principal result serialized
+ * as its output declares. The clock is fixed at the oracle's instant, in UTC. A function or instruction the engine does
+ * not implement yet makes the case one it {@link Outcome.Cannot cannot} run.
  */
 public final class EngineSide implements Side {
 
@@ -67,7 +77,51 @@ public final class EngineSide implements Side {
 
     @Override
     public Outcome xslt(Path principal, byte[] input) {
-        return new Outcome.Cannot("the engine compiles no stylesheet yet");
+        Program p;
+        try {
+            p = engine.compile(Source.stylesheet(spelling(principal), beside(principal), Files.none(), Options.defaults()));
+        } catch (XmlError e) {
+            return new Outcome.Raised(code(e));
+        } catch (UnsupportedOperationException e) {
+            return new Outcome.Cannot(String.valueOf(e.getMessage()));
+        }
+        Input in = Input.of(() -> new ByteArrayInputStream(input), input.length, input.length);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            p.run(in, Want.serialized(out, Long.MAX_VALUE), Bindings.none());
+        } catch (XmlError e) {
+            return new Outcome.Raised(code(e));
+        } catch (UnsupportedOperationException e) {
+            return new Outcome.Cannot(String.valueOf(e.getMessage()));
+        }
+        return new Outcome.Value(out.toString(StandardCharsets.UTF_8));
+    }
+
+    /** A file's spelling: its absolute {@code file:} URI. */
+    private static String spelling(Path file) { return file.toAbsolutePath().normalize().toUri().toString(); }
+
+    /** The files of the directory of {@code principal} and those under it, read when the engine opens them. */
+    private static Files beside(Path principal) {
+        Set<String> names = new HashSet<>();
+        try (var walk = java.nio.file.Files.walk(principal.toAbsolutePath().getParent())) {
+            walk.filter(java.nio.file.Files::isRegularFile).forEach(f -> names.add(spelling(f)));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        Set<String> all = Set.copyOf(names);
+        return new Files() {
+            @Override public Set<String> names() { return all; }
+
+            @Override
+            public Optional<InputStream> open(String spelling) {
+                if (!all.contains(spelling)) return Optional.empty();
+                try {
+                    return Optional.of(java.nio.file.Files.newInputStream(Path.of(URI.create(spelling))));
+                } catch (IOException e) {
+                    return Optional.empty();
+                }
+            }
+        };
     }
 
     /** A part of the outcome: its text, or the code of the error it raised. */
