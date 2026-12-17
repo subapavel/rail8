@@ -46,6 +46,9 @@ final class Names {
         String local = colon < 0 ? lexical : lexical.substring(colon + 1);
         if (namespace != null) {
             if (!namespace.isEmpty() && !validUri(namespace)) throw XdmError.at(element ? "XTDE0835" : "XTDE0865", "\"" + namespace + "\" is not a URI", at);
+            if (namespace.equals("http://www.w3.org/2000/xmlns/")) {
+                throw XdmError.at(element ? "XTDE0835" : "XTDE0865", "no node is in the namespace " + namespace, at);
+            }
             if (prefix.equals("xmlns")) prefix = "";
             if (namespace.isEmpty()) prefix = "";
             if (namespace.equals(XML_NS)) prefix = "xml";

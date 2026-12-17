@@ -12,27 +12,25 @@ import java.util.List;
 
 /**
  * An attribute or text value template compiled: fixed text and expressions, alternating; its value is one string, each
- * expression's atomized items joined by a space (only the first in 1.0 mode).
+ * expression's value made simple content with a space between items (only the first item with XSLT 1.0 behaviour).
  */
 final class Avt extends Code {
 
     /** The fixed parts: one more than the expressions. */
     final String[] fixed;
     final Code[] exprs;
+    /** XSLT 1.0 behaviour in an attribute value template: an expression gives the string of its first item only. */
     final boolean firstOnly;
-    /** Whether this is a text value template, whose expressions make simple content as {@code xsl:value-of} does. */
-    final boolean text;
 
-    Avt(int at, String[] fixed, Code[] exprs, boolean firstOnly, boolean text) {
+    Avt(int at, String[] fixed, Code[] exprs, boolean firstOnly) {
         super(at);
         this.fixed = fixed;
         this.exprs = exprs;
         this.firstOnly = firstOnly;
-        this.text = text;
     }
 
     /** A template with no expression. */
-    static Avt constant(int at, String text) { return new Avt(at, new String[] {text}, new Code[0], false, false); }
+    static Avt constant(int at, String text) { return new Avt(at, new String[] {text}, new Code[0], false); }
 
     boolean isConstant() { return exprs.length == 0; }
 
@@ -40,14 +38,32 @@ final class Avt extends Code {
         if (exprs.length == 0) return fixed[0];
         StringBuilder b = new StringBuilder(fixed[0]);
         for (int i = 0; i < exprs.length; i++) {
-            b.append(text && !firstOnly ? Inst.simple(exprs[i].iterate(c), " ", exprs[i].at)
-                    : Inst.joined(exprs[i].iterate(c), " ", firstOnly, exprs[i].at));
+            b.append(firstOnly ? Inst.joined(exprs[i].iterate(c), " ", true, exprs[i].at)
+                    : Inst.simple(exprs[i].iterate(c), " ", exprs[i].at));
             b.append(fixed[i + 1]);
         }
         return b.toString();
     }
 
     @Override public Sequence eval(Ctx c) { return StringValue.of(value(c)); }
+
+    /** Whether the expression {@code text} is only whitespace and comments: an empty sequence. */
+    static boolean blank(String text) {
+        int depth = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == '(' && i + 1 < text.length() && text.charAt(i + 1) == ':') {
+                depth++;
+                i++;
+            } else if (depth > 0 && ch == ':' && i + 1 < text.length() && text.charAt(i + 1) == ')') {
+                depth--;
+                i++;
+            } else if (depth == 0 && ch != ' ' && ch != '\t' && ch != '\n' && ch != '\r') {
+                return false;
+            }
+        }
+        return depth == 0;
+    }
 
     /** The string {@code code} gives: an attribute value template's value, or the string of an expression's one item. */
     static String string(Code code, Ctx c) {

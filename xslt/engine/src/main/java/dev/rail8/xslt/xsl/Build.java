@@ -525,9 +525,10 @@ public final class Build {
     }
 
     private void shadows(XElem e) {
+        if (!e.isXsl()) return;
         List<QName> shadow = null;
         for (QName n : e.attrs.keySet()) {
-            boolean s = e.isXsl() ? n.uri().isEmpty() : Names.XSL.equals(n.uri());
+            boolean s = n.uri().isEmpty();
             if (s && n.local().startsWith("_") && n.local().length() > 1) {
                 if (shadow == null) shadow = new ArrayList<>();
                 shadow.add(n);
@@ -721,7 +722,7 @@ public final class Build {
                 b.append(p.text());
                 continue;
             }
-            if (p.text().isBlank()) continue;
+            if (Avt.blank(p.text())) continue;
             Sequence v = evalStatic(e, attr, p.text());
             b.append(Inst.joined(v.iterate(), " ", false, -1));
         }
@@ -875,7 +876,7 @@ public final class Build {
                 b.append(p.text());
                 continue;
             }
-            if (p.text().isBlank()) continue;
+            if (Avt.blank(p.text())) continue;
             Ast ast = parse(e, p.text(), base + p.offset());
             fixed.add(b.toString());
             b.setLength(0);
@@ -883,7 +884,7 @@ public final class Build {
         }
         fixed.add(b.toString());
         if (exprs.isEmpty()) return Avt.constant(base, fixed.getFirst());
-        return new Avt(base, fixed.toArray(new String[0]), exprs.toArray(new Code[0]), e.compat(), tvt);
+        return new Avt(base, fixed.toArray(new String[0]), exprs.toArray(new Code[0]), e.compat() && !tvt);
     }
 
     // ================================================================== attributes allowed

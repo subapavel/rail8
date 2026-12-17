@@ -151,7 +151,12 @@ final class XElem {
                 stack[depth] = e;
                 ends[depth++] = t.end[n];
             } else if (kind == Tree.TEXT && parent != null) {
-                parent.children.add(new Text(t.value(n), t.line(n), t.column(n)));
+                // Comments and processing instructions are dropped, so the text around one is one text node.
+                if (!parent.children.isEmpty() && parent.children.getLast() instanceof Text before) {
+                    parent.children.set(parent.children.size() - 1, new Text(before.text() + t.value(n), before.line(), before.column()));
+                } else {
+                    parent.children.add(new Text(t.value(n), t.line(n), t.column(n)));
+                }
             }
         }
         return top;
