@@ -16,8 +16,9 @@ import java.util.regex.Pattern;
 /**
  * The divergences known on {@code main}, one row each: the case's id, its owner, and a note for people. The owner is the
  * issue whose step fixes the engine ({@code #123}), or the heading of the section of {@code DEVIATIONS.md} that says why
- * the engine differs on purpose ({@code DEVIATIONS.md: <heading>}), or the clause of XPath 3.1 or of its functions and
- * operators that lets both answers stand or that Saxon-HE departs from ({@code XPath 3.1 §2.3.4}, {@code F&O 3.1 §14.4.2});
+ * the engine differs on purpose ({@code DEVIATIONS.md: <heading>}), or the clause of XPath 3.1, of its functions and
+ * operators or of XSLT 3.0 that lets both answers stand or that Saxon-HE departs from ({@code XPath 3.1 §2.3.4},
+ * {@code F&O 3.1 §14.4.2}, {@code XSLT 3.0 §3.5.2});
  * the note says which of the two. The list may only shrink: a divergence not on it
  * fails the oracle, and so does a row whose case no longer diverges, until the row is removed.
  *
@@ -28,7 +29,7 @@ final class Known {
 
     private static final Pattern ISSUE = Pattern.compile("#[1-9][0-9]*");
     private static final String DEVIATION = "DEVIATIONS.md: ";
-    private static final Pattern CLAUSE = Pattern.compile("(XPath|F&O) 3\\.1 §[1-9][0-9]*(\\.[1-9][0-9]*)*");
+    private static final Pattern CLAUSE = Pattern.compile("((XPath|F&O) 3\\.1|XSLT 3\\.0) §[1-9][0-9]*(\\.[1-9][0-9]*)*");
 
     /** A row: the case it names, the owner of the divergence, a note. */
     record Row(String id, String owner, String note) { }

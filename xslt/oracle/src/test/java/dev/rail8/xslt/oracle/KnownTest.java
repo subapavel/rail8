@@ -53,11 +53,12 @@ class KnownTest {
                 fuzz-v1/5\tXPath 3.1\tz
                 fuzz-v1/6\tXPath 3.1 §2.3.4\tboth conform
                 fuzz-v1/7\tF&O 3.1 §14.4.2\tSaxon-HE departs
+                fuzz-v1/8\tXSLT 3.0 §3.5.2\tboth conform
                 """);
-        List<String> all = List.of("fuzz-v1/3", "fuzz-v1/4", "fuzz-v1/5", "fuzz-v1/6", "fuzz-v1/7");
+        List<String> all = List.of("fuzz-v1/3", "fuzz-v1/4", "fuzz-v1/5", "fuzz-v1/6", "fuzz-v1/7", "fuzz-v1/8");
         assertThat(k.problems(report(all, all.toArray(String[]::new)), HEADINGS))
                 .hasSize(3).allSatisfy(p -> assertThat(p).contains("names no issue, no section of DEVIATIONS.md and no clause"))
-                .noneMatch(p -> p.contains("fuzz-v1/6") || p.contains("fuzz-v1/7"));
+                .noneMatch(p -> p.contains("fuzz-v1/6") || p.contains("fuzz-v1/7") || p.contains("fuzz-v1/8"));
     }
 
     @Test
