@@ -51,6 +51,11 @@ public final class Lower {
         this.globals = globals;
     }
 
+    private QName hidden;
+
+    /** Leaves the external variable {@code name} out of scope: a global variable is not in scope in its own declaration. */
+    public void hide(QName name) { this.hidden = name; }
+
     private int base;
 
     /**
@@ -66,6 +71,9 @@ public final class Lower {
 
     /** Takes the {@code n} variables bound last out of scope. */
     public void unbind(int n) { frame.unbind(n); }
+
+    /** Whether an expression lowered so far has read the slot {@code slot} of the current frame. */
+    public boolean used(int slot) { return frame.used.get(slot); }
 
     /** The number of slots the expression's own frame needs, once {@link #lower} has run. */
     public int frameSize() { return frame.size; }
@@ -84,6 +92,8 @@ public final class Lower {
         final Map<QName, Integer> captured = new HashMap<>();
         final List<Integer> from = new ArrayList<>();
         final List<Integer> into = new ArrayList<>();
+        /** The slots some expression has read. */
+        final java.util.BitSet used = new java.util.BitSet();
         int size;
 
         Frame(Frame outer) { this.outer = outer; }
@@ -107,7 +117,11 @@ public final class Lower {
         /** The slot of {@code name} in this frame, capturing it from around when it is there; -1 when nowhere. */
         int resolve(QName name) {
             ArrayDeque<Integer> s = inScope.get(name);
-            if (s != null) return s.peek();
+            if (s != null) {
+                int slot = s.peek();
+                used.set(slot);
+                return slot;
+            }
             Integer c = captured.get(name);
             if (c != null) return c;
             if (outer == null) return -1;
@@ -176,7 +190,7 @@ public final class Lower {
         int slot = frame.resolve(name);
         if (slot >= 0) return new Expr.Local(at, slot, name);
         Integer g = globals.get(name);
-        if (g != null) return new Expr.Global(at, g, name);
+        if (g != null && !name.equals(hidden)) return new Expr.Global(at, g, name);
         throw XdmError.at("XPST0008", "the variable $" + name.lexical() + " is not declared", at);
     }
 
