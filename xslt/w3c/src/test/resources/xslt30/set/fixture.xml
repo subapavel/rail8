@@ -88,4 +88,12 @@
     </test>
     <result><error code="SERE0020"/></result>
   </test-case>
+  <test-case name="serialized-utf16">
+    <test>
+      <stylesheet file="utf16.xsl"/>
+      <initial-template name="main"/>
+      <output serialize="yes"/>
+    </test>
+    <result><assert-serialization>déjà</assert-serialization></result>
+  </test-case>
 </test-set>

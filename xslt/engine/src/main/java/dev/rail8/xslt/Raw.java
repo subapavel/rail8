@@ -66,7 +66,7 @@ final class Raw {
         for (NodeItem m : r.messages()) messages.add(new Value(engine, m, m, Program.OUTPUT, List.of()));
         Item context = r.principal().count() == 1 && r.principal().itemAt(0) instanceof NodeItem n
                 && n.kind() == NodeItem.DOCUMENT ? n : null;
-        return new Value(engine, r.principal(), context, program.sheet().output(), messages);
+        return new Value(engine, r.principal(), context, program.sheet().output(r.principal()), messages);
     }
 
     /** {@code Q{uri}local}, or a local name in no namespace. */
@@ -120,7 +120,7 @@ final class Raw {
             return Values.ebv(p.value(item, values).iterate(), -1);
         }
 
-        /** The value serialized as a run's result is, as text. Errors as {@link Program#run}. */
+        /** The value serialized as a run's result is, as text decoded from the output's encoding. Errors as {@link Program#run}. */
         String serialized() {
             Program p = compile(engine, "()", Map.of(), List.of());
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
@@ -129,7 +129,7 @@ final class Raw {
             } catch (RuntimeException e) {
                 throw p.error(e);
             }
-            return out.toString(StandardCharsets.UTF_8);
+            return out.toString(Serializer.charset(output));
         }
 
         /**

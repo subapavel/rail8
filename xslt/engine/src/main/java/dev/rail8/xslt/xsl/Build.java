@@ -197,7 +197,9 @@ public final class Build {
         Deque<String> chain = new ArrayDeque<>();
         chain.push(principal);
         sheet.baseUri = principal;
-        readPackage(load(principal, null), chain);
+        XElem root = load(principal, null);
+        readPackage(root, chain);
+        sheet.xhtmlAsXml = root.version.compareTo(java.math.BigDecimal.ONE) == 0;
         for (Build b : packages) b.compileAll();
         for (Build b : packages) b.link();
         publish();

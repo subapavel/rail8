@@ -488,6 +488,8 @@ final class Markup {
                 uriAttribute = tag.uri.equals(XHTML_NS) && a.uri.isEmpty() && URI_ATTRIBUTES.contains(tag.local + "+" + a.local);
             }
             if (!uriAttribute) continue;
+            // a URI attribute escaped this way is not character-mapped, whether or not any of its characters needs escaping
+            attrNoMap[i] = true;
             byte[] b = attrBuf[i];
             int off = attrOff[i];
             int end = off + attrLen[i];
@@ -517,7 +519,6 @@ final class Markup {
             attrOff[i] = 0;
             attrLen[i] = e.size();
             attrAscii[i] = true;
-            attrNoMap[i] = true;
         }
     }
 

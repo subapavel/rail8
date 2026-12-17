@@ -9,6 +9,7 @@ import dev.rail8.xslt.run.Env;
 import dev.rail8.xslt.run.Run;
 import dev.rail8.xslt.run.UserFunction;
 import dev.rail8.xslt.ser.Params;
+import dev.rail8.xslt.ser.Serializer;
 import dev.rail8.xslt.xdm.Item;
 import dev.rail8.xslt.xdm.Items;
 import dev.rail8.xslt.xdm.NodeItem;
@@ -78,6 +79,8 @@ public final class Sheet {
     /** The unnamed output definition, and the named ones. */
     Params output = XSLT_DEFAULTS;
     boolean buildTree = true;
+    /** Whether the principal module's outermost element is of version 1.0. */
+    boolean xhtmlAsXml;
     final Map<QName, Params> outputs = new HashMap<>();
     /** The base URI of the principal module: the static base URI of the run. */
     String baseUri;
@@ -87,8 +90,14 @@ public final class Sheet {
     /** Where an offset of an error of this stylesheet is, or null. */
     public Where where(int offset) { return positions.where(offset); }
 
-    /** The unnamed output definition. */
-    public Params output() { return output; }
+    /**
+     * The unnamed output definition the principal result {@code principal} is serialized with: with no method given, an
+     * XHTML {@code html} element first in it chooses xml rather than xhtml when the principal module is of version 1.0.
+     */
+    public Params output(Sequence principal) {
+        if (output.method() != null || !xhtmlAsXml || !"xhtml".equals(Serializer.defaultMethod(principal))) return output;
+        return output.with("method", "xml");
+    }
 
     /**
      * How a run starts: an initial template, mode or function, with what they need; the values of the global and
@@ -148,7 +157,7 @@ public final class Sheet {
             c.current = item;
         }
         if (s.function() == null) c.xsl = xr.top;
-        Emit out = buildTree ? new Emit.Content(c, true).serialized(s.serialize()) : new Emit.Collect(c);
+        Emit out = buildTree ? new Emit.Content(c, true).serialized(s.serialize()).separator(output.itemSeparator()) : new Emit.Collect(c);
         XCtx.Args args = args(s.templateParams());
         XCtx.Tunnel tunnel = null;
         for (Map.Entry<QName, Sequence> t : s.tunnelParams().entrySet()) tunnel = new XCtx.Tunnel(t.getKey(), t.getValue(), tunnel);
