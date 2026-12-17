@@ -1,6 +1,7 @@
 package dev.rail8.xslt.xsl;
 
 import dev.rail8.xslt.Files;
+import dev.rail8.xslt.run.Serialize;
 import dev.rail8.xslt.Where;
 import dev.rail8.xslt.ir.Callable;
 import dev.rail8.xslt.ir.Expr;
@@ -15,6 +16,7 @@ import dev.rail8.xslt.run.UserFunction;
 import dev.rail8.xslt.run.Values;
 import dev.rail8.xslt.ser.Params;
 import dev.rail8.xslt.tree.Tree;
+import dev.rail8.xslt.xdm.NodeItem;
 import dev.rail8.xslt.xdm.FunctionItem;
 import dev.rail8.xslt.xdm.Item;
 import dev.rail8.xslt.xdm.ItemType;
@@ -1899,6 +1901,7 @@ public final class Build {
     private Object outputValue(XElem e, String k, String v) {
         if (BOOLEAN_OUTPUT.contains(k)) return bool(e, k, v);
         return switch (k) {
+            case "parameter-document" -> Uris.resolve(v.trim(), e.base);
             case "method" -> {
                 String s = v.trim();
                 if (s.indexOf(':') > 0 || s.startsWith("Q{")) {
@@ -1957,6 +1960,7 @@ public final class Build {
         Map<String, Object[]> m = outputDecls.get(name);
         Params.Builder b = new Params.Builder(Sheet.XSLT_DEFAULTS);
         if (m == null) return b.build();
+        String document = null;
         for (Map.Entry<String, Object[]> a : m.entrySet()) {
             Object[] v = a.getValue();
             if (v.length > 2 && v[2] == Boolean.TRUE) {
@@ -1965,7 +1969,8 @@ public final class Build {
             }
             String k = a.getKey();
             switch (k) {
-                case "build-tree", "parameter-document" -> { }
+                case "build-tree" -> { }
+                case "parameter-document" -> document = (String) v[0];
                 case "use-character-maps" -> {
                     @SuppressWarnings("unchecked")
                     List<Object[]> uses = new ArrayList<>((List<Object[]>) v[0]);
@@ -1982,7 +1987,34 @@ public final class Build {
                 default -> b.set(k, v[0]);
             }
         }
-        return b.build();
+        Params p = b.build();
+        return document == null ? p : parameterDocument(p, document, at);
+    }
+
+    /**
+     * {@code p} with the parameters of the parameter document at {@code uri} in their place, read now; {@code p} as it is
+     * when there is no document at {@code uri}. SEPM0017 when the document is not well-formed or not a valid parameters
+     * element.
+     */
+    private Params parameterDocument(Params p, String uri, XElem at) {
+        if (!files.names().contains(uri)) return p;
+        Where where = at == null ? new Where(uri, 1, 1) : at.where();
+        Tree t;
+        Run r = folds.get();
+        try {
+            t = Xml.parse(new ByteSource(() -> files.open(uri).orElseThrow(), -1, uri), Shape.DOCUMENT,
+                    new ParseEnv(xml, InputLimits.defaults(maxModuleBytes, maxModuleBytes * 8), r.xmlMeter(), r));
+        } catch (ParseError x) {
+            throw new StaticError("SEPM0017", "the parameter document " + uri + " is not well-formed: " + x.getMessage(), where);
+        }
+        NodeItem root = null;
+        for (int k = 1; k < t.nodes; k = t.end[k]) if (t.kindOf(k) == Tree.ELEMENT) root = NodeItem.of(t, k);
+        if (root == null) throw new StaticError("SEPM0017", "the parameter document " + uri + " has no element", where);
+        try {
+            return Serialize.overlay(p, root);
+        } catch (XdmError x) {
+            throw new StaticError(x.code(), x.getMessage(), where);
+        }
     }
 
     private Map<Integer, String> characterMap(List<QName> names, Set<QName> busy, XElem at) {
