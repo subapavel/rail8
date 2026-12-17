@@ -219,7 +219,9 @@ public final class Build {
         decls.addAll(l.decls);
     }
 
-    private XElem load(String uri, XElem from) {
+    private XElem load(String href, XElem from) {
+        int hash = href.indexOf('#');
+        String uri = hash < 0 ? href : href.substring(0, hash);
         Tree t = trees.get(uri);
         if (t == null) {
             if (!files.names().contains(uri)) {
@@ -238,8 +240,26 @@ public final class Build {
         Module m = new Module(uri);
         XElem root = XElem.of(t, m);
         if (root == null) throw new StaticError("XTSE0165", "the module " + uri + " has no element", new Where(uri, 1, 1));
+        if (hash >= 0) {
+            // An embedded module: the element of the document whose ID is the fragment.
+            root = byId(root, href.substring(hash + 1));
+            if (root == null) {
+                throw new StaticError("XTSE0165", "there is no stylesheet module " + href, from == null ? new Where(uri, 1, 1) : from.where());
+            }
+            root.parent = null;
+        }
         m.root = root;
         return root;
+    }
+
+    /** The element at or under {@code e} whose {@code id} or {@code xml:id} attribute is {@code id}, or null. */
+    private static XElem byId(XElem e, String id) {
+        if (id.equals(e.attr("id")) || id.equals(e.attrs.get(QName.of(Names.XML_NS, "id")))) return e;
+        for (XElem c : e.elements()) {
+            XElem found = byId(c, id);
+            if (found != null) return found;
+        }
+        return null;
     }
 
     private static StaticError err(XElem e, String code, String message) {
