@@ -1,7 +1,8 @@
 # The divergences between the engine and Saxon-HE known on main, one per line, tab-separated: the case's id; its owner,
 # which is the issue whose step fixes the engine (#123), the section of DEVIATIONS.md that says why the engine differs
-# on purpose (DEVIATIONS.md: <heading>), or the clause of XPath 3.1 or of its functions and operators that lets both
-# answers stand or that Saxon-HE departs from (XPath 3.1 §2.3.4, F&O 3.1 §14.4.2); a note for people.
+# on purpose (DEVIATIONS.md: <heading>), or the clause of XPath 3.1, of its functions and operators or of XSLT 3.0 that
+# lets both answers stand or that Saxon-HE departs from (XPath 3.1 §2.3.4, F&O 3.1 §14.4.2, XSLT 3.0 §3.5.2); a note for
+# people.
 platform/steps/xslt/src/test/java/dev/rail8/steps/xslt/NodeTest.java#2 on the fuzzer's document	XPath 3.1 §2.1.1	both conform: no static base URI is given; Saxon-HE gives the parsed document an empty base URI, the engine none
 platform/steps/xslt/src/test/java/dev/rail8/steps/xslt/NodeTest.java#2 on an invoice	XPath 3.1 §2.1.1	both conform: no static base URI is given; Saxon-HE gives the parsed document an empty base URI, the engine none
 platform/steps/xslt/src/test/java/dev/rail8/steps/xslt/SelfContainedParserTest.java#7 on the fuzzer's document	XPath 3.1 §2.1.1	both conform: no static base URI is given; Saxon-HE gives the parsed document an empty base URI, the engine none
@@ -138,3 +139,5 @@ dates-v1/1856	XPath 3.1 §2.3.4	both conform: Saxon-HE decides the instance of w
 dates-v1/1866	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
 dates-v1/1952	XPath 3.1 §2.3.1	both conform: two errors are present and each side reports another one
 dates-v1/1957	XPath 3.1 §2.3.4	both conform: Saxon-HE decides the instance of without evaluating the operand that raises the error
+xslt/w3c/src/test/resources/xslt30/set/use.xsl on the fuzzer's document	XSLT 3.0 §3.5.2	both conform: how a package is found by its name is implementation-defined; the engine finds it among the files beside the stylesheet, the oracle gives Saxon-HE no package library
+xslt/w3c/src/test/resources/xslt30/set/use.xsl on an invoice	XSLT 3.0 §3.5.2	both conform: how a package is found by its name is implementation-defined; the engine finds it among the files beside the stylesheet, the oracle gives Saxon-HE no package library
