@@ -63,7 +63,9 @@ public final class Build {
 
     private final XmlRuntime xml;
     private final Files files;
-    private final Map<QName, String> staticParams;
+    private final Map<QName, Sequence> staticParams;
+    /** Whether {@code xsl:assert} instructions are checked. */
+    private final boolean assertions;
     private final Supplier<Run> folds;
     private final Runnable check;
     private final long maxModuleBytes;
@@ -119,11 +121,12 @@ public final class Build {
     private final Map<QName, List<Decl>> characterMaps = new HashMap<>();
     private boolean declaredModes;
 
-    private Build(XmlRuntime xml, Files files, Map<QName, String> staticParams, Supplier<Run> folds, Runnable check,
-                  long maxModuleBytes) {
+    private Build(XmlRuntime xml, Files files, Map<QName, Sequence> staticParams, boolean assertions, Supplier<Run> folds,
+                  Runnable check, long maxModuleBytes) {
         this.xml = xml;
         this.files = files;
         this.staticParams = staticParams;
+        this.assertions = assertions;
         this.folds = folds;
         this.check = check;
         this.maxModuleBytes = maxModuleBytes;
@@ -143,6 +146,7 @@ public final class Build {
         this.xml = user.xml;
         this.files = user.files;
         this.staticParams = user.staticParams;
+        this.assertions = user.assertions;
         this.folds = user.folds;
         this.check = user.check;
         this.maxModuleBytes = user.maxModuleBytes;
@@ -159,12 +163,12 @@ public final class Build {
 
     /**
      * The stylesheet whose principal module {@code files} spells {@code principal}; {@code staticParams} are the values of
-     * its static parameters, as untyped text. {@code folds} gives the runs that evaluate at build; {@code check} throws to
-     * end the build.
+     * its static parameters, and its {@code xsl:assert} instructions are checked when {@code assertions}. {@code folds}
+     * gives the runs that evaluate at build; {@code check} throws to end the build.
      */
-    public static Sheet compile(String principal, Files files, Map<QName, String> staticParams, XmlRuntime xml,
-                                Supplier<Run> folds, Runnable check, long maxModuleBytes) {
-        Build b = new Build(xml, files, staticParams, folds, check, maxModuleBytes);
+    public static Sheet compile(String principal, Files files, Map<QName, Sequence> staticParams, boolean assertions,
+                                XmlRuntime xml, Supplier<Run> folds, Runnable check, long maxModuleBytes) {
+        Build b = new Build(xml, files, staticParams, assertions, folds, check, maxModuleBytes);
         try {
             return b.build(principal);
         } catch (XdmError e) {
@@ -717,7 +721,7 @@ public final class Build {
             v = conv == null ? StringValue.of("") : dev.rail8.xslt.xdm.Items.EMPTY;
         }
         if (supplied) {
-            v = StringValue.untyped(staticParams.get(name));
+            v = staticParams.get(name);
             if (conv != null) v = convertStatic(conv, v, at(e));
         } else if (required) {
             throw err(e, "XTDE0050", "no value is given for the required static parameter $" + name.lexical());
@@ -2655,7 +2659,7 @@ public final class Build {
                     throw err(e, "XTSE0020", "\"" + a.fixed[0] + "\" is not a valid value of terminate");
                 }
                 yield new Inst.Message(at, select == null ? null : expr(e, QName.of("", "select"), select, lower, false),
-                        body(e, 0, lower), terminate, avt(e, "error-code", lower), e.namespaces());
+                        body(e, 0, lower), terminate, avt(e, "error-code", lower), e.namespaces(), "XTMM9000", false);
             }
             case "fallback" -> new Inst.Empty(at);
             case "where-populated" -> new Inst.WherePopulated(at, body(e, 0, lower));
@@ -2669,8 +2673,13 @@ public final class Build {
                         select != null ? expr(e, QName.of("", "select"), select, lower, false) : body(e, 0, lower));
             }
             case "assert" -> {
-                if (e.attr("test") == null) throw err(e, "XTSE0010", "xsl:assert needs a test attribute");
-                yield new Inst.Empty(at);
+                String test = e.attr("test");
+                if (test == null) throw err(e, "XTSE0010", "xsl:assert needs a test attribute");
+                String select = e.attr("select");
+                Code tested = expr(e, QName.of("", "test"), test, lower, false);
+                Inst.Message failure = new Inst.Message(at, select == null ? null : expr(e, QName.of("", "select"), select, lower, false),
+                        body(e, 0, lower), null, avt(e, "error-code", lower), e.namespaces(), "XTMM9001", true);
+                yield assertions ? new Inst.Assert(at, tested, failure) : new Inst.Empty(at);
             }
             case "result-document", "number", "for-each-group", "perform-sort", "analyze-string", "iterate", "try", "merge",
                  "evaluate", "source-document", "fork", "break", "next-iteration" ->
