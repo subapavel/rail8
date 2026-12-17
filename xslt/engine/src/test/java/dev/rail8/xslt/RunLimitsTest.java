@@ -299,14 +299,27 @@ class RunLimitsTest {
     @Test
     void aCompileThatOutgrowsItsStackIsLimitDepthAndLeavesTheEngineReadyForTheNextCompile() throws InterruptedException {
         Engine e = engine(new FakeClock(Duration.ZERO), Limits.defaults());
-        // nested as deep as the parser allows, which a stack of 256 KiB does not hold
+        // nested as deep as the parser allows; how much of it a stack of 256 KiB holds depends on the frames, which are
+        // several times smaller once the JIT has compiled the parser, so each compile starts deeper in that stack until
+        // the stack runs out before the compile starts: on the way it runs out at each point of the compile in turn
         String deep = "1 + (".repeat(250) + "1" + ")".repeat(250);
-        Object out = onStackOf(256 << 10, () -> compile(e, deep));
-        assertThat(out).isInstanceOf(BuildError.class);
-        assertThat(((BuildError) out).code()).isEqualTo(new QName(XmlError.ENGINE_CODES, "LIMIT-DEPTH"));
-        assertThat(run(compile(e, deep), Input.absent())).containsExactly("251");
-        // each compile starts deeper in a small stack, so the stack runs out at each point of a compile in turn, until it
-        // runs out before the compile starts; each one names a variable and an element no compile has named before
+        int deepOverflowed = 0;
+        for (int d = 0; ; d += 8) {
+            int depth = d;
+            Object o = onStackOf(256 << 10, () -> below(depth, () -> compile(e, deep)));
+            if (o instanceof StackOverflowError) break;
+            if (o instanceof BuildError b) {
+                assertThat(b.code()).isEqualTo(new QName(XmlError.ENGINE_CODES, "LIMIT-DEPTH"));
+                deepOverflowed++;
+            } else {
+                assertThat(o).isInstanceOf(Program.class);
+                assertThat(run((Program) o, Input.absent())).containsExactly("251");
+            }
+            assertThat(run(compile(e, deep), Input.absent())).containsExactly("251");
+        }
+        assertThat(deepOverflowed).isPositive();
+        // the same with a short expression, so the stack runs out at each point of a compile of names too; each one names
+        // a variable and an element no compile has named before
         int compiled = 0;
         int overflowed = 0;
         for (int d = 0; ; d += 8) {
