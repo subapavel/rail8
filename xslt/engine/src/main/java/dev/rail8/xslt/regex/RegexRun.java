@@ -112,6 +112,33 @@ public final class RegexRun {
         }
     }
 
+    /**
+     * The first position at or after {@code from} that holds the unit {@code u}, below 128; -1 when there is none. It
+     * notes what it has read and counts it as free work, a chunk at a time.
+     */
+    int seek(int u, int from) {
+        for (int i = from; i < end; ) {
+            int stop = (int) Math.min(end, i + Work.CHUNK);
+            int k = -1;
+            if (text != null) {
+                k = text.indexOf(u, i, stop);
+            } else {
+                for (int j = i; j < stop; j++) {
+                    if (bytes[j] == u) {
+                        k = j;
+                        break;
+                    }
+                }
+            }
+            int to = k < 0 ? stop : k;
+            reached(to);
+            free.add(to - i);
+            if (k >= 0) return k;
+            i = stop;
+        }
+        return -1;
+    }
+
     /** Whether the VM's count has passed its allowance. */
     boolean over() {
         return used > (grows ? allow + 16L * (reach - from) : allow);

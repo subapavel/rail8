@@ -45,6 +45,11 @@ public final class Regex {
     final Node dfaTree;
     final boolean startAnchored;
     final boolean endAnchored;
+    /**
+     * The unit below 128 every match begins with, when the forward automaton searches; -1 when there is none. The
+     * automaton's state stays its start over every unit before it, so a search goes straight to it.
+     */
+    private final int leadUnit;
     private final long baseBytes;
     /** The work counted by the compile: the parse and the program, never an automaton. */
     final long compileWork;
@@ -86,6 +91,8 @@ public final class Regex {
         this.startAnchored = startAnchored;
         this.endAnchored = endAnchored;
         this.code = code;
+        this.leadUnit = code != null && code.prefix.length > 0 && code.prefix[0] < 0x80 && !xsd && !startAnchored
+                ? code.prefix[0] : -1;
         this.expanded = expanded;
         this.limits = limits;
         this.owner = owner;
@@ -406,6 +413,13 @@ public final class Regex {
 
     /** The next match by the automata: its end, its start in {@code caps[0]}; -1 when there is none. */
     private int dfaLocate(Automata a, RegexRun run, int p, int[] caps) {
+        if (leadUnit >= 0) {
+            p = run.seek(leadUnit, p);
+            if (p < 0) {
+                run.stop = run.end;
+                return -1;
+            }
+        }
         int e = a.forward.forward(run, p, false, endAnchored);
         if (e < 0) return -1;
         caps[0] = startAnchored ? run.base : a.reverse.backward(run, e, p);
