@@ -30,6 +30,16 @@ reads it, so an error inside it is not seen.
 
 Conformance case that cannot pass: `ibm/ibm-1-1-not-wf-P77-ibm77n14.xml`, whose only error is in its external DTD.
 
+XSLT 3.0 cases that fail for it: `copy-1201`, `copy-1202`, `include-0101` and `whitespace-011`, whose stylesheet modules
+use entities declared in an external DTD subset or an external parameter entity.
+
+### A reference to an external general entity is an error
+
+XML 1.0 section 4.4.3, "Included If Validating", lets a processor that does not validate leave an external parsed entity
+unread, as long as it tells the application. The engine never reads one, and a reference to it in content is an error,
+so that no content is dropped without one: `INPUT` in a source document, XTSE0165 in a stylesheet module. XSLT 3.0 cases
+that fail for it: `copy-1301` and `copy-1401` (in the source document) and `use-when-0136` (in a stylesheet module).
+
 ## Evaluation
 
 ### A run limit ends the run, with an error of its own
