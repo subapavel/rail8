@@ -681,10 +681,17 @@ abstract class Inst extends Code {
 
         @Override
         void push(Ctx c, Emit out) {
-            Emit.Content t = new Emit.Content(c, true);
-            if (select != null) t.items(select.iterate(c), at);
-            if (body != null) body.push(c, t);
-            NodeItem doc = NodeItem.of(t.finish(null), 0);
+            NodeItem doc;
+            try {
+                Emit.Content t = new Emit.Content(c, true);
+                if (select != null) t.items(select.iterate(c), at);
+                if (body != null) body.push(c, t);
+                doc = NodeItem.of(t.finish(null), 0);
+            } catch (XdmError e) {
+                Emit.Content t = new Emit.Content(c, true);
+                t.text("the message could not be made: " + e.getMessage());
+                doc = NodeItem.of(t.finish(null), 0);
+            }
             boolean end = false;
             if (terminate != null) {
                 String v = Avt.string(terminate, c).strip();
@@ -700,7 +707,11 @@ abstract class Inst extends Code {
                 QName code = QName.of(Names.ERR, "XTMM9000");
                 if (errorCode != null) {
                     String lexical = Avt.string(errorCode, c).strip();
-                    code = Names.eqName(lexical, scope, at, "XTDE1505");
+                    try {
+                        code = Names.eqName(lexical, scope, at, "XTDE1505");
+                    } catch (XdmError e) {
+                        code = QName.of(Names.ERR, "XTMM9000");
+                    }
                 }
                 throw new XdmError(code, "the stylesheet ended the run: " + doc.stringValue(), at);
             }

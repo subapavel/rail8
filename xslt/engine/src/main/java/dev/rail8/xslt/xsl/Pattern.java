@@ -85,7 +85,7 @@ abstract class Pattern {
 
         /** The default priority of a pattern of this one test on a step of its own. */
         double priority() {
-            if (named) return uri != null && local != null ? 0 : -0.25;
+            if (named) return uri != null && local != null ? 0 : uri == null && local == null ? -0.5 : -0.25;
             if (extra == null) return -0.5;
             return switch (extra) {
                 case ItemType.ElementTest e -> e.name() == null ? (e.type() == null ? -0.5 : 0) : e.type() == null ? 0 : 0.25;
