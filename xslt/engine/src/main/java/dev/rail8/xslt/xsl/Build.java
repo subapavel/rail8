@@ -648,13 +648,14 @@ public final class Build {
         if (visibility != null && !visibility.equals("private")) throw err(e, "XTSE0020", "a static variable is private");
         boolean supplied = e.is("param") && staticParams.containsKey(name);
         Sequence v = null;
-        if (!required && select != null) {
+        // a supplied value stands in for the default, whose select is then neither read nor evaluated
+        if (!required && !supplied && select != null) {
             v = evalStatic(e, QName.of("", "select"), select);
             if (conv != null) {
                 try {
                     v = convertStatic(conv, v, at(e));
                 } catch (XdmError x) {
-                    if (supplied || !e.is("param")) throw x;
+                    if (!e.is("param")) throw x;
                     throw err(e, "XTDE0050", "no value is given for the static parameter $" + name.lexical() + ", whose default has another type");
                 }
             }
