@@ -27,6 +27,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 /** Atomization, effective boolean values, and the comparisons of values. */
 public final class Values {
@@ -327,30 +328,41 @@ public final class Values {
      * double beside a number, a string beside a string or an untyped value, else a value of the other's type.
      */
     public static boolean generalPair(Op op, AtomicValue a, AtomicValue b, int implicitZone, int at) {
+        return generalPair(op, a, b, implicitZone, null, at);
+    }
+
+    /** {@link #generalPair}, an untyped value cast to a QName resolving its prefix by {@code namespaces}. */
+    static boolean generalPair(Op op, AtomicValue a, AtomicValue b, int implicitZone, UnaryOperator<String> namespaces, int at) {
         boolean ua = a.type() == BuiltInType.UNTYPED_ATOMIC;
         boolean ub = b.type() == BuiltInType.UNTYPED_ATOMIC;
         if (ua != ub && (ua ? b : a).type() == BuiltInType.STRING || ua && ub) {
             return holds(op, compareCodepoints(a.stringValue(), b.stringValue()));
         }
-        if (ua && !ub) a = untypedAs(a, b, at);
-        else if (ub && !ua) b = untypedAs(b, a, at);
+        if (ua && !ub) a = untypedAs(a, b, namespaces, at);
+        else if (ub && !ua) b = untypedAs(b, a, namespaces, at);
         return valueCompare(valueOp(op), a, b, implicitZone, at);
     }
 
-    private static AtomicValue untypedAs(AtomicValue untyped, AtomicValue other, int at) {
+    private static AtomicValue untypedAs(AtomicValue untyped, AtomicValue other, UnaryOperator<String> namespaces, int at) {
         BuiltInType t = other.type();
         if (t.isNumeric()) return Casts.cast(untyped, BuiltInType.DOUBLE, null, at);
         if (stringLike(t)) return StringValue.of(untyped.stringValue());
-        return Casts.cast(untyped, t.primitive() == BuiltInType.DECIMAL ? BuiltInType.DECIMAL : t, null, at);
+        return Casts.cast(untyped, t.primitive() == BuiltInType.DECIMAL ? BuiltInType.DECIMAL : t, namespaces, at);
     }
 
     /** A general comparison of two sequences: whether some pair of their atomized values satisfies {@code op}. */
     public static boolean general(Op op, SequenceIterator left, Sequence right, boolean compatible, Ctx c, int at) {
+        return general(op, left, right, compatible, null, c, at);
+    }
+
+    /** {@link #general}, an untyped value cast to a QName resolving its prefix by {@code namespaces}. */
+    static boolean general(Op op, SequenceIterator left, Sequence right, boolean compatible, UnaryOperator<String> namespaces,
+                           Ctx c, int at) {
         if (right instanceof AtomicValue one) {
             SequenceIterator l = atomize(left, at);
             for (Item x; (x = l.next()) != null; ) {
                 c.run.tick();
-                if (pair(op, (AtomicValue) x, one, compatible, c, at)) return true;
+                if (pair(op, (AtomicValue) x, one, compatible, namespaces, c, at)) return true;
             }
             return false;
         }
@@ -366,7 +378,7 @@ public final class Values {
             }
             for (AtomicValue y : rights) {
                 c.run.tick();
-                if (pair(op, (AtomicValue) x, y, compatible, c, at)) return true;
+                if (pair(op, (AtomicValue) x, y, compatible, namespaces, c, at)) return true;
             }
         }
         return false;
@@ -420,11 +432,12 @@ public final class Values {
     }
 
     /** Whether one pair of a general comparison satisfies {@code op}, in XPath 1.0 compatibility mode or not. */
-    private static boolean pair(Op op, AtomicValue x, AtomicValue y, boolean compatible, Ctx c, int at) {
-        if (!compatible) return generalPair(op, x, y, c.env.implicitZone(), at);
+    private static boolean pair(Op op, AtomicValue x, AtomicValue y, boolean compatible, UnaryOperator<String> namespaces,
+                                Ctx c, int at) {
+        if (!compatible) return generalPair(op, x, y, c.env.implicitZone(), namespaces, at);
         AtomicValue[] pair = dev.rail8.xslt.xdm.Compatibility.comparands(x, y,
                 op == Op.GENERAL_LT || op == Op.GENERAL_LE || op == Op.GENERAL_GT || op == Op.GENERAL_GE);
-        return generalPair(op, pair[0], pair[1], c.env.implicitZone(), at);
+        return generalPair(op, pair[0], pair[1], c.env.implicitZone(), namespaces, at);
     }
 
     // ----- equality of values as deep-equal and distinct-values see it

@@ -270,7 +270,7 @@ final class Ops {
         Code l = k.compile(e.left());
         Code r = k.compile(e.right());
         return switch (e.op()) {
-            case GENERAL_EQ, GENERAL_NE, GENERAL_LT, GENERAL_LE, GENERAL_GT, GENERAL_GE -> new General(e.at(), e.op(), l, r, k.compatible);
+            case GENERAL_EQ, GENERAL_NE, GENERAL_LT, GENERAL_LE, GENERAL_GT, GENERAL_GE -> new General(e.at(), e.op(), l, r, k.compatible, k.namespaces);
             case IS, PRECEDES, FOLLOWS -> new NodeCompare(e.at(), e.op(), l, r);
             default -> new ValueCompare(e.at(), e.op(), l, r);
         };
@@ -281,13 +281,16 @@ final class Ops {
         final Code left;
         final Code right;
         final boolean compatible;
+        /** The statically known namespaces, for an untyped value compared with a QName. */
+        final UnaryOperator<String> namespaces;
 
-        General(int at, Op op, Code left, Code right, boolean compatible) {
+        General(int at, Op op, Code left, Code right, boolean compatible, UnaryOperator<String> namespaces) {
             super(at);
             this.op = op;
             this.left = left;
             this.right = right;
             this.compatible = compatible;
+            this.namespaces = namespaces;
         }
 
         @Override
@@ -298,15 +301,15 @@ final class Ops {
                 Sequence l = c.hold(left.eval(c));
                 if (single(l)) r = BooleanValue.of(Values.ebv(r.iterate(), at));
                 else if (single(r)) l = BooleanValue.of(Values.ebv(l.iterate(), at));
-                return Values.general(op, l.iterate(), r, true, c, at);
+                return Values.general(op, l.iterate(), r, true, namespaces, c, at);
             }
             if (r instanceof IntegerRange range) return Values.againstRange(op, left.iterate(c), range, false, c, at);
             if (left instanceof Range || left instanceof Compiler.Local || left instanceof Compiler.Const) {
                 Sequence l = left.eval(c);
                 if (l instanceof IntegerRange range) return Values.againstRange(op, r.iterate(), range, true, c, at);
-                return Values.general(op, l.iterate(), r, false, c, at);
+                return Values.general(op, l.iterate(), r, false, namespaces, c, at);
             }
-            return Values.general(op, left.iterate(c), r, false, c, at);
+            return Values.general(op, left.iterate(c), r, false, namespaces, c, at);
         }
 
         @Override public Sequence eval(Ctx c) { return BooleanValue.of(ebv(c)); }
