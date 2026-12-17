@@ -71,6 +71,26 @@ Round C, `-f 6`, three runs each, µs/op:
 | G4.1e4 | 190 578 – 199 655 | 195 086 – 199 590 |
 | G5.1k | 8.942 – 9.391 | 9.079 – 9.373 |
 
+After the review round, a site whose owner cell holds no owner calls the value form, so each call
+reads the cell with a type test. Round D: the diagnostics and `'Gates\.(G4_1e4|G5_1k)$'` with `-f 6`,
+three rounds alternating. Round E: E CONSERVATIVE and G4.1e4 alone, `-f 6`, three more rounds. Round
+F: E in both modes, `-f 6`, three rounds alternating the baseline, the fix, and the fix with the test
+written out in each form instead of a helper method; the third measured the same as the fix and was not
+kept. The load was 1.5 to 1.7 here, and the baseline itself ran slower than in rounds A to C.
+
+| Cell µs/op | Round | 7c5901f | #1141 with the fix |
+| --- | --- | --- | --- |
+| recur-E.1e6 OPTIMISED | D | 154 683 – 158 893 | 145 169 – 175 644 |
+| recur-E.1e6 OPTIMISED | F | 147 088 – 156 404 | 140 385 – 152 207 |
+| recur-E.1e6 CONSERVATIVE | D | 46 023 – 47 001 | 46 730 – 50 399 |
+| recur-E.1e6 CONSERVATIVE | E | 45 252 – 47 874 | 46 597 – 48 540 |
+| recur-E.1e6 CONSERVATIVE | F | 44 706 – 46 121 | 44 227 – 46 146 |
+| recur-Eu.1e6 OPTIMISED | D | 46 270 – 47 480 | 46 712 – 47 897 |
+| recur-Eu.1e6 CONSERVATIVE | D | 47 057 – 47 806 | 45 850 – 47 077 |
+| G4.1e4 | D | 197 700 – 203 800 | 201 600 – 205 200 |
+| G4.1e4 | E | 208 900 – 217 400 | 200 500 – 204 900 |
+| G5.1k | D | 9.433 – 9.764 | 9.406 – 9.587 |
+
 ## #1139: the licence analysis, gates and compile before and after, 2026-12-16
 
 - Machine: `claude-cloud-4vcpu` (4 × Intel Xeon Processor @ 2.30 GHz, Linux 6.18.44-fc-v2641), JDK
