@@ -325,12 +325,17 @@ public final class Regex {
             int e = Vm.find(code, run, p, true, true, caps);
             return s.found(e < 0 ? -1 : caps[0], e, caps);
         }
-        run.work.add(NEXT);
         if (!s.literalSought) {
             s.literalSought = true;
-            if (absent(run, p)) return s.found(-1, -1, caps);
+            if (absent(run, p)) {
+                run.work.add(NEXT);
+                return s.found(-1, -1, caps);
+            }
         }
-        if (startAnchored && p != run.base) return s.found(-1, -1, caps);
+        if (startAnchored && p != run.base) {
+            run.work.add(NEXT);
+            return s.found(-1, -1, caps);
+        }
         run.vmCharged = false;
         run.reach = p;
         run.chargedTo = p;
@@ -376,14 +381,20 @@ public final class Regex {
                     }
                 }
             }
+            // the call's charge in one count: its fixed part, the units read beyond those the matchers charged as
+            // they read, and the groups
             if (e < 0) {
-                run.work.add(run.end - run.chargedTo);
+                run.work.add(NEXT + run.end - run.chargedTo);
                 return s.found(-1, -1, caps);
             }
-            run.reached(run.stop);
+            if (run.stop > run.reach) run.reach = run.stop;
+            long due = NEXT + run.reach - run.chargedTo;
+            run.chargedTo = run.reach;
             int start = caps[0];
-            if (s.groups && groupCount > 0) {
-                run.work.add(4L + e - start);
+            boolean groups = s.groups && groupCount > 0;
+            if (groups) due += 4L + e - start;
+            run.work.add(due);
+            if (groups) {
                 if (by == BY_DFA) {
                     groupsOf(run, start, e, caps, nslots);
                 } else if (by == BY_VM && run.attemptWork > 16L * (e - start) + 64) {
