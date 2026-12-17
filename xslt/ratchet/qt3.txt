@@ -475,6 +475,9 @@ app-spec-examples/fo-test-fn-adjust-time-to-timezone-002
 app-spec-examples/fo-test-fn-adjust-time-to-timezone-005
 app-spec-examples/fo-test-fn-adjust-time-to-timezone-006
 app-spec-examples/fo-test-fn-adjust-time-to-timezone-007
+app-spec-examples/fo-test-fn-analyze-string-001
+app-spec-examples/fo-test-fn-analyze-string-002
+app-spec-examples/fo-test-fn-analyze-string-003
 app-spec-examples/fo-test-fn-apply-001
 app-spec-examples/fo-test-fn-avg-003
 app-spec-examples/fo-test-fn-avg-004
@@ -603,6 +606,9 @@ app-spec-examples/fo-test-fn-json-to-xml-004
 app-spec-examples/fo-test-fn-last-001
 app-spec-examples/fo-test-fn-local-name-from-QName-001
 app-spec-examples/fo-test-fn-lower-case-001
+app-spec-examples/fo-test-fn-matches-001
+app-spec-examples/fo-test-fn-matches-002
+app-spec-examples/fo-test-fn-matches-003
 app-spec-examples/fo-test-fn-max-001
 app-spec-examples/fo-test-fn-max-002
 app-spec-examples/fo-test-fn-max-003
@@ -644,6 +650,14 @@ app-spec-examples/fo-test-fn-parse-json-004
 app-spec-examples/fo-test-fn-parse-json-005
 app-spec-examples/fo-test-fn-parse-json-006
 app-spec-examples/fo-test-fn-parse-json-007
+app-spec-examples/fo-test-fn-replace-001
+app-spec-examples/fo-test-fn-replace-002
+app-spec-examples/fo-test-fn-replace-003
+app-spec-examples/fo-test-fn-replace-004
+app-spec-examples/fo-test-fn-replace-005
+app-spec-examples/fo-test-fn-replace-006
+app-spec-examples/fo-test-fn-replace-007
+app-spec-examples/fo-test-fn-replace-008
 app-spec-examples/fo-test-fn-reverse-002
 app-spec-examples/fo-test-fn-reverse-003
 app-spec-examples/fo-test-fn-reverse-004
@@ -718,6 +732,11 @@ app-spec-examples/fo-test-fn-timezone-from-dateTime-003
 app-spec-examples/fo-test-fn-timezone-from-time-001
 app-spec-examples/fo-test-fn-timezone-from-time-002
 app-spec-examples/fo-test-fn-tokenize-001
+app-spec-examples/fo-test-fn-tokenize-002
+app-spec-examples/fo-test-fn-tokenize-003
+app-spec-examples/fo-test-fn-tokenize-004
+app-spec-examples/fo-test-fn-tokenize-005
+app-spec-examples/fo-test-fn-tokenize-006
 app-spec-examples/fo-test-fn-translate-001
 app-spec-examples/fo-test-fn-translate-002
 app-spec-examples/fo-test-fn-translate-003
