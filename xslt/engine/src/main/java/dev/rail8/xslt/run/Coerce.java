@@ -87,9 +87,14 @@ final class Coerce {
         SequenceIterator it = Values.atomize(value.iterate(), at);
         if (compatible && !type.occurrence().allowsMany()) {
             Item first = it.next();
-            if (first == null) return check(Items.EMPTY, 0, value, code, at);
+            boolean numeric = atomic == BuiltInType.DOUBLE || atomic == BuiltInType.NUMERIC || atomic.isNumeric();
+            if (first == null) {
+                // fn:number of an empty sequence
+                if (numeric) return DoubleValue.NaN;
+                return check(Items.EMPTY, 0, value, code, at);
+            }
             AtomicValue v = (AtomicValue) first;
-            if (atomic == BuiltInType.DOUBLE || atomic == BuiltInType.NUMERIC || atomic.isNumeric()) return Compatibility.number(v);
+            if (numeric) return Compatibility.number(v);
             if (atomic == BuiltInType.STRING) return StringValue.of(v.stringValue());
             return check(convert(v, value, code, at), 1, value, code, at);
         }
