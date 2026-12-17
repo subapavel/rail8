@@ -49,4 +49,43 @@
     <test><stylesheet file="copy.xsl"/></test>
     <result><assert>true()</assert></result>
   </test-case>
+  <test-case name="package-a">
+    <test>
+      <stylesheet file="use.xsl"/>
+      <package file="pa.xsl" uri="urn:fixture:p"/>
+      <initial-template name="main"/>
+    </test>
+    <result><assert>exists(/a)</assert></result>
+  </test-case>
+  <test-case name="package-b">
+    <test>
+      <stylesheet file="use.xsl"/>
+      <package file="pb.xsl" uri="urn:fixture:p"/>
+      <initial-template name="main"/>
+    </test>
+    <result><assert>exists(/b)</assert></result>
+  </test-case>
+  <test-case name="string-value">
+    <test>
+      <stylesheet file="plain.xsl"/>
+      <initial-template name="spaces"/>
+    </test>
+    <result><assert-string-value>a b</assert-string-value></result>
+  </test-case>
+  <test-case name="serialized-error">
+    <test>
+      <stylesheet file="plain.xsl"/>
+      <initial-template name="attr"/>
+      <output serialize="yes"/>
+    </test>
+    <result><error code="SENR0001"/></result>
+  </test-case>
+  <test-case name="serialized-nan">
+    <test>
+      <stylesheet file="json.xsl"/>
+      <initial-template name="nan"/>
+      <output serialize="yes"/>
+    </test>
+    <result><error code="SERE0020"/></result>
+  </test-case>
 </test-set>
