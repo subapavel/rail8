@@ -162,6 +162,7 @@ public final class Sheet {
             c.size = 1;
             c.current = item;
         }
+        if (s.function() == null) c.xsl = xr.top;
         Emit out = buildTree ? new Emit.Content(c, true) : new Emit.Collect(c);
         XCtx.Args args = args(s.templateParams());
         XCtx.Tunnel tunnel = null;

@@ -105,7 +105,7 @@ final class XFunctions {
             case "snapshot#0", "snapshot#1" -> scope.isStatic ? null : define(name, arity == 0 ? List.of() : List.of("item()*"), "item()*",
                     arity == 0 ? Builtin.FOCUS : 0, (c, a, at) -> copies(arity == 0 ? Items.of(item(c, at)) : a[0], c, true, at));
             case "current-output-uri#0" -> scope.isStatic ? null : define(name, List.of(), "xs:anyURI?", Builtin.FOCUS,
-                    (c, a, at) -> c.current == null && XCtx.of(c).rule == null ? Items.EMPTY
+                    (c, a, at) -> (XCtx.of(c).state & XCtx.NO_OUTPUT_URI) != 0 ? Items.EMPTY
                             : dev.rail8.xslt.xdm.StringValue.of("out:/result"));
             case "stream-available#1" -> define(name, List.of("xs:string?"), "xs:boolean", Builtin.CONTEXT,
                     (c, a, at) -> BooleanValue.FALSE);

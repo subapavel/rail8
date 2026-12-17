@@ -71,6 +71,11 @@ public final class Tree {
     public final int[] nodeOffset;
     public final int[] attrOffset;
     public final byte[] source;
+    /**
+     * The text the serializer writes without escaping: pairs of start and end offsets into {@link #text}, ascending, or
+     * null for none. Only a final result tree whose stylesheet disables output escaping has any.
+     */
+    public final int[] unescaped;
     private volatile int[] lineStarts;
     private volatile Ids ids;
 
@@ -83,7 +88,7 @@ public final class Tree {
                 int[] wideNode, int[] widePrefix, int[] wideAttr, int[] wideAttrPrefix,
                 Names names, Names.Snapshot at, DocNames docNames, long id, String systemId, String baseUri,
                 String[] unparsedName, String[] unparsedSystem, String[] unparsedPublic,
-                int[] nodeOffset, int[] attrOffset, byte[] source, long bytes) {
+                int[] nodeOffset, int[] attrOffset, byte[] source, int[] unescaped, long bytes) {
         this.kind = kind;
         this.name = name;
         this.parent = parent;
@@ -117,6 +122,7 @@ public final class Tree {
         this.nodeOffset = nodeOffset;
         this.attrOffset = attrOffset;
         this.source = source;
+        this.unescaped = unescaped;
         this.bytes = bytes;
     }
 
@@ -129,6 +135,28 @@ public final class Tree {
 
     /** The retained size, as charged. */
     public long bytes() { return bytes; }
+
+    /**
+     * The parts of {@code [from, to)} that {@code unescaped} (pairs of offsets, ascending) covers, as pairs of offsets from
+     * {@code from}; null when it covers none.
+     */
+    public static int[] spans(int[] unescaped, int from, int to) {
+        int lo = 0;
+        int hi = unescaped.length / 2;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (unescaped[2 * mid + 1] <= from) lo = mid + 1; else hi = mid;
+        }
+        int n = 0;
+        for (int i = lo; i < unescaped.length / 2 && unescaped[2 * i] < to; i++) n++;
+        if (n == 0) return null;
+        int[] out = new int[2 * n];
+        for (int k = 0; k < n; k++) {
+            out[2 * k] = Math.max(unescaped[2 * (lo + k)], from) - from;
+            out[2 * k + 1] = Math.min(unescaped[2 * (lo + k) + 1], to) - from;
+        }
+        return out;
+    }
 
     /** The kind of node {@code n}, bits 0–2. */
     public int kindOf(int n) { return kind[n] & 7; }

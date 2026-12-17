@@ -19,6 +19,7 @@ import dev.rail8.xslt.xml.XmlScanner;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,6 +52,9 @@ abstract class Emit {
 
     abstract void text(CharSequence text);
 
+    /** Text the serializer writes without escaping, as {@code disable-output-escaping} asks in final output state. */
+    abstract void unescaped(CharSequence text);
+
     abstract void comment(String text);
 
     abstract void pi(String target, String data);
@@ -61,6 +65,25 @@ abstract class Emit {
     /** Each item of {@code it}, in order. */
     final void items(SequenceIterator it, int at) {
         for (Item i; (i = it.next()) != null; ) item(i, at);
+    }
+
+    /** Writes the text node {@code n} to {@code out}, keeping which of its text is written without escaping. */
+    static void textOf(NodeItem n, Emit out) {
+        Tree t = n.tree();
+        int[] spans = t.unescaped == null ? null : Tree.spans(t.unescaped, t.data[n.handle()], t.data[n.handle()] + t.name[n.handle()]);
+        if (spans == null) {
+            out.text(n.stringValue());
+            return;
+        }
+        byte[] b = t.text;
+        int o = t.data[n.handle()];
+        int at = 0;
+        for (int i = 0; i < spans.length; i += 2) {
+            out.text(new String(b, o + at, spans[i] - at, StandardCharsets.UTF_8));
+            out.unescaped(new String(b, o + spans[i], spans[i + 1] - spans[i], StandardCharsets.UTF_8));
+            at = spans[i + 1];
+        }
+        out.text(new String(b, o + at, t.name[n.handle()] - at, StandardCharsets.UTF_8));
     }
 
     /** Whether a text node written now would be dropped or merged: anything written yet at this level. */
@@ -78,6 +101,9 @@ abstract class Emit {
         private final TreeWriter w;
         private final Ctx c;
         private final StringBuilder text = new StringBuilder();
+        /** Pairs of offsets into {@link #text} written without escaping. */
+        private int[] raw = new int[0];
+        private int rawLen;
         /** The namespaces in scope at each open element; [0] is the scope outside the root. */
         private final ArrayList<Map<String, String>> scopes = new ArrayList<>();
         /**
@@ -211,6 +237,23 @@ abstract class Emit {
         }
 
         @Override
+        void unescaped(CharSequence t) {
+            flushPending();
+            lastAtomic = false;
+            if (t.length() == 0) return;
+            any = true;
+            int start = text.length();
+            text.append(t);
+            if (rawLen > 0 && raw[rawLen - 1] == start) {
+                raw[rawLen - 1] = text.length();
+                return;
+            }
+            if (rawLen + 2 > raw.length) raw = Arrays.copyOf(raw, Math.max(8, raw.length * 2));
+            raw[rawLen++] = start;
+            raw[rawLen++] = text.length();
+        }
+
+        @Override
         void comment(String t) {
             flushPending();
             flushText();
@@ -269,7 +312,7 @@ abstract class Emit {
                     lastAtomic = false;
                     namespace(n.namespacePrefix(), n.namespaceBinding(), at);
                 }
-                case NodeItem.TEXT -> text(n.stringValue());
+                case NodeItem.TEXT -> textOf(n, this);
                 case NodeItem.ELEMENT -> {
                     flushPending();
                     if (passed.getLast() != scopes.getLast()) {
@@ -309,7 +352,24 @@ abstract class Emit {
             byte[] b = s.getBytes(StandardCharsets.UTF_8);
             boolean ascii = b.length == s.length();
             int flags = (ascii ? XmlScanner.F_ASCII : 0) | (whitespace(s) ? XmlScanner.F_WS : 0);
-            w.text(b, 0, b.length, flags, false);
+            if (rawLen == 0) {
+                w.text(b, 0, b.length, flags, false);
+                return;
+            }
+            int[] spans = new int[rawLen];
+            for (int i = 0; i < rawLen; i++) spans[i] = ascii ? raw[i] : utf8Length(s, raw[i]);
+            rawLen = 0;
+            w.text(b, 0, b.length, flags, spans);
+        }
+
+        /** The number of UTF-8 bytes of the first {@code chars} chars of {@code s}. */
+        private static int utf8Length(String s, int chars) {
+            int n = 0;
+            for (int i = 0; i < chars; i++) {
+                char ch = s.charAt(i);
+                n += ch < 0x80 ? 1 : ch < 0x800 ? 2 : Character.isSurrogate(ch) ? 2 : 3;
+            }
+            return n;
         }
 
         private void flushPending() {
@@ -507,6 +567,15 @@ abstract class Emit {
                 return;
             }
             add(Lone.text(c, t.toString()));
+        }
+
+        @Override
+        void unescaped(CharSequence t) {
+            if (depth > 0) {
+                inner.unescaped(t);
+                return;
+            }
+            add(Lone.unescaped(c, t.toString()));
         }
 
         @Override

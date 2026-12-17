@@ -30,6 +30,16 @@ final class Lone {
         return NodeItem.of(w.finish(null), 0);
     }
 
+    /** A parentless text node whose text the serializer writes without escaping. */
+    static NodeItem unescaped(Ctx c, String s) {
+        TreeWriter w = writer(c);
+        byte[] b = utf8(s);
+        if (b.length == 0) w.emptyText();
+        else w.text(b, 0, b.length, (b.length == s.length() ? XmlScanner.F_ASCII : 0) | (Emit.whitespace(s) ? XmlScanner.F_WS : 0),
+                new int[] {0, b.length});
+        return NodeItem.of(w.finish(null), 0);
+    }
+
     static NodeItem comment(Ctx c, String s) {
         TreeWriter w = writer(c);
         byte[] b = utf8(s);

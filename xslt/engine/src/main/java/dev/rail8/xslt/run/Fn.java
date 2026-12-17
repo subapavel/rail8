@@ -159,6 +159,7 @@ public abstract class Fn implements FunctionItem {
         /** The frame of one call: the arguments converted to the parameters' types, and the captured values. */
         Ctx bind(Ctx c, Sequence[] args, int at) {
             Ctx f = c.frame(frameSize);
+            if (f.xsl instanceof Ctx.Xsl x) f.xsl = x.inDynamicCall();
             for (int i = 0; i < params.length; i++) f.slots[i] = c.hold(params[i].apply(args[i], c, "XPTY0004", at));
             for (int i = 0; i < into.length; i++) f.slots[into[i]] = captured[i];
             return f;
@@ -205,6 +206,7 @@ public abstract class Fn implements FunctionItem {
             f.pos = pos;
             f.size = size;
             f.current = null;
+            if (f.xsl instanceof Ctx.Xsl x) f.xsl = x.inDynamicCall();
             return c.hold(builtin.invoke(f, a, at));
         }
     }

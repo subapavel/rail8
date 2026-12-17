@@ -37,6 +37,12 @@ public final class Ctx {
      */
     public Object xsl;
 
+    /** The part of a dynamic context XSLT adds ({@link #xsl}), which a dynamic function call changes. */
+    public interface Xsl {
+        /** What this part is within a dynamic function call. */
+        Object inDynamicCall();
+    }
+
     public Ctx(Run run, Env env, Sequence[] slots) {
         this.run = run;
         this.env = env;

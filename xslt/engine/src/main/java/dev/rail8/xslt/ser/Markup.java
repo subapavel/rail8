@@ -352,7 +352,21 @@ final class Markup {
             cdataText.add(b, off, len);
             return;
         }
-        characters(b, off, len, ascii);
+        characters(b, off, len, ascii, false);
+    }
+
+    /**
+     * Text written as it is, with no escaping and no character map, as {@code disable-output-escaping} asks: outside any
+     * CDATA section, which is another way of escaping.
+     */
+    void unescapedText(byte[] b, int off, int len, boolean ascii) {
+        if (skip > 0 || len == 0) return;
+        if (method == TEXT) {
+            plain(b, off, len, ascii);
+            return;
+        }
+        flushCdata();
+        characters(b, off, len, ascii, true);
     }
 
     void text(String s) {
@@ -688,7 +702,7 @@ final class Markup {
         emitEnd(n);
     }
 
-    private void characters(byte[] b, int off, int len, boolean ascii) {
+    private void characters(byte[] b, int off, int len, boolean ascii, boolean raw) {
         if (method == XML && indent) {
             if (suppressedAt < 0 && isWhite(b, off, len)) {
                 pending = Arrays.copyOfRange(b, off, off + len);
@@ -705,15 +719,15 @@ final class Markup {
                 }
                 column++;
             }
-            emitText(b, off, len, ascii, false);
+            emitText(b, off, len, ascii, raw);
             afterStartTag = false;
             afterEndTag = false;
             return;
         }
         if ((method == HTML || method == XHTML) && indent) {
             int within = depth == 0 ? 0 : hProps[depth - 1] & H_SUPPRESSED;
-            if (inFormatted || within > 0 || inScript > 0) {
-                emitText(b, off, len, ascii, false);
+            if (raw || inFormatted || within > 0 || inScript > 0) {
+                emitText(b, off, len, ascii, raw);
             } else {
                 lines(b, off, len, ascii);
             }
@@ -721,7 +735,7 @@ final class Markup {
             afterEndElement = false;
             return;
         }
-        emitText(b, off, len, ascii, false);
+        emitText(b, off, len, ascii, raw);
     }
 
     /** Text outside preformatted elements: a newline, and a space past 80 characters, start an indented line. */

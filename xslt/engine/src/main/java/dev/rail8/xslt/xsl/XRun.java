@@ -17,6 +17,8 @@ final class XRun {
 
     final Sheet sheet;
     final XCtx bare;
+    /** The context the initial template or mode runs in: final output state. */
+    final XCtx top;
     final Item globalItem;
     final Diagnostics diagnostics;
     /** The messages, each a document node, in order. */
@@ -28,7 +30,8 @@ final class XRun {
         this.sheet = sheet;
         this.globalItem = globalItem;
         this.diagnostics = diagnostics;
-        this.bare = new XCtx(this, null, null, null);
+        this.bare = new XCtx(this, null, null, null, XCtx.TEMPORARY | XCtx.NO_OUTPUT_URI);
+        this.top = new XCtx(this, null, null, null, 0);
     }
 
     Mode defaultMode() { return sheet.defaultMode; }

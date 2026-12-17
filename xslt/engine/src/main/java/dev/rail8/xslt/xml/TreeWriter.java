@@ -80,6 +80,9 @@ public final class TreeWriter {
     private int depth;
     private int textNode = -1;
     private int lastElement = -1;
+    /** Pairs of offsets into {@link #text} written without escaping, as {@link Tree#unescaped} keeps them. */
+    private int[] unescaped = new int[0];
+    private int unescapedLen;
 
     /** The arrays the writer was lent with, restored when a pool does not keep what a parse grew. */
     private Object[] marked;
@@ -222,6 +225,7 @@ public final class TreeWriter {
         depth = 0;
         textNode = -1;
         lastElement = -1;
+        unescapedLen = 0;
         marked = null;
         src = null;
         doc = null;
@@ -557,6 +561,21 @@ public final class TreeWriter {
         if (!more) textNode = -1;
     }
 
+    /**
+     * A whole text node of which some bytes are written without escaping when the tree is serialized: {@code spans} holds
+     * pairs of start and end offsets from {@code off}, ascending.
+     */
+    public void text(byte[] b, int off, int len, int flags, int[] spans) {
+        int base = textLen - off;
+        text(b, off, len, flags, false);
+        if (len == 0 || spans.length == 0) return;
+        if (unescapedLen + spans.length > unescaped.length) {
+            charge(4L * spans.length);
+            unescaped = Arrays.copyOf(unescaped, Math.max(16, (unescapedLen + spans.length) * 2));
+        }
+        for (int s : spans) unescaped[unescapedLen++] = base + s;
+    }
+
     public void comment(byte[] b, int off, int len, int flags) {
         textNode = -1;
         lastElement = -1;
@@ -715,8 +734,13 @@ public final class TreeWriter {
                     defaults[top] = bound;
                     open[top++] = n;
                 }
-                case Tree.TEXT -> text(source.text, source.data[n], source.name[n],
-                        ((kk & Tree.WS) != 0 ? XmlScanner.F_WS : 0) | ((kk & Tree.ASCII) != 0 ? XmlScanner.F_ASCII : 0), false);
+                case Tree.TEXT -> {
+                    int flags = ((kk & Tree.WS) != 0 ? XmlScanner.F_WS : 0) | ((kk & Tree.ASCII) != 0 ? XmlScanner.F_ASCII : 0);
+                    int o = source.data[n];
+                    int[] spans = source.unescaped == null ? null : Tree.spans(source.unescaped, o, o + source.name[n]);
+                    if (spans == null) text(source.text, o, source.name[n], flags, false);
+                    else text(source.text, o, source.name[n], flags, spans);
+                }
                 case Tree.COMMENT -> comment(source.text, source.data[n], source.name[n],
                         (kk & Tree.ASCII) != 0 ? XmlScanner.F_ASCII : 0);
                 case Tree.PI -> {
@@ -828,7 +852,8 @@ public final class TreeWriter {
             Tree t = new Tree(k, nm, pa, en, da, nodes, ao, an, as, al, af, attrs, no2, np, nu, nss, tx,
                     Arrays.copyOf(wideNode, wides), Arrays.copyOf(widePrefix, wides), Arrays.copyOf(wideAttr, wideAttrs),
                     Arrays.copyOf(wideAttrPrefix, wideAttrs), rt.names(), at, frozen, rt.nextTreeId(), systemId, baseUri,
-                    unparsed[0], unparsed[1], unparsed[2], no, aOff, module ? source : null, bytes);
+                    unparsed[0], unparsed[1], unparsed[2], no, aOff, module ? source : null,
+                    unescapedLen == 0 ? null : Arrays.copyOf(unescaped, unescapedLen), bytes);
             // a taken array belongs to the tree from now on
             if (takeK) {
                 kind = new byte[0];

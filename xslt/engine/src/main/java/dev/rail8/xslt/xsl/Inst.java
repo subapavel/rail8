@@ -199,6 +199,25 @@ abstract class Inst extends Code {
         }
     }
 
+    /**
+     * {@code xsl:text} or {@code xsl:value-of} with {@code disable-output-escaping="yes"}: in final output state, text the
+     * serializer writes without escaping; in temporary output state, ordinary text.
+     */
+    static final class Unescaped extends Inst {
+        final Inst body;
+
+        Unescaped(int at, Inst body) {
+            super(at);
+            this.body = body;
+        }
+
+        @Override
+        void push(Ctx c, Emit out) {
+            if (XCtx.of(c).temporary) body.push(c, out);
+            else out.unescaped(body instanceof ValueOf v ? v.value(c) : body instanceof Text t ? t.text : string(body, c, "", at));
+        }
+    }
+
     /** A variable bound in a sequence constructor: its value set in its slot, for the instructions after it. */
     static final class Let extends Inst {
         final int slot;
@@ -241,8 +260,16 @@ abstract class Inst extends Code {
             Sequence v;
             if (select != null) v = select.eval(c);
             else if (body == null) v = as == null || as.none() ? dev.rail8.xslt.xdm.StringValue.of("") : Items.EMPTY;
-            else if (tree) v = document(body, c, base);
-            else v = body.eval(c);
+            else {
+                // the content of a variable or parameter is written in temporary output state
+                Object state = c.xsl;
+                c.xsl = XCtx.of(c).temporary();
+                try {
+                    v = tree ? document(body, c, base) : body.eval(c);
+                } finally {
+                    c.xsl = state;
+                }
+            }
             return as == null || as.none() ? v : as.apply(v, c, code, at);
         }
 
@@ -499,7 +526,7 @@ abstract class Inst extends Code {
                 f.pos = 1;
                 f.size = 1;
                 XCtx x = XCtx.of(c);
-                if (x.rule != null) f.xsl = new XCtx(x.run, null, x.mode, x.tunnel);
+                if (x.rule != null) f.xsl = new XCtx(x.run, null, x.mode, x.tunnel, x.state);
             } else {
                 item = c.item;
                 if (item == null) throw XdmError.at("XTTE0945", "xsl:copy with no context item", at);
@@ -634,7 +661,7 @@ abstract class Inst extends Code {
         void push(Ctx c, Emit out) {
             Ctx f = c.focus();
             XCtx x = XCtx.of(c);
-            if (x.rule != null) f.xsl = new XCtx(x.run, null, x.mode, x.tunnel);
+            if (x.rule != null) f.xsl = new XCtx(x.run, null, x.mode, x.tunnel, x.state);
             if (usesLast) {
                 Sequence s = c.hold(select.iterate(c));
                 long n = s.count();
