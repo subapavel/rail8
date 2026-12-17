@@ -785,7 +785,10 @@ abstract class Inst extends Code {
         }
     }
 
-    /** Whether {@code s} is deemed empty, as {@code xsl:on-empty} decides: no item but empty nodes and empty strings. */
+    /**
+     * Whether {@code s} is deemed empty, as {@code xsl:on-empty} decides: every item vacuous, a zero-length text node, a
+     * document node with nothing in it, an atomic value whose string is zero-length, or an array of vacuous items only.
+     */
     static boolean deemedEmpty(Sequence s) {
         for (SequenceIterator it = s.iterate(); ; ) {
             Item i = it.next();
@@ -806,7 +809,11 @@ abstract class Inst extends Code {
                 default -> false;
             };
         }
-        if (i instanceof AtomicValue a) return a instanceof dev.rail8.xslt.xdm.StringValue && Values.string(a, -1).isEmpty();
+        if (i instanceof AtomicValue a) return Values.string(a, -1).isEmpty();
+        if (i instanceof dev.rail8.xslt.xdm.ArrayItem a) {
+            for (var m = a.members(); m.hasNext(); ) if (!deemedEmpty(m.next())) return false;
+            return true;
+        }
         return false;
     }
 
@@ -824,13 +831,31 @@ abstract class Inst extends Code {
             for (SequenceIterator it = body.eval(c).iterate(); ; ) {
                 Item i = it.next();
                 if (i == null) break;
-                if (i instanceof NodeItem n) {
-                    boolean empty = n.kind() == NodeItem.ELEMENT || n.kind() == NodeItem.DOCUMENT ? !hasChildren(n)
-                            : n.stringValue().isEmpty();
-                    if (empty) continue;
-                } else if (i instanceof AtomicValue a && Values.string(a, at).isEmpty()) continue;
-                out.item(i, at);
+                if (!empty(i, at)) out.item(i, at);
             }
+        }
+
+        /**
+         * Whether {@code i} is deemed empty: a document or element with no children, another node or an atomic value
+         * whose string is zero-length, a map of no entries, or an array whose members hold only items deemed empty.
+         */
+        private static boolean empty(Item i, int at) {
+            return switch (i) {
+                case NodeItem n -> n.kind() == NodeItem.ELEMENT || n.kind() == NodeItem.DOCUMENT ? !hasChildren(n) : n.stringValue().isEmpty();
+                case AtomicValue a -> Values.string(a, at).isEmpty();
+                case dev.rail8.xslt.xdm.MapItem m -> m.size() == 0;
+                case dev.rail8.xslt.xdm.ArrayItem a -> {
+                    for (var m = a.members(); m.hasNext(); ) {
+                        for (SequenceIterator it = m.next().iterate(); ; ) {
+                            Item x = it.next();
+                            if (x == null) break;
+                            if (!empty(x, at)) yield false;
+                        }
+                    }
+                    yield true;
+                }
+                default -> false;
+            };
         }
 
         private static boolean hasChildren(NodeItem n) {
