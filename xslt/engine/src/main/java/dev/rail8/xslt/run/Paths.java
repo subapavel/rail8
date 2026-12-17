@@ -384,6 +384,8 @@ final class Paths {
         @Override
         public Sequence eval(Ctx c) {
             int n = suffixes.length;
+            // a filter alone reads its base only as far as it keeps items
+            if (n == 1 && suffixes[0] instanceof Pred p) return c.hold(p.apply(base.iterate(c), c));
             if (n == 0 || !(suffixes[n - 1] instanceof Call call)) return upTo(n, c);
             Sequence v = n == 1 ? base.eval(c) : upTo(n - 1, c);
             FunctionItem f = Fn.function(v, call.at());
