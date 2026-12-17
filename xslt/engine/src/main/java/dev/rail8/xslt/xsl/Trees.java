@@ -35,11 +35,15 @@ final class Trees {
         return m;
     }
 
-    /** Writes a copy of element {@code e} and its descendants without the namespaces their names do not use. */
+    /**
+     * Writes a copy of element {@code e} and its descendants without the namespaces their names do not use: a copied
+     * element inherits none from its copied parent.
+     */
     static void copyWithoutNamespaces(NodeItem e, Emit out, int at) {
         Tree t = e.tree();
         int h = e.handle();
         out.startElement(e.name(), at);
+        out.inheritNamespaces(false);
         for (int a = t.data[h]; a >= 0 && a < t.attributes && t.attrOwner[a] == h; a++) {
             NodeItem attr = NodeItem.of(t, Tree.ATTRIBUTE | a);
             out.attribute(attr.name(), attr.stringValue(), at);

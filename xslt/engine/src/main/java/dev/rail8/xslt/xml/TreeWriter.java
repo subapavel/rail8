@@ -653,7 +653,13 @@ public final class TreeWriter {
      * Appends the subtree at {@code node} of {@code source}: an element, text, comment or PI. A copied element also declares
      * the bindings in scope at it that its ancestors declared, and keeps its preserve bit.
      */
-    public void copy(Tree source, int node) {
+    public void copy(Tree source, int node) { copy(source, node, false); }
+
+    /**
+     * As {@link #copy(Tree, int)}, into an element whose default namespace is in scope when {@code inDefault}: then a copied
+     * element in no namespace that the default would otherwise reach undeclares it.
+     */
+    public void copy(Tree source, int node, boolean inDefault) {
         int k = source.kind[node] & 7;
         if (k == Tree.DOCUMENT) throw new IllegalArgumentException("copy takes an element, text, comment or PI");
         DocNames from = source.docNames;
@@ -661,6 +667,8 @@ public final class TreeWriter {
         int base = depth;
         charge(64);
         int[] open = new int[16];
+        // whether a default namespace is in scope in the copy at each open element
+        boolean[] defaults = new boolean[16];
         int top = 0;
         for (int n = node; n < last; n++) {
             while (top > 0 && source.end[open[top - 1]] <= n) {
@@ -678,18 +686,33 @@ public final class TreeWriter {
                                 prefixFrom(source, from, source.prefixSlot(Tree.ATTRIBUTE | a)), source.text,
                                 source.attrStart[a], source.attrLength[a], source.attrFlags[a]);
                     }
+                    boolean inherited = top == 0 ? inDefault : defaults[top - 1];
+                    int own = -1;
                     if (n == node) {
                         copyScope(source, from, n);
+                        own = scopeDefault(source, n);
                     } else if ((kk & Tree.NS) != 0) {
                         for (int i = source.firstNamespace(n); i >= 0 && i < source.namespaces && source.nsOwner[i] == n; i++) {
                             int u = source.nsUri[i];
+                            if (source.nsPrefix[i] == 0) own = u;
                             namespace(prefixFrom(source, from, source.nsPrefix[i]), u == 0 ? 0 : uriFrom(source, u));
                         }
                     }
-                    if (top == open.length) {
-                        charge(4L * open.length);
-                        open = Arrays.copyOf(open, open.length * 2);
+                    boolean bound;
+                    if (own > 0) {
+                        bound = true;
+                    } else if (inherited && (own == 0 || source.uri(w).isEmpty())) {
+                        if (n == node || own != 0) namespace(0, 0);
+                        bound = false;
+                    } else {
+                        bound = inherited && own < 0;
                     }
+                    if (top == open.length) {
+                        charge(5L * open.length);
+                        open = Arrays.copyOf(open, open.length * 2);
+                        defaults = Arrays.copyOf(defaults, open.length);
+                    }
+                    defaults[top] = bound;
                     open[top++] = n;
                 }
                 case Tree.TEXT -> text(source.text, source.data[n], source.name[n],
@@ -733,6 +756,20 @@ public final class TreeWriter {
                 if (u != 0) namespace(prefixFrom(source, from, slot), uriFrom(source, u));
             }
         }
+    }
+
+    /**
+     * The default namespace in scope at {@code e} of {@code source}: the URI code of its nearest declaration, 0 when that
+     * undeclares it, or -1 when none is in scope.
+     */
+    private static int scopeDefault(Tree source, int e) {
+        for (int n = e; n >= 0; n = source.parent[n]) {
+            if ((source.kind[n] & 7) != Tree.ELEMENT || (source.kind[n] & Tree.NS) == 0) continue;
+            for (int i = source.firstNamespace(n); i >= 0 && i < source.namespaces && source.nsOwner[i] == n; i++) {
+                if (source.nsPrefix[i] == 0) return source.nsUri[i];
+            }
+        }
+        return -1;
     }
 
     // ------------------------------------------------------------------ finishing

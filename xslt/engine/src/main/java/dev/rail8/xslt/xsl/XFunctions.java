@@ -84,6 +84,8 @@ final class XFunctions {
                         if (c.current == null) throw XdmError.at("XTDE1360", "there is no current item", at);
                         return c.current;
                     });
+            case "static-base-uri#0", "resolve-uri#1" -> scope.baseUri == null ? null
+                    : Library.INSTANCE.withBase(name, arity, scope.baseUri);
             case "system-property#1" -> define(name, List.of("xs:string"), "xs:string", Builtin.CONTEXT,
                     (c, a, at) -> StringValue.of(systemProperty(str(a[0]), scope, at)));
             case "available-system-properties#0" -> define(name, List.of(), "xs:QName*", Builtin.CONTEXT, (c, a, at) -> {

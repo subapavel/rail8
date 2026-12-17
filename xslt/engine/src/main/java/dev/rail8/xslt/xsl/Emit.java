@@ -37,6 +37,12 @@ abstract class Emit {
 
     abstract void startElement(QName name, int at);
 
+    /**
+     * Whether the children of the element just started inherit its in-scope namespaces ({@code inherit-namespaces}); they
+     * do unless this says otherwise.
+     */
+    abstract void inheritNamespaces(boolean inherit);
+
     abstract void endElement(String baseUri);
 
     abstract void attribute(QName name, String value, int at);
@@ -74,6 +80,11 @@ abstract class Emit {
         private final StringBuilder text = new StringBuilder();
         /** The namespaces in scope at each open element; [0] is the scope outside the root. */
         private final ArrayList<Map<String, String>> scopes = new ArrayList<>();
+        /**
+         * The namespaces the children of each open element inherit: its scope, or with {@code inherit-namespaces="no"}
+         * what it inherited itself, as its ancestors pass theirs on to all their descendants; [0] for the root.
+         */
+        private final ArrayList<Map<String, String>> passed = new ArrayList<>();
         private boolean lastAtomic;
         /** The element whose start is not written yet, or null. */
         private Pending pending;
@@ -88,6 +99,7 @@ abstract class Emit {
             final QName name;
             final LinkedHashMap<QName, String[]> attrs = new LinkedHashMap<>();
             final LinkedHashMap<String, String> ns = new LinkedHashMap<>();
+            boolean inheritChildren = true;
 
             Pending(QName name) { this.name = name; }
         }
@@ -100,6 +112,7 @@ abstract class Emit {
             this.w = TreeWriter.fresh(rt, rt.names().snapshot(), 64, c.run.xmlMeter());
             Map<String, String> outer = new HashMap<>();
             scopes.add(outer);
+            passed.add(outer);
             if (document) w.document();
         }
 
@@ -131,12 +144,16 @@ abstract class Emit {
         }
 
         @Override
+        void inheritNamespaces(boolean inherit) { pending.inheritChildren = inherit; }
+
+        @Override
         void endElement(String baseUri) {
             flushPending();
             flushText();
             lastAtomic = false;
             w.endElement();
             scopes.removeLast();
+            passed.removeLast();
             depth--;
             any = true;
         }
@@ -253,15 +270,36 @@ abstract class Emit {
                     namespace(n.namespacePrefix(), n.namespaceBinding(), at);
                 }
                 case NodeItem.TEXT -> text(n.stringValue());
-                default -> {
+                case NodeItem.ELEMENT -> {
                     flushPending();
-                    flushText();
-                    lastAtomic = false;
-                    any = true;
-                    c.run.tick();
-                    w.copy(n.tree(), n.handle());
+                    if (passed.getLast() != scopes.getLast()) {
+                        // a copy where the parent's namespaces are not inherited: its root is built here, undeclaring them
+                        startElement(n.name(), at);
+                        for (Map.Entry<String, String> b : Trees.inScope(n).entrySet()) namespace(b.getKey(), b.getValue(), at);
+                        Tree t = n.tree();
+                        int h = n.handle();
+                        for (int a = t.data[h]; a >= 0 && a < t.attributes && t.attrOwner[a] == h; a++) {
+                            NodeItem attr = NodeItem.of(t, Tree.ATTRIBUTE | a);
+                            attribute(attr.name(), attr.stringValue(), at);
+                        }
+                        for (int k = h + 1; k < t.end[h]; k = t.end[k]) node(NodeItem.of(t, k), at);
+                        endElement(null);
+                        return;
+                    }
+                    copy(n);
                 }
+                default -> copy(n);
             }
+        }
+
+        /** Appends a copy of the subtree at {@code n}: an element, text, comment or PI. */
+        private void copy(NodeItem n) {
+            flushPending();
+            flushText();
+            lastAtomic = false;
+            any = true;
+            c.run.tick();
+            w.copy(n.tree(), n.handle(), !scopes.getLast().getOrDefault("", "").isEmpty());
         }
 
         private void flushText() {
@@ -278,7 +316,8 @@ abstract class Emit {
             Pending p = pending;
             if (p == null) return;
             pending = null;
-            Map<String, String> outer = scopes.getLast();
+            Map<String, String> parent = scopes.getLast();
+            Map<String, String> outer = passed.getLast();
             LinkedHashMap<String, String> decl = new LinkedHashMap<>(p.ns);
             String uri = p.name.uri();
             String prefix = uri.isEmpty() ? "" : p.name.prefix();
@@ -326,22 +365,36 @@ abstract class Emit {
                         vb.length == v.length() ? Tree.A_ASCII : 0);
             }
             Map<String, String> scope = outer;
-            if (!decl.isEmpty()) {
+            if (!decl.isEmpty() || outer != parent) {
                 scope = new HashMap<>(outer);
                 for (Map.Entry<String, String> d : decl.entrySet()) {
-                    String dp = d.getKey();
-                    String du = d.getValue();
-                    if (du.equals(outer.getOrDefault(dp, dp.isEmpty() ? "" : null))) continue;
-                    if (du.isEmpty() && !dp.isEmpty()) continue;
-                    byte[] db = dp.getBytes(StandardCharsets.UTF_8);
-                    byte[] ub = du.getBytes(StandardCharsets.UTF_8);
-                    w.namespace(w.prefix(db, 0, db.length), du.isEmpty() ? 0 : w.uri(ub, 0, ub.length));
-                    if (du.isEmpty()) scope.remove(dp);
-                    else scope.put(dp, du);
+                    if (d.getValue().isEmpty()) scope.remove(d.getKey());
+                    else scope.put(d.getKey(), d.getValue());
                 }
             }
+            // the tree gives the element its parent's scope: it declares where its own differs
+            for (String dp : decl.keySet()) declare(dp, scope.get(dp), parent);
+            if (outer != parent) {
+                java.util.TreeSet<String> rest = new java.util.TreeSet<>(parent.keySet());
+                rest.addAll(outer.keySet());
+                rest.removeAll(decl.keySet());
+                for (String dp : rest) declare(dp, scope.get(dp), parent);
+            }
             scopes.add(scope);
+            passed.add(p.inheritChildren ? scope : outer);
             any = false;
+        }
+
+        /** Declares {@code prefix} bound to {@code uri}, or undeclares it for null, unless {@code parent} binds it so. */
+        private void declare(String prefix, String uri, Map<String, String> parent) {
+            if (java.util.Objects.equals(uri, parent.get(prefix))) return;
+            byte[] db = prefix.getBytes(StandardCharsets.UTF_8);
+            if (uri == null) {
+                w.namespace(w.prefix(db, 0, db.length), 0);
+                return;
+            }
+            byte[] ub = uri.getBytes(StandardCharsets.UTF_8);
+            w.namespace(w.prefix(db, 0, db.length), w.uri(ub, 0, ub.length));
         }
 
         private static String existing(String uri, Map<String, String> decl, Map<String, String> outer) {
@@ -413,6 +466,9 @@ abstract class Emit {
             if (depth++ == 0) inner = new Content(c, false);
             inner.startElement(name, at);
         }
+
+        @Override
+        void inheritNamespaces(boolean inherit) { inner.inheritNamespaces(inherit); }
 
         @Override
         void endElement(String baseUri) {
