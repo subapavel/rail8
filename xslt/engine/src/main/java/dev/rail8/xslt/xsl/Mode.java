@@ -160,9 +160,22 @@ final class Mode {
             if (r.rank >= stop) return null;
             if (r.rank <= below) continue;
             if (r.precedence < minPrecedence || r.precedence > maxPrecedence) continue;
-            if (r.pattern.matches(pc, item)) return r;
+            if (matches(pc, r, item)) return r;
         }
         return null;
+    }
+
+    /**
+     * Whether the rule's pattern matches {@code item}. An error while testing the pattern makes the item not match;
+     * only a variable that depends on itself is still reported.
+     */
+    private static boolean matches(Ctx pc, Rule r, Item item) {
+        try {
+            return r.pattern.matches(pc, item);
+        } catch (XdmError e) {
+            if (e.code().local().equals("XTDE0640")) throw e;
+            return false;
+        }
     }
 
     /** XTDE0540 when another rule of the same precedence and priority as {@code best} matches too. */
@@ -172,7 +185,7 @@ final class Mode {
             for (Rule r : list) {
                 if (r == best || r.precedence != best.precedence || r.priority != best.priority) continue;
                 if (r.template == best.template) continue;
-                if (r.pattern.matches(pc, item)) {
+                if (matches(pc, r, item)) {
                     throw XdmError.at("XTDE0540", "two template rules of the same precedence and priority match an item", best.template.at);
                 }
             }
