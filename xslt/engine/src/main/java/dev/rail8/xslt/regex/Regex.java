@@ -109,7 +109,8 @@ public final class Regex {
         this.matchesEmpty = tree.matchesEmpty();
         this.warnings = warnings;
         this.parents = new int[groupCount + 1];
-        parents(tree, 0, parents);
+        // a group stands in another only when there are two or more
+        if (groupCount > 1) parents(tree, 0, parents);
         this.kind = kind;
         this.tree = tree;
         this.dfaTree = dfaTree;
