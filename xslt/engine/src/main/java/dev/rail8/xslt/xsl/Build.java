@@ -589,6 +589,12 @@ public final class Build {
             String s = m.trim();
             e.defaultMode = s.equals("#unnamed") ? s : Names.eqName(s, e.namespaces(), at(e), "XTSE0020").eqName();
         }
+        String dc = e.std("default-collation");
+        if (dc != null) {
+            boolean known = false;
+            for (String u : dc.trim().split("\\s+")) known |= !u.isEmpty() && collation(Uris.resolve(u, e.base));
+            if (!known) throw err(e, "XTSE0125", "default-collation names no collation the engine knows");
+        }
         String ex = e.std("exclude-result-prefixes");
         if (ex != null) e.excluded = prefixes(e, ex, e.excluded, "XTSE0808", "XTSE0809");
         String ext = e.std("extension-element-prefixes");
@@ -908,6 +914,13 @@ public final class Build {
     }
 
     // ================================================================== attributes allowed
+
+    /** Whether {@code uri} names a collation every processor knows: code points, HTML ASCII case-blind, or the UCA. */
+    private static boolean collation(String uri) {
+        return uri.equals("http://www.w3.org/2005/xpath-functions/collation/codepoint")
+                || uri.equals("http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive")
+                || uri.equals("http://www.w3.org/2013/collation/UCA") || uri.startsWith("http://www.w3.org/2013/collation/UCA?");
+    }
 
     private static final Set<String> STANDARD = Set.of("default-collation", "default-mode", "default-validation",
             "exclude-result-prefixes", "expand-text", "extension-element-prefixes", "use-when", "version",
