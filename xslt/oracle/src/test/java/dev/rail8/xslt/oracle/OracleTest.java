@@ -76,7 +76,14 @@ class OracleTest {
     @Test
     void aCaseASideCannotRunIsCountedNotCompared() {
         List<Case> stylesheet = List.of(Case.xslt("s on a.xml", Path.of("src/test/resources/identity.xsl"), DOC));
-        Oracle.Report r = Oracle.cases(stylesheet, ENGINE, SAXON);
+        Side cannot = new Side() {
+            @Override public String name() { return "cannot"; }
+
+            @Override public Outcome xpath(String text, Map<String, String> namespaces, byte[] context) { return new Outcome.Cannot("no"); }
+
+            @Override public Outcome xslt(Path principal, byte[] input) { return new Outcome.Cannot("no"); }
+        };
+        Oracle.Report r = Oracle.cases(stylesheet, cannot, SAXON);
         assertThat(r.divergences()).isEmpty();
         assertThat(r.same()).isZero();
         assertThat(r.notCompared()).isEqualTo(1);
@@ -94,5 +101,6 @@ class OracleTest {
     void aStylesheetsSerializedBytesAreItsOutcome() {
         Outcome o = SAXON.xslt(Path.of("src/test/resources/identity.xsl"), DOC);
         assertThat(o).isEqualTo(new Outcome.Value("<a><b>1</b><b>2</b></a>"));
+        assertThat(ENGINE.xslt(Path.of("src/test/resources/identity.xsl"), DOC)).isEqualTo(o);
     }
 }

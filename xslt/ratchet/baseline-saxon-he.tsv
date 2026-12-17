@@ -434,13 +434,13 @@ xslt30	node	32	32
 xslt30	nodetest	38	3
 xslt30	normalize-unicode	18	18
 xslt30	notation	23	1
-xslt30	number	271	160
-xslt30	on-empty	72	71
+xslt30	number	271	255
+xslt30	on-empty	72	72
 xslt30	on-non-empty	14	14
 xslt30	outermost	26	26
 xslt30	output	224	195
 xslt30	override	103	100
-xslt30	package	72	42
+xslt30	package	72	59
 xslt30	package-version	35	35
 xslt30	param	31	31
 xslt30	path	10	10
@@ -520,7 +520,7 @@ xslt30	si-where-populated	21	21
 xslt30	snapshot	19	19
 xslt30	sort	80	79
 xslt30	source-document	59	40
-xslt30	static	50	30
+xslt30	static	50	48
 xslt30	stream-available	6	6
 xslt30	streamable	139	52
 xslt30	streaming-fallback	6	6
