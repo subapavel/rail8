@@ -1780,7 +1780,9 @@ public final class Build {
                 local = null;
                 priority = -0.5;
             } else if (t.endsWith(":*")) {
-                uri = namespaceOf(e, t.substring(0, t.length() - 2));
+                String prefix = t.substring(0, t.length() - 2);
+                if (!prefix.equals("xml") && !e.ns.containsKey(prefix)) throw err(e, "XTSE0280", "the prefix " + prefix + " is not declared");
+                uri = namespaceOf(e, prefix);
                 local = null;
                 priority = -0.25;
             } else if (t.startsWith("*:")) {
@@ -2479,8 +2481,13 @@ public final class Build {
             }
             case "message" -> {
                 String select = e.attr("select");
+                Code terminate = avt(e, "terminate", lower);
+                if (terminate instanceof Avt a && a.isConstant()
+                        && !Set.of("yes", "true", "1", "no", "false", "0").contains(a.fixed[0].strip())) {
+                    throw err(e, "XTSE0020", "\"" + a.fixed[0] + "\" is not a valid value of terminate");
+                }
                 yield new Inst.Message(at, select == null ? null : expr(e, QName.of("", "select"), select, lower, false),
-                        body(e, 0, lower), avt(e, "terminate", lower), avt(e, "error-code", lower), e.namespaces());
+                        body(e, 0, lower), terminate, avt(e, "error-code", lower), e.namespaces());
             }
             case "fallback" -> new Inst.Empty(at);
             case "where-populated" -> new Inst.WherePopulated(at, body(e, 0, lower));

@@ -129,7 +129,8 @@ public final class Program {
 
     /**
      * As {@link #execute(Run, Input, Bindings)}, the initial match selection, when {@code inputSelect} is not null, the
-     * value of that expression with the input's document node its context item.
+     * value of that expression with the input's document node its context item, and the global context item its first
+     * item, absent when it is empty.
      */
     Sheet.Result execute(Run run, Input input, Bindings b, String inputSelect) {
         Env base = env(run);
@@ -145,7 +146,7 @@ public final class Program {
         for (String a : b.functionArgs()) args.add(evaluate("argument", a, run, base));
         Sequence selection = inputSelect != null ? evaluate("selection", inputSelect, run, base, doc)
                 : b.initialMatchSelection() != null ? evaluate("selection", b.initialMatchSelection(), run, base) : doc;
-        Item global = doc;
+        Item global = inputSelect == null ? doc : selection.count() == 0 ? null : selection.itemAt(0);
         if (b.globalContextItem() != null) {
             Sequence g = evaluate("global-context-item", b.globalContextItem(), run, base);
             global = g.count() == 0 ? null : g.itemAt(0);
