@@ -252,8 +252,13 @@ public final class Serializer {
         run.tick();
         switch (t.kindOf(n)) {
             case Tree.TEXT -> {
-                top.append(t.value(n));
-                held();
+                if (t.unescaped == null) {
+                    top.append(t.value(n));
+                    held();
+                } else {
+                    flushTop();
+                    text(t, n, markup);
+                }
             }
             case Tree.ELEMENT -> {
                 flushTop();
@@ -289,6 +294,25 @@ public final class Serializer {
         top.setLength(0);
     }
 
+    /** Writes text node {@code i}: the parts its tree marks as unescaped are written without escaping. */
+    private static void text(Tree t, int i, Markup m) {
+        int o = t.data[i];
+        int len = t.name[i];
+        boolean ascii = (t.kind[i] & Tree.ASCII) != 0;
+        int[] spans = t.unescaped == null ? null : Tree.spans(t.unescaped, o, o + len);
+        if (spans == null) {
+            m.text(t.text, o, len, ascii);
+            return;
+        }
+        int at = 0;
+        for (int k = 0; k < spans.length; k += 2) {
+            m.text(t.text, o + at, spans[k] - at, ascii);
+            m.unescapedText(t.text, o + spans[k], spans[k + 1] - spans[k], ascii);
+            at = spans[k + 1];
+        }
+        m.text(t.text, o + at, len - at, ascii);
+    }
+
     /** Writes the subtree of element {@code e}: its in-scope namespaces on it, then everything in document order. */
     private void element(Tree t, int e, Markup m) {
         int end = t.end[e];
@@ -296,7 +320,7 @@ public final class Serializer {
             // the text method writes the text nodes alone
             for (int i = e; i < end; i++) {
                 run.tick();
-                if ((t.kind[i] & 7) == Tree.TEXT) m.text(t.text, t.data[i], t.name[i], (t.kind[i] & Tree.ASCII) != 0);
+                if ((t.kind[i] & 7) == Tree.TEXT) text(t, i, m);
             }
             return;
         }
@@ -314,7 +338,7 @@ public final class Serializer {
                     if (depth == o.length) open = o = java.util.Arrays.copyOf(o, depth * 2);
                     o[depth++] = i;
                 }
-                case Tree.TEXT -> m.text(t.text, t.data[i], t.name[i], (t.kind[i] & Tree.ASCII) != 0);
+                case Tree.TEXT -> text(t, i, m);
                 case Tree.COMMENT -> m.comment(t.text, t.data[i], t.name[i]);
                 case Tree.PI -> pi(t, i, m);
                 default -> { }

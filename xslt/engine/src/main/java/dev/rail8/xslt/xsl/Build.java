@@ -2438,16 +2438,19 @@ public final class Build {
                 String select = e.attr("select");
                 boolean content = !e.elements().isEmpty() || hasText(e);
                 if (select != null && content) throw err(e, "XTSE0870", "xsl:value-of has both select and content");
-                dOE(e);
+                boolean unescaped = dOE(e);
                 Code sep = avt(e, "separator", lower);
-                if (select != null) yield new Inst.ValueOf(at, expr(e, QName.of("", "select"), select, lower, false), null, sep, e.compat() && sep == null);
-                yield new Inst.ValueOf(at, null, body(e, 0, lower), sep, false);
+                Inst v = select != null
+                        ? new Inst.ValueOf(at, expr(e, QName.of("", "select"), select, lower, false), null, sep, e.compat() && sep == null)
+                        : new Inst.ValueOf(at, null, body(e, 0, lower), sep, false);
+                yield unescaped ? new Inst.Unescaped(at, v) : v;
             }
             case "text" -> {
                 if (!e.elements().isEmpty()) throw err(e, "XTSE0010", "xsl:text holds only text");
-                dOE(e);
+                boolean unescaped = dOE(e);
                 Inst b = body(e, 0, lower);
-                yield b instanceof Inst.Empty ? new Inst.Text(at, "") : b;
+                if (b instanceof Inst.Empty) yield new Inst.Text(at, "");
+                yield unescaped ? new Inst.Unescaped(at, b) : b;
             }
             case "element" -> {
                 Code name = avt(e, "name", lower);
@@ -2564,11 +2567,14 @@ public final class Build {
     /** Whether the body being compiled is that of a template rule in {@code xsl:override}. */
     private boolean overrideRule;
 
-    private static void dOE(XElem e) {
+    /** Whether {@code e} disables output escaping. */
+    private static boolean dOE(XElem e) {
         String d = e.attr("disable-output-escaping");
-        if (d != null && !Set.of("yes", "no", "true", "false", "1", "0").contains(d.trim())) {
+        if (d == null) return false;
+        if (!Set.of("yes", "no", "true", "false", "1", "0").contains(d.trim())) {
             throw err(e, "XTSE0020", "disable-output-escaping must be yes or no");
         }
+        return Set.of("yes", "true", "1").contains(d.trim());
     }
 
     private static void schemaFree(XElem e) {
