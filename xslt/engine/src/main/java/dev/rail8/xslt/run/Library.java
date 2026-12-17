@@ -62,7 +62,9 @@ public final class Library {
     }
 
     /** Whether some arity of {@code name} is a built-in function. */
-    public boolean known(QName name) { return names.contains(name); }
+    public boolean known(QName name) {
+        return names.contains(name) || name.uri().equals(Namespaces.FN) && name.local().equals("concat");
+    }
 
     /**
      * Adds a function: {@code signature} is {@code "prefix:local(type, ...) as type"} with the prefixes {@code fn},

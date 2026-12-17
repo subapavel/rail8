@@ -190,7 +190,13 @@ final class XFunctions {
             if (Names.XS.equals(n.uri()) && arity == 1) return BuiltInType.named(n) != null && BuiltInType.named(n).isCastTarget();
             return !scope.isStatic && scope.userFunction.test(n, arity);
         }
-        if (Library.INSTANCE.known(n) || known(n)) return true;
+        if (Library.INSTANCE.known(n)) return true;
+        if (known(n)) {
+            if (!scope.isStatic) return true;
+            if (n.local().equals("current")) return false;
+            for (int a = 0; a <= 3; a++) if (lookup(n, a, scope) != null) return true;
+            return false;
+        }
         if (Names.XS.equals(n.uri())) return BuiltInType.named(n) != null && BuiltInType.named(n).isCastTarget();
         if (!scope.isStatic) for (int a = 0; a <= 64; a++) if (scope.userFunction.test(n, a)) return true;
         return false;

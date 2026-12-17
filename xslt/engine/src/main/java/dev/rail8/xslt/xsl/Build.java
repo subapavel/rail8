@@ -606,7 +606,10 @@ public final class Build {
         Convert conv = as == null ? null : new Convert(type(e, as), e.compat());
         String select = e.attr("select");
         boolean required = e.is("param") && yes(e, "required", false);
-        if (!e.elements().isEmpty() || hasText(e)) throw err(e, "XTSE0010", "a static variable takes its value from select");
+        if (!e.elements().isEmpty() || hasText(e)) {
+            if (select != null) throw err(e, "XTSE0620", "a variable with a select attribute has no content");
+            throw err(e, "XTSE0010", "a static variable takes its value from select");
+        }
         if (required && select != null) throw err(e, "XTSE0010", "a required static parameter has no default value");
         String visibility = trim(e.attr("visibility"));
         if (visibility != null && !visibility.equals("private")) throw err(e, "XTSE0020", "a static variable is private");
