@@ -2004,6 +2004,7 @@ public final class Build {
             if (!o.visibility.equals("abstract")) names.put(QName.of(Names.XSL, "original"), slots.get((Sheet.Global) o.target));
         }
         Lower lower = new Lower(this::function, names, check);
+        lower.hide(g.name);
         g.value = value(e, lower, g.as, "XTTE0570");
         g.frameSize = lower.frameSize();
         if (g.required && g.value instanceof Inst.Value v && (v.select != null || v.body != null)) {
@@ -2328,6 +2329,13 @@ public final class Build {
             parts.add(instruction(c, lower));
             roles.add(0);
         }
+        // A variable no expression reads is never evaluated: it raises no error and costs nothing.
+        for (int k = parts.size() - 1; k >= 0; k--) {
+            if (parts.get(k) instanceof Inst.Let let && !lower.used(let.slot)) {
+                parts.remove(k);
+                roles.remove(k);
+            }
+        }
         lower.unbind(bound);
         int at = at(p);
         if (roles.contains(1) || roles.contains(2)) {
@@ -2345,10 +2353,16 @@ public final class Build {
         if (onEmpty != null) throw err(onEmpty, "XTSE0010", "only xsl:fallback may follow xsl:on-empty");
     }
 
+    /** Whether {@code e} has text or a child element other than {@code xsl:fallback}. */
+    private static boolean hasContent(XElem e) {
+        if (hasText(e)) return true;
+        for (XElem c : e.elements()) if (!c.is("fallback")) return true;
+        return false;
+    }
+
     private Inst onEmpty(XElem c, Lower lower) {
         String select = c.attr("select");
-        boolean content = !c.elements().isEmpty() || hasText(c);
-        if (select != null && content) throw err(c, "XTSE3185", "xsl:" + c.name.local() + " has both select and content");
+        if (select != null && hasContent(c)) throw err(c, "XTSE3185", "xsl:" + c.name.local() + " has both select and content");
         if (select != null) return new Inst.Select(at(c), expr(c, QName.of("", "select"), select, lower, false));
         return body(c, 0, lower);
     }
@@ -2472,8 +2486,7 @@ public final class Build {
             }
             case "sequence" -> {
                 String select = e.attr("select");
-                boolean content = !e.elements().isEmpty() || hasText(e);
-                if (select != null && content) throw err(e, "XTSE3185", "xsl:sequence has both select and content");
+                if (select != null && hasContent(e)) throw err(e, "XTSE3185", "xsl:sequence has both select and content");
                 if (select != null) yield new Inst.Select(at, expr(e, QName.of("", "select"), select, lower, false));
                 yield body(e, 0, lower);
             }
