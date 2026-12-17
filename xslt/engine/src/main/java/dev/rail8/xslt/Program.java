@@ -133,6 +133,8 @@ public final class Program {
      * item, absent when it is empty.
      */
     Sheet.Result execute(Run run, Input input, Bindings b, String inputSelect, boolean serialize) {
+        if (!b.collections().isEmpty()) throw new UnsupportedOperationException("collections are not read yet");
+        if (b.secondaryResults() != null) throw new UnsupportedOperationException("secondary results are not written yet");
         Env base = env(run);
         Item doc = input.isAbsent() ? null : NodeItem.of(sheet.source(input.tree(engine.xml(), run), run, engine.xml()), 0);
         Map<dev.rail8.xslt.xdm.QName, Sequence> params = values(b.params(), run, base);
@@ -172,9 +174,6 @@ public final class Program {
         Objects.requireNonNull(bindings, "bindings");
         return false;
     }
-
-    /** An estimate, fixed at the end of the build, of the bytes the program holds. */
-    long retainedBytes() { return compiled.retainedBytes(); }
 
     /** A run that starts now, under the program's limits. */
     Run start() {

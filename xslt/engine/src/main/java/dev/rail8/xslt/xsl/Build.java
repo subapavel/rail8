@@ -11,6 +11,7 @@ import dev.rail8.xslt.run.Compiled;
 import dev.rail8.xslt.run.Convert;
 import dev.rail8.xslt.run.Ctx;
 import dev.rail8.xslt.run.Library;
+import dev.rail8.xslt.run.Limit;
 import dev.rail8.xslt.run.Run;
 import dev.rail8.xslt.run.UserFunction;
 import dev.rail8.xslt.run.Values;
@@ -66,6 +67,8 @@ public final class Build {
     private final Supplier<Run> folds;
     private final Runnable check;
     private final long maxModuleBytes;
+    /** The bytes of source this compile has read so far, its modules and parameter documents, shared with used packages. */
+    private final long[] sourceRead;
     // shared by the packages of one stylesheet
     private final Positions positions;
     private final Sheet sheet;
@@ -124,6 +127,7 @@ public final class Build {
         this.folds = folds;
         this.check = check;
         this.maxModuleBytes = maxModuleBytes;
+        this.sourceRead = new long[1];
         this.positions = new Positions();
         this.sheet = new Sheet(positions);
         this.trees = new HashMap<>();
@@ -142,6 +146,7 @@ public final class Build {
         this.folds = user.folds;
         this.check = user.check;
         this.maxModuleBytes = user.maxModuleBytes;
+        this.sourceRead = user.sourceRead;
         this.positions = user.positions;
         this.sheet = user.sheet;
         this.trees = user.trees;
@@ -229,10 +234,8 @@ public final class Build {
             if (!files.names().contains(uri)) {
                 throw new StaticError("XTSE0165", "there is no stylesheet module " + uri, from == null ? new Where(uri, 1, 1) : from.where());
             }
-            Run r = folds.get();
             try {
-                t = Xml.parse(new ByteSource(() -> files.open(uri).orElseThrow(), -1, uri), Shape.MODULE,
-                        new ParseEnv(xml, InputLimits.defaults(maxModuleBytes, maxModuleBytes * 8), r.xmlMeter(), r));
+                t = parse(uri, Shape.MODULE);
             } catch (ParseError p) {
                 throw new StaticError("XTSE0165", "the module " + uri + " is not well-formed: " + p.getMessage(),
                         from == null ? new Where(uri, 1, 1) : from.where());
@@ -252,6 +255,52 @@ public final class Build {
         }
         m.root = root;
         return root;
+    }
+
+    /**
+     * The file {@code uri} parsed as {@code shape}, within what is left of the compile's source limit: LIMIT-SOURCE when
+     * the files the compile reads are longer than it all together.
+     */
+    private Tree parse(String uri, Shape shape) {
+        long[] read = {0};
+        Run r = folds.get();
+        try {
+            return Xml.parse(new ByteSource(() -> counted(files.open(uri).orElseThrow(), read), -1, uri), shape,
+                    new ParseEnv(xml, InputLimits.defaults(Math.max(0, maxModuleBytes - sourceRead[0]), maxModuleBytes * 8), r.xmlMeter(), r));
+        } catch (ParseError p) {
+            if (p.reason() == ParseError.Reason.BYTES) {
+                throw new Limit("LIMIT-SOURCE", "the stylesheet's files are longer than " + maxModuleBytes + " bytes");
+            }
+            throw p;
+        } finally {
+            sourceRead[0] += read[0];
+        }
+    }
+
+    /** {@code in}, adding each byte read from it to {@code read[0]}. */
+    private static java.io.InputStream counted(java.io.InputStream in, long[] read) {
+        return new java.io.FilterInputStream(in) {
+            @Override
+            public int read() throws java.io.IOException {
+                int b = super.read();
+                if (b >= 0) read[0]++;
+                return b;
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws java.io.IOException {
+                int n = super.read(b, off, len);
+                if (n > 0) read[0] += n;
+                return n;
+            }
+
+            @Override
+            public long skip(long n) throws java.io.IOException {
+                long k = super.skip(n);
+                read[0] += k;
+                return k;
+            }
+        };
     }
 
     /** The element at or under {@code e} whose {@code id} or {@code xml:id} attribute is {@code id}, or null. */
@@ -2001,10 +2050,8 @@ public final class Build {
         if (!files.names().contains(uri)) return p;
         Where where = at == null ? new Where(uri, 1, 1) : at.where();
         Tree t;
-        Run r = folds.get();
         try {
-            t = Xml.parse(new ByteSource(() -> files.open(uri).orElseThrow(), -1, uri), Shape.DOCUMENT,
-                    new ParseEnv(xml, InputLimits.defaults(maxModuleBytes, maxModuleBytes * 8), r.xmlMeter(), r));
+            t = parse(uri, Shape.DOCUMENT);
         } catch (ParseError x) {
             throw new StaticError("SEPM0017", "the parameter document " + uri + " is not well-formed: " + x.getMessage(), where);
         }

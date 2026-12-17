@@ -81,27 +81,14 @@ public final class Sheet {
     final Map<QName, Params> outputs = new HashMap<>();
     /** The base URI of the principal module: the static base URI of the run. */
     String baseUri;
-    /** The declared initial template's name, when there is one. */
-    long retainedBytes;
 
     Sheet(Positions positions) { this.positions = positions; }
 
     /** Where an offset of an error of this stylesheet is, or null. */
     public Where where(int offset) { return positions.where(offset); }
 
-    /** An estimate of the bytes the compiled stylesheet holds. */
-    public long retainedBytes() { return retainedBytes; }
-
     /** The unnamed output definition. */
     public Params output() { return output; }
-
-    /** Whether the principal result is built into a tree. */
-    public boolean buildTree() { return buildTree; }
-
-    /** The names of the global parameters, for the bindings that set them. */
-    public List<QName> params() {
-        return java.util.Arrays.stream(globals).filter(g -> g.param && g.constant == null).map(g -> g.name).toList();
-    }
 
     /**
      * How a run starts: an initial template, mode or function, with what they need; the values of the global and
@@ -136,9 +123,6 @@ public final class Sheet {
         if (globalItemType == null) return supplied;
         return globalItemType.apply(supplied, c, "XTTE0590", -1).iterate().next();
     }
-
-    /** Whether the stylesheet declares a template named {@code name}. */
-    public boolean hasTemplate(QName name) { return named.containsKey(name); }
 
     /** Runs the stylesheet in {@code run}, its environment's clock and zone those of {@code env}. */
     public Result run(Run run, Env env, Start s, Diagnostics diagnostics) {

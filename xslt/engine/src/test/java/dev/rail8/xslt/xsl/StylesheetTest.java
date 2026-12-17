@@ -244,4 +244,34 @@ class StylesheetTest {
                 .containsExactly("1");
         assertThat(error(() -> run(raw.replace(" build-tree=\"no\"", ""), "<x/>"))).isEqualTo("SENR0001");
     }
+
+    @Test
+    void textGatheredForATreeCountsAgainstTheBuiltBytesAsItGrows() {
+        String main = sheet("<xsl:template match=\"/\"><r><xsl:for-each select=\"1 to 100000000\">"
+                + "<xsl:value-of select=\"'xxxxxxxxxx'\"/></xsl:for-each></r></xsl:template>");
+        Options small = Options.defaults().limits(Limits.defaults().builtBytes(1L << 20).fuel(10_000_000));
+        assertThat(error(() -> run(files(main), small, "<x/>", Bindings.none()))).isEqualTo("LIMIT-BUILT");
+    }
+
+    @Test
+    void theSourceLimitHoldsForAllTheModulesOfACompileTogether() {
+        String pad = "<!--" + "p".repeat(600) + "-->";
+        String main = sheet(pad + "<xsl:include href=\"b.xsl\"/><xsl:template match=\"/\"><r/></xsl:template>");
+        String b = sheet(pad);
+        Map<String, String> both = files(main, "b.xsl", b);
+        assertThat(run(both, Options.defaults(), "<x/>", Bindings.none())).isEqualTo("<r/>");
+        Options small = Options.defaults().limits(Limits.defaults().sourceBytes(1_000));
+        assertThat(error(() -> compile(both, small))).isEqualTo("LIMIT-SOURCE");
+    }
+
+    @Test
+    void collectionsAndSecondaryResultsAreRefusedUntilTheEngineReadsAndWritesThem() {
+        String main = sheet("<xsl:template match=\"/\"><r/></xsl:template>");
+        Bindings collection = Bindings.builder().collection("", List.of()).build();
+        Bindings secondary = Bindings.builder().secondaryResults(href -> java.util.Optional.empty(), 0).build();
+        for (Bindings b : List.of(collection, secondary)) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> run(files(main), Options.defaults(), "<x/>", b))
+                    .isInstanceOf(UnsupportedOperationException.class);
+        }
+    }
 }
