@@ -114,7 +114,8 @@ public final class Sheet {
      * @param globalItem    the global context item, or null for none
      */
     public record Start(QName template, QName mode, QName function, List<Sequence> args, Sequence selection, Item globalItem,
-                        Map<QName, Sequence> params, Map<QName, Sequence> templateParams, Map<QName, Sequence> tunnelParams) { }
+                        Map<QName, Sequence> params, Map<QName, Sequence> templateParams, Map<QName, Sequence> tunnelParams,
+                        boolean serialize) { }
 
     /** What a run gives: its principal result, raw or as a document node, and its messages. */
     public record Result(Sequence principal, List<NodeItem> messages) { }
@@ -163,7 +164,7 @@ public final class Sheet {
             c.current = item;
         }
         if (s.function() == null) c.xsl = xr.top;
-        Emit out = buildTree ? new Emit.Content(c, true) : new Emit.Collect(c);
+        Emit out = buildTree ? new Emit.Content(c, true).serialized(s.serialize()) : new Emit.Collect(c);
         XCtx.Args args = args(s.templateParams());
         XCtx.Tunnel tunnel = null;
         for (Map.Entry<QName, Sequence> t : s.tunnelParams().entrySet()) tunnel = new XCtx.Tunnel(t.getKey(), t.getValue(), tunnel);

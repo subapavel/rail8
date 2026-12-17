@@ -32,10 +32,11 @@ public final class EngineRuns {
     /**
      * Runs the stylesheet {@code program} on {@code input} with {@code bindings}, the initial match selection the value of
      * {@code select} on the input's document node when it is not null, and gives its principal result as a result the
-     * assertions query, with the result document their context item, and its messages. Errors as {@link Program#run}.
+     * assertions query, with the result document their context item, and its messages. When {@code serialize} is true
+     * the result is built to be serialized, its errors those of serialization. Errors as {@link Program#run}.
      */
-    public static Candidate.Result transform(Program program, Input input, Bindings bindings, String select) {
-        return result(Raw.transform(program, input, bindings, select));
+    public static Candidate.Result transform(Program program, Input input, Bindings bindings, String select, boolean serialize) {
+        return result(Raw.transform(program, input, bindings, select, serialize));
     }
 
     private static Candidate.Result result(Raw.Value value) {

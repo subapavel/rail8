@@ -99,7 +99,7 @@ public final class Program {
     private <R> R transform(Input input, Want<R> want, Bindings bindings) {
         Run run = start();
         try {
-            Sheet.Result r = execute(run, input, bindings);
+            Sheet.Result r = execute(run, input, bindings, null, want.kind() == Want.Kind.SERIALIZED);
             SequenceIterator it = r.principal().iterate();
             Object result = switch (want.kind()) {
                 case TRUTH -> Values.ebv(it, -1);
@@ -125,14 +125,14 @@ public final class Program {
      * both the global context item and the initial match selection, and with neither an initial template, mode, function
      * nor input, the template {@code xsl:initial-template} is called.
      */
-    Sheet.Result execute(Run run, Input input, Bindings b) { return execute(run, input, b, null); }
+    Sheet.Result execute(Run run, Input input, Bindings b) { return execute(run, input, b, null, false); }
 
     /**
      * As {@link #execute(Run, Input, Bindings)}, the initial match selection, when {@code inputSelect} is not null, the
      * value of that expression with the input's document node its context item, and the global context item its first
      * item, absent when it is empty.
      */
-    Sheet.Result execute(Run run, Input input, Bindings b, String inputSelect) {
+    Sheet.Result execute(Run run, Input input, Bindings b, String inputSelect, boolean serialize) {
         Env base = env(run);
         Item doc = input.isAbsent() ? null : NodeItem.of(sheet.source(input.tree(engine.xml(), run), run, engine.xml()), 0);
         Map<dev.rail8.xslt.xdm.QName, Sequence> params = values(b.params(), run, base);
@@ -152,7 +152,8 @@ public final class Program {
             global = g.count() == 0 ? null : g.itemAt(0);
         }
         if (template == null && function == null && selection == null && mode == null) template = Sheet.INITIAL_TEMPLATE;
-        Sheet.Start start = new Sheet.Start(template, mode, function, args, selection, global, params, templateParams, tunnelParams);
+        Sheet.Start start = new Sheet.Start(template, mode, function, args, selection, global, params, templateParams, tunnelParams,
+                serialize);
         return sheet.run(run, base, start, engine.host().diagnostics());
     }
 

@@ -51,11 +51,11 @@ final class Raw {
      * When {@code select} is not null, the initial match selection is its value with the input's document node the
      * context item. Errors as {@link Program#run}.
      */
-    static Value transform(Program program, Input input, Bindings bindings, String select) {
+    static Value transform(Program program, Input input, Bindings bindings, String select, boolean serialize) {
         Run run = program.start();
         Sheet.Result r;
         try {
-            r = program.execute(run, input, bindings, select);
+            r = program.execute(run, input, bindings, select, serialize);
         } catch (Exception e) {
             throw program.error(e);
         } catch (StackOverflowError e) {
