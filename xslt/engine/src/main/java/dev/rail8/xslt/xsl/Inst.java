@@ -261,10 +261,12 @@ abstract class Inst extends Code {
         final AttributeSets sets;
         final Inst body;
         final String base;
+        final boolean inherit;
 
         Literal(int at, QName name, String[] nsPrefix, String[] nsUri, QName[] attrNames, Code[] attrValues,
-                AttributeSets sets, Inst body, String base) {
+                AttributeSets sets, Inst body, String base, boolean inherit) {
             super(at);
+            this.inherit = inherit;
             this.name = name;
             this.nsPrefix = nsPrefix;
             this.nsUri = nsUri;
@@ -279,6 +281,7 @@ abstract class Inst extends Code {
         void push(Ctx c, Emit out) {
             c.run.tick();
             out.startElement(name, at);
+            if (!inherit) out.inheritNamespaces(false);
             for (int i = 0; i < nsPrefix.length; i++) out.namespace(nsPrefix[i], nsUri[i], at);
             if (sets != null) sets.push(c, out);
             for (int i = 0; i < attrNames.length; i++) out.attribute(attrNames[i], Avt.string(attrValues[i], c), attrValues[i].at);
@@ -296,8 +299,12 @@ abstract class Inst extends Code {
         final Inst body;
         final String base;
 
-        Element(int at, Code name, Code namespace, Map<String, String> scope, AttributeSets sets, Inst body, String base) {
+        final boolean inherit;
+
+        Element(int at, Code name, Code namespace, Map<String, String> scope, AttributeSets sets, Inst body, String base,
+                boolean inherit) {
             super(at);
+            this.inherit = inherit;
             this.name = name;
             this.namespace = namespace;
             this.scope = scope;
@@ -312,6 +319,7 @@ abstract class Inst extends Code {
             QName n = Names.computed(lexical, namespace == null ? null : Avt.string(namespace, c), scope, true, "XTDE0820", "XTDE0830", at);
             c.run.tick();
             out.startElement(n, at);
+            if (!inherit) out.inheritNamespaces(false);
             if (sets != null) sets.push(c, out);
             body.push(c, out);
             out.endElement(base);
@@ -465,8 +473,11 @@ abstract class Inst extends Code {
         final Inst body;
         final String base;
 
-        Copy(int at, Code select, boolean copyNamespaces, AttributeSets sets, Inst body, String base) {
+        final boolean inherit;
+
+        Copy(int at, Code select, boolean copyNamespaces, AttributeSets sets, Inst body, String base, boolean inherit) {
             super(at);
+            this.inherit = inherit;
             this.select = select;
             this.copyNamespaces = copyNamespaces;
             this.sets = sets;
@@ -501,6 +512,7 @@ abstract class Inst extends Code {
             switch (n.kind()) {
                 case NodeItem.ELEMENT -> {
                     out.startElement(n.name(), at);
+                    if (!inherit) out.inheritNamespaces(false);
                     if (copyNamespaces) {
                         for (Map.Entry<String, String> e : Trees.inScope(n).entrySet()) out.namespace(e.getKey(), e.getValue(), at);
                     }
@@ -774,9 +786,11 @@ abstract class Inst extends Code {
             for (SequenceIterator it = body.eval(c).iterate(); ; ) {
                 Item i = it.next();
                 if (i == null) break;
-                if (i instanceof NodeItem n && (n.kind() == NodeItem.ELEMENT || n.kind() == NodeItem.DOCUMENT)) {
-                    if (!hasChildren(n)) continue;
-                } else if (deemedEmpty(i)) continue;
+                if (i instanceof NodeItem n) {
+                    boolean empty = n.kind() == NodeItem.ELEMENT || n.kind() == NodeItem.DOCUMENT ? !hasChildren(n)
+                            : n.stringValue().isEmpty();
+                    if (empty) continue;
+                } else if (i instanceof AtomicValue a && Values.string(a, at).isEmpty()) continue;
                 out.item(i, at);
             }
         }

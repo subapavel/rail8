@@ -2398,9 +2398,8 @@ public final class Build {
                 if (name == null) throw err(e, "XTSE0010", "xsl:element needs a name attribute");
                 schemaFree(e);
                 String uses = e.attr("use-attribute-sets");
-                if (e.attr("inherit-namespaces") != null) yes(e, "inherit-namespaces", true);
                 yield new Inst.Element(at, name, avt(e, "namespace", lower), scopeOf(e), uses == null ? null : sets(e, uses),
-                        body(e, 0, lower), e.base);
+                        body(e, 0, lower), e.base, yes(e, "inherit-namespaces", true));
             }
             case "attribute" -> {
                 Code name = avt(e, "name", lower);
@@ -2438,9 +2437,9 @@ public final class Build {
                 schemaFree(e);
                 String select = e.attr("select");
                 String uses = e.attr("use-attribute-sets");
-                if (e.attr("inherit-namespaces") != null) yes(e, "inherit-namespaces", true);
                 yield new Inst.Copy(at, select == null ? null : expr(e, QName.of("", "select"), select, lower, false),
-                        yes(e, "copy-namespaces", true), uses == null ? null : sets(e, uses), body(e, 0, lower), e.base);
+                        yes(e, "copy-namespaces", true), uses == null ? null : sets(e, uses), body(e, 0, lower), e.base,
+                        yes(e, "inherit-namespaces", true));
             }
             case "copy-of" -> {
                 schemaFree(e);
@@ -2657,9 +2656,10 @@ public final class Build {
         if (e.xslAttr("type") != null) throw new UnsupportedOperationException("type annotations");
         String v = e.xslAttr("validation");
         if (v != null && !v.trim().equals("strip") && !v.trim().equals("preserve")) throw new UnsupportedOperationException("validation");
+        String inherit = e.xslAttr("inherit-namespaces");
         return new Inst.Literal(at(e), name, prefixes.toArray(new String[0]), uris.toArray(new String[0]),
                 names.toArray(new QName[0]), values.toArray(new Code[0]), uses == null ? null : sets(e, uses),
-                body(e, 0, lower), e.base);
+                body(e, 0, lower), e.base, inherit == null || bool(e, "xsl:inherit-namespaces", inherit));
     }
 
     /** Whether {@code uri} is the namespace an alias stands for: the stylesheet's own spelling of it is not output. */

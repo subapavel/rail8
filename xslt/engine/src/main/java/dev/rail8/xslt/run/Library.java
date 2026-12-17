@@ -7,6 +7,7 @@ import dev.rail8.xslt.xdm.Namespaces;
 import dev.rail8.xslt.xdm.Occurrence;
 import dev.rail8.xslt.xdm.QName;
 import dev.rail8.xslt.xdm.SequenceType;
+import dev.rail8.xslt.xdm.StringValue;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -44,6 +45,20 @@ public final class Library {
             return new Builtin(name, params, type("xs:string"), Builtin.PURE, Functions::concat, null, null);
         }
         return null;
+    }
+
+    /**
+     * {@code fn:static-base-uri#0} or {@code fn:resolve-uri#1} for a call whose static base URI is {@code base}, such as
+     * one in a stylesheet element under {@code xml:base}; null for any other function.
+     */
+    public Callable withBase(QName name, int arity, String base) {
+        if (!name.uri().equals(Namespaces.FN)) return null;
+        Builtin b = table.get(key(name, arity));
+        return switch (name.local() + "#" + arity) {
+            case "static-base-uri#0" -> b.with((c, a, at) -> StringValue.uri(base));
+            case "resolve-uri#1" -> b.with((c, a, at) -> Strings.resolve(a[0], base, at));
+            default -> null;
+        };
     }
 
     /** Whether some arity of {@code name} is a built-in function. */
