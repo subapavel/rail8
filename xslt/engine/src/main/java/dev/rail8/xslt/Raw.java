@@ -142,9 +142,22 @@ final class Raw {
             Input parsed = Input.of(() -> new java.io.ByteArrayInputStream(doc), doc.length, doc.length);
             String nodes = "$result ! (if (. instance of document-node()) then node() else .)";
             String strip = "[not(self::text()[normalize-space() = ''])]";
+            // The last test drops whitespace-only text at every depth and compares the two trees node by node in
+            // document order: depth, kind, name, attributes and text.
+            String deep = "let $a := (" + nodes + ")/descendant-or-self::node()" + strip
+                    + ", $b := $expected/z/node()/descendant-or-self::node()" + strip
+                    + " return count($a) eq count($b) and (every $i in 1 to count($a) satisfies"
+                    + " let $x := $a[$i], $y := $b[$i] return count($x/ancestor::*) eq count($y/ancestor::*) - 1 and ("
+                    + "($x instance of element() and $y instance of element() and node-name($x) eq node-name($y)"
+                    + " and count($x/@*) eq count($y/@*) and (every $p in $x/@* satisfies some $q in $y/@* satisfies"
+                    + " node-name($p) eq node-name($q) and string($p) eq string($q)))"
+                    + " or ($x instance of text() and $y instance of text() and string($x) eq string($y))"
+                    + " or ($x instance of comment() and $y instance of comment() and string($x) eq string($y))"
+                    + " or ($x instance of processing-instruction() and $y instance of processing-instruction()"
+                    + " and name($x) eq name($y) and string($x) eq string($y))))";
             try {
                 Program p = compile(engine, "deep-equal(" + nodes + ", $expected/z/node()) or deep-equal((" + nodes + ")" + strip
-                        + ", $expected/z/node()" + strip + ")", Map.of(), List.of("result", "expected"));
+                        + ", $expected/z/node()" + strip + ") or (" + deep + ")", Map.of(), List.of("result", "expected"));
                 Map<QName, Function<Run, Sequence>> values = new LinkedHashMap<>();
                 values.put(QName.of("", "result"), run -> value);
                 values.put(QName.of("", "expected"), run -> NodeItem.of(parsed.tree(engine.xml(), run), 0));
