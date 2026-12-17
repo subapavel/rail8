@@ -293,7 +293,13 @@ final class Ops {
         @Override
         public boolean ebv(Ctx c) {
             Sequence r = right.eval(c);
-            if (compatible) return Values.general(op, left.iterate(c), r, true, c, at);
+            if (compatible) {
+                // XPath 1.0 compatibility: against a single boolean, the other operand counts as its boolean value.
+                Sequence l = c.hold(left.eval(c));
+                if (single(l)) r = BooleanValue.of(Values.ebv(r.iterate(), at));
+                else if (single(r)) l = BooleanValue.of(Values.ebv(l.iterate(), at));
+                return Values.general(op, l.iterate(), r, true, c, at);
+            }
             if (r instanceof IntegerRange range) return Values.againstRange(op, left.iterate(c), range, false, c, at);
             if (left instanceof Range || left instanceof Compiler.Local || left instanceof Compiler.Const) {
                 Sequence l = left.eval(c);
@@ -306,6 +312,9 @@ final class Ops {
         @Override public Sequence eval(Ctx c) { return BooleanValue.of(ebv(c)); }
 
         @Override public SequenceIterator iterate(Ctx c) { return eval(c).iterate(); }
+
+        /** Whether {@code s} is one xs:boolean. */
+        private static boolean single(Sequence s) { return s.count() == 1 && s.itemAt(0) instanceof BooleanValue; }
     }
 
     static final class ValueCompare extends Code {
@@ -380,15 +389,19 @@ final class Ops {
     static final class Range extends Code {
         final Code from;
         final Code to;
+        /** XPath 1.0 compatibility mode: a bound is the first item of its operand. */
+        final boolean compatible;
 
-        Range(int at, Code from, Code to) {
+        Range(int at, Code from, Code to, boolean compatible) {
             super(at);
             this.from = from;
             this.to = to;
+            this.compatible = compatible;
         }
 
         private IntegerValue bound(Code code, Ctx c) {
-            AtomicValue v = Values.atomizeOne(code.iterate(c), code.at);
+            AtomicValue v = compatible ? (AtomicValue) Values.atomize(code.iterate(c), code.at).next()
+                    : Values.atomizeOne(code.iterate(c), code.at);
             if (v == null) return null;
             if (v.type() == BuiltInType.UNTYPED_ATOMIC) v = Casts.cast(v, BuiltInType.INTEGER, null, code.at);
             if (!(v instanceof IntegerValue i)) throw Errors.type("XPTY0004", "a range's bounds are integers", code.at);

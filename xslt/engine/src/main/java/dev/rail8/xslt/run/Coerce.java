@@ -48,6 +48,10 @@ final class Coerce {
     Sequence apply(Sequence value, Ctx c, String code, int at) {
         if (none) return value;
         if (atomic != null) return atomic(value, c, code, at);
+        if (compatible && !type.occurrence().allowsMany() && !(value instanceof Item)) {
+            Item first = value.iterate().next();
+            value = first == null ? Items.EMPTY : first;
+        }
         if (value instanceof Item i) {
             if (!type.occurrence().allows(1) || !matches(i)) throw wrong(value, code, at);
             return i;
@@ -85,7 +89,7 @@ final class Coerce {
             Item first = it.next();
             if (first == null) return check(Items.EMPTY, 0, value, code, at);
             AtomicValue v = (AtomicValue) first;
-            if (atomic == BuiltInType.DOUBLE || atomic.isNumeric()) return Compatibility.number(v);
+            if (atomic == BuiltInType.DOUBLE || atomic == BuiltInType.NUMERIC || atomic.isNumeric()) return Compatibility.number(v);
             if (atomic == BuiltInType.STRING) return StringValue.of(v.stringValue());
             return check(convert(v, value, code, at), 1, value, code, at);
         }
@@ -149,7 +153,13 @@ final class Coerce {
             if (atomic == BuiltInType.QNAME || atomic == BuiltInType.NOTATION) {
                 throw Errors.type("XPTY0117", "an untyped value cannot be cast to the namespace-sensitive " + atomic, at);
             }
-            return (AtomicValue) Casts.castAny(v, atomic == BuiltInType.NUMERIC ? BuiltInType.DOUBLE : atomic, null, at);
+            try {
+                return (AtomicValue) Casts.castAny(v, atomic == BuiltInType.NUMERIC ? BuiltInType.DOUBLE : atomic, null, at);
+            } catch (dev.rail8.xslt.xdm.XdmError e) {
+                // An XSLT declaration's type error names the declaration, whatever made the value fail.
+                if (code.startsWith("XT")) throw wrong(original, code, at);
+                throw e;
+            }
         }
         if (t.derivesFrom(atomic)) return v;
         if (atomic == BuiltInType.DOUBLE && t.isNumeric()) return DoubleValue.of(Arith.toDouble(v));
