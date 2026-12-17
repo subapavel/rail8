@@ -36,6 +36,25 @@ class SameChargeOnEveryRouteTest {
         }
     }
 
+    @Test
+    void aSearchThatGoesStraightToTheUnitEveryMatchBeginsWithChargesTheSame() throws RegexError {
+        String[] patterns = {",\\s*", "ab+c", "x(y|z)\\d"};
+        String[] texts = {"", ",", "a, b,c ,  d,", "no lead here", "é,\u00a0, \uD83D\uDE00,x", "aabbc abc ab ac",
+            "xx xy1 xz2 x", "a".repeat(70_000) + ",  " + "b".repeat(40_000) + "abbc"};
+        for (String p : patterns) {
+            Regex literal = Probe.literal(p, "", Dialect.XPATH);
+            assertThat(literal.automata).as(p).isNotNull();
+            for (String text : texts) {
+                for (Rule.Subject subject : Rule.forms(text)) {
+                    String where = "pattern /" + p + "/ subject form " + subject.form() + " \"" + text + "\"";
+                    Regex fresh = new Regexes(RegexLimits.defaults()).computed(p, "", Dialect.XPATH, Probe.FREE);
+                    assertThat(calls(literal, subject, RegexRun.AUTO)).as(where)
+                            .isEqualTo(calls(fresh, subject, RegexRun.AUTO));
+                }
+            }
+        }
+    }
+
     private static List<Rule.Call> calls(Regex r, Rule.Subject subject, int force) {
         Probe.Counting meter = new Probe.Counting();
         RegexRun run = new RegexRun(RegexLimits.defaults(), meter);
