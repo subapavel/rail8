@@ -565,6 +565,29 @@ public class RegexBench {
         return engine(new Regexes(LIMITS), PNP, "", "XPATH", false).matches(d.r4[d.next()], d.run);
     }
 
+    // ---------------------------------------------------------------- a hit on a computed pattern
+
+    /** A compiler that holds one computed pattern of the given length, and that pattern's text as a {@code char[]}. */
+    @State(Scope.Thread)
+    public static class Hit {
+        @Param({"17", "34"})
+        int units;
+        Regexes regexes;
+        char[] text;
+
+        @Setup
+        public void setup() {
+            text = (units == 17 ? "[a-z]+@[a-z]+\\.co" : "[a-z]+@[a-z]+\\.(com|org|net)[0-9]*").toCharArray();
+            if (text.length != units) throw new IllegalStateException("the pattern is " + text.length + " units");
+            regexes = new Regexes(LIMITS);
+            engine(regexes, new String(text), "", "XPATH", false);
+        }
+    }
+
+    /** {@code Regexes.computed} on an equal {@code String} made for the call: what a run pays that computes its pattern. */
+    @Benchmark
+    public Regex hitEngine(Hit h) { return engine(h.regexes, new String(h.text), "", "XPATH", false); }
+
     // ---------------------------------------------------------------- R16: the whole call as an XPath expression
 
     /** R4 as fn:matches, R5 as fn:replace with $1 and R6 as fn:tokenize, compiled in each processor, $s bound per call. */
@@ -698,7 +721,8 @@ public class RegexBench {
             new Row("R16", "R6 as fn:tokenize, the whole call", "r16EngineTokenize", "r16ReferenceTokenize", 3, 0, -1),
             new Row("R17", "the first 10 000 calls of R4 computed from cold: the slowest call of 20 single shots (the bound is judged on the median of 60 shots interleaved with the previous code)", "r17Engine", null, 0, 1e6, -1),
             new Row("", "a linear pattern not plain, (\\s*[a-z]*)*@ on R4's lines, computed: its first call", "nonPlainEngineFirst", null, 0, 0, -1),
-            new Row("", "the same: the mean of 64 calls on a compiler", "nonPlainEngineFresh", null, 0, 0, -1));
+            new Row("", "the same: the mean of 64 calls on a compiler", "nonPlainEngineFresh", null, 0, 0, -1),
+            new Row("", "Regexes.computed on an equal String made for the call, the pattern held: a hit", "hitEngine", null, 0, 0, -1));
 
     /** A measured benchmark: time in nanoseconds per operation, its error, bytes allocated per operation. */
     record Measured(double nanos, double error, double bytes) { }
