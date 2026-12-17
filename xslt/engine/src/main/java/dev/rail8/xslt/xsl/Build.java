@@ -525,6 +525,10 @@ public final class Build {
         props(e);
         String uw = e.std("use-when");
         if (uw == null) return true;
+        // an unknown declaration in forwards-compatible mode is ignored with all its attributes
+        if (e.isXsl() && e.forwards() && e.parent != null && e.parent.parent == null && !ATTRIBUTES.containsKey(e.name.local())) {
+            return true;
+        }
         Sequence v = evalStatic(e, stdName(e, "use-when"), uw);
         return Values.ebv(v.iterate(), -1);
     }
