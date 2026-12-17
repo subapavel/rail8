@@ -274,4 +274,35 @@ class StylesheetTest {
                     .isInstanceOf(UnsupportedOperationException.class);
         }
     }
+
+    @Test
+    void theItemSeparatorComesBetweenEveryItemAtTheTopOfThePrincipalResult() {
+        String atomics = sheet("<xsl:output method=\"text\" item-separator=\"~\"/>"
+                + "<xsl:template match=\"/\"><xsl:sequence select=\"1 to 3\"/></xsl:template>");
+        assertThat(run(atomics, "<x/>")).isEqualTo("1~2~3");
+        String nodes = sheet("<xsl:output item-separator=\",\"/>"
+                + "<xsl:template match=\"/\"><a><xsl:sequence select=\"1, 2\"/></a><xsl:sequence select=\"[3, 4]\"/><b/></xsl:template>");
+        assertThat(run(nodes, "<x/>")).isEqualTo("<a>1 2</a>,3,4,<b/>");
+        String none = sheet("<xsl:output method=\"text\"/>"
+                + "<xsl:template match=\"/\"><xsl:sequence select=\"1 to 3\"/></xsl:template>");
+        assertThat(run(none, "<x/>")).isEqualTo("1 2 3");
+    }
+
+    @Test
+    void anHtmlUriAttributeIsNotCharacterMapped() {
+        String main = sheet("<xsl:output method=\"html\" use-character-maps=\"m\"/>"
+                + "<xsl:character-map name=\"m\"><xsl:output-character character=\"z\" string=\"[Z]\"/></xsl:character-map>"
+                + "<xsl:template match=\"/\"><a href=\"z.html\" title=\"z\">z</a></xsl:template>");
+        assertThat(run(main, "<x/>")).isEqualTo("<a href=\"z.html\" title=\"[Z]\">[Z]</a>");
+    }
+
+    @Test
+    void anXslt10StylesheetSerializesAnXhtmlResultAsXml() {
+        String html = "<xsl:template match=\"/\"><html xmlns=\"http://www.w3.org/1999/xhtml\"><head/></html></xsl:template>";
+        String v1 = "<xsl:stylesheet " + XSL + " version=\"1.0\">" + html + "</xsl:stylesheet>";
+        assertThat(run(v1, "<x/>")).isEqualTo("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                + "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head/></html>");
+        String v3 = "<xsl:stylesheet " + XSL + " version=\"3.0\">" + html + "</xsl:stylesheet>";
+        assertThat(run(v3, "<x/>")).contains("<meta");
+    }
 }

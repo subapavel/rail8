@@ -71,7 +71,8 @@ class RunnerTest {
     @Test
     void theEngineRunsXsltCasesWithTheirOwnPackagesAndTheCatalogsDefaults() throws Exception {
         Map<String, Runner.Line> lines = run(Suite.XSLT30, "xslt30", new EngineCandidate());
-        for (String id : List.of("package-a", "package-b", "string-value", "serialized-error", "serialized-nan")) {
+        for (String id : List.of("package-a", "package-b", "string-value", "serialized-error", "serialized-nan",
+                "serialized-utf16")) {
             assertThat(lines.get("fixture/" + id).verdict()).as(id + ": " + lines.get("fixture/" + id).detail()).isEqualTo(Verdict.PASS);
         }
     }

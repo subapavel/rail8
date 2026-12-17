@@ -88,7 +88,8 @@ public final class Serializer {
         };
     }
 
-    private static Charset charset(Params p) {
+    /** The charset the output {@code p} is encoded in: SESU0007 when it is not one the platform knows. */
+    public static Charset charset(Params p) {
         String e = p.encoding() == null ? "UTF-8" : p.encoding();
         try {
             return Charset.forName(e);
@@ -160,6 +161,16 @@ public final class Serializer {
                 markup.end();
             }
         }
+    }
+
+    /** The method {@code value} is serialized with when none is given. */
+    public static String defaultMethod(Sequence value) {
+        SequenceIterator it = value.iterate();
+        for (Item i; (i = it.next()) != null; ) {
+            String m = decide(i);
+            if (m != null) return m;
+        }
+        return "xml";
     }
 
     /** The method the first decisive item chooses when none is given; null when this item does not decide. */

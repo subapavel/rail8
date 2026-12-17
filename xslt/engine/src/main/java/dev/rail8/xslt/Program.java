@@ -105,7 +105,7 @@ public final class Program {
                 case TRUTH -> Values.ebv(it, -1);
                 case STRINGS -> strings(it, want.max());
                 case SERIALIZED -> {
-                    Serializer.Written w = Serializer.write(it, sheet.output(), want.out(), want.maxBytes(), run);
+                    Serializer.Written w = Serializer.write(it, sheet.output(r.principal()), want.out(), want.maxBytes(), run);
                     yield new Serialized(w.bytes(), w.mediaType());
                 }
                 case PARTS -> parts(run, it, want);

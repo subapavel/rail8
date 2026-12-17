@@ -141,6 +141,28 @@ abstract class Emit {
             return this;
         }
 
+        /** The principal result's item-separator, written between the items at the top level of the tree; null for none. */
+        private String separator;
+        /** Whether an item was written at the top level, so that the separator comes before the next. */
+        private boolean separated;
+        /** How deep the item being written nests in {@link #item}: the separator comes only before the outermost. */
+        private int within;
+
+        Content separator(String separator) {
+            this.separator = separator;
+            return this;
+        }
+
+        /** Writes the separator before an item at the top level, unless it is the first or part of one already begun. */
+        private void separate() {
+            if (separator == null || depth != 0 || depthDocs != 0 || within != 0) return;
+            if (separated) gather(separator);
+            separated = true;
+        }
+
+        /** Whether adjacent atomic values here are joined by a space: everywhere but at a separated top level. */
+        private boolean spaced() { return separator == null || depth != 0 || depthDocs != 0; }
+
         /** The error of a function item, attribute or namespace node at the top level: SENR0001 when serialized. */
         private String topLevel(String code) { return serialized && depth == 0 && documentDepth != 0 ? "SENR0001" : code; }
 
@@ -165,6 +187,7 @@ abstract class Emit {
         @Override
         void startDocument(int at) {
             // a document node inside content stands for its children
+            separate();
             depthDocs++;
         }
 
@@ -176,6 +199,7 @@ abstract class Emit {
         @Override
         void startElement(QName name, int at) {
             flushPending();
+            separate();
             flushText();
             lastAtomic = false;
             any = true;
@@ -247,6 +271,7 @@ abstract class Emit {
             lastAtomic = false;
             if (t.length() == 0) return;
             any = true;
+            separate();
             gather(t);
         }
 
@@ -256,6 +281,7 @@ abstract class Emit {
             lastAtomic = false;
             if (t.length() == 0) return;
             any = true;
+            separate();
             int start = text.length();
             gather(t);
             if (rawLen > 0 && raw[rawLen - 1] == start) {
@@ -270,6 +296,7 @@ abstract class Emit {
         @Override
         void comment(String t) {
             flushPending();
+            separate();
             flushText();
             lastAtomic = false;
             any = true;
@@ -280,6 +307,7 @@ abstract class Emit {
         @Override
         void pi(String target, String data) {
             flushPending();
+            separate();
             flushText();
             lastAtomic = false;
             any = true;
@@ -296,12 +324,21 @@ abstract class Emit {
             switch (item) {
                 case AtomicValue a -> {
                     flushPending();
-                    if (lastAtomic) gather(" ");
+                    separate();
+                    if (lastAtomic && spaced()) gather(" ");
                     gather(Values.string(a, at));
                     any = true;
                     lastAtomic = true;
                 }
-                case NodeItem n -> node(n, at);
+                case NodeItem n -> {
+                    separate();
+                    within++;
+                    try {
+                        node(n, at);
+                    } finally {
+                        within--;
+                    }
+                }
                 case ArrayItem a -> {
                     for (var m = a.members(); m.hasNext(); ) items(m.next().iterate(), at);
                 }
