@@ -143,13 +143,23 @@ final class XElem {
                 }
                 e.parent = parent;
                 if (parent == null) top = e;
-                else parent.children.add(e);
+                else {
+                    // whitespace before these goes whatever xml:space says
+                    if (e.isXsl() && BEFORE.contains(e.name.local()) && !parent.children.isEmpty()
+                            && parent.children.getLast() instanceof Text before && Emit.whitespace(before.text())) {
+                        parent.children.removeLast();
+                    }
+                    parent.children.add(e);
+                }
                 if (depth == stack.length) {
                     stack = java.util.Arrays.copyOf(stack, depth * 2);
                     ends = java.util.Arrays.copyOf(ends, depth * 2);
                 }
                 stack[depth] = e;
                 ends[depth++] = t.end[n];
+            } else if (kind == Tree.TEXT && parent != null && strips(parent) && Emit.whitespace(t.value(n))) {
+                // whitespace these elements never keep, whatever xml:space says
+                continue;
             } else if (kind == Tree.TEXT && parent != null) {
                 // Comments and processing instructions are dropped, so the text around one is one text node.
                 if (!parent.children.isEmpty() && parent.children.getLast() instanceof Text before) {
@@ -160,6 +170,19 @@ final class XElem {
             }
         }
         return top;
+    }
+
+    /** The XSLT elements whose whitespace text children are stripped whatever {@code xml:space} says. */
+    private static final java.util.Set<String> STRIPPED = java.util.Set.of("accumulator", "analyze-string", "apply-imports",
+            "apply-templates", "attribute-set", "call-template", "character-map", "choose", "evaluate", "fork", "merge",
+            "merge-source", "mode", "next-iteration", "next-match", "override", "package", "stylesheet", "transform", "use-package");
+    /** The XSLT elements before which whitespace text is stripped whatever {@code xml:space} says. */
+    private static final java.util.Set<String> BEFORE = java.util.Set.of("param", "sort", "context-item", "on-completion");
+
+    /** Whether whitespace text in {@code parent} is stripped: a child of one of the elements, or just after an xsl:catch. */
+    private static boolean strips(XElem parent) {
+        if (parent.isXsl() && STRIPPED.contains(parent.name.local())) return true;
+        return !parent.children.isEmpty() && parent.children.getLast() instanceof XElem c && c.isXsl() && c.name.local().equals("catch");
     }
 
     /** A copy of this element and its descendants, with {@code parent} as the copy's parent. */
