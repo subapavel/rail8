@@ -2280,12 +2280,14 @@ public final class Build {
         List<Integer> roles = new ArrayList<>();
         int bound = 0;
         boolean textOnly = p.is("text");
+        XElem onEmpty = null;
         for (int i = from; i < p.children.size(); i++) {
             check.run();
             Object o = p.children.get(i);
             if (o instanceof XElem.Text t) {
                 Inst x = text(p, t, lower, textOnly);
                 if (x != null) {
+                    afterOnEmpty(onEmpty);
                     parts.add(x);
                     roles.add(0);
                 }
@@ -2295,6 +2297,7 @@ public final class Build {
             if (c.isXsl()) {
                 switch (c.name.local()) {
                     case "variable" -> {
+                        afterOnEmpty(onEmpty);
                         checkAttributes(c);
                         QName n = qname(c, "name");
                         Inst.Value v = value(c, lower, as(c), "XTTE0570");
@@ -2310,6 +2313,8 @@ public final class Build {
                         continue;
                     }
                     case "on-empty", "on-non-empty" -> {
+                        afterOnEmpty(onEmpty);
+                        if (c.is("on-empty")) onEmpty = c;
                         checkAttributes(c);
                         parts.add(onEmpty(c, lower));
                         roles.add(c.is("on-empty") ? 1 : 2);
@@ -2319,6 +2324,7 @@ public final class Build {
                     default -> { }
                 }
             }
+            afterOnEmpty(onEmpty);
             parts.add(instruction(c, lower));
             roles.add(0);
         }
@@ -2332,6 +2338,11 @@ public final class Build {
         if (parts.isEmpty()) return new Inst.Empty(at);
         if (parts.size() == 1 && bound == 0) return parts.getFirst();
         return new Inst.Seq(at, parts.toArray(new Inst[0]));
+    }
+
+    /** XTSE0010 when an instruction or text follows the {@code xsl:on-empty} instruction {@code onEmpty}. */
+    private static void afterOnEmpty(XElem onEmpty) {
+        if (onEmpty != null) throw err(onEmpty, "XTSE0010", "only xsl:fallback may follow xsl:on-empty");
     }
 
     private Inst onEmpty(XElem c, Lower lower) {
