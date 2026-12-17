@@ -799,7 +799,12 @@ public final class Build {
         if (c != null) return c;
         if (isStatic) return null;
         UserFunction f = functions.get(Sheet.key(name, arity));
-        return f == null ? null : (Callable) resolve(f);
+        if (f != null) return (Callable) resolve(f);
+        // With XSLT 1.0 behaviour, a call to an extension function that is not available fails only when it runs.
+        if (e != null && e.compat() && !reserved(name.uri())) {
+            return XFunctions.fail(name, arity, "XTDE1425", "the extension function " + name.eqName() + "#" + arity + " is not available");
+        }
+        return null;
     }
 
     private SequenceType type(XElem e, String text) {

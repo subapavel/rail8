@@ -59,7 +59,7 @@ public final class Compiler {
             case Expr.Concat c -> new Ops.StringConcat(c.at(), all(c.items()));
             case Expr.SetOp s -> Ops.setOp(this, s);
             case Expr.Compare c -> Ops.compare(this, c);
-            case Expr.Range r -> new Ops.Range(r.at(), compile(r.from()), compile(r.to()));
+            case Expr.Range r -> new Ops.Range(r.at(), compile(r.from()), compile(r.to()), compatible);
             case Expr.Negate n -> new Ops.Negate(n.at(), n.minus(), compile(n.operand()), compatible);
             case Expr.Flwor f -> Flow.flwor(this, f);
             case Expr.Quantified q -> Flow.quantified(this, q);

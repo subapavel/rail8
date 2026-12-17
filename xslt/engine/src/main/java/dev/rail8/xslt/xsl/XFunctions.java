@@ -144,7 +144,7 @@ final class XFunctions {
         return Builtin.define(name, ps, Library.type(result), flags, impl);
     }
 
-    private static Builtin fail(QName name, int arity, String code, String message) {
+    static Builtin fail(QName name, int arity, String code, String message) {
         return Builtin.define(name, anyParams(arity), SequenceType.ANY, Builtin.CONTEXT, (c, a, at) -> {
             throw XdmError.at(code, message, at);
         });
