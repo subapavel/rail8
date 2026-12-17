@@ -325,5 +325,9 @@ class StylesheetTest {
         assertThat(run(files(main), given, "<x/>", Bindings.none())).isEqualTo("<r e=\"true\" d=\"2026-12-17\"/>");
         Options wrong = Options.defaults().staticParams(Map.of("d", "'2026-12-17'"));
         assertThat(error(() -> compile(files(main), wrong))).isEqualTo("XTTE0590");
+        XmlError broken = org.assertj.core.api.Assertions.catchThrowableOfType(XmlError.class,
+                () -> compile(files(main), Options.defaults().staticParams(Map.of("n", "1 +\n 2 +"))));
+        assertThat(broken.code().getLocalPart()).isEqualTo("XPST0003");
+        assertThat(broken.where()).contains(new dev.rail8.xslt.Where("binding:n", 2, 5));
     }
 }

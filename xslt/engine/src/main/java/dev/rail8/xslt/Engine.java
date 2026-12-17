@@ -77,7 +77,7 @@ public final class Engine {
         try {
             Map<dev.rail8.xslt.xdm.QName, Sequence> statics = new LinkedHashMap<>();
             for (Map.Entry<String, String> p : source.options().staticParams().entrySet()) {
-                statics.put(Program.eqName(p.getKey()), staticValue(p.getValue(), folds.get()));
+                statics.put(Program.eqName(p.getKey()), staticValue(p.getKey(), p.getValue(), folds.get(), start));
             }
             Sheet sheet = Build.compile(source.principal(), source.modules(), statics, source.options().assertions(), xml, folds,
                     check, lowered.sourceBytes());
@@ -95,13 +95,23 @@ public final class Engine {
         }
     }
 
-    /** The value of a static parameter's {@code expression}, evaluated in {@code run} with no context item. */
-    private Sequence staticValue(String expression, Run run) {
-        StaticContext context = StaticContext.xpath(Map.of());
-        Compiled value = Compiled.xpath(XPathParser.parse(expression, context), expression, context, List.of(), xml.names(), xml,
-                () -> run, run::check);
-        Ctx c = value.context(run, Compiled.buildEnv(new Sequence[0], null, xml), null);
-        return c.hold(value.iterate(c));
+    /**
+     * The value of the static parameter {@code name}'s {@code expression}, evaluated in {@code run} with no context item.
+     * An error in it, static or dynamic, is placed in that expression, in the module {@code binding:} and the name, or at
+     * {@code start} when it has no offset.
+     */
+    private Sequence staticValue(String name, String expression, Run run, Where start) {
+        try {
+            StaticContext context = StaticContext.xpath(Map.of());
+            Compiled value = Compiled.xpath(XPathParser.parse(expression, context), expression, context, List.of(), xml.names(),
+                    xml, () -> run, run::check);
+            Ctx c = value.context(run, Compiled.buildEnv(new Sequence[0], null, xml), null);
+            return c.hold(value.iterate(c));
+        } catch (XdmError x) {
+            dev.rail8.xslt.xdm.QName code = x.code();
+            Where at = x.offset() < 0 ? start : where("binding:" + name, expression, x.offset());
+            throw new BuildError(new QName(code.uri(), code.local()), at, x.getMessage(), List.of());
+        }
     }
 
     /** The program of {@code xpath}, whose free variables may be {@code externals}, bound at each run. */
