@@ -72,6 +72,7 @@ final class Classes {
             "dev.rail8.xslt.run.Random$Next",
             "dev.rail8.xslt.run.Random$Permute",
             "dev.rail8.xslt.run.Serialize",
+            "dev.rail8.xslt.run.UserFunction$Memo",
             "dev.rail8.xslt.run.Values$4",
             "dev.rail8.xslt.run.XmlToJson",
             "dev.rail8.xslt.schema.XsdVersion",
@@ -124,7 +125,19 @@ final class Classes {
             "dev.rail8.xslt.xpath.Lexer",
             "dev.rail8.xslt.xpath.Op",
             "dev.rail8.xslt.xpath.StaticContext",
-            "dev.rail8.xslt.xpath.XPathParser"
+            "dev.rail8.xslt.xpath.XPathParser",
+            "dev.rail8.xslt.xsl.Apply$1",
+            "dev.rail8.xslt.xsl.Apply$WithParams",
+            "dev.rail8.xslt.xsl.Build",
+            "dev.rail8.xslt.xsl.Exposure",
+            "dev.rail8.xslt.xsl.Mode$NoMatch",
+            "dev.rail8.xslt.xsl.Names",
+            "dev.rail8.xslt.xsl.Pattern$1",
+            "dev.rail8.xslt.xsl.Patterns$1",
+            "dev.rail8.xslt.xsl.Sheet",
+            "dev.rail8.xslt.xsl.XCtx$Args",
+            "dev.rail8.xslt.xsl.XElem",
+            "dev.rail8.xslt.xsl.XFunctions"
     };
 
     /** Initializes them all; an engine class that is missing is an error of the build. */
