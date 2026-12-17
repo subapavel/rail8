@@ -136,6 +136,7 @@ public final class EngineCandidate implements Candidate {
         Input source = Input.absent();
         String select = null;
         boolean serialize = false;
+        Map<String, String> packages = new HashMap<>();
         Map<String, String> statics = new LinkedHashMap<>();
         Bindings.Builder bindings = Bindings.builder();
         for (Element x : parts) {
@@ -149,7 +150,9 @@ public final class EngineCandidate implements Candidate {
                     if (!"secondary".equals(x.getAttribute("role"))) principal = spelling(base.resolveSibling(x.getAttribute("file")));
                 }
                 case "package" -> {
-                    if ("principal".equals(x.getAttribute("role"))) principal = spelling(base.resolveSibling(x.getAttribute("file")));
+                    String spelling = spelling(base.resolveSibling(x.getAttribute("file")));
+                    packages.put(spelling, x.getAttribute("uri"));
+                    if ("principal".equals(x.getAttribute("role"))) principal = spelling;
                 }
                 case "source" -> {
                     String validation = x.getAttribute("validation");
@@ -189,7 +192,7 @@ public final class EngineCandidate implements Candidate {
         }
         if (principal == null) throw new NotRun("no principal stylesheet");
         try {
-            Program p = engine.compile(Source.stylesheet(principal, suiteFiles(c.catalog().root()), dev.rail8.xslt.Files.none(),
+            Program p = engine.compile(Source.stylesheet(principal, modules(c.catalog(), packages), dev.rail8.xslt.Files.none(),
                     Options.defaults().staticParams(statics)));
             return EngineRuns.transform(p, source, bindings.build(), select, serialize);
         } catch (XmlError e) {
@@ -218,6 +221,42 @@ public final class EngineCandidate implements Candidate {
     private static String spelling(Path file) { return file.toAbsolutePath().normalize().toUri().toString(); }
 
     private volatile dev.rail8.xslt.Files files;
+
+    /** The files the catalog lists as packages by a name, each with that name. */
+    private volatile Map<String, String> namedPackages;
+
+    /**
+     * The modules of a case that lists {@code packages}, files with their names: every file of the suite but those other
+     * cases list as packages of a name this case's packages have, so that it uses the package it lists by that name.
+     */
+    private dev.rail8.xslt.Files modules(Catalog catalog, Map<String, String> packages) {
+        dev.rail8.xslt.Files all = suiteFiles(catalog.root());
+        Map<String, String> named = namedPackages;
+        if (named == null) {
+            Map<String, String> n = new HashMap<>();
+            for (Catalog.Case k : catalog.cases()) {
+                Catalog.child(k.element(), "test").ifPresent(t -> {
+                    for (Element x : Catalog.children(t, "package")) {
+                        if (x.hasAttribute("uri")) n.put(spelling(k.setFile().resolveSibling(x.getAttribute("file"))), x.getAttribute("uri"));
+                    }
+                });
+            }
+            namedPackages = named = Map.copyOf(n);
+        }
+        Set<String> hidden = new HashSet<>();
+        named.forEach((file, name) -> {
+            if (!packages.containsKey(file) && packages.containsValue(name)) hidden.add(file);
+        });
+        if (hidden.isEmpty()) return all;
+        Set<String> names = new HashSet<>(all.names());
+        names.removeAll(hidden);
+        Set<String> shown = Set.copyOf(names);
+        return new dev.rail8.xslt.Files() {
+            @Override public Set<String> names() { return shown; }
+
+            @Override public Optional<InputStream> open(String spelling) { return shown.contains(spelling) ? all.open(spelling) : Optional.empty(); }
+        };
+    }
 
     /** Every file of the suite, spelled by its absolute {@code file:} URI, read when the engine opens it. */
     private dev.rail8.xslt.Files suiteFiles(Path root) {

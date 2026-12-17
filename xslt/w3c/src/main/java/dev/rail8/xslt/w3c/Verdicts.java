@@ -24,6 +24,9 @@ public final class Verdicts {
     /** A verdict on one case and what decided it. */
     public record Checked(Verdict verdict, String detail) { }
 
+    /** The namespace of the XSLT 3.0 suite's catalog. */
+    private static final String XSLT_CATALOG = "http://www.w3.org/2012/10/xslt-test-catalog";
+
     private Verdicts() { }
 
     /**
@@ -117,7 +120,9 @@ public final class Verdicts {
                     + " and (every $i in $result satisfies some $j in $e satisfies deep-equal($i, $j))"
                     + " and (every $j in $e satisfies some $i in $result satisfies deep-equal($i, $j))", ns, Map.of(), "assert-permutation " + text);
             case "assert-string-value" -> {
-                boolean normalize = "true".equals(a.getAttribute("normalize-space"));
+                // the XSLT catalog normalizes by default, the QT3 catalog does not
+                String given = a.getAttribute("normalize-space");
+                boolean normalize = given.isEmpty() ? XSLT_CATALOG.equals(a.getNamespaceURI()) : given.equals("true") || given.equals("1");
                 String actual = "string-join(for $i in $result return string($i), ' ')";
                 yield normalize ? holds(r, "normalize-space(" + actual + ") eq normalize-space($expected)", ns, Map.of("expected", text), "assert-string-value")
                         : holds(r, actual + " eq $expected", ns, Map.of("expected", text), "assert-string-value");
