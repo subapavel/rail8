@@ -1862,6 +1862,14 @@ public final class Build {
                 m.put(k, new Object[] {s, d.precedence()});
                 continue;
             }
+            if (k.equals("use-character-maps")) {
+                // every declaration's maps, by increasing import precedence, then in declaration order
+                @SuppressWarnings("unchecked")
+                List<Object[]> uses = old == null ? new ArrayList<>() : (List<Object[]>) old[0];
+                uses.add(new Object[] {d.precedence(), v});
+                m.put(k, new Object[] {uses, d.precedence()});
+                continue;
+            }
             if (old != null && (int) old[1] > d.precedence()) continue;
             if (old != null && (int) old[1] == d.precedence() && !old[0].equals(v)) {
                 old[2] = Boolean.TRUE;
@@ -1943,7 +1951,14 @@ public final class Build {
                 case "build-tree", "parameter-document" -> { }
                 case "use-character-maps" -> {
                     @SuppressWarnings("unchecked")
-                    List<QName> names = (List<QName>) v[0];
+                    List<Object[]> uses = new ArrayList<>((List<Object[]>) v[0]);
+                    uses.sort(java.util.Comparator.comparingInt(u -> (int) u[0]));
+                    List<QName> names = new ArrayList<>();
+                    for (Object[] u : uses) {
+                        @SuppressWarnings("unchecked")
+                        List<QName> l = (List<QName>) u[1];
+                        names.addAll(l);
+                    }
                     b.set(k, characterMap(names, new HashSet<>(), at));
                 }
                 case "standalone" -> b.set(k, "omit".equals(v[0]) ? null : v[0]);
@@ -1974,6 +1989,7 @@ public final class Build {
                 }
                 for (XElem c : e.elements()) {
                     if (!c.is("output-character")) throw err(c, "XTSE0010", "a character map holds only xsl:output-character");
+                    checkAttributes(c);
                     String ch = c.attr("character");
                     String s = c.attr("string");
                     if (ch == null || s == null || ch.codePointCount(0, ch.length()) != 1) {
