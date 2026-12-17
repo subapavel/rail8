@@ -247,7 +247,7 @@ abstract class Emit {
             lastAtomic = false;
             if (t.length() == 0) return;
             any = true;
-            text.append(t);
+            gather(t);
         }
 
         @Override
@@ -257,7 +257,7 @@ abstract class Emit {
             if (t.length() == 0) return;
             any = true;
             int start = text.length();
-            text.append(t);
+            gather(t);
             if (rawLen > 0 && raw[rawLen - 1] == start) {
                 raw[rawLen - 1] = text.length();
                 return;
@@ -296,9 +296,8 @@ abstract class Emit {
             switch (item) {
                 case AtomicValue a -> {
                     flushPending();
-                    if (lastAtomic) text.append(' ');
-                    String s = Values.string(a, at);
-                    text.append(s);
+                    if (lastAtomic) gather(" ");
+                    gather(Values.string(a, at));
                     any = true;
                     lastAtomic = true;
                 }
@@ -357,6 +356,12 @@ abstract class Emit {
             any = true;
             c.run.tick();
             w.copy(n.tree(), n.handle(), !scopes.getLast().getOrDefault("", "").isEmpty());
+        }
+
+        /** Adds {@code t} to the text not yet written, charging the run for the two bytes each char takes there. */
+        private void gather(CharSequence t) {
+            c.run.chargeBuilt(2L * t.length());
+            text.append(t);
         }
 
         private void flushText() {

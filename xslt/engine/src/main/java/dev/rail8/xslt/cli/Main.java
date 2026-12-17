@@ -172,11 +172,30 @@ public final class Main {
     /** A file's spelling: its absolute {@code file:} URI. */
     private static String spelling(Path file) { return file.toUri().toString(); }
 
-    /** The files of the directory of {@code principal} and those under it, read when the engine opens them. */
+    /**
+     * The files of the directory of {@code principal} and those under it, read when the engine opens them; a directory
+     * that cannot be read is passed over.
+     */
     private static Files beside(Path principal) {
         Set<String> names = new HashSet<>();
-        try (var walk = java.nio.file.Files.walk(principal.getParent())) {
-            walk.filter(java.nio.file.Files::isRegularFile).forEach(f -> names.add(spelling(f)));
+        try {
+            java.nio.file.Files.walkFileTree(principal.getParent(), new java.nio.file.SimpleFileVisitor<>() {
+                @Override
+                public java.nio.file.FileVisitResult visitFile(Path f, java.nio.file.attribute.BasicFileAttributes a) {
+                    if (a.isRegularFile()) names.add(spelling(f));
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public java.nio.file.FileVisitResult visitFileFailed(Path f, IOException e) {
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public java.nio.file.FileVisitResult postVisitDirectory(Path d, IOException e) {
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+            });
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

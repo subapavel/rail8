@@ -66,6 +66,20 @@ class MainTest {
     }
 
     @Test
+    void aDirectoryBesideTheStylesheetThatCannotBeReadIsPassedOver() throws IOException {
+        String xsl = files();
+        Path locked = Files.createDirectory(dir.resolve("locked"));
+        Files.setPosixFilePermissions(locked, java.util.Set.of());
+        try {
+            Ran r = run(xsl, dir.resolve("invoice.xml").toString());
+            assertThat(r.err()).isEmpty();
+            assertThat(r.status()).isZero();
+        } finally {
+            Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
+    @Test
     void parametersStaticParametersAndStandardInput() throws IOException {
         Ran r = run(new ByteArrayInputStream(INVOICE.getBytes(StandardCharsets.UTF_8)),
                 "--param", "partner='Glo' || 'bex'", "--static", "mark=*", files(), "-");
