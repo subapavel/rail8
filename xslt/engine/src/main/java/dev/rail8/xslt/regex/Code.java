@@ -60,6 +60,12 @@ final class Code {
      * subject's start and end. Such a program follows one path, so it runs without frames ({@link Vm#straight}).
      */
     final boolean straight;
+    /**
+     * The instruction of the span every path begins with, after saves alone: greedy or possessive, at least one unit,
+     * unbounded, never jumped back to, in a program with no back-reference; -1 when there is none. A search that fails
+     * from a start inside the run of units that span reads fails from every later start inside that run too.
+     */
+    final int lead;
 
     private Code(int[] code, CharSet[] sets, int loops, int reps, int groups, boolean xsd, int minLen) {
         this.code = code;
@@ -73,6 +79,28 @@ final class Code {
         this.prefix = prefix(code);
         this.first = first(code, sets);
         this.straight = straight(code);
+        this.lead = lead(code);
+    }
+
+    private static int lead(int[] code) {
+        int lead = 0;
+        while (op(code[lead]) == SAVE) lead += 4;
+        if (op(code[lead]) != SPAN || mode(code[lead]) == LAZY || code[lead + 2] < 1
+                || code[lead + 3] != Node.UNBOUNDED) {
+            return -1;
+        }
+        for (int pc = 0; pc < code.length; pc += width(code[pc])) {
+            int target = switch (op(code[pc])) {
+                case BACKREF -> -1;
+                case SPLIT -> Math.min(code[pc + 1], code[pc + 2]);
+                case JMP -> code[pc + 1];
+                case REPTEST -> code[pc + 4];
+                case REPNEXT -> code[pc + 2];
+                default -> Integer.MAX_VALUE;
+            };
+            if (target <= lead) return -1;
+        }
+        return lead;
     }
 
     private static boolean straight(int[] code) {

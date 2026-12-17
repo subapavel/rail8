@@ -60,6 +60,8 @@ public final class RegexRun {
     boolean vmCharged;
     /** The furthest position at which one of the VM's paths failed in the call in progress; -1 before any. */
     int far;
+    /** Where the run of units read by the leading span of the VM's last attempt ends; -1 when it did not run. */
+    int leadEnd = -1;
     /** The VM's count of the attempt that found its last match. */
     long attemptWork;
     /** Where the matcher that answered a {@code next()} stopped reading: the stop of the charge. */

@@ -64,10 +64,17 @@ final class Vm {
             if (run.over()) return ABORT;
             caps[0] = q;
             long before = run.used;
+            run.leadEnd = -1;
             int e = attempt(c, run, q, caps, slots, bounded);
             if (e >= 0) run.attemptWork = run.used - before;
             if (e != FAIL) return e;
             if (!search || q >= end) break;
+            // a failed start inside the leading span's run fails at every later start inside it: the VM's count is
+            // free here, so the search goes on after that run
+            if (run.leadEnd > q && !run.vmCharged) {
+                q = run.leadEnd;
+                continue;
+            }
             run.cp(q);
             q += run.n;
         }
@@ -348,6 +355,7 @@ final class Vm {
                         }
                     }
                     w += (pos - mark) >> 3;
+                    if (pc == c.lead) run.leadEnd = pos;
                     if (pos > low && (mode == Code.GREEDY || possessiveOff)) {
                         st[sp++] = pc + 4;
                         st[sp++] = low;
