@@ -826,7 +826,9 @@ abstract class Inst extends Code {
         void push(Ctx c, Emit out) {
             List<Sequence> made = new ArrayList<>(parts.length);
             boolean empty = true;
+            boolean onEmpty = false;
             for (int i = 0; i < parts.length; i++) {
+                if (roles[i] == 1) onEmpty = true;
                 if (roles[i] != 0) {
                     made.add(null);
                     continue;
@@ -837,7 +839,8 @@ abstract class Inst extends Code {
             }
             for (int i = 0; i < parts.length; i++) {
                 Sequence s = switch (roles[i]) {
-                    case 0 -> made.get(i);
+                    // a triggered on-empty discards the vacuous items before it
+                    case 0 -> empty && onEmpty ? null : made.get(i);
                     case 1 -> empty ? parts[i].eval(c) : null;
                     default -> empty ? null : parts[i].eval(c);
                 };
