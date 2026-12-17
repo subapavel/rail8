@@ -69,6 +69,14 @@ class RunnerTest {
     }
 
     @Test
+    void theEngineRunsXsltCasesWithTheirOwnPackagesAndTheCatalogsDefaults() throws Exception {
+        Map<String, Runner.Line> lines = run(Suite.XSLT30, "xslt30", new EngineCandidate());
+        for (String id : List.of("package-a", "package-b", "string-value", "serialized-error", "serialized-nan")) {
+            assertThat(lines.get("fixture/" + id).verdict()).as(id + ": " + lines.get("fixture/" + id).detail()).isEqualTo(Verdict.PASS);
+        }
+    }
+
+    @Test
     void xsdSchemaAndInstanceCasesAreCheckedAgainstTheValidityTheCaseExpects() throws Exception {
         Map<String, Runner.Line> lines = run(Suite.XSD, "xsd", new JdkXsdCandidate());
         assertThat(lines.get("fixture/order/schema").verdict()).as(lines.get("fixture/order/schema").detail()).isEqualTo(Verdict.PASS);
