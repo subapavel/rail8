@@ -2577,12 +2577,21 @@ public final class Build {
             }
             case "fallback" -> new Inst.Empty(at);
             case "where-populated" -> new Inst.WherePopulated(at, body(e, 0, lower));
+            case "map" -> new Inst.MapOf(at, body(e, 0, lower));
+            case "map-entry" -> {
+                String key = e.attr("key");
+                if (key == null) throw err(e, "XTSE0010", "xsl:map-entry needs a key attribute");
+                String select = e.attr("select");
+                if (select != null && hasContent(e)) throw err(e, "XTSE3280", "xsl:map-entry has both select and content");
+                yield new Inst.MapEntry(at, expr(e, QName.of("", "key"), key, lower, false),
+                        select != null ? expr(e, QName.of("", "select"), select, lower, false) : body(e, 0, lower));
+            }
             case "assert" -> {
                 if (e.attr("test") == null) throw err(e, "XTSE0010", "xsl:assert needs a test attribute");
                 yield new Inst.Empty(at);
             }
             case "result-document", "number", "for-each-group", "perform-sort", "analyze-string", "iterate", "try", "merge",
-                 "evaluate", "source-document", "fork", "break", "next-iteration", "map", "map-entry" ->
+                 "evaluate", "source-document", "fork", "break", "next-iteration" ->
                     throw new UnsupportedOperationException("xsl:" + e.name.local());
             case "import" -> throw err(e, "XTSE0190", "xsl:import is a declaration, not an instruction");
             case "include" -> throw err(e, "XTSE0170", "xsl:include is a declaration, not an instruction");

@@ -6,12 +6,15 @@ import dev.rail8.xslt.run.Ctx;
 import dev.rail8.xslt.run.Values;
 import dev.rail8.xslt.tree.Tree;
 import dev.rail8.xslt.xdm.AtomicValue;
+import dev.rail8.xslt.xdm.BuiltInType;
 import dev.rail8.xslt.xdm.Item;
 import dev.rail8.xslt.xdm.Items;
+import dev.rail8.xslt.xdm.MapItem;
 import dev.rail8.xslt.xdm.NodeItem;
 import dev.rail8.xslt.xdm.QName;
 import dev.rail8.xslt.xdm.Sequence;
 import dev.rail8.xslt.xdm.SequenceIterator;
+import dev.rail8.xslt.xdm.StringValue;
 import dev.rail8.xslt.xdm.XdmError;
 import dev.rail8.xslt.xdm.XmlChars;
 
@@ -141,6 +144,68 @@ abstract class Inst extends Code {
         @Override public Sequence tail(Ctx c) { return code.tail(c); }
 
         @Override public boolean tails() { return code.tails(); }
+    }
+
+    /**
+     * {@code xsl:map}: the maps its sequence constructor gives, merged into one. XTTE3375 when an item is not a map,
+     * XTDE3365 when two hold the same key.
+     */
+    static final class MapOf extends Inst {
+        final Inst body;
+
+        MapOf(int at, Inst body) {
+            super(at);
+            this.body = body;
+        }
+
+        @Override void push(Ctx c, Emit out) { out.item(map(c), at); }
+
+        @Override public Sequence eval(Ctx c) { return map(c); }
+
+        private MapItem map(Ctx c) {
+            MapItem result = null;
+            for (SequenceIterator it = body.iterate(c); ; ) {
+                Item i = it.next();
+                if (i == null) break;
+                if (!(i instanceof MapItem m)) throw XdmError.at("XTTE3375", "xsl:map's content gives an item that is not a map", at);
+                if (result == null || result.size() == 0) result = m;
+                else {
+                    MapItem[] r = {result};
+                    m.forEach((k, v) -> {
+                        if (r[0].contains(k)) throw XdmError.at("XTDE3365", "xsl:map is given the key " + k.stringValue() + " twice", at);
+                        r[0] = r[0].put(k, v);
+                    });
+                    result = r[0];
+                }
+            }
+            return result == null ? MapItem.EMPTY : result;
+        }
+    }
+
+    /**
+     * {@code xsl:map-entry}: a map of one entry, its key the atomized value of {@code key} (an untyped one read as a
+     * string), its value that of {@code value}.
+     */
+    static final class MapEntry extends Inst {
+        final Code key;
+        final Code value;
+
+        MapEntry(int at, Code key, Code value) {
+            super(at);
+            this.key = key;
+            this.value = value;
+        }
+
+        @Override void push(Ctx c, Emit out) { out.item(entry(c), at); }
+
+        @Override public Sequence eval(Ctx c) { return entry(c); }
+
+        private MapItem entry(Ctx c) {
+            AtomicValue k = Values.atomizeOne(key.iterate(c), at);
+            if (k == null) throw XdmError.at("XPTY0004", "xsl:map-entry's key is an empty sequence", at);
+            if (k.type() == BuiltInType.UNTYPED_ATOMIC) k = StringValue.of(k.stringValue());
+            return MapItem.EMPTY.put(k, Items.hold(value.eval(c)));
+        }
     }
 
     /** Literal text. */
