@@ -2807,7 +2807,7 @@ public final class Build {
                 }
             }
         }
-        for (AttributeSets.Set s : attributeSets.values()) cycle(s);
+        for (AttributeSets.Set s : attributeSets.values()) cycle(s, new ArrayList<>());
         for (Mode m : modes.values()) {
             if (m != null && !acceptedModes.contains(m)) {
                 m.rules.addAll(allModeRules);
@@ -2820,13 +2820,27 @@ public final class Build {
         }
     }
 
-    private void cycle(AttributeSets.Set s) {
+    /**
+     * XTSE0720 when attribute set {@code s} uses itself through sets of this package; a set that does so through a set
+     * of a used package, as an override can make it, is marked circular and raises XTDE0640 when it is used.
+     */
+    private void cycle(AttributeSets.Set s, List<AttributeSets.Set> path) {
+        if (s.circular) return;
         if (s.expanding) {
-            List<Decl> ds = attributeSetDecls.get(s.name);
-            throw err(ds.getFirst().e(), "XTSE0720", "the attribute set " + s.name.lexical() + " uses itself");
+            List<AttributeSets.Set> loop = path.subList(path.indexOf(s), path.size());
+            boolean own = true;
+            for (AttributeSets.Set l : loop) own &= declOf.containsKey(l);
+            if (own) {
+                List<Decl> ds = attributeSetDecls.get(s.name);
+                throw err(ds.getFirst().e(), "XTSE0720", "the attribute set " + s.name.lexical() + " uses itself");
+            }
+            for (AttributeSets.Set l : loop) l.circular = true;
+            return;
         }
         s.expanding = true;
-        for (AttributeSets.Part p : s.parts) if (p.uses != null) for (AttributeSets.Set u : p.uses.sets) cycle(u);
+        path.add(s);
+        for (AttributeSets.Part p : s.parts) if (p.uses != null) for (AttributeSets.Set u : p.uses.sets) cycle(u, path);
+        path.removeLast();
         s.expanding = false;
     }
 
