@@ -26,6 +26,12 @@ abstract class Pattern {
     /** Whether {@code item} matches; {@code c} is a context with this pattern's frame, whose focus is free to change. */
     abstract boolean matches(Ctx c, Item item);
 
+    /**
+     * Whether the pattern, as an expression evaluated with {@code origin} as the context node, selects {@code n}; a
+     * pattern that does not start with a relative path selects the same nodes from every origin.
+     */
+    boolean matchesFrom(Ctx c, NodeItem n, NodeItem origin) { return matches(c, n); }
+
     /** The node kind every item it matches has (a {@link NodeItem} kind), or −1 when not one kind of node. */
     int kind() { return -1; }
 
@@ -138,6 +144,12 @@ abstract class Pattern {
         }
 
         @Override
+        boolean matchesFrom(Ctx c, NodeItem n, NodeItem origin) {
+            for (Pattern p : alternatives) if (p.matchesFrom(c, n, origin)) return true;
+            return false;
+        }
+
+        @Override
         int kind() {
             int k = alternatives[0].kind();
             for (Pattern p : alternatives) if (p.kind() != k) return -1;
@@ -163,9 +175,17 @@ abstract class Pattern {
             this.except = except;
         }
 
+        /** A node matches when both sides select it, or the left side and not the right, from one context node. */
         @Override
         boolean matches(Ctx c, Item item) {
-            return left.matches(c, item) && right.matches(c, item) != except;
+            if (!(item instanceof NodeItem n)) return left.matches(c, item) && right.matches(c, item) != except;
+            for (NodeItem a = n; a != null; a = a.parent()) if (matchesFrom(c, n, a)) return true;
+            return false;
+        }
+
+        @Override
+        boolean matchesFrom(Ctx c, NodeItem n, NodeItem origin) {
+            return left.matchesFrom(c, n, origin) && right.matchesFrom(c, n, origin) != except;
         }
 
         @Override int kind() { return left.kind(); }
@@ -188,6 +208,10 @@ abstract class Pattern {
             for (Code p : predicates) if (!holds(p, c, 1)) return false;
             return true;
         }
+
+        /** {@code .} selects its context node only. */
+        @Override
+        boolean matchesFrom(Ctx c, NodeItem n, NodeItem origin) { return origin.equals(n) && matches(c, n); }
 
         @Override boolean nodesOnly() { return false; }
     }
@@ -267,10 +291,13 @@ abstract class Pattern {
         @Override
         boolean matches(Ctx c, Item item) {
             if (!(item instanceof NodeItem n)) return false;
-            return step(c, steps.length - 1, n);
+            return step(c, steps.length - 1, n, null);
         }
 
-        private boolean step(Ctx c, int k, NodeItem n) {
+        @Override
+        boolean matchesFrom(Ctx c, NodeItem n, NodeItem origin) { return step(c, steps.length - 1, n, origin); }
+
+        private boolean step(Ctx c, int k, NodeItem n, NodeItem origin) {
             Step s = steps[k];
             if (!s.test.matches(n)) return false;
             int kind = n.kind();
@@ -288,42 +315,66 @@ abstract class Pattern {
                 default -> { }
             }
             NodeItem parent = n.parent();
+            if (s.positional && (s.axis == Axis.DESCENDANT || s.axis == Axis.DESCENDANT_OR_SELF)) {
+                // A position counts among the descendants of the context node, so each possible one is tried.
+                for (NodeItem a = s.axis == Axis.DESCENDANT ? parent : n; a != null; a = a.parent()) {
+                    if (descendants(c, s, n, a) && before(c, k, a, origin)) return true;
+                }
+                return false;
+            }
             if (s.predicates.length > 0 && !predicates(c, s, n, parent)) return false;
-            return context(c, k, s.axis, n, parent);
+            return context(c, k, s.axis, n, parent, origin);
         }
 
-        /** Whether a node X from which {@code n} is reached by {@code axis} matches the steps before step {@code k}. */
-        private boolean context(Ctx c, int k, Axis axis, NodeItem n, NodeItem parent) {
+        /** Whether {@code n} is among the nodes step {@code s} selects, predicates applied, from the context node {@code x}. */
+        private static boolean descendants(Ctx c, Step s, NodeItem n, NodeItem x) {
+            Tree t = x.tree();
+            int h = x.handle();
+            List<NodeItem> nodes = new ArrayList<>();
+            for (int k = s.axis == Axis.DESCENDANT_OR_SELF ? h : h + 1; k < t.end[h]; k++) {
+                c.run.tick();
+                NodeItem d = NodeItem.of(t, k);
+                if (s.test.matches(d)) nodes.add(d);
+            }
+            return filter(c, s, nodes, n);
+        }
+
+        /**
+         * Whether a node X from which {@code n} is reached by {@code axis} matches the steps before step {@code k}; a
+         * relative path's first step starts at {@code origin}, or anywhere when it is null.
+         */
+        private boolean context(Ctx c, int k, Axis axis, NodeItem n, NodeItem parent, NodeItem origin) {
             switch (axis) {
                 case SELF -> {
-                    return before(c, k, n);
+                    return before(c, k, n, origin);
                 }
                 case DESCENDANT -> {
-                    for (NodeItem a = parent; a != null; a = a.parent()) if (before(c, k, a)) return true;
+                    for (NodeItem a = parent; a != null; a = a.parent()) if (before(c, k, a, origin)) return true;
                     return false;
                 }
                 case DESCENDANT_OR_SELF -> {
-                    for (NodeItem a = n; a != null; a = a.parent()) if (before(c, k, a)) return true;
+                    for (NodeItem a = n; a != null; a = a.parent()) if (before(c, k, a, origin)) return true;
                     return false;
                 }
                 default -> {
-                    if (parent == null) return k == 0 && start == RELATIVE;
-                    return before(c, k, parent);
+                    // a parentless node is its own context node: the first step's axis is child-or-top
+                    if (parent == null) return k == 0 && start == RELATIVE && (origin == null || origin.equals(n));
+                    return before(c, k, parent, origin);
                 }
             }
         }
 
         /** Whether {@code x}, the context node of step {@code k}, matches what comes before that step. */
-        private boolean before(Ctx c, int k, NodeItem x) {
+        private boolean before(Ctx c, int k, NodeItem x, NodeItem origin) {
             if (k == 0) {
                 return switch (start) {
-                    case RELATIVE -> true;
+                    case RELATIVE -> origin == null || origin.equals(x);
                     case ROOT -> (rootDescendant ? x.root() : x).kind() == NodeItem.DOCUMENT;
                     default -> rooted(c, x);
                 };
             }
-            if (!descendant[k]) return step(c, k - 1, x);
-            for (NodeItem a = x; a != null; a = a.parent()) if (step(c, k - 1, a)) return true;
+            if (!descendant[k]) return step(c, k - 1, x, origin);
+            for (NodeItem a = x; a != null; a = a.parent()) if (step(c, k - 1, a, origin)) return true;
             return false;
         }
 
@@ -381,6 +432,11 @@ abstract class Pattern {
                     if (s.test.matches(ch)) nodes.add(ch);
                 }
             }
+            return filter(c, s, nodes, n);
+        }
+
+        /** Whether {@code n} is among {@code nodes}, a step's nodes in order, once each predicate of {@code s} filters them. */
+        private static boolean filter(Ctx c, Step s, List<NodeItem> nodes, NodeItem n) {
             for (Code p : s.predicates) {
                 List<NodeItem> kept = new ArrayList<>();
                 long size = nodes.size();
