@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
 
 /**
  * A compiled pattern. Immutable to its callers and shared by every run and thread; whatever a call needs as scratch
@@ -21,14 +22,23 @@ public final class Regex {
     static final int LINEAR = 1;
     static final int NONLINEAR = 2;
 
-    private static final int NONE = 0;
-    private static final int BUILDING = 1;
-    private static final int DONE = 2;
+    /** The compare-and-set of {@link #building}, made as the class is initialized. */
+    private static final AtomicIntegerFieldUpdater<Regex> BUILDING =
+            AtomicIntegerFieldUpdater.newUpdater(Regex.class, "building");
+
+    /** The parts a pattern builds after its compile, as {@link Regexes#publish} names them. */
+    static final int REQUIRED = 0;
+    static final int EXPANDED = 1;
+    static final int AUTOMATA = 2;
 
     /** The uses of a computed pattern at which its automata are built. */
     static final int BUILD_AT = 256;
 
     final Dialect dialect;
+    /** The key of a computed pattern: its flags and text, and their keyed hash; the hash is 0 for a literal pattern. */
+    final String flags;
+    final String pattern;
+    final long hash;
     final boolean xsd;
     final int groupCount;
     final boolean matchesEmpty;
@@ -58,27 +68,40 @@ public final class Regex {
 
     private volatile Expanded expanded;
     volatile Automata automata;
-    private final AtomicInteger state = new AtomicInteger(NONE);
-    /** What a call that needs the automata waits on while another thread builds them. */
-    private final Object gate = new Object();
+    /**
+     * The claim on the build of a computed pattern's automata: a build runs inside its monitor, and a call that needs
+     * automata under build waits to enter it. Null for a literal pattern.
+     */
+    private final Object claim;
+    /** 1 while a call holds or is about to take the build; read only to keep calls that need no automata from waiting. */
+    private volatile int building;
     /** The uses of a computed pattern; a plain field, a lost update only delays the build. */
     private int uses;
-    /** The automata builds, and the calls that waited for one, for the tests. */
+    /** The automata builds, and the calls that found a build under way when they needed automata, for the tests. */
     final AtomicInteger builds = new AtomicInteger();
     final AtomicInteger waits = new AtomicInteger();
 
-    // the cache's bookkeeping, guarded by the owner
-    Regexes.Key key;
-    boolean dropped;
+    // the cache's bookkeeping, written inside the monitor of the owner
+    /** The next older pattern of the same chain; read by lookups with no lock. */
+    volatile Regex next;
+    /** The pattern that arrived after it, on the list. */
+    Regex newer;
+    /** Its number in the order of arrival; -1 until it is cached. */
+    long arrival = -1;
+    /** The bytes the cache counts for it. */
     long counted;
 
     /** The two automata of a pattern; either may be missing when a bound stopped its build. */
     record Automata(Dfa forward, Dfa reverse, long bytes) {}
 
-    private Regex(Dialect dialect, int groupCount, List<String> warnings, int kind, Node tree, Node dfaTree,
+    private Regex(Dialect dialect, String flags, String pattern, long hash, int groupCount, List<String> warnings, int kind, Node tree, Node dfaTree,
                   boolean startAnchored, boolean endAnchored, Code code, Expanded expanded, RegexLimits limits,
                   Regexes owner, boolean literal, long compileWork) {
         this.dialect = dialect;
+        this.flags = flags;
+        this.pattern = pattern;
+        this.hash = hash;
+        this.claim = literal ? null : new Object();
         this.xsd = dialect != Dialect.XPATH;
         this.groupCount = groupCount;
         this.matchesEmpty = tree.matchesEmpty();
@@ -102,6 +125,12 @@ public final class Regex {
     }
 
     static Regex compile(String pattern, String flags, Dialect dialect, Regexes owner, boolean literal, Ctx ctx)
+            throws RegexError {
+        return compile(pattern, flags, dialect, 0, owner, literal, ctx);
+    }
+
+    /** A pattern whose key hashes to {@code hash} under its owner's process key. */
+    static Regex compile(String pattern, String flags, Dialect dialect, long hash, Regexes owner, boolean literal, Ctx ctx)
             throws RegexError {
         int f = Parser.flags(flags, dialect);
         List<String> warnings = new ArrayList<>();
@@ -140,7 +169,7 @@ public final class Regex {
             }
         }
         boolean eligible = linear && (f & Parser.M) == 0 && !Code.hasAssertion(stripped);
-        return new Regex(dialect, groups[0], dialect == Dialect.XSD11 ? List.copyOf(warnings) : List.of(), kind, tree,
+        return new Regex(dialect, flags, pattern, hash, groups[0], dialect == Dialect.XSD11 ? List.copyOf(warnings) : List.of(), kind, tree,
                 eligible ? stripped : null, sa, ea, code, expanded, ctx.limits, owner, literal, ctx.work.total);
     }
 
@@ -183,7 +212,7 @@ public final class Regex {
     /** The work a {@code matches} call, a {@code scan} and a {@code next()} are charged on a linear pattern besides units. */
     static final int MATCHES = 64;
     static final int SCAN = 64;
-    static final int NEXT = 16;
+    static final long NEXT = 16;
 
     /**
      * The fuel every call of {@code Regexes.computed} that returns this pattern is charged: its parse and its program as
@@ -384,11 +413,11 @@ public final class Regex {
             // the call's charge in one count: its fixed part, the units read beyond those the matchers charged as
             // they read, and the groups
             if (e < 0) {
-                run.work.add(NEXT + run.end - run.chargedTo);
+                run.work.add(owed(run.chargedTo, run.end));
                 return s.found(-1, -1, caps);
             }
             if (run.stop > run.reach) run.reach = run.stop;
-            long due = NEXT + run.reach - run.chargedTo;
+            long due = owed(run.chargedTo, run.reach);
             run.chargedTo = run.reach;
             int start = caps[0];
             boolean groups = s.groups && groupCount > 0;
@@ -406,6 +435,9 @@ public final class Regex {
             run.chargedTo = -1;
         }
     }
+
+    /** What a {@code next()} counts at its answer besides the groups: 16 and the units from {@code from} to {@code to}. */
+    static long owed(int from, int to) { return NEXT + to - from; }
 
     /** A {@code next()} on a walk that has ended: on a linear pattern charged as one at the subject's end. */
     void ended(RegexRun run) {
@@ -462,13 +494,11 @@ public final class Regex {
         Literal l = required;
         if (l != null) return l;
         l = Literal.of(tree);
-        Regexes.headroom();
-        synchronized (this) {
-            if (required != null) return required;
+        if (literal || owner == null) {
             required = l;
+            return l;
         }
-        if (owner != null && l.bytes() > 0) owner.grew(this, l.bytes());
-        return l;
+        return (Literal) owner.publish(this, REQUIRED, l, l.bytes());
     }
 
     /**
@@ -506,7 +536,7 @@ public final class Regex {
     }
 
     /** Whether a build is under way, for the tests. */
-    boolean building() { return state.get() == BUILDING; }
+    boolean building() { return building != 0; }
 
     private boolean located(Automata a) { return a != null && a.forward != null && (a.reverse != null || startAnchored); }
 
@@ -523,79 +553,105 @@ public final class Regex {
         Expanded x = expanded;
         if (x != null) return x;
         x = Expanded.of(tree, true, false, new Code.SetTable(), work);
-        Regexes.headroom();
-        synchronized (this) {
-            if (expanded != null) return expanded;
+        if (literal || owner == null) {
             expanded = x;
+            return x;
         }
-        if (owner != null) owner.grew(this, x.bytes());
-        return x;
+        return (Expanded) owner.publish(this, EXPANDED, x, x.bytes());
     }
 
     /** Counts a use of a computed pattern and builds its automata once the uses reach {@link #BUILD_AT}. */
     void noteUse(RegexRun run, int units) {
-        if (literal || dfaTree == null || state.get() == DONE) return;
+        if (literal || dfaTree == null || automata != null) return;
         int u = uses + 1 + units / 64;
         uses = u;
-        if (u >= BUILD_AT && state.get() == NONE) build(run);
+        if (u >= BUILD_AT && building == 0) startBuild(run);
     }
 
     /**
-     * The automata a call needs: published ones; for a computed pattern without them, built by this call, or waited for
-     * while another thread builds them, and taken over when that build ends without a result. Null when the pattern has
-     * none: it cannot have them, or, being literal, had no room for them.
+     * The build the use counter starts: taken by one call, which builds inside the claim unless automata are there by
+     * then; a call that loses the field goes on by the VM.
      */
-    private Automata needAutomata(RegexRun run) {
-        while (true) {
-            Automata a = automata;
-            if (a != null || literal || dfaTree == null) return a;
-            if (state.get() == NONE) build(run);
-            else await(run);
-        }
-    }
-
-    /**
-     * Waits, with no timer and outside every lock the build takes, until the build under way ends; then calls the meter
-     * with 0. An interrupt ends the wait and leaves the thread's flag set, so the meter throws.
-     */
-    private void await(RegexRun run) {
-        waits.incrementAndGet();
-        synchronized (gate) {
-            while (state.get() == BUILDING) {
-                try {
-                    gate.wait();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
+    private void startBuild(RegexRun run) {
+        if (!BUILDING.compareAndSet(this, 0, 1)) return;
+        try {
+            synchronized (claim) {
+                if (automata == null) {
+                    if (owner != null) owner.at(50);
+                    build(run);
                 }
             }
+        } finally {
+            building = 0;
         }
-        run.free.meter.charge(0);
     }
 
     /**
-     * Builds and publishes the automata, by one thread at a time, as free work. On every way out it sets the state and
-     * wakes every call that waits; a build that the meter or an error ends publishes nothing, and a later or waiting call
-     * takes it again.
+     * The automata a call needs: published ones; for a computed pattern without them, those this call builds inside the
+     * claim, or those the build it waited for published. Inside the claim the meter is called with 0 first, so a call
+     * whose run is past its deadline or interrupted ends there and builds nothing. Null when the pattern has none: it
+     * cannot have them, or, being literal, had no room for them.
      */
-    private void build(RegexRun run) {
-        Regexes.headroom();
-        if (!state.compareAndSet(NONE, BUILDING)) return;
-        Automata a = null;
-        try {
-            a = buildAutomata(run.free);
-        } finally {
-            if (a != null) automata = a;
-            synchronized (gate) {
-                state.set(a != null ? DONE : NONE);
-                gate.notifyAll();
-            }
-            if (a != null) {
-                builds.incrementAndGet();
-                if (owner != null && a.bytes() > 0) owner.grew(this, a.bytes());
+    private Automata needAutomata(RegexRun run) {
+        Automata a = automata;
+        if (a != null || literal || dfaTree == null) return a;
+        if (building != 0) waits.incrementAndGet();
+        synchronized (claim) {
+            run.free.meter.charge(0);
+            a = automata;
+            if (a != null) return a;
+            building = 1;
+            try {
+                return build(run);
+            } finally {
+                building = 0;
             }
         }
     }
+
+    /**
+     * Builds the automata as free work, inside the claim, and publishes them with their bytes in one write. A build
+     * that the meter or an error ends publishes nothing.
+     */
+    private Automata build(RegexRun run) {
+        if (owner != null) owner.at(51);
+        Automata a = buildAutomata(run.free);
+        builds.incrementAndGet();
+        if (owner == null) return automata = a;
+        owner.at(52);
+        a = (Automata) owner.publish(this, AUTOMATA, a, a.bytes());
+        owner.at(53);
+        return a;
+    }
+
+    /** The part {@code which} as published; null when it is not built. */
+    Object part(int which) {
+        return switch (which) {
+            case REQUIRED -> required;
+            case EXPANDED -> expanded;
+            default -> automata;
+        };
+    }
+
+    /** Publishes {@code part} as {@code which}, by one store. */
+    void store(int which, Object part) {
+        switch (which) {
+            case REQUIRED -> required = (Literal) part;
+            case EXPANDED -> expanded = (Expanded) part;
+            default -> automata = (Automata) part;
+        }
+    }
+
+    /** The bytes of the parts it has published: those built after its compile. */
+    long partBytes() {
+        Literal l = required;
+        Expanded x = expanded;
+        Automata a = automata;
+        return (l == null ? 0 : l.bytes()) + (x == null || kind != PLAIN ? 0 : x.bytes()) + (a == null ? 0 : a.bytes());
+    }
+
+    /** The bytes it holds: those of its compile and of its parts. */
+    long heldBytes() { return baseBytes + partBytes(); }
 
     /**
      * Prepares a literal pattern in full before its program is used: its automata within {@code room} bytes of tables,

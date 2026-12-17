@@ -7,8 +7,8 @@ import java.util.Map;
 
 /**
  * The tables of Unicode the patterns read: the general categories, the blocks and the code points that have a case
- * variant. Each is built once per JVM from the JDK's {@link Character} methods, in a holder class of its own, so only
- * what is used is built.
+ * variant. Each is built once per JVM from the JDK's {@link Character} methods, in a holder class of its own. The engine
+ * initializes all three as it loads, so they exist before the first pattern is compiled.
  */
 final class Unicode {
 

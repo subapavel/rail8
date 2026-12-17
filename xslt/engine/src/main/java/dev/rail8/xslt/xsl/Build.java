@@ -6,6 +6,7 @@ import dev.rail8.xslt.Where;
 import dev.rail8.xslt.ir.Callable;
 import dev.rail8.xslt.ir.Expr;
 import dev.rail8.xslt.ir.Lower;
+import dev.rail8.xslt.regex.Regexes;
 import dev.rail8.xslt.run.Code;
 import dev.rail8.xslt.run.Compiled;
 import dev.rail8.xslt.run.Convert;
@@ -67,6 +68,8 @@ public final class Build {
     /** Whether {@code xsl:assert} instructions are checked. */
     private final boolean assertions;
     private final Supplier<Run> folds;
+    /** The stylesheet's patterns written in it, compiled with its expressions. */
+    private final Regexes regexes;
     private final Runnable check;
     private final long maxModuleBytes;
     /** The bytes of source this compile has read so far, its modules and parameter documents, shared with used packages. */
@@ -122,12 +125,13 @@ public final class Build {
     private boolean declaredModes;
 
     private Build(XmlRuntime xml, Files files, Map<QName, Sequence> staticParams, boolean assertions, Supplier<Run> folds,
-                  Runnable check, long maxModuleBytes) {
+                  Regexes regexes, Runnable check, long maxModuleBytes) {
         this.xml = xml;
         this.files = files;
         this.staticParams = staticParams;
         this.assertions = assertions;
         this.folds = folds;
+        this.regexes = regexes;
         this.check = check;
         this.maxModuleBytes = maxModuleBytes;
         this.sourceRead = new long[1];
@@ -148,6 +152,7 @@ public final class Build {
         this.staticParams = user.staticParams;
         this.assertions = user.assertions;
         this.folds = user.folds;
+        this.regexes = user.regexes;
         this.check = user.check;
         this.maxModuleBytes = user.maxModuleBytes;
         this.sourceRead = user.sourceRead;
@@ -164,11 +169,12 @@ public final class Build {
     /**
      * The stylesheet whose principal module {@code files} spells {@code principal}; {@code staticParams} are the values of
      * its static parameters, and its {@code xsl:assert} instructions are checked when {@code assertions}. {@code folds}
-     * gives the runs that evaluate at build; {@code check} throws to end the build.
+     * gives the runs that evaluate at build; the patterns written in the stylesheet are compiled into {@code regexes};
+     * {@code check} throws to end the build.
      */
     public static Sheet compile(String principal, Files files, Map<QName, Sequence> staticParams, boolean assertions,
-                                XmlRuntime xml, Supplier<Run> folds, Runnable check, long maxModuleBytes) {
-        Build b = new Build(xml, files, staticParams, assertions, folds, check, maxModuleBytes);
+                                XmlRuntime xml, Supplier<Run> folds, Regexes regexes, Runnable check, long maxModuleBytes) {
+        Build b = new Build(xml, files, staticParams, assertions, folds, regexes, check, maxModuleBytes);
         try {
             return b.build(principal);
         } catch (XdmError e) {
@@ -864,7 +870,7 @@ public final class Build {
             Expr x = lower.lower(ast);
             StaticContext sc = context(e);
             return Compiled.code(x, xml.names(), p -> p.isEmpty() ? sc.defaultElementNamespace() : sc.namespace(p),
-                    e.compat(), xml, folds, check, (n, a) -> n.uri().equals(Names.XSL) && n.local().equals("original") ? null : function(e, isStatic, n, a));
+                    e.compat(), xml, folds, regexes, check, (n, a) -> n.uri().equals(Names.XSL) && n.local().equals("original") ? null : function(e, isStatic, n, a));
         } finally {
             scope = savedScope;
             scopeStatic = savedStatic;

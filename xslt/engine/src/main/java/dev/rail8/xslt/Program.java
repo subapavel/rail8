@@ -59,6 +59,7 @@ public final class Program {
 
     Program(Engine engine, Sheet sheet, Limits limits) {
         this.engine = engine;
+        this.computed = new Regexes(engine.regexLimits());
         this.compiled = null;
         this.text = null;
         this.limits = limits;

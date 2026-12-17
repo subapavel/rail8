@@ -79,16 +79,17 @@ public final class Engine {
                         "the compile took longer than " + budget / 1_000_000 + " ms", List.of());
             }
         };
+        Regexes foldRegexes = new Regexes(regexLimits);
         Supplier<Run> folds = () -> new Run(host.clock(), lowered.fuel(),
                 Math.max(0, Math.min(lowered.deadline().toNanos(), budget - (nanos() - begin))), lowered.frames(),
-                lowered.builtBytes(), lowered.ioStall().toNanos(), RegexLimits.defaults());
+                lowered.builtBytes(), lowered.ioStall().toNanos(), foldRegexes);
         try {
             Map<dev.rail8.xslt.xdm.QName, Sequence> statics = new LinkedHashMap<>();
             for (Map.Entry<String, String> p : source.options().staticParams().entrySet()) {
                 statics.put(Program.eqName(p.getKey()), staticValue(p.getKey(), p.getValue(), folds.get(), start));
             }
             Sheet sheet = Build.compile(source.principal(), source.modules(), statics, source.options().assertions(), xml, folds,
-                    check, lowered.sourceBytes());
+                    new Regexes(regexLimits), check, lowered.sourceBytes());
             return new Program(this, sheet, lowered);
         } catch (StaticError e) {
             dev.rail8.xslt.xdm.QName code = e.code();
@@ -112,7 +113,7 @@ public final class Engine {
         try {
             StaticContext context = StaticContext.xpath(Map.of());
             Compiled value = Compiled.xpath(XPathParser.parse(expression, context), expression, context, List.of(), xml.names(),
-                    xml, () -> run, run::check);
+                    xml, regexLimits, () -> run, run::check);
             Ctx c = value.context(run, Compiled.buildEnv(new Sequence[0], null, xml), null);
             return c.hold(value.iterate(c));
         } catch (XdmError x) {
