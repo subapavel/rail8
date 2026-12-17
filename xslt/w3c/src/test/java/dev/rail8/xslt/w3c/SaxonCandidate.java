@@ -161,11 +161,14 @@ public final class SaxonCandidate implements Candidate {
         QName initialMode = null;
         QName initialFunction = null;
         List<XdmValue> functionArgs = new ArrayList<>();
+        boolean outputUri = true;
         try {
             for (Element x : parts) {
                 Path base = x.getParentNode() == test ? c.setFile() : env.get().declaredIn();
                 switch (x.getLocalName()) {
-                    case "description", "created", "modified", "output" -> { }
+                    case "description", "created", "modified" -> { }
+                    // a case can ask for the base output URI to be absent
+                    case "output" -> outputUri = !"#absent".equals(x.getAttribute("file"));
                     case "schema" -> { return new Outcome.Incapable("a schema: Saxon-HE is not schema-aware"); }
                     case "stylesheet" -> {
                         if (!x.hasAttribute("file")) throw new NotRun("an inline stylesheet");
@@ -216,9 +219,10 @@ public final class SaxonCandidate implements Candidate {
             } catch (SaxonApiException x) {
                 return compileErrors.isEmpty() ? raised(x) : new Outcome.Raised(compileErrors.getFirst(), x.getMessage());
             }
-            Run run = new Run(exe, files, source, params, templateParams, tunnelParams, initialTemplate, initialMode, initialFunction, functionArgs);
+            Run run = new Run(exe, files, source, params, templateParams, tunnelParams, initialTemplate, initialMode, initialFunction,
+                    functionArgs, outputUri);
             XdmDestination principalResult = new XdmDestination();
-            principalResult.setBaseURI(OUTPUT);
+            if (outputUri) principalResult.setBaseURI(OUTPUT);
             Map<URI, XdmDestination> secondary = new ConcurrentHashMap<>();
             List<XdmNode> messages = new ArrayList<>();
             Xslt30Transformer t = run.transformer();
@@ -247,16 +251,19 @@ public final class SaxonCandidate implements Candidate {
         }
     }
 
-    /** One transformation's setup, run again when the assertions ask for the serialized result. */
+    /**
+     * One transformation's setup, run again when the assertions ask for the serialized result; {@code outputUri} is
+     * whether it has a base output URI.
+     */
     private record Run(XsltExecutable exe, Files files, XdmItem source, Map<QName, XdmValue> params, Map<QName, XdmValue> templateParams,
                        Map<QName, XdmValue> tunnelParams, QName initialTemplate, QName initialMode, QName initialFunction,
-                       List<XdmValue> functionArgs) {
+                       List<XdmValue> functionArgs, boolean outputUri) {
 
         Xslt30Transformer transformer() throws SaxonApiException {
             Xslt30Transformer t = exe.load30();
             t.setResourceResolver(files);
             t.setUnparsedTextResolver(files);
-            t.setBaseOutputURI(OUTPUT.toString());
+            if (outputUri) t.setBaseOutputURI(OUTPUT.toString());
             t.setStylesheetParameters(params);
             if (!templateParams.isEmpty()) t.setInitialTemplateParameters(templateParams, false);
             if (!tunnelParams.isEmpty()) t.setInitialTemplateParameters(tunnelParams, true);

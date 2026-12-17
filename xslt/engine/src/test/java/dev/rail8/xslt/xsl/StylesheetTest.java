@@ -88,7 +88,7 @@ class StylesheetTest {
                 + "<xsl:template match=\"/\"><off/></xsl:template>"
                 + "<xsl:template match=\"/\" priority=\"1\" use-when=\"$debug\"><on/></xsl:template>");
         assertThat(run(main, "<x/>")).isEqualTo("<off/>");
-        assertThat(run(files(main), Options.defaults().staticParams(Map.of("debug", "true")), "<x/>", Bindings.none()))
+        assertThat(run(files(main), Options.defaults().staticParams(Map.of("debug", "true()")), "<x/>", Bindings.none()))
                 .isEqualTo("<on/>");
     }
 
@@ -96,7 +96,7 @@ class StylesheetTest {
     void aSuppliedStaticParametersDefaultIsNotEvaluated() {
         String main = sheet("<xsl:param name=\"p\" static=\"yes\" select=\"error()\"/>"
                 + "<xsl:template match=\"/\"><v><xsl:value-of select=\"$p\"/></v></xsl:template>");
-        assertThat(run(files(main), Options.defaults().staticParams(Map.of("p", "given")), "<x/>", Bindings.none()))
+        assertThat(run(files(main), Options.defaults().staticParams(Map.of("p", "'given'")), "<x/>", Bindings.none()))
                 .isEqualTo("<v>given</v>");
     }
 
@@ -304,5 +304,26 @@ class StylesheetTest {
                 + "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head/></html>");
         String v3 = "<xsl:stylesheet " + XSL + " version=\"3.0\">" + html + "</xsl:stylesheet>";
         assertThat(run(v3, "<x/>")).contains("<meta");
+    }
+
+    @Test
+    void anAssertionIsCheckedOnlyWhenTheOptionsAskAndFailsAsAMessageThatEndsTheRun() {
+        String main = sheet("<xsl:template match=\"/\"><xsl:assert test=\"false()\" select=\"'not so'\"/><r/></xsl:template>");
+        assertThat(run(main, "<x/>")).isEqualTo("<r/>");
+        Options checked = Options.defaults().assertions(true);
+        assertThat(error(() -> run(files(main), checked, "<x/>", Bindings.none()))).isEqualTo("XTMM9001");
+        String code = sheet("<xsl:template match=\"/\"><xsl:assert test=\"xs:integer('no')\" error-code=\"Q{{urn:e}}bad\"/></xsl:template>");
+        assertThat(error(() -> run(files(code), checked, "<x/>", Bindings.none()))).isEqualTo("bad");
+    }
+
+    @Test
+    void aStaticParameterIsAnExpressionThatCanGiveTheEmptySequenceOrATypedValue() {
+        String main = sheet("<xsl:param name=\"n\" static=\"yes\" as=\"xs:integer?\" select=\"1\"/>"
+                + "<xsl:param name=\"d\" static=\"yes\" as=\"xs:date\" select=\"xs:date('2000-01-01')\"/>"
+                + "<xsl:template match=\"/\"><r e=\"{empty($n)}\" d=\"{$d}\"/></xsl:template>");
+        Options given = Options.defaults().staticParams(Map.of("n", "()", "d", "xs:date('2026-12-17')"));
+        assertThat(run(files(main), given, "<x/>", Bindings.none())).isEqualTo("<r e=\"true\" d=\"2026-12-17\"/>");
+        Options wrong = Options.defaults().staticParams(Map.of("d", "'2026-12-17'"));
+        assertThat(error(() -> compile(files(main), wrong))).isEqualTo("XTTE0590");
     }
 }

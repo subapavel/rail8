@@ -167,7 +167,7 @@ public final class EngineCandidate implements Candidate {
                 case "param" -> {
                     String name = eqName(x.getAttribute("name"), x);
                     String value = x.hasAttribute("select") ? x.getAttribute("select") : "()";
-                    if ("yes".equals(x.getAttribute("static")) || "true".equals(x.getAttribute("static"))) statics.put(name, text(value, x));
+                    if ("yes".equals(x.getAttribute("static")) || "true".equals(x.getAttribute("static"))) statics.put(name, value);
                     else bindings.param(name, value);
                 }
                 case "initial-template" -> {
@@ -193,7 +193,7 @@ public final class EngineCandidate implements Candidate {
         if (principal == null) throw new NotRun("no principal stylesheet");
         try {
             Program p = engine.compile(Source.stylesheet(principal, modules(c.catalog(), packages), dev.rail8.xslt.Files.none(),
-                    Options.defaults().staticParams(statics)));
+                    Options.defaults().staticParams(statics).assertions(assertions(c))));
             return EngineRuns.transform(p, source, bindings.build(), select, serialize);
         } catch (XmlError e) {
             return new Outcome.Raised(e.code().getLocalPart(), e.getMessage());
@@ -202,11 +202,9 @@ public final class EngineCandidate implements Candidate {
         }
     }
 
-    /** The string value of the expression {@code select}, the namespaces in scope on {@code owner} declared: a static parameter's text. */
-    private String text(String select, Element owner) {
-        Program p = EngineRuns.compile(engine, "string-join(" + select + ", ' ')", Catalog.namespaces(owner), List.of());
-        List<String> s = p.run(Input.absent(), dev.rail8.xslt.Want.strings(1), Bindings.none());
-        return s.isEmpty() ? "" : s.getFirst();
+    /** Whether the case runs with {@code xsl:assert} checked: when it depends on enable_assertions, unless not satisfied. */
+    private static boolean assertions(Catalog.Case c) {
+        return Profile.dependencies(c).stream().anyMatch(d -> d.type().equals("enable_assertions") && d.satisfied());
     }
 
     /** The parameters of the initial template or mode, from the param elements inside {@code x}. */

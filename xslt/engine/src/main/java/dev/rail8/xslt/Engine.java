@@ -2,8 +2,10 @@ package dev.rail8.xslt;
 
 import dev.rail8.xslt.regex.RegexLimits;
 import dev.rail8.xslt.run.Compiled;
+import dev.rail8.xslt.run.Ctx;
 import dev.rail8.xslt.run.Limit;
 import dev.rail8.xslt.run.Run;
+import dev.rail8.xslt.xdm.Sequence;
 import dev.rail8.xslt.xdm.XdmError;
 import dev.rail8.xslt.xml.XmlRuntime;
 import dev.rail8.xslt.xsl.Build;
@@ -72,10 +74,13 @@ public final class Engine {
         Supplier<Run> folds = () -> new Run(host.clock(), lowered.fuel(),
                 Math.max(0, Math.min(lowered.deadline().toNanos(), budget - (nanos() - begin))), lowered.frames(),
                 lowered.builtBytes(), lowered.ioStall().toNanos(), RegexLimits.defaults());
-        Map<dev.rail8.xslt.xdm.QName, String> statics = new LinkedHashMap<>();
-        source.options().staticParams().forEach((k, v) -> statics.put(Program.eqName(k), v));
         try {
-            Sheet sheet = Build.compile(source.principal(), source.modules(), statics, xml, folds, check, lowered.sourceBytes());
+            Map<dev.rail8.xslt.xdm.QName, Sequence> statics = new LinkedHashMap<>();
+            for (Map.Entry<String, String> p : source.options().staticParams().entrySet()) {
+                statics.put(Program.eqName(p.getKey()), staticValue(p.getValue(), folds.get()));
+            }
+            Sheet sheet = Build.compile(source.principal(), source.modules(), statics, source.options().assertions(), xml, folds,
+                    check, lowered.sourceBytes());
             return new Program(this, sheet, lowered);
         } catch (StaticError e) {
             dev.rail8.xslt.xdm.QName code = e.code();
@@ -88,6 +93,15 @@ public final class Engine {
         } catch (StackOverflowError e) {
             throw new BuildError(engineCode("LIMIT-DEPTH"), start, "the stylesheet nests deeper than the thread's stack allows", List.of());
         }
+    }
+
+    /** The value of a static parameter's {@code expression}, evaluated in {@code run} with no context item. */
+    private Sequence staticValue(String expression, Run run) {
+        StaticContext context = StaticContext.xpath(Map.of());
+        Compiled value = Compiled.xpath(XPathParser.parse(expression, context), expression, context, List.of(), xml.names(), xml,
+                () -> run, run::check);
+        Ctx c = value.context(run, Compiled.buildEnv(new Sequence[0], null, xml), null);
+        return c.hold(value.iterate(c));
     }
 
     /** The program of {@code xpath}, whose free variables may be {@code externals}, bound at each run. */

@@ -761,14 +761,21 @@ abstract class Inst extends Code {
         final Code terminate;
         final Code errorCode;
         final Map<String, String> scope;
+        /** The local part of the error code when the message ends the run and names none. */
+        final String defaultCode;
+        /** Whether the message ends the run when it has no terminate attribute. */
+        final boolean ends;
 
-        Message(int at, Code select, Inst body, Code terminate, Code errorCode, Map<String, String> scope) {
+        Message(int at, Code select, Inst body, Code terminate, Code errorCode, Map<String, String> scope, String defaultCode,
+                boolean ends) {
             super(at);
             this.select = select;
             this.body = body;
             this.terminate = terminate;
             this.errorCode = errorCode;
             this.scope = scope;
+            this.defaultCode = defaultCode;
+            this.ends = ends;
         }
 
         @Override
@@ -784,7 +791,7 @@ abstract class Inst extends Code {
                 t.text("the message could not be made: " + e.getMessage());
                 doc = NodeItem.of(t.finish(null), 0);
             }
-            boolean end = false;
+            boolean end = ends;
             if (terminate != null) {
                 String v = Avt.string(terminate, c).strip();
                 end = switch (v) {
@@ -796,17 +803,43 @@ abstract class Inst extends Code {
             XCtx x = XCtx.of(c);
             x.run.message(doc, end, at);
             if (end) {
-                QName code = QName.of(Names.ERR, "XTMM9000");
+                QName code = QName.of(Names.ERR, defaultCode);
                 if (errorCode != null) {
                     String lexical = Avt.string(errorCode, c).strip();
                     try {
                         code = Names.eqName(lexical, scope, at, "XTDE1505");
                     } catch (XdmError e) {
-                        code = QName.of(Names.ERR, "XTMM9000");
+                        code = QName.of(Names.ERR, defaultCode);
                     }
                 }
                 throw new XdmError(code, "the stylesheet ended the run: " + doc.stringValue(), at);
             }
+        }
+    }
+
+    /**
+     * {@code xsl:assert}, checked: when its test is false or raises an error, {@code failure}, a message that ends the
+     * run.
+     */
+    static final class Assert extends Inst {
+        final Code test;
+        final Message failure;
+
+        Assert(int at, Code test, Message failure) {
+            super(at);
+            this.test = test;
+            this.failure = failure;
+        }
+
+        @Override
+        void push(Ctx c, Emit out) {
+            boolean holds;
+            try {
+                holds = Values.ebv(test.iterate(c), at);
+            } catch (XdmError e) {
+                holds = false;
+            }
+            if (!holds) failure.push(c, out);
         }
     }
 

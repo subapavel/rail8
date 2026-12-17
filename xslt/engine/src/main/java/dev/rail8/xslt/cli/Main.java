@@ -40,7 +40,7 @@ import javax.xml.namespace.QName;
  * its own.
  *
  * <pre>
- * Main [--param name=expression]... [--static name=value]... [--template name] [--mode name] stylesheet.xsl [input.xml]
+ * Main [--param name=expression]... [--static name=expression]... [--template name] [--mode name] stylesheet.xsl [input.xml]
  * Main --xpath expression [input.xml]
  * </pre>
  *
@@ -52,7 +52,7 @@ import javax.xml.namespace.QName;
 public final class Main {
 
     private static final String USAGE = """
-            usage: Main [--param name=expression]... [--static name=value]... [--template name] [--mode name] \
+            usage: Main [--param name=expression]... [--static name=expression]... [--template name] [--mode name] \
             stylesheet.xsl [input.xml]
                    Main --xpath expression [input.xml]
             The input is a file, - for standard input, or absent.""";

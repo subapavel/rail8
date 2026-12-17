@@ -82,7 +82,7 @@ class MainTest {
     @Test
     void parametersStaticParametersAndStandardInput() throws IOException {
         Ran r = run(new ByteArrayInputStream(INVOICE.getBytes(StandardCharsets.UTF_8)),
-                "--param", "partner='Glo' || 'bex'", "--static", "mark=*", files(), "-");
+                "--param", "partner='Glo' || 'bex'", "--static", "mark='*'", files(), "-");
         assertThat(r.status()).isZero();
         assertThat(r.out()).isEqualTo("<P to=\"Globex\" n=\"9001\" m=\"*\"><I a=\"21\"/><I a=\"4.25\"/></P>");
     }

@@ -70,7 +70,7 @@ java -Xss16m -cp engine/target/rail8-xslt-0.1.0-SNAPSHOT.jar dev.rail8.xslt.cli.
 | --- | --- |
 | `Main [options] stylesheet.xsl [input.xml]` | Runs the stylesheet. The input is a file, `-` for standard input, or none: then the stylesheet starts at its template `xsl:initial-template`. The modules it includes and imports are the files of its directory and those under it. |
 | `--param name=expression` | A stylesheet parameter; its value is an XPath expression, so a string is quoted: `--param "partner='Globex'"`. |
-| `--static name=value` | A static parameter, its value as text. |
+| `--static name=expression` | A static parameter; its value is an XPath expression too, evaluated before the stylesheet is compiled. |
 | `--template name` | Starts at the named template. |
 | `--mode name` | Starts in the named mode. |
 | `Main --xpath expression [input.xml]` | Evaluates the expression with the document, if any, as its context item. |
@@ -130,7 +130,7 @@ again, and must give the same syntax tree; a case that expects only XPST0003 mus
 | Suite | Candidate | Pass | Fail | Not run | Not applicable |
 | --- | --- | --- | --- | --- | --- |
 | QT3 | the engine | 19 232 | 2 622 | 426 | 9 541 |
-| XSLT 3.0 | the engine | 5 066 | 6 666 | 90 | 2 779 |
+| XSLT 3.0 | the engine | 5 068 | 6 664 | 90 | 2 779 |
 
 `ratchet/baseline-saxon-he.tsv` counts, per test set of QT3 and XSLT 3.0, the cases that apply to the engine and the
 ones Saxon-HE passes, from `-Pw3c-saxon`; `ratchet/baseline-jdk-xsd.tsv` counts the same for the XSD suite and the JDK's
@@ -142,7 +142,7 @@ The run that wrote them, on 4 virtual CPUs with JDK 25.0.5, counted:
 | Suite | Candidate | Pass | Fail | Not run | Not applicable |
 | --- | --- | --- | --- | --- | --- |
 | QT3 | Saxon-HE 12.5 | 21 888 | 272 | 120 | 9 541 |
-| XSLT 3.0 | Saxon-HE 12.5 | 10 469 | 1 263 | 90 | 2 779 |
+| XSLT 3.0 | Saxon-HE 12.5 | 10 471 | 1 261 | 90 | 2 779 |
 | XSD | the JDK's XSD 1.0 validator | 39 767 | 1 908 | 59 | 1 |
 
 Among the JDK validator's failures are the XSD 1.1 schemas it cannot read, and the 92 cases of the `introspection` set, whose schema
