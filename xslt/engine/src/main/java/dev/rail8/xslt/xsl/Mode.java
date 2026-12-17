@@ -166,10 +166,11 @@ final class Mode {
     }
 
     /**
-     * Whether the rule's pattern matches {@code item}. An error while testing the pattern makes the item not match;
-     * only a variable that depends on itself is still reported.
+     * Whether the rule's pattern matches {@code item}, which is the current item of its predicates. An error while
+     * testing the pattern makes the item not match; only a variable that depends on itself is still reported.
      */
     private static boolean matches(Ctx pc, Rule r, Item item) {
+        pc.current = item;
         try {
             return r.pattern.matches(pc, item);
         } catch (XdmError e) {

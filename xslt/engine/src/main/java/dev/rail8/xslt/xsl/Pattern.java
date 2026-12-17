@@ -202,7 +202,6 @@ abstract class Pattern {
         @Override
         boolean matches(Ctx c, Item item) {
             c.item = item;
-            c.current = item;
             c.pos = 1;
             c.size = 1;
             for (Code p : predicates) if (!holds(p, c, 1)) return false;
@@ -407,7 +406,6 @@ abstract class Pattern {
         private boolean predicates(Ctx c, Step s, NodeItem n, NodeItem parent) {
             if (!s.positional || parent == null && s.axis != Axis.SELF) {
                 c.item = n;
-                c.current = n;
                 c.pos = 1;
                 c.size = 1;
                 for (Code p : s.predicates) if (!holds(p, c, 1)) return false;
@@ -443,7 +441,6 @@ abstract class Pattern {
                 for (int i = 0; i < nodes.size(); i++) {
                     NodeItem m = nodes.get(i);
                     c.item = m;
-                    c.current = m;
                     c.pos = i + 1;
                     c.size = size;
                     if (holds(p, c, i + 1)) kept.add(m);
