@@ -27,7 +27,7 @@ import java.util.Set;
  * {@code fn:serialize}: its parameters, given as a map or as an {@code output:serialization-parameters} element, and
  * the serialization to a string.
  */
-final class Serialize {
+public final class Serialize {
 
     /** The namespace of the serialization parameters. */
     static final String OUTPUT = "http://www.w3.org/2010/xslt-xquery-serialization";
@@ -68,7 +68,7 @@ final class Serialize {
             if (i instanceof MapItem m) return fromMap(m, at);
             if (i instanceof NodeItem n && n.kind() == NodeItem.ELEMENT
                     && OUTPUT.equals(n.namespaceUri()) && n.localName().equals("serialization-parameters")) {
-                return fromElement(n);
+                return fromElement(n, Params.DEFAULTS);
             }
         } catch (XdmError e) {
             throw Errors.placed(e, at);
@@ -191,11 +191,23 @@ final class Serialize {
 
     // ----- the element form
 
-    private static Params fromElement(NodeItem root) {
+    /**
+     * {@code base} with the parameters an {@code output:serialization-parameters} element {@code root} gives in their
+     * place, except the lists of names, which it adds to: as {@code xsl:output}'s parameter document is read. SEPM0017
+     * when the element is not a valid parameters element.
+     */
+    public static Params overlay(Params base, NodeItem root) {
+        if (root.kind() != NodeItem.ELEMENT || !OUTPUT.equals(root.namespaceUri()) || !root.localName().equals("serialization-parameters")) {
+            throw invalid("a parameter document holds an output:serialization-parameters element");
+        }
+        return fromElement(root, base);
+    }
+
+    private static Params fromElement(NodeItem root, Params base) {
         Tree t = root.tree();
         int r = root.handle();
         noAttributes(t, r);
-        Params.Builder b = new Params.Builder(Params.DEFAULTS);
+        Params.Builder b = new Params.Builder(base);
         Set<String> seen = new HashSet<>();
         for (int e = r + 1; e < t.end[r]; e = t.end[e]) {
             if (t.kindOf(e) != Tree.ELEMENT) continue;
@@ -218,7 +230,7 @@ final class Serialize {
             if (BOOLEANS.contains(local)) {
                 b.set(local, yesNo(s, local));
             } else if (NAME_LISTS.contains(local)) {
-                Set<QName> names = new LinkedHashSet<>();
+                Set<QName> names = new LinkedHashSet<>(local.equals("cdata-section-elements") ? base.cdataSectionElements() : base.suppressIndentation());
                 for (String n : s.isEmpty() ? new String[0] : s.split("\\s+")) names.add(qname(t, e, n, local));
                 b.set(local, names);
             } else if (local.equals("standalone")) {
