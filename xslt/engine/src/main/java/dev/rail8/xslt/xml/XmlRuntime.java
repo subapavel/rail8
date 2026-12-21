@@ -181,6 +181,15 @@ public final class XmlRuntime {
     /** The names and charsets this JVM keeps. */
     static int kept() { return NAMED.size() + READIED.size(); }
 
+    /**
+     * Forgets every charset named and readied in this JVM, so that the next use of each starts its thread again, as a first
+     * use does; the JDK keeps the coders' classes it has initialized. For tests that run again in one JVM, never while a run is.
+     */
+    static void forgetForTest() {
+        NAMED.clear();
+        READIED.clear();
+    }
+
     private static void decode(Charset c) {
         try {
             c.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)

@@ -30,6 +30,8 @@ class NamedCharsetsTest {
 
     @Test
     void the_first_uses_of_a_charset_at_once_start_one_thread_that_none_outlives() throws InterruptedException {
+        XmlRuntime.forgetForTest();
+        int start = XmlRuntime.helpers();
         int fresh = 0;
         for (Charset c : half(0)) {
             List<String> spellings = new ArrayList<>(List.of(c.name(), c.name().toLowerCase(Locale.ROOT),
@@ -59,7 +61,7 @@ class NamedCharsetsTest {
             assertThat(helpersAlive()).as(c.name()).isEmpty();
         }
         assertThat(fresh).isPositive();
-        assertThat(XmlRuntime.helpers()).isLessThanOrEqualTo(Charset.availableCharsets().size());
+        assertThat(XmlRuntime.helpers() - start).isLessThanOrEqualTo(Charset.availableCharsets().size());
     }
 
     @Test
@@ -99,6 +101,7 @@ class NamedCharsetsTest {
 
     @Test
     void an_interrupt_while_a_charset_is_initialized_cancels_the_wait_and_the_thread_finishes_for_the_next() {
+        XmlRuntime.forgetForTest();
         int cancelled = 0;
         for (Charset c : half(1)) {
             int before = XmlRuntime.helpers();
