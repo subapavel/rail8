@@ -8,6 +8,7 @@ import dev.rail8.xslt.xdm.AtomicValue;
 import dev.rail8.xslt.xdm.BinaryValue;
 import dev.rail8.xslt.xdm.BooleanValue;
 import dev.rail8.xslt.xdm.BuiltInType;
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.xdm.DateTimeValue;
 import dev.rail8.xslt.xdm.DecimalValue;
 import dev.rail8.xslt.xdm.DoubleValue;
@@ -206,7 +207,7 @@ public final class Casts {
                 if (v instanceof DoubleValue d) return FloatValue.of((float) d.value());
                 if (v instanceof FloatValue f) return f;
                 BigDecimal exact = Arith.toDecimal(v);
-                dev.rail8.xslt.xdm.Charges.work(dev.rail8.xslt.xdm.Charges.bits(exact), 2);
+                Charges.work(Charges.bits(exact), 2);
                 return FloatValue.of(new BigDecimal(exact.toString()).floatValue());
             }
             case DECIMAL -> {
@@ -224,7 +225,7 @@ public final class Casts {
                 }
                 if (integer) {
                     if (v instanceof IntegerValue i) return i.isLong() ? IntegerValue.of(i.longValue()) : IntegerValue.of(i.bigValue());
-                    return IntegerValue.of(dev.rail8.xslt.xdm.Charges.whole(d));
+                    return IntegerValue.of(d.toBigInteger());
                 }
                 return DecimalValue.of(d);
             }

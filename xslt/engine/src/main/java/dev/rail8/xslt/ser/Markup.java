@@ -1,6 +1,7 @@
 package dev.rail8.xslt.ser;
 
 import dev.rail8.xslt.run.Run;
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.xdm.QName;
 import dev.rail8.xslt.xdm.XdmError;
 
@@ -234,6 +235,7 @@ final class Markup {
 
     private static boolean isFive(String v) {
         try {
+            Charges.work(Charges.tenBits(v.length()), 1);
             return new BigDecimal(v.trim()).compareTo(BigDecimal.valueOf(5)) == 0;
         } catch (NumberFormatException e) {
             return false;

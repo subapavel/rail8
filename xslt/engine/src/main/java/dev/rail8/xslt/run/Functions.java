@@ -5,6 +5,7 @@ import dev.rail8.xslt.xdm.ArrayItem;
 import dev.rail8.xslt.xdm.AtomicValue;
 import dev.rail8.xslt.xdm.BooleanValue;
 import dev.rail8.xslt.xdm.BuiltInType;
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.xdm.DateTimeValue;
 import dev.rail8.xslt.xdm.DecimalValue;
 import dev.rail8.xslt.xdm.DoubleValue;
@@ -273,13 +274,14 @@ final class Functions {
     }
 
     private static BigDecimal round(BigDecimal x, RoundingMode mode, int scale) {
-        long bits = dev.rail8.xslt.xdm.Charges.bits(x);
+        long bits = Charges.bits(x);
         long to = mode == null ? scale + 1L : scale;
         long shift = Math.abs(to - x.scale());
-        long result = bits + dev.rail8.xslt.xdm.Charges.tenBits(Math.max(to - x.scale(), 0)) + 1;
-        if (result + dev.rail8.xslt.xdm.Charges.tenBits(shift) > dev.rail8.xslt.xdm.Charges.SMALL_BITS) dev.rail8.xslt.xdm.Charges.charge(dev.rail8.xslt.xdm.Charges.scaling(bits, shift)
-                + dev.rail8.xslt.xdm.Charges.quotient(bits, dev.rail8.xslt.xdm.Charges.tenBits(shift)),
-                result + dev.rail8.xslt.xdm.Charges.tenBits(Math.abs(to)));
+        long result = bits + Charges.tenBits(Math.max(to - x.scale(), 0)) + 1;
+        if (result + Charges.tenBits(shift) > Charges.SMALL_BITS) {
+            Charges.charge(Charges.scaling(bits, shift) + Charges.quotient(bits, Charges.tenBits(shift)),
+                    result + Charges.tenBits(Math.abs(to)));
+        }
         if (mode != null) return x.setScale(scale, mode);
         BigDecimal half = BigDecimal.ONE.movePointLeft(scale).divide(BigDecimal.valueOf(2));
         return x.add(half).setScale(scale, RoundingMode.FLOOR);

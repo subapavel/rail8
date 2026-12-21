@@ -6,6 +6,7 @@ import dev.rail8.xslt.tree.Tree;
 import dev.rail8.xslt.xdm.AtomicValue;
 import dev.rail8.xslt.xdm.BooleanValue;
 import dev.rail8.xslt.xdm.BuiltInType;
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.xdm.Item;
 import dev.rail8.xslt.xdm.MapItem;
 import dev.rail8.xslt.xdm.Namespaces;
@@ -246,7 +247,7 @@ public final class Serialize {
                 b.set(local, s);
             } else if (local.equals("html-version")) {
                 try {
-                    dev.rail8.xslt.xdm.Charges.work(dev.rail8.xslt.xdm.Charges.tenBits(s.length()), 1);
+                    Charges.work(Charges.tenBits(s.length()), 1);
                     new java.math.BigDecimal(s);
                 } catch (NumberFormatException x) {
                     throw invalid("html-version cannot be " + s);

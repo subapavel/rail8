@@ -5,6 +5,7 @@ import dev.rail8.xslt.xdm.AtomicValue;
 import dev.rail8.xslt.xdm.BinaryValue;
 import dev.rail8.xslt.xdm.BooleanValue;
 import dev.rail8.xslt.xdm.BuiltInType;
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.xdm.DateTimeValue;
 import dev.rail8.xslt.xdm.DecimalValue;
 import dev.rail8.xslt.xdm.DoubleValue;
@@ -206,7 +207,7 @@ public final class Values {
         }
         java.math.BigDecimal x = Arith.toDecimal(a);
         java.math.BigDecimal y = Arith.toDecimal(b);
-        dev.rail8.xslt.xdm.Charges.compare(x, y);
+        Charges.compare(x, y);
         return x.compareTo(y);
     }
 

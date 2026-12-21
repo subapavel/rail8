@@ -160,6 +160,44 @@ class NumericChargeTest {
     }
 
     @Test
+    void formattingALargeNumberChargesItsDigits() {
+        assertOver(X, "string-length(format-number($x, '0'))", FUEL, "LIMIT-FUEL");
+        assertOver(X, "string-length(format-integer($x, '1'))", FUEL, "LIMIT-FUEL");
+    }
+
+    @Test
+    void aLongHtmlVersionIsChargedWhereItIsRead() {
+        assertOver("xs:untypedAtomic('5.' || string-join((1 to 2000) ! '0000000000'))",
+                "count((1 to 300) ! serialize(parse-xml('<a/>'), map { 'method': 'html', 'html-version': $x }))", FUEL, "LIMIT-FUEL");
+        String params = "parse-xml('<output:serialization-parameters xmlns:output=\"http://www.w3.org/2010/xslt-xquery-serialization\">"
+                + "<output:html-version value=\"5.' || string-join((1 to 2000) ! '0000000000') || '\"/></output:serialization-parameters>')/*";
+        assertThat(run("let $p := " + params + " return string-length(serialize(parse-xml('<a/>'), $p)) > 0", FUEL)).containsExactly("true");
+        assertLimit("let $p := " + params + " return count((1 to 300) ! serialize(parse-xml('<a/>'), $p))", FUEL, "LIMIT-FUEL");
+    }
+
+    @Test
+    void aLongVersionInAStylesheetIsChargedWhenItIsCompiled() {
+        String digits = "1" + "0".repeat(200_000);
+        Limits fuel = Limits.defaults().fuel(1_000_000);
+        for (String root : List.of("xsl:stylesheet version=\"" + digits + "\"",
+                "xsl:package name=\"urn:p\" package-version=\"" + digits + "\" version=\"3.0\"")) {
+            String sheet = "<" + root + " xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\">"
+                    + "<xsl:template name=\"xsl:initial-template\"><a/></xsl:template></" + root.substring(0, root.indexOf(' ')) + ">";
+            BuildError e = catchThrowableOfType(BuildError.class, () -> engine().compile(Source.stylesheet("file:///main.xsl",
+                    Files.of(Map.of("file:///main.xsl", sheet.getBytes(StandardCharsets.UTF_8))), Files.none(),
+                    Options.defaults().limits(fuel))));
+            assertThat(e).as(root.substring(0, 20)).isNotNull();
+            assertThat(e.code()).isEqualTo(new QName(XmlError.ENGINE_CODES, "LIMIT-FUEL"));
+        }
+    }
+
+    @Test
+    void writingADecimalChargesCuttingItsTrailingZeros() {
+        assertOver("xs:decimal(fold-left(1 to 12, 10000000000, function($a, $i) { $a * $a }))", "string-length(string($x))",
+                Limits.defaults().fuel(3_500_000), "LIMIT-FUEL");
+    }
+
+    @Test
     void parsingALongNumeralChargesItsLength() {
         String digits = "string-join((1 to 2000) ! '1234567890')";
         Limits fuel = Limits.defaults().fuel(300_000);
@@ -189,6 +227,9 @@ class NumericChargeTest {
         assertOver(D, "let $y := $x + 0.1 return count((1 to 100)[$x lt $y])", FUEL, "LIMIT-FUEL");
         assertOver(X, "let $d := xs:decimal($x) return count((1 to 300)[$d + 0.5 gt $d])", FUEL, "LIMIT-FUEL");
         assertOver(X, "let $d := xs:decimal($x) return count((1 to 300) ! (1, 2)[$d + 0.5])", FUEL, "LIMIT-FUEL");
+        assertOver(D, "let $big := xs:decimal(fold-left(1 to 11, 10000000000000000000, function($a, $i) { $a * $a })) "
+                + "return let $m := map { $big: 1 } return count((1 to 300)[exists($m($x))])", Limits.defaults().fuel(6_000_000),
+                "LIMIT-FUEL");
     }
 
     @Test
@@ -196,6 +237,7 @@ class NumericChargeTest {
         String d = "xs:decimal('0.' || string-join((1 to 2000) ! '1234567890'))";
         assertOver(d, "count((1 to 300)[number($x) gt 0])", FUEL, "LIMIT-FUEL");
         assertOver(d, "count((1 to 300)[$x + 1e0 gt 0])", FUEL, "LIMIT-FUEL");
+        assertOver(d, "count((1 to 300)[xs:float($x) gt 0])", FUEL, "LIMIT-FUEL");
     }
 
     @Test

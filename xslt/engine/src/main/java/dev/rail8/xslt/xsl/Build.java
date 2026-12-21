@@ -20,6 +20,7 @@ import dev.rail8.xslt.run.UserFunction;
 import dev.rail8.xslt.run.Values;
 import dev.rail8.xslt.ser.Params;
 import dev.rail8.xslt.tree.Tree;
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.xdm.NodeItem;
 import dev.rail8.xslt.xdm.FunctionItem;
 import dev.rail8.xslt.xdm.Item;
@@ -640,7 +641,9 @@ public final class Build {
     /** The value of {@code text} as an {@code xs:decimal}, or null when it is not one. */
     private static BigDecimal decimal(String text) {
         String t = text.strip();
-        return DECIMAL.matcher(t).matches() ? new BigDecimal(t) : null;
+        if (!DECIMAL.matcher(t).matches()) return null;
+        Charges.work(Charges.tenBits(t.length()), 1);
+        return new BigDecimal(t);
     }
 
     private void props(XElem e) {

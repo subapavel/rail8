@@ -4,6 +4,7 @@ import dev.rail8.xslt.run.Collation;
 import dev.rail8.xslt.run.DecimalFormats;
 import dev.rail8.xslt.run.Run;
 import dev.rail8.xslt.ser.Params;
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.xdm.Item;
 import dev.rail8.xslt.xsl.Sheet;
 import dev.rail8.xslt.run.Values;
@@ -83,7 +84,7 @@ final class Raw {
         Run run = program.start();
         Sheet.Result r;
         try {
-            r = dev.rail8.xslt.xdm.Charges.within(run, () -> program.execute(run, input, bindings, select, serialize));
+            r = Charges.within(run, () -> program.execute(run, input, bindings, select, serialize));
         } catch (Exception e) {
             throw program.error(e);
         } catch (StackOverflowError e) {

@@ -1,5 +1,6 @@
 package dev.rail8.xslt.xsl;
 
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.xdm.XmlChars;
 
 import java.math.BigInteger;
@@ -25,7 +26,7 @@ final class Versions {
         for (String p : numeric.split("\\.", -1)) {
             if (p.isEmpty()) return null;
             for (int i = 0; i < p.length(); i++) if (p.charAt(i) < '0' || p.charAt(i) > '9') return null;
-            out.add(new BigInteger(p));
+            out.add(Charges.parse(p, 0, p.length()));
         }
         if (dash >= 0) {
             String name = s.substring(dash + 1);

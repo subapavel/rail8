@@ -33,6 +33,7 @@ import dev.rail8.xslt.types.SimpleType.Draft;
 import dev.rail8.xslt.xdm.AtomicValue;
 import dev.rail8.xslt.xdm.BuiltInType;
 import dev.rail8.xslt.xdm.BuiltInType.Variety;
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.xdm.DateTimeValue;
 import dev.rail8.xslt.xdm.DecimalValue;
 import dev.rail8.xslt.xdm.DurationValue;
@@ -772,7 +773,7 @@ public final class SimpleTypes {
         }
         if (kind.primitive() != BuiltInType.DECIMAL) return AtomicValue.parse(kind, v.stringValue(), NO_NAMESPACES);
         if (kind == BuiltInType.DECIMAL) return DecimalValue.of(((IntegerValue) v).decimalValue());
-        IntegerValue i = v instanceof IntegerValue n ? n : IntegerValue.of(dev.rail8.xslt.xdm.Charges.whole(((DecimalValue) v).value()));
+        IntegerValue i = v instanceof IntegerValue n ? n : IntegerValue.of(Charges.whole(((DecimalValue) v).value()));
         return i.isLong() ? IntegerValue.of(i.longValue(), kind) : IntegerValue.of(i.bigValue(), kind);
     }
 
