@@ -251,14 +251,23 @@ public final class TreeWriter {
     // ------------------------------------------------------------------ growth
 
     /**
-     * The next capacity of arrays holding {@code count} entries that must hold {@code need}: estimated from the density so
-     * far when the body's size is known, else half again; never above {@code max}.
+     * The margins, as shifts, over the density a body has shown that its node and attribute arrays and its text grow
+     * with. Text gets twice the margin: the text a body holds per byte tends to rise through it, as numbers and ids
+     * lengthen, and a text array that falls short late is copied while the whole tree is held. Its margin costs little,
+     * for a body holds far fewer bytes of text than bytes of node arrays.
      */
-    private long capacity(long count, long need, long cur, long max) {
+    private static final int NODE_MARGIN = 4, TEXT_MARGIN = 3;
+
+    /**
+     * The next capacity of arrays holding {@code count} entries that must hold {@code need}: estimated from the density so
+     * far, plus one part in {@code 2^margin}, when the body's size is known, else half again; never above {@code max}.
+     */
+    private long capacity(long count, long need, long cur, long max, int margin) {
         long consumed = src == null ? 0 : src.consumed();
         long est;
         if (size > 0 && consumed > 0 && consumed < size) {
-            est = (long) (count * ((double) size / consumed) * 17 / 16) + 16;
+            est = (long) (count * ((double) size / consumed));
+            est += (est >> margin) + 16;
         } else {
             est = cur + (cur >> 1) + 16;
         }
@@ -269,7 +278,7 @@ public final class TreeWriter {
     }
 
     private void growNodes(int need) {
-        int cap = (int) capacity(nodes, need, kind.length, bounds.nodes());
+        int cap = (int) capacity(nodes, need, kind.length, bounds.nodes(), NODE_MARGIN);
         charge((17L + (module ? 4 : 0)) * (cap - kind.length));
         kind = Arrays.copyOf(kind, cap);
         name = Arrays.copyOf(name, cap);
@@ -280,7 +289,7 @@ public final class TreeWriter {
     }
 
     private void growAttrs(int need) {
-        int cap = (int) capacity(attrs, need, attrOwner.length, bounds.attributes());
+        int cap = (int) capacity(attrs, need, attrOwner.length, bounds.attributes(), NODE_MARGIN);
         charge((17L + (module ? 4 : 0)) * (cap - attrOwner.length));
         attrOwner = Arrays.copyOf(attrOwner, cap);
         attrName = Arrays.copyOf(attrName, cap);
@@ -300,7 +309,7 @@ public final class TreeWriter {
     }
 
     private void growText(long need) {
-        long cap = capacity(textLen, need, text.length, bounds.text());
+        long cap = capacity(textLen, need, text.length, bounds.text(), TEXT_MARGIN);
         charge(cap - text.length);
         text = Arrays.copyOf(text, (int) cap);
     }
@@ -805,8 +814,8 @@ public final class TreeWriter {
 
     /**
      * The finished tree. When the pool keeps the set ({@code poolKeeps}) the tree gets exact copies of every array; otherwise
-     * it keeps each array this writer grew whose slack is at most one eighth, and an exact copy of every other. Charges the
-     * tree's size, then releases what the writing charged.
+     * it keeps each array this writer grew whose slack is at most twice the margin it grows with, and an exact copy of every
+     * other. Charges the tree's size, then releases what the writing charged.
      */
     Tree finish(String systemId, String baseUri, boolean poolKeeps, XmlScanner s, boolean withSource) {
         if (depth > (nodes > 0 && kind[0] == Tree.DOCUMENT ? 1 : 0)) throw new IllegalStateException("elements left open");
@@ -815,10 +824,10 @@ public final class TreeWriter {
             depth = 0;
         }
         Object[] m = marked;
-        boolean takeK = take(kind.length, nodes, m == null ? null : m[0], kind, poolKeeps);
-        boolean takeA = take(attrOwner.length, attrs, m == null ? null : m[6], attrOwner, poolKeeps);
-        boolean takeN = take(nsOwner.length, nss, m == null ? null : m[12], nsOwner, poolKeeps);
-        boolean takeT = take(text.length, textLen, m == null ? null : m[15], text, poolKeeps);
+        boolean takeK = take(kind.length, nodes, m == null ? null : m[0], kind, poolKeeps, NODE_MARGIN);
+        boolean takeA = take(attrOwner.length, attrs, m == null ? null : m[6], attrOwner, poolKeeps, NODE_MARGIN);
+        boolean takeN = take(nsOwner.length, nss, m == null ? null : m[12], nsOwner, poolKeeps, NODE_MARGIN);
+        boolean takeT = take(text.length, textLen, m == null ? null : m[15], text, poolKeeps, TEXT_MARGIN);
         DocNames frozen = null;
         long nameBytes = doc.frozenBytes();
         long unparsedBytes = s == null ? 0 : s.unparsedBytes();
@@ -877,10 +886,13 @@ public final class TreeWriter {
         }
     }
 
-    /** Whether the tree takes an array: one this writer grew, not kept by a pool, with slack of at most one eighth. */
-    private static boolean take(int length, int count, Object lent, Object now, boolean poolKeeps) {
+    /**
+     * Whether the tree takes an array: one this writer grew, not kept by a pool, with slack of at most twice the margin it
+     * grows with.
+     */
+    private static boolean take(int length, int count, Object lent, Object now, boolean poolKeeps, int margin) {
         if (poolKeeps || now == lent) return false;
-        return (long) length - count <= count / 8;
+        return (long) length - count <= count >> (margin - 1);
     }
 
     // ------------------------------------------------------------------ for tests

@@ -18,8 +18,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class MemoryTest {
 
     @Test
-    void the_engine_runs_the_2_kB_rows_in_the_smallest_heap_that_holds_saxon() {
-        for (String row : List.of("invoice-2k", "one-condition-2k")) {
+    void the_engine_runs_the_2_kB_and_100_kB_rows_in_the_smallest_heap_that_holds_saxon() {
+        for (String row : List.of("invoice-2k", "one-condition-2k", "identity-100k")) {
+            long saxon = Memory.smallestHeap(kib -> Memory.passes(row, "saxon", kib));
+            assertThat(Memory.passes(row, "engine", saxon)).as(row + " on the engine in " + saxon + " KiB").isTrue();
+        }
+    }
+
+    @Test
+    void the_engine_runs_the_10_MB_rows_in_the_smallest_heap_that_holds_saxon() {
+        for (String row : List.of("invoice-10m", "identity-10m")) {
             long saxon = Memory.smallestHeap(kib -> Memory.passes(row, "saxon", kib));
             assertThat(Memory.passes(row, "engine", saxon)).as(row + " on the engine in " + saxon + " KiB").isTrue();
         }
