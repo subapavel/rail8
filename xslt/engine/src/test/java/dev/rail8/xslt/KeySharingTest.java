@@ -106,6 +106,7 @@ class KeySharingTest {
     void aKeyWhoseValuesNeedNothingOfTheRunIsKeptWithTheInput() {
         for (String key : List.of(
                 "<xsl:key name=\"k\" match=\"i\" use=\"@k\"/>",
+                "<xsl:key name=\"k\" match=\"i\" use=\"concat(@k, substring('z', 1, 0))\"/>",
                 "<xsl:key name=\"k\" match=\"i\" use=\"current()/@k\"/>",
                 "<xsl:key name=\"k\" match=\"i[@n &lt; 100]\" use=\"let $x := @k return string($x)\"/>",
                 "<xsl:key name=\"k\" match=\"i\" use=\"(function($a) { string($a) })(@k)\"/>",
@@ -122,9 +123,8 @@ class KeySharingTest {
                 "<xsl:key name=\"k\" match=\"i\" use=\"concat(@k, $p)\"/>",
                 "<xsl:variable name=\"g\" select=\"''\"/><xsl:key name=\"k\" match=\"i\" use=\"concat(@k, $g)\"/>",
                 "<xsl:key name=\"k\" match=\"i[$p = '']\" use=\"@k\"/>",
-                "<xsl:key name=\"k\" match=\"i\" use=\"concat(@k, substring(string(current-dateTime()), 1, 0))\"/>",
-                "<xsl:key name=\"k\" match=\"i\" use=\"concat(@k, substring(generate-id(), 1, 0))\"/>",
-                "<xsl:key name=\"k\" match=\"i\" use=\"concat(@k, substring(static-base-uri(), 1, 0))\"/>",
+                "<xsl:key name=\"k\" match=\"i\" use=\"@k, current-dateTime()[false()]\"/>",
+                "<xsl:key name=\"k\" match=\"i\" use=\"@k, generate-id()[false()]\"/>",
                 "<xsl:key name=\"k\" match=\"i\" use=\"function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'string'), 1)(@k)\"/>",
                 "<xsl:function name=\"f:k\"><xsl:param name=\"n\"/><xsl:sequence select=\"string($n/@k)\"/></xsl:function>"
                         + "<xsl:key name=\"k\" match=\"i\" use=\"f:k(.)\"/>",

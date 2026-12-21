@@ -902,12 +902,12 @@ public final class Build {
 
     /**
      * Whether a call of {@code c} gives the same in every run of the program for the same arguments and focus:
-     * {@code current()}, or a function of the library that reads nothing of the run besides them.
+     * {@code current()}, or a function the library defines that reads nothing of the run besides them.
      */
     private static boolean sameInEveryRun(Callable c, QName name, int arity) {
         boolean fn = name.uri().equals(Names.FN);
         if (fn && name.local().equals("current") && arity == 0) return true;
-        return c instanceof dev.rail8.xslt.run.Builtin b && Library.INSTANCE.lookup(name, arity) == b && !b.readsContext()
+        return c instanceof dev.rail8.xslt.run.Builtin b && !b.readsContext() && Library.INSTANCE.lookup(name, arity) != null
                 && !(fn && RUN_BOUND.contains(name.local()));
     }
 
