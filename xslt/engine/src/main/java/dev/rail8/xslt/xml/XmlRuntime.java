@@ -12,8 +12,6 @@ import java.nio.charset.CodingErrorAction;
 import java.security.SecureRandom;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -104,39 +102,57 @@ public final class XmlRuntime {
      * The charset the JDK has by the lower-case {@code canonical}, looked up and its coders' classes initialized on a platform thread of
      * its own, the first time in the JVM: so that a run deep in its stack never runs their initializers, which would leave
      * them failed for the life of the JVM if they met the end of the stack. Callers that ask for one charset at once wait
-     * for one thread, and each joins it, so none outlives the call. An interrupt ends the wait, not the thread, which
-     * finishes for the next caller.
+     * for one thread. Each reads the result only once it has joined the thread, so none outlives the call. An interrupt
+     * ends the wait, not the thread, which finishes for the next caller.
      */
     private static Charset readied(String canonical) {
-        Helper h = READIED.get(canonical);
-        if (h == null) {
-            FutureTask<Charset> task = new FutureTask<>(() -> {
-                Charset c = Charset.forName(canonical);
-                decode(c);
-                return c;
-            });
-            Helper mine = new Helper(task, Thread.ofPlatform().name("rail8-xslt-charset").unstarted(task));
-            h = READIED.putIfAbsent(canonical, mine);
-            if (h == null) {
-                h = mine;
-                HELPERS.incrementAndGet();
-                mine.thread().start();
-            }
-        }
+        Helper h = READIED.computeIfAbsent(canonical, Helper::started);
         try {
-            Charset c = h.task().get();
-            h.thread().join();
-            return c;
+            h.thread.join();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new Limit("CANCELLED", "the run was cancelled");
-        } catch (ExecutionException e) {
-            throw new IllegalStateException("the charset " + canonical + " could not be initialized", e.getCause());
         }
+        if (h.charset == null) {
+            throw new IllegalStateException("the charset " + canonical + " could not be initialized", h.failure);
+        }
+        return h.charset;
     }
 
-    /** The thread that looks a charset up and initializes it, and its result. */
-    private record Helper(FutureTask<Charset> task, Thread thread) { }
+    /**
+     * The thread that looks a charset up and initializes it, and what it left: the charset, or the failure. Both are read
+     * only after a join of the thread, which makes them visible.
+     */
+    private static final class Helper implements Runnable {
+        private final String canonical;
+        private final Thread thread;
+        private Charset charset;
+        private Throwable failure;
+
+        private Helper(String canonical) {
+            this.canonical = canonical;
+            this.thread = Thread.ofPlatform().name("rail8-xslt-charset").unstarted(this);
+        }
+
+        /** A helper for {@code canonical} whose thread has started. */
+        static Helper started(String canonical) {
+            Helper h = new Helper(canonical);
+            HELPERS.incrementAndGet();
+            h.thread.start();
+            return h;
+        }
+
+        @Override
+        public void run() {
+            try {
+                Charset c = Charset.forName(canonical);
+                decode(c);
+                charset = c;
+            } catch (RuntimeException | Error e) {
+                failure = e;
+            }
+        }
+    }
 
     /** {@code s} with ASCII letters in lower case, as the JDK compares charset names. */
     private static String lower(String s) {
