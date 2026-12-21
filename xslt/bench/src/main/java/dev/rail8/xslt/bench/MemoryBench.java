@@ -55,6 +55,10 @@ import javax.xml.transform.stream.StreamSource;
  *       step, or the last of them alone, as {@link EngineConditions} runs them, on a message written to the blob store as
  *       ingress writes it.
  *   <li>{@code compile}: the invoice-to-partner stylesheet compiled, as {@link EngineStylesheet} compiles it.
+ *   <li>{@code deep-identity-10m}: the identity-modify stylesheet over the 10 MB invoice, applied from the bottom of a
+ *       recursion of 70 named templates.
+ *   <li>{@code deep-records-10m}: a recursion of 4 900 named templates, each writing a record of about 2 kB before it
+ *       calls the next, about 10 MB in all, from a one-element input.
  * </ul>
  */
 @Fork(value = 1, jvmArgsAppend = {"-Xms2g", "-Xmx2g", "-Xss16m"})
@@ -66,7 +70,8 @@ public class MemoryBench {
 
     /** Every row, in the order of the report. */
     static final List<String> ROWS = List.of("invoice-2k", "invoice-100k", "invoice-10m", "identity-100k", "identity-10m",
-            "five-conditions-2k", "five-conditions-100k", "one-condition-2k", "one-condition-100k", "compile");
+            "five-conditions-2k", "five-conditions-100k", "one-condition-2k", "one-condition-100k", "compile",
+            "deep-identity-10m", "deep-records-10m");
 
     /** The two sides, the engine first. */
     static final List<String> SIDES = List.of("engine", "saxon");
@@ -75,7 +80,8 @@ public class MemoryBench {
     @State(Scope.Thread)
     public static class Row {
         @Param({"invoice-2k", "invoice-100k", "invoice-10m", "identity-100k", "identity-10m", "five-conditions-2k",
-                "five-conditions-100k", "one-condition-2k", "one-condition-100k", "compile"})
+                "five-conditions-100k", "one-condition-2k", "one-condition-100k", "compile", "deep-identity-10m",
+                "deep-records-10m"})
         public String row;
 
         @Param({"engine", "saxon"})
@@ -109,6 +115,14 @@ public class MemoryBench {
             default -> throw new IllegalArgumentException("no side " + side);
         };
         if (row.equals("compile")) return engine ? engineCompile() : saxonCompile();
+        if (row.equals("deep-identity-10m")) {
+            byte[] in = Inputs.invoice(bodyBytes(row));
+            return engine ? engineTransform(DEEP_IDENTITY, in) : saxonTransform(DEEP_IDENTITY, in);
+        }
+        if (row.equals("deep-records-10m")) {
+            byte[] in = "<r/>".getBytes(StandardCharsets.UTF_8);
+            return engine ? engineTransform(DEEP_RECORDS, in) : saxonTransform(DEEP_RECORDS, in);
+        }
         if (row.startsWith("invoice-") || row.startsWith("identity-")) {
             String stylesheet = row.startsWith("invoice-") ? Inputs.INVOICE_TO_PARTNER : Inputs.IDENTITY_MODIFY;
             byte[] in = Inputs.invoice(bodyBytes(row));
@@ -122,6 +136,43 @@ public class MemoryBench {
         }
         throw new IllegalArgumentException("no row " + row);
     }
+
+    /** The identity-modify stylesheet, applied from the bottom of a recursion of 70 named templates. */
+    static final String DEEP_IDENTITY = """
+            <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="3.0">
+              <xsl:mode on-no-match="shallow-copy"/>
+              <xsl:template match="/">
+                <xsl:call-template name="down"><xsl:with-param name="n" select="70"/></xsl:call-template>
+              </xsl:template>
+              <xsl:template name="down">
+                <xsl:param name="n"/>
+                <xsl:choose>
+                  <xsl:when test="$n gt 0">
+                    <xsl:call-template name="down"><xsl:with-param name="n" select="$n - 1"/></xsl:call-template>
+                  </xsl:when>
+                  <xsl:otherwise><xsl:apply-templates select="node()"/></xsl:otherwise>
+                </xsl:choose>
+              </xsl:template>
+              <xsl:template match="Line/Price"><Price currency="EUR"><xsl:value-of select="."/></Price></xsl:template>
+            </xsl:stylesheet>
+            """;
+
+    /** A recursion of 4 900 named templates, each writing a record of about 2 kB before it calls the next. */
+    static final String DEEP_RECORDS = """
+            <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="3.0">
+              <xsl:variable name="text" select="string-join((1 to 200) ! 'ten chars ', '')"/>
+              <xsl:template match="/">
+                <records><xsl:call-template name="record"><xsl:with-param name="n" select="4900"/></xsl:call-template></records>
+              </xsl:template>
+              <xsl:template name="record">
+                <xsl:param name="n"/>
+                <record n="{$n}"><xsl:value-of select="$text"/></record>
+                <xsl:if test="$n gt 1">
+                  <xsl:call-template name="record"><xsl:with-param name="n" select="$n - 1"/></xsl:call-template>
+                </xsl:if>
+              </xsl:template>
+            </xsl:stylesheet>
+            """;
 
     private static Program engineProgram(String stylesheet) {
         Files files = Files.of(Map.of("s.xsl", stylesheet.getBytes(StandardCharsets.UTF_8)));
