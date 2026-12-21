@@ -74,7 +74,8 @@ public final class Program {
      * throws ends the run with an {@link UncheckedIOException} whose cause is the stream's exception, and one that stalls
      * ({@link java.io.InterruptedIOException}) with {@code LIMIT-IO}. A thread whose stack ends before the
      * limit of frames is reached ends the run as that limit does ({@code LIMIT-FRAMES}). A run that wants its result
-     * serialized writes it as it is made, so one that ends with any of these may have written part of it already.
+     * serialized writes it as it is made, output made deep in its templates once the run comes back up, so one that ends
+     * with any of these may have written part of it already.
      */
     public <R> R run(Input input, Want<R> want, Bindings bindings) {
         Objects.requireNonNull(input, "input");

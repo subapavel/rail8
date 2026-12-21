@@ -20,7 +20,7 @@ import java.util.Arrays;
 /**
  * Where serialized output goes: a stream, or a string. The writers hand it UTF-8 bytes that hold only characters the
  * encoding can represent ({@link #canEncode}); a stream in another encoding gets them transcoded in chunks. A stream is
- * written in chunks of at most {@link #CHUNK} bytes, never past its limit of bytes; the time each write blocks is taken
+ * written in chunks of {@link #CHUNK} bytes, or of what a deep run held ({@link #room}), never past its limit of bytes; the time each write blocks is taken
  * off the run's deadline, and one that blocks longer than the run's I/O limit ends the run.
  */
 final class Out {
@@ -201,11 +201,15 @@ final class Out {
         pos = p;
     }
 
-    /** Makes room for {@code n} more bytes: a stream's chunk is written, a string's buffer grows. */
+    /**
+     * Makes room for {@code n} more bytes: a stream's chunk is written, a string's buffer grows. While the run is more than
+     * {@link #HELD_FRAMES} frames or {@link #HELD_NESTING} nested instructions deep, a stream's buffer grows too, and what
+     * it holds is written at the first room made nearer the top, or at the end.
+     */
     private void room(int n) {
-        if (stream == null) {
+        if (stream == null || run.frames() > HELD_FRAMES || run.nesting() > HELD_NESTING) {
             long want = (long) pos + n;
-            if (want > Integer.MAX_VALUE - 16) throw new Limit("LIMIT-BUILT", "the serialized string is too long");
+            if (want > Integer.MAX_VALUE - 16) throw new Limit("LIMIT-BUILT", "the serialized output is too long");
             int size = (int) Math.min(Integer.MAX_VALUE - 16, Math.max(want, buf.length * 2L));
             run.chargeBuilt(size - buf.length);
             buf = Arrays.copyOf(buf, size);
@@ -214,7 +218,13 @@ final class Out {
         }
     }
 
-    /** Writes what is held to the stream. */
+    /** The frames a run may be deep in and still write to its stream. */
+    static final int HELD_FRAMES = 64;
+
+    /** The instructions and literal result elements a run may be nested in, over all its templates, and still write to its stream. */
+    static final int HELD_NESTING = 1024;
+
+    /** Writes what is held to the stream; a buffer grown past a chunk goes back to one. */
     void flush() {
         if (stream == null || pos == 0) return;
         if (utf8) {
@@ -223,6 +233,7 @@ final class Out {
             transcode(false);
         }
         pos = 0;
+        if (buf.length > CHUNK) buf = new byte[CHUNK];
     }
 
     private void transcode(boolean end) {

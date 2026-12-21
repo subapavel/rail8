@@ -55,8 +55,8 @@ public final class Want<R> {
 
     /**
      * The result serialized to {@code out} with the program's output parameters, at most {@code maxBytes} of it: more is
-     * the limit {@code LIMIT-OUTPUT}. The run writes to {@code out} as the result is made and flushes it at the end, but
-     * does not close it. A run that ends with an error may have written part of the result already: the caller discards it.
+     * the limit {@code LIMIT-OUTPUT}. The run writes to {@code out} as the result is made, except that output made deep in
+     * its templates is held until the run comes back up, and flushes it at the end, but does not close it. A run that ends with an error may have written part of the result already: the caller discards it.
      */
     public static Want<Serialized> serialized(OutputStream out, long maxBytes) {
         Objects.requireNonNull(out, "out");

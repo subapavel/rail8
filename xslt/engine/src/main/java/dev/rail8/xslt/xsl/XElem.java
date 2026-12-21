@@ -86,6 +86,27 @@ final class XElem {
 
     boolean has(String local) { return attrs.containsKey(QName.of("", local)); }
 
+    /** The deepest its descendant elements nest below it: 0 with none, 1 with children only. */
+    int nesting() {
+        int deepest = 0;
+        java.util.ArrayDeque<XElem> todo = new java.util.ArrayDeque<>();
+        java.util.ArrayDeque<Integer> depths = new java.util.ArrayDeque<>();
+        todo.push(this);
+        depths.push(0);
+        while (!todo.isEmpty()) {
+            XElem e = todo.pop();
+            int d = depths.pop();
+            deepest = Math.max(deepest, d);
+            for (Object o : e.children) {
+                if (o instanceof XElem c) {
+                    todo.push(c);
+                    depths.push(d + 1);
+                }
+            }
+        }
+        return deepest;
+    }
+
     /** The child elements. */
     List<XElem> elements() {
         List<XElem> out = new ArrayList<>();

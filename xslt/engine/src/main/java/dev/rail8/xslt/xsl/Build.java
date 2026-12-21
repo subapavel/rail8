@@ -2361,6 +2361,7 @@ public final class Build {
         boolean savedOverride = overrideRule;
         overrideRule = e.attr("match") != null && overrideOf.containsKey(e);
         t.body = isAbstract(e) ? new Inst.Abstract(at(e), "template " + t.name.lexical()) : body(e, from, lower);
+        t.nesting = e.nesting();
         overrideRule = savedOverride;
         lower.unbind(bound);
         t.frameSize = lower.frameSize();
