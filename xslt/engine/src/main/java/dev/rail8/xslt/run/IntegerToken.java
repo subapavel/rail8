@@ -19,6 +19,7 @@ public final class IntegerToken {
      * {@code separator} between groups of that many decimal digits.
      */
     public static IntegerToken of(String token, boolean ordinal, String variant, int separator, int groupingSize) {
+        // digits of one family are a valid picture, so the error code given to the parse is never raised
         Numbering.Picture p = decimal(token) ? Numbering.Picture.token(token, ordinal, variant, "XTDE0030", -1)
                 : Numbering.Picture.known(token, ordinal, variant);
         if (p == null) p = new Numbering.Picture(Numbering.DIGITS, Numbering.LOWER, Numbering.ONE, ordinal, variant, 0);

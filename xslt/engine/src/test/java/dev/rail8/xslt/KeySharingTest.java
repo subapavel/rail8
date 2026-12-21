@@ -201,8 +201,8 @@ class KeySharingTest {
 
     /**
      * The bytes a later run is charged for the input's tree are those its parse cost the run that built it, and a parse
-     * costs more on an engine whose scratch sets are new: each half runs on an engine of its own, so that the input's
-     * first parse is the engine's first, whatever other tests ran before.
+     * costs more on an engine whose scratch sets are new: each half runs on an engine of its own, so that the input is
+     * parsed on an engine that has parsed only the stylesheet, whatever other tests ran before.
      */
     @Test
     void aRunThatTakesAKeptIndexIsChargedTheBytesAndFuelItsBuildWasCharged() {

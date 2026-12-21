@@ -4,7 +4,9 @@ import dev.rail8.xslt.xdm.XdmError;
 
 import java.math.BigInteger;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongFunction;
+import java.util.regex.Pattern;
 
 /**
  * Integers as {@code fn:format-integer} writes them: a picture's primary token and its modifier, parsed once, and the
@@ -253,6 +255,26 @@ final class Numbering {
      * character.
      */
     private static String counted(int one, int n) {
+        return COUNTS.computeIfAbsent(one, Numbering::counting)[n];
+    }
+
+    /**
+     * The numbers 0 to 100 counted on from each character one a picture has used, made once for each, since a Unicode
+     * name is slow to look up; as many entries as there are characters whose numeric value is one, a few hundred.
+     */
+    private static final ConcurrentHashMap<Integer, String[]> COUNTS = new ConcurrentHashMap<>();
+
+    /** The numbers 0 to 100 counted on from {@code one}, by {@link #count}. */
+    private static String[] counting(int one) {
+        String[] out = new String[101];
+        for (int n = 0; n <= 100; n++) out[n] = count(one, n);
+        return out;
+    }
+
+    private static final Pattern ONE_WORD = Pattern.compile("\\bONE\\b");
+
+    /** {@code n} counted on from {@code one}, as {@link #counted} says, or null. */
+    private static String count(int one, int n) {
         for (int[] q : SEQUENCES) {
             if (q[0] != one) continue;
             if (n == 0) return cp(q[1]);
@@ -262,7 +284,7 @@ final class Numbering {
         String name = Character.getName(one);
         int c = n == 0 ? one - 1 : one + n - 1;
         if (name == null || !Character.isValidCodePoint(c)) return null;
-        String expected = name.replaceFirst("\\bONE\\b", English.cardinal(n).toUpperCase(Locale.ROOT));
+        String expected = ONE_WORD.matcher(name).replaceFirst(English.cardinal(n).toUpperCase(Locale.ROOT));
         String actual = Character.getName(c);
         return actual != null && (actual.equals(expected) || actual.equals(expected.replace("DIGIT", "NUMBER"))) ? cp(c) : null;
     }

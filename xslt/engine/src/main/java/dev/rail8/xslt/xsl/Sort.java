@@ -132,7 +132,7 @@ final class Sort {
             }
         }
         int zone = c.env.implicitZone();
-        for (Column col : columns) classify(col, zone, keys[0].at);
+        for (Column col : columns) classify(col, zone, keys[0].at, c);
         int[] order = new int[n];
         for (int i = 0; i < n; i++) order[i] = i;
         if (n < 2) return order;
@@ -185,11 +185,11 @@ final class Sort {
     }
 
     /**
-     * Picks how a column compares: strings by code points, as its collation folds them, numbers as doubles when a float
-     * or a double is among them, as
-     * longs when all are integers that fit, otherwise by XPath's {@code lt}; XTDE1030 for two values it cannot order.
+     * Picks how a column compares: strings by code points, as its collation folds them, each copy a fold makes charged
+     * to the built bytes; numbers as doubles when a float or a double is among them, as longs when all are integers that
+     * fit, otherwise by XPath's {@code lt}; XTDE1030 for two values it cannot order.
      */
-    private static void classify(Column col, int zone, int at) {
+    private static void classify(Column col, int zone, int at, Ctx c) {
         AtomicValue[] v = col.values;
         boolean strings = true;
         boolean numeric = true;
@@ -216,7 +216,13 @@ final class Sort {
         if (strings) {
             col.kind = STRINGS;
             col.strings = new String[v.length];
-            for (int i = 0; i < v.length; i++) if (v[i] != null) col.strings[i] = col.collation.fold(v[i].stringValue());
+            for (int i = 0; i < v.length; i++) {
+                if (v[i] == null) continue;
+                String s = v[i].stringValue();
+                String folded = col.collation.fold(s);
+                if (folded != s) c.run.chargeBuilt(2L * folded.length());
+                col.strings[i] = folded;
+            }
         } else if (numeric && (doubles || floats)) {
             col.kind = DOUBLES;
             col.doubles = new double[v.length];

@@ -130,6 +130,18 @@ class InstructionsTest {
                 .replace("group-by=\".\"", "group-by=\".\" collation=\"{$c}\"").replace("group-adjacent=\".\"", "group-adjacent=\".\" collation=\"{$c}\"");
         assertThat(run(sheet("<xsl:param name=\"c\" select=\"'" + html + "'\"/><xsl:template match=\"/\">" + named + "</xsl:template>"),
                 "<x/>")).isEqualTo("A a b B|[b B][A a]|[b][A a][B]");
+        String dynamic = "<xsl:value-of separator=\" \"><xsl:perform-sort select=\"" + words + "\"><xsl:sort collation=\"{$c}\"/>"
+                + "</xsl:perform-sort></xsl:value-of>";
+        assertThat(run(sheet("<xsl:param name=\"c\" select=\"'" + html + "'\"/><xsl:template match=\"/\">" + dynamic + "</xsl:template>"),
+                "<x/>")).isEqualTo("A a b B");
+        assertThat(run(sheet("<xsl:param name=\"c\" select=\"'" + codepoint + "'\"/><xsl:template match=\"/\">" + dynamic + "</xsl:template>"),
+                "<x/>")).isEqualTo("A B a b");
+        String relative = "<xsl:template match=\"/\" xml:base=\"http://www.w3.org/2005/xpath-functions/\">" + body
+                .replace("<xsl:sort/>", "<xsl:sort collation=\"collation/html-ascii-case-insensitive\"/>")
+                .replace("group-by=\".\"", "group-by=\".\" collation=\"{'collation/html-ascii-case-insensitive'}\"")
+                .replace("group-adjacent=\".\"", "group-adjacent=\".\" collation=\"collation/html-ascii-case-insensitive\"")
+                + "</xsl:template>";
+        assertThat(run(sheet(relative), "<x/>")).isEqualTo("A a b B|[b B][A a]|[b][A a][B]");
         String keys = "<xsl:key name=\"d\" match=\"w\" use=\".\"/><xsl:key name=\"n\" match=\"w\" use=\".\" collation=\"" + codepoint
                 + "\"/><xsl:template match=\"/\"><xsl:value-of select=\"count(key('d', 'ADELE')), count(key('n', 'ADELE'))\"/></xsl:template>";
         String xml = "<r><w>adele</w><w>Adele</w><w>Bob</w></r>";
@@ -155,6 +167,21 @@ class InstructionsTest {
                 .isEqualTo("XTSE1210");
         assertThat(root("<xsl:value-of separator=\" \"><xsl:perform-sort select=\"('b', 'A', 'a', 'B')\"><xsl:sort lang=\"de\" case-order=\"lower-first\"/>"
                 + "</xsl:perform-sort></xsl:value-of>", null)).isEqualTo("A B a b");
+    }
+
+    @Test
+    void sortingByACaseBlindCollationChargesTheKeysItFolds() {
+        String upper = "ABCDEFGHIJ".repeat(10);
+        String body = "<xsl:variable name=\"s\" as=\"xs:string*\"><xsl:perform-sort select=\"(1 to 20000) ! '" + upper + "'\">"
+                + "<xsl:sort collation=\"http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive\"/>"
+                + "</xsl:perform-sort></xsl:variable><xsl:value-of select=\"count($s)\"/>";
+        String folded = sheet("<xsl:template match=\"/\">" + body + "</xsl:template>");
+        String asIs = folded.replace("html-ascii-case-insensitive", "codepoint");
+        assertThat(run(asIs, built(2_000_000), "<x/>")).isEqualTo("20000");
+        assertThat(error(() -> run(folded, built(2_000_000), "<x/>"))).isEqualTo("LIMIT-BUILT");
+        assertThat(run(folded, "<x/>")).isEqualTo("20000");
+        assertThat(run(asIs.replace(upper, upper.toLowerCase(java.util.Locale.ROOT)).replace("codepoint", "html-ascii-case-insensitive"),
+                built(2_000_000), "<x/>")).isEqualTo("20000");
     }
 
     @Test
