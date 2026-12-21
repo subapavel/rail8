@@ -64,6 +64,12 @@
     <!-- MIT: the regex engine, a Java port of Oniguruma; it brings jcodings (MIT). -->
     <joni.version>2.2.9</joni.version>
 
+    <!-- The classes PIT mutates, comma-separated globs; a part of the nightly mutation job passes its own list. -->
+    <pit.targetClasses>dev.rail8.jq.*</pit.targetClasses>
+    <!-- true leaves the module's own PIT run out of a build that the run of a module depending on it makes too. -->
+    <pit.skip.query-core>false</pit.skip.query-core>
+    <pit.skip.jq-core>false</pit.skip.jq-core>
+    <pit.skip.jq-cli>false</pit.skip.jq-cli>
     <!-- Set -Dchecks.skip=true to skip the word check (the Windows job has no bash). -->
     <checks.skip>false</checks.skip>
     <!-- JaCoCo fills this in; surefire reads it as @{argLine}. -->
@@ -205,9 +211,7 @@
             </dependency>
           </dependencies>
           <configuration>
-            <targetClasses>
-              <param>dev.rail8.jq.*</param>
-            </targetClasses>
+            <targetClasses>${pit.targetClasses}</targetClasses>
             <targetTests>
               <param>dev.rail8.jq.*</param>
             </targetTests>

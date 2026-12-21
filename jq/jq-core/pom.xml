@@ -59,6 +59,7 @@
         <groupId>org.pitest</groupId>
         <artifactId>pitest-maven</artifactId>
         <configuration>
+          <skip>${pit.skip.jq-core}</skip>
           <excludedTestClasses>
             <!-- 116.4 s in surefire; first killer of 8 of 3 259 mutants (F-84). -->
             <param>dev.rail8.jq.WideConstructStepsTest</param>

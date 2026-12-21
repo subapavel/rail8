@@ -136,6 +136,7 @@
         <artifactId>pitest-maven</artifactId>
         <configuration>
           <crossModule>true</crossModule>
+          <skip>${pit.skip.jq-cli}</skip>
           <!-- They run only in the surefire executions above, which PIT does not run. -->
           <excludedTestClasses>
             <param>dev.rail8.jq.cli.LauncherTest</param>

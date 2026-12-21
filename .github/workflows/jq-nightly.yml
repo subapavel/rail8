@@ -1,7 +1,8 @@
 name: jq-nightly
 
 # The jq engine's long checks, run on demand only; nothing here blocks a change.
-# mutation: PIT on the class-C modules of jq/quality/floors.tsv and on oracle; uploads the reports.
+# mutation: PIT on the class-C modules of jq/quality/floors.tsv, by their own tests and by jq-cli's and oracle's, in
+#   parts; the floors checked on the merged reports; uploads the reports and the measured seconds per class.
 # calibration: the calibration matrix at the committed stack constants, a check only; uploads its tsv.
 # reference: with the reference jq 1.8.2 installed, the script tests, the recorded cases against it
 #   (oracle-record.sh --verify) and the build with the compile-mode oracle.
@@ -19,10 +20,28 @@ env:
   MVNW_REPOURL: https://maven-central.storage-download.googleapis.com/maven2
 
 jobs:
-  mutation:
-    name: jq · mutation
+  # PIT in parts. Each part of a run mutates a share of its classes (scripts/pit-parts.java, by the seconds of
+  # quality/pit-weights.tsv) with every test the run has; merged, the parts' reports are the run's report. The own runs
+  # of query-core and jq-core and jq-cli's crossModule run go first, in parallel; oracle's crossModule run, which
+  # mutates only what the own runs left alive, after them; then the floors of quality/floors.tsv.
+  mutation-part:
+    name: jq · mutation ${{ matrix.run }} ${{ matrix.part }}/${{ matrix.parts }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { run: query-core, parts: 3, part: 1 }
+          - { run: query-core, parts: 3, part: 2 }
+          - { run: query-core, parts: 3, part: 3 }
+          - { run: jq-core, parts: 4, part: 1 }
+          - { run: jq-core, parts: 4, part: 2 }
+          - { run: jq-core, parts: 4, part: 3 }
+          - { run: jq-core, parts: 4, part: 4 }
+          - { run: jq-cli, parts: 3, part: 1 }
+          - { run: jq-cli, parts: 3, part: 2 }
+          - { run: jq-cli, parts: 3, part: 3 }
     defaults:
       run:
         working-directory: jq
@@ -50,18 +69,123 @@ jobs:
             </mirrors>
           </settings>
           XML
-      - name: Class-C modules
-        id: modules
-        run: echo "list=$(awk -F'\t' 'NR > 1 && $2 == "C" { printf "%s%s", sep, $1; sep = "," }' quality/floors.tsv)" >> "$GITHUB_OUTPUT"
-      # The cross-module reports of oracle join the class-C modules' own; each module keeps its PIT test exclusions
-      # in its own POM.
+      # 80 of the job's 90 minutes, so that a part stopped there still leaves its log's seconds and its report.
       - name: PIT
-        run: ../mvnw -B -pl "${{ steps.modules.outputs.list }},oracle" -am test org.pitest:pitest-maven:mutationCoverage
+        timeout-minutes: 80
+        run: scripts/pit-part.sh ${{ matrix.run }} ${{ matrix.parts }} ${{ matrix.part }}
+      - name: Seconds per class
+        if: always()
+        run: |
+          mkdir -p ${{ matrix.run }}/target/pit-reports
+          java scripts/pit-parts.java weights ${{ matrix.run }} ${{ matrix.run }}/target/pit-part.log \
+            | tee ${{ matrix.run }}/target/pit-reports/pit-weights.tsv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jq-pit-${{ matrix.run }}-${{ matrix.part }}
+          path: jq/${{ matrix.run }}/target/pit-reports/
+          if-no-files-found: warn
+
+  mutation-oracle:
+    name: jq · mutation ${{ matrix.run }} ${{ matrix.part }}/${{ matrix.parts }}
+    needs: mutation-part
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { run: oracle, parts: 3, part: 1 }
+          - { run: oracle, parts: 3, part: 2 }
+          - { run: oracle, parts: 3, part: 3 }
+    defaults:
+      run:
+        working-directory: jq
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: ./.github/actions/maven-cache
+        with:
+          job: jq-nightly-mutation
+      - name: Maven mirror
+        shell: bash
+        run: |
+          mkdir -p ~/.m2
+          cat > ~/.m2/settings.xml <<'XML'
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <mirrorOf>central</mirrorOf>
+                <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+              </mirror>
+            </mirrors>
+          </settings>
+          XML
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: jq-pit-*-core-*
+          path: jq/target/parts
+      - name: Own reports of query-core and jq-core
+        run: |
+          set -e
+          for m in query-core jq-core; do
+            java scripts/pit-parts.java merge $m/target/pit-reports/mutations.xml target/parts/jq-pit-$m-*/mutations.xml
+          done
+      # 80 of the job's 90 minutes, so that a part stopped there still leaves its log's seconds and its report.
+      - name: PIT
+        timeout-minutes: 80
+        run: scripts/pit-part.sh ${{ matrix.run }} ${{ matrix.parts }} ${{ matrix.part }}
+      - name: Seconds per class
+        if: always()
+        run: |
+          mkdir -p ${{ matrix.run }}/target/pit-reports
+          java scripts/pit-parts.java weights ${{ matrix.run }} ${{ matrix.run }}/target/pit-part.log \
+            | tee ${{ matrix.run }}/target/pit-reports/pit-weights.tsv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jq-pit-${{ matrix.run }}-${{ matrix.part }}
+          path: jq/${{ matrix.run }}/target/pit-reports/
+          if-no-files-found: warn
+
+  mutation:
+    name: jq · mutation
+    needs: [mutation-part, mutation-oracle]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: jq
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: jq-pit-*
+          path: jq/target/parts
+      - name: Reports of the runs
+        run: |
+          set -e
+          for m in query-core jq-core jq-cli oracle; do
+            java scripts/pit-parts.java merge $m/target/pit-reports/mutations.xml target/parts/jq-pit-$m-*/mutations.xml
+          done
+          cat target/parts/jq-pit-*/pit-weights.tsv | sort > target/pit-weights.tsv
+      - name: Mutation floors
+        run: java scripts/ratchet.java floor-mutation query-core jq-core
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: jq-pit-reports
-          path: 'jq/*/target/pit-reports/'
+          path: |
+            jq/*/target/pit-reports/mutations.xml
+            jq/target/pit-weights.tsv
           if-no-files-found: warn
 
   calibration:
