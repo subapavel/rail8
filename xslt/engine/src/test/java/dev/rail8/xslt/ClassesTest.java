@@ -69,6 +69,39 @@ class ClassesTest {
         }
     }
 
+    @Test
+    void aRunWhoseFirstFormatOfDateNamesMeetsTheEndOfTheStackStillWritesTheLanguagesNames() throws Exception {
+        // the depth of the end of the stack, from code that is only interpreted, as a JVM's first run's mostly is
+        String edge = output(start("edge", "-Xint"));
+        assertThat(edge).startsWith("edge ");
+        int depth = Integer.parseInt(edge.substring(5).strip());
+        List<String> results = new ArrayList<>();
+        for (int from = depth - 48; from <= depth; from += 8) {
+            List<Process> batch = new ArrayList<>();
+            for (int d = from; d < from + 8 && d <= depth; d++) batch.add(start(Integer.toString(d)));
+            for (Process p : batch) results.add(output(p));
+        }
+        assertThat(results).contains("deep end of the stack").contains("deep [Dezember Dienstag N. CHR. AM MEZ 1 000]");
+        assertThat(results).allMatch(r -> r.equals("deep end of the stack") || r.equals("deep [Dezember Dienstag N. CHR. AM MEZ 1 000]"));
+    }
+
+    /** A JVM with a small stack and the {@code options} that runs {@link NamesProbe} with {@code arg}. */
+    private static Process start(String arg, String... options) throws Exception {
+        List<String> command = new ArrayList<>();
+        command.add(Paths.get(System.getProperty("java.home"), "bin", "java").toString());
+        command.addAll(List.of(options));
+        command.addAll(List.of("-Xss512k", "-cp", location(Engine.class) + java.io.File.pathSeparator + location(NamesProbe.class),
+                NamesProbe.class.getName(), arg));
+        return new ProcessBuilder(command).redirectErrorStream(true).start();
+    }
+
+    /** The line a probe printed, or all it printed when that is not there; the probe must end well. */
+    private static String output(Process p) throws Exception {
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(p.waitFor()).as(out).isZero();
+        return out.lines().filter(l -> l.startsWith("deep ") || l.startsWith("edge ")).findFirst().orElse(out);
+    }
+
     /** The packages whose classes the engine initializes before any run: its own, and those of the JDK it calls. */
     private static final String[] WARMED = {
         "dev/rail8/xslt/", "java/text/", "jdk/internal/icu/", "java/time/", "jdk/internal/math/", "java/math/", "java/net/",

@@ -4,6 +4,7 @@ import dev.rail8.xslt.xdm.XdmError;
 
 import java.math.BigInteger;
 import java.util.Locale;
+import java.util.function.LongFunction;
 
 /**
  * Integers as {@code fn:format-integer} writes them: a picture's primary token and its modifier, parsed once, and the
@@ -321,6 +322,22 @@ final class Numbering {
         return b.toString();
     }
 
+    /** The long scale of German, French and Italian: a trillion, a billiard, a billion, a milliard and a million. */
+    private static final long[] LONG_SCALE = {1_000_000_000_000_000_000L, 1_000_000_000_000_000L, 1_000_000_000_000L, 1_000_000_000L,
+        1_000_000L};
+
+    /**
+     * {@code n}, a million or more, in words: the count of the largest scale it holds in {@code cardinal}'s words, that
+     * scale's name from {@code one} when the count is one and from {@code many} otherwise, then the rest.
+     */
+    private static String scaled(long n, String[] one, String[] many, LongFunction<String> cardinal) {
+        int i = 0;
+        while (n < LONG_SCALE[i]) i++;
+        long count = n / LONG_SCALE[i];
+        long rest = n % LONG_SCALE[i];
+        return (count == 1 ? one[i] : cardinal.apply(count) + " " + many[i]) + (rest == 0 ? "" : " " + cardinal.apply(rest));
+    }
+
     /**
      * Numbers in English words, in the British way: "and" after a hundred, and after a thousand or a larger unit when
      * less than a hundred follows ("two thousand and one", "one hundred and five").
@@ -381,13 +398,11 @@ final class Numbering {
             if (n < 100) return n % 10 == 0 ? TENS[(int) (n / 10)] : prefix(n % 10) + "und" + TENS[(int) (n / 10)];
             if (n < 1000) return prefix(n / 100) + "hundert" + rest(n % 100);
             if (n < 1_000_000) return prefix(n / 1000) + "tausend" + rest(n % 1000);
-            if (n < 1_000_000_000) {
-                long m = n / 1_000_000;
-                return (m == 1 ? "eine Million" : cardinal(m) + " Millionen") + (n % 1_000_000 == 0 ? "" : " " + cardinal(n % 1_000_000));
-            }
-            long m = n / 1_000_000_000;
-            return (m == 1 ? "eine Milliarde" : cardinal(m) + " Milliarden") + (n % 1_000_000_000 == 0 ? "" : " " + cardinal(n % 1_000_000_000));
+            return scaled(n, SCALE_ONE, SCALE_MANY, German::cardinal);
         }
+
+        private static final String[] SCALE_ONE = {"eine Trillion", "eine Billiarde", "eine Billion", "eine Milliarde", "eine Million"};
+        private static final String[] SCALE_MANY = {"Trillionen", "Billiarden", "Billionen", "Milliarden", "Millionen"};
 
         private static String prefix(long n) { return n == 1 ? "ein" : cardinal(n); }
 
@@ -429,18 +444,23 @@ final class Numbering {
             }
             if (n < 1_000_000) {
                 long t = n / 1000;
-                return (t == 1 ? "mille" : cardinal(t) + " mille") + (n % 1000 == 0 ? "" : " " + cardinal(n % 1000));
+                // vingt and cent take no s before mille
+                String c = t == 1 ? "" : cardinal(t);
+                if (c.endsWith("vingts") || c.endsWith("cents")) c = c.substring(0, c.length() - 1);
+                return (t == 1 ? "mille" : c + " mille") + (n % 1000 == 0 ? "" : " " + cardinal(n % 1000));
             }
-            long m = n / 1_000_000;
-            return (m == 1 ? "un million" : cardinal(m) + " millions") + (n % 1_000_000 == 0 ? "" : " " + cardinal(n % 1_000_000));
+            return scaled(n, SCALE_ONE, SCALE_MANY, French::cardinal);
         }
+
+        private static final String[] SCALE_ONE = {"un trillion", "un billiard", "un billion", "un milliard", "un million"};
+        private static final String[] SCALE_MANY = {"trillions", "billiards", "billions", "milliards", "millions"};
 
         static String ordinal(long n, boolean feminine) {
             if (n == 1) return feminine ? "premi\u00e8re" : "premier";
             String c = cardinal(n);
             if (c.endsWith("cinq")) c += "u";
             else if (c.endsWith("neuf")) c = c.substring(0, c.length() - 1) + "v";
-            else if (c.endsWith("s") && (c.endsWith("vingts") || c.endsWith("cents") || c.endsWith("millions"))) c = c.substring(0, c.length() - 1);
+            else if (c.endsWith("s") && !c.endsWith("trois")) c = c.substring(0, c.length() - 1);
             if (c.endsWith("e")) c = c.substring(0, c.length() - 1);
             return c + "i\u00e8me";
         }
@@ -471,9 +491,11 @@ final class Numbering {
                 long t = n / 1000;
                 return (t == 1 ? "mille" : cardinal(t) + "mila") + (n % 1000 == 0 ? "" : cardinal(n % 1000));
             }
-            long m = n / 1_000_000;
-            return (m == 1 ? "un milione" : cardinal(m) + " milioni") + (n % 1_000_000 == 0 ? "" : " " + cardinal(n % 1_000_000));
+            return scaled(n, SCALE_ONE, SCALE_MANY, Italian::cardinal);
         }
+
+        private static final String[] SCALE_ONE = {"un trilione", "un biliardo", "un bilione", "un miliardo", "un milione"};
+        private static final String[] SCALE_MANY = {"trilioni", "biliardi", "bilioni", "miliardi", "milioni"};
 
         static String ordinal(long n, String ending) {
             if (n >= 1 && n <= 10) return ORDINALS[(int) n] + ending;

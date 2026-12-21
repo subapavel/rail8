@@ -55,7 +55,8 @@ final class DatePicture {
 
     /**
      * One variable marker: its component, its presentation (a number in the sequence of {@code picture}, a name in
-     * {@code letterCase}, or a military timezone), the token it was written with, and its width; -1 is no width.
+     * {@code letterCase}, or a military timezone), the token it was written with, whether a timezone is written in the
+     * traditional style ({@code second}), and its width; -1 is no width.
      */
     private record Marker(char component, int presentation, Numbering.Picture picture, int letterCase, String token,
             boolean second, int min, int max) { }
@@ -63,7 +64,15 @@ final class DatePicture {
     /** The literal strings and markers, in order. */
     private final Object[] parts;
 
-    private DatePicture(Object[] parts) { this.parts = parts; }
+    /** The characters the markers' minimum widths ask for, together. */
+    final long widths;
+
+    private DatePicture(Object[] parts) {
+        this.parts = parts;
+        long w = 0;
+        for (Object part : parts) if (part instanceof Marker m && m.min > 0) w += m.min;
+        this.widths = w;
+    }
 
     /** The picture {@code p}; FOFD1340 when its syntax is wrong. */
     static DatePicture parse(String p, int at) {
@@ -243,9 +252,17 @@ final class DatePicture {
                     z = null;
                 }
             }
-            this.zone = z;
+            ZonedDateTime t = null;
             if (z != null && d.hasTimezone() && type != BuiltInType.TIME) {
-                ZonedDateTime t = Instant.ofEpochSecond(d.epochSeconds()).atZone(z);
+                try {
+                    t = Instant.ofEpochSecond(d.epochSeconds()).atZone(z);
+                } catch (java.time.DateTimeException beyondTheLastYear) {
+                    // a value the place's offset moves past the years the JDK keeps is written where it is
+                    z = null;
+                }
+            }
+            this.zone = z;
+            if (t != null) {
                 year = t.getYear();
                 month = t.getMonthValue();
                 day = t.getDayOfMonth();
@@ -393,7 +410,7 @@ final class DatePicture {
 
     /** Fractional seconds, {@code nano} billionths, written as the marker says. */
     private static String fraction(int nano, Marker m) {
-        String digits = nano == 0 ? "0" : stripZeros(String.format(Locale.ROOT, "%09d", nano));
+        String digits = nano == 0 ? "0" : stripZeros("0".repeat(9 - Integer.toString(nano).length()) + nano);
         String token = m.token;
         boolean width = m.min >= 0;
         if (!width && token.codePointCount(0, token.length()) == 1) token += "#".repeat(digits.length() - 1);

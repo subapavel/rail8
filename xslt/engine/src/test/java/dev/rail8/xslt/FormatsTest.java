@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import javax.xml.namespace.QName;
+
 import java.util.List;
 import java.util.Map;
 
@@ -51,6 +53,9 @@ class FormatsTest {
         "format-integer(105, 'w')                       | one hundred and five",
         "format-integer(1990, 'w;o')                    | one thousand nine hundred and ninetieth",
         "format-integer(21, 'w;o(-e)', 'de')            | einundzwanzigste",
+        "format-integer(80000, 'w', 'fr')               | quatre-vingt mille",
+        "format-integer(3000000000000, 'w', 'de')       | drei Billionen",
+        "format-integer(3000000000, 'w', 'it')          | tre miliardi",
         "format-integer(3, '\u2460')                    | \u2462",
         "format-integer((), '1')                        | ''",
     })
@@ -109,6 +114,7 @@ class FormatsTest {
         "format-dateTime(xs:dateTime('2002-12-31T07:15:00-13:30'), '[h01][m01][z,2-6]') | 0715GMT-13:30",
         "format-time(xs:time('12:00:00Z'), '[Z0:01t]')                              | Z",
         "format-time(xs:time('12:00:00+05:30'), '[ZZ]')                             | +05:30",
+        "format-dateTime(xs:dateTime('999999999-12-31T23:00:00Z'), '[Y] [H]', (), (), 'Asia/Tokyo') | 999999999 23",
         "count(format-date((), '[Y]'))                                              | 0",
     })
     void aDateOrTimeIsWrittenByItsPicture(String text, String expected) {
@@ -120,6 +126,15 @@ class FormatsTest {
         assertThat(code("format-date(xs:date('2002-12-31'), '[Y')")).isEqualTo("FOFD1340");
         assertThat(code("format-date(xs:date('2002-12-31'), '[Q]')")).isEqualTo("FOFD1340");
         assertThat(code("format-date(xs:date('2002-12-31'), '[H]')")).isEqualTo("FOFD1350");
+    }
+
+    @Test
+    void theWidthsOfADatePictureCountAgainstTheBuiltLimitBeforeItsStringIsBuilt() {
+        // the widths ask for more characters than a string can hold
+        String picture = "[Y,999999]".repeat(2200);
+        RunError e = catchThrowableOfType(RunError.class, () -> one("format-date(xs:date('2002-12-31'), '" + picture + "')"));
+        assertThat(e).isNotNull();
+        assertThat(e.code()).isEqualTo(new QName(XmlError.ENGINE_CODES, "LIMIT-BUILT"));
     }
 
     // ----- collations

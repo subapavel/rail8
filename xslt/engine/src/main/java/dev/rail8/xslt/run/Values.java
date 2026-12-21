@@ -210,13 +210,8 @@ public final class Values {
     /**
      * Compares two atomic values as a value comparison does, after untyped values became strings: negative, zero or
      * positive, {@link #UNORDERED} for NaN; XPTY0004 when they cannot be compared, or {@code ordered} is asked of a type
-     * that has no order.
+     * that has no order. Strings compare under the collation {@code k}.
      */
-    static int compare(AtomicValue a, AtomicValue b, boolean ordered, int implicitZone, int at) {
-        return compare(a, b, ordered, implicitZone, Collation.CODEPOINT, at);
-    }
-
-    /** {@link #compare}, strings compared under the collation {@code k}. */
     static int compare(AtomicValue a, AtomicValue b, boolean ordered, int implicitZone, Collation k, int at) {
         if (a instanceof DateTimeValue x && b instanceof DateTimeValue y) {
             BuiltInType p = x.type().primitive();
