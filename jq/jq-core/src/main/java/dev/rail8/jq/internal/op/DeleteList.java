@@ -128,7 +128,7 @@ final class DeleteList {
       }
     }
     if (n == shared.length) {
-      int grown = Math.max(Built.Elements.FIRST, 2 * n);
+      int grown = (int) Math.min(Built.MAX_LENGTH, Math.max(Built.Elements.FIRST, 2L * n));
       shared = Arrays.copyOf(shared, grown);
       start = Arrays.copyOf(start, grown);
     }

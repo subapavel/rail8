@@ -38,7 +38,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * An update's own owner stamps a container it holds in one slot only (S2): at each end of an update under an owner, of
+ * An update's own owner stamps a container it holds in one slot only: at each end of an update under an owner, of
  * a walking update ({@code PathFormat.end}) and of a tracked one ({@code Edit.end}), every container stamped with that
  * owner that the root reaches is the root itself, or is held in exactly one slot of one container, and that container
  * is stamped with the owner too. The owned delete leans on it to keep its deletes without a table when every key is
@@ -142,7 +142,7 @@ class OwnerSlotsTest {
     int walking;
     int tracked;
 
-    /** Checks S2 for {@code o} on {@code root}. */
+    /** Checks the one-slot rule for {@code o} on {@code root}. */
     void check(Owner o, Object root, String form) {
       Map<Object, Integer> slots = new IdentityHashMap<>();
       Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -192,7 +192,7 @@ class OwnerSlotsTest {
     return text.length() > 80 ? text.substring(0, 80) + "…" : text;
   }
 
-  /** {@link PathEdits#FORMAT}, checking S2 before each end under an owner. */
+  /** {@link PathEdits#FORMAT}, checking the one-slot rule before each end under an owner. */
   private static final class Checking implements PathFormat {
     private static final PathEdits FORMAT = PathEdits.FORMAT;
 
@@ -246,7 +246,7 @@ class OwnerSlotsTest {
       return FORMAT.end(s, o, root, deletes);
     }
 
-    /** {@code edit}, checking S2 on its root before its end under an owner. */
+    /** {@code edit}, checking the one-slot rule on its root before its end under an owner. */
     private Edit checked(Edit edit) {
       return new Edit() {
         @Override

@@ -16,7 +16,7 @@ import org.junit.jupiter.params.provider.CsvSource;
  * always sorted: each filter on null finishes within its bytes built and its steps, and ends with that budget one
  * lower. The numbers were measured on the engine before the sort was skipped for a list in order. The filters delete
  * every even number from {@code [range(1000) | [., .+1]]} or {@code [range(1000) | {a: ., b: (.+1)}]}, through every
- * element (D2, D6) or through {@code .[0][0]} and each second element (D5).
+ * element or through {@code .[0][0]} and each second element.
  */
 class OwnedDeleteChargesTest {
   @ParameterizedTest(name = "{0}")
