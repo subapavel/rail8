@@ -30,7 +30,9 @@ import java.util.Set;
 
 /**
  * The engine as a candidate. A QT3 case's expression is compiled and run through the engine's public contract, its
- * environment's parameters bound as XPath text; the variables the environment declares, a document bound to one, and the
+ * environment's parameters bound as XPath text; its environment's decimal formats and default collation, and XPath 1.0
+ * compatibility mode when the case depends on it, go into its static context, and a case that needs a collation the
+ * engine does not have is not run; the variables the environment declares, a document bound to one, and the
  * raw result the assertions query go through the engine's hook for the runner. A function the engine does not implement
  * yet makes the case {@link Outcome.Incapable}. An XSLT case's stylesheet is compiled from the suite's files, each spelled
  * by its {@code file:} URI, and run with its environment's source, parameters and initial template, mode or function bound
@@ -42,6 +44,12 @@ public final class EngineCandidate implements Candidate {
 
     @Override public String name() { return "rail8"; }
 
+    private static final String CODEPOINT = "http://www.w3.org/2005/xpath-functions/collation/codepoint";
+
+    /** The collations the engine has, by URI. */
+    private static final Set<String> COLLATIONS = Set.of(CODEPOINT,
+            "http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive");
+
     @Override
     public Outcome xpath(Catalog.Case c) throws NotRun {
         String text = expression(c);
@@ -50,6 +58,8 @@ public final class EngineCandidate implements Candidate {
         Bindings.Builder bindings = Bindings.builder();
         Map<String, Input> documents = new LinkedHashMap<>();
         List<String> externals = new ArrayList<>();
+        String collation = CODEPOINT;
+        Map<String, Map<String, String>> formats = new LinkedHashMap<>();
         Optional<Catalog.Environment> env = c.catalog().environment(c);
         if (env.isPresent()) {
             Catalog.Environment e = env.get();
@@ -73,18 +83,31 @@ public final class EngineCandidate implements Candidate {
                         externals.add(name);
                         bindings.param(name, x.hasAttribute("select") ? x.getAttribute("select") : "()");
                     }
-                    // a decimal format is read by fn:format-number alone, so an expression without it runs as if there were none
                     case "decimal-format" -> {
-                        if (text.contains("format-number")) {
-                            throw new NotRun("the runner does not set up the environment's decimal-format for the engine");
+                        Map<String, String> properties = new LinkedHashMap<>();
+                        for (int i = 0; i < x.getAttributes().getLength(); i++) {
+                            org.w3c.dom.Node a = x.getAttributes().item(i);
+                            if (a.getNamespaceURI() == null && !a.getLocalName().equals("name")) {
+                                properties.put(a.getLocalName(), a.getNodeValue());
+                            }
                         }
+                        String name = x.hasAttribute("name") ? eqName(x.getAttribute("name"), x) : "";
+                        if (!name.isEmpty() && !name.startsWith("Q{")) name = "Q{}" + name;
+                        formats.put(name, properties);
+                    }
+                    case "collation" -> {
+                        String uri = x.getAttribute("uri");
+                        if (!COLLATIONS.contains(uri)) throw new NotRun("the engine has no collation " + uri);
+                        if (x.getAttribute("default").equals("true")) collation = uri;
                     }
                     default -> throw new NotRun("the runner does not set up the environment's " + x.getLocalName() + " for the engine");
                 }
             }
         }
         try {
-            Program p = EngineRuns.compile(engine, text, namespaces, externals);
+            boolean compatible = Profile.dependencies(c).stream()
+                    .anyMatch(d -> d.type().equals("feature") && d.value().equals("xpath-1.0-compatibility") && d.satisfied());
+            Program p = EngineRuns.compile(engine, text, namespaces, externals, collation, formats, compatible);
             return EngineRuns.run(p, context, bindings.build(), documents);
         } catch (XmlError e) {
             return new Outcome.Raised(e.code().getLocalPart(), e.getMessage());
@@ -144,6 +167,10 @@ public final class EngineCandidate implements Candidate {
             switch (x.getLocalName()) {
                 case "description", "created", "modified", "resource" -> { }
                 case "output" -> serialize = "yes".equals(x.getAttribute("serialize"));
+                case "collation" -> {
+                    if (!COLLATIONS.contains(x.getAttribute("uri"))) throw new NotRun("the engine has no collation " + x.getAttribute("uri"));
+                    if (x.getAttribute("default").equals("true")) throw new NotRun("a default collation set from outside the stylesheet");
+                }
                 case "schema" -> { return new Outcome.Incapable("a schema: the engine validates nothing yet"); }
                 case "stylesheet" -> {
                     if (!x.hasAttribute("file")) throw new NotRun("an inline stylesheet");

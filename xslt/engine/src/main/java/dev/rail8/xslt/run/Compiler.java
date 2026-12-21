@@ -29,6 +29,10 @@ public final class Compiler {
     final Regexes regexes;
     final Map<List<String>, Object> literals = new HashMap<>();
     private long nodes;
+    /** The default collation, which a function that leaves its collation out and a comparison of strings use. */
+    Collation collation = Collation.CODEPOINT;
+    /** The decimal formats {@code fn:format-number} reads. */
+    DecimalFormats decimalFormats = DecimalFormats.STANDARD;
     /** Where {@code fn:function-lookup} looks after the built-in functions, or null for nowhere. */
     java.util.function.BiFunction<dev.rail8.xslt.xdm.QName, Integer, dev.rail8.xslt.ir.Callable> lookup;
 

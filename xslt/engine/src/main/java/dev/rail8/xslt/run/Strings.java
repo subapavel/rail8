@@ -1,7 +1,9 @@
 package dev.rail8.xslt.run;
 
 import dev.rail8.xslt.xdm.AtomicValue;
+import dev.rail8.xslt.xdm.BinaryValue;
 import dev.rail8.xslt.xdm.BooleanValue;
+import dev.rail8.xslt.xdm.BuiltInType;
 import dev.rail8.xslt.xdm.DoubleValue;
 import dev.rail8.xslt.xdm.IntegerValue;
 import dev.rail8.xslt.xdm.Item;
@@ -58,11 +60,9 @@ final class Strings {
             c.run.chargeBuilt(16L * out.length + 24L * out.length);
             return Items.wrap(out, 0, out.length);
         });
-        l.add("fn:compare(xs:string?, xs:string?) as xs:integer?", PURE, (c, a, at) -> compare(a[0], a[1], c));
-        l.add("fn:compare(xs:string?, xs:string?, xs:string) as xs:integer?", PURE, (c, a, at) -> {
-            collation(a[2], at);
-            return compare(a[0], a[1], c);
-        });
+        l.add("fn:compare(xs:string?, xs:string?) as xs:integer?", PURE, (c, a, at) -> compare(a[0], a[1], Collation.CODEPOINT, c));
+        l.add("fn:compare(xs:string?, xs:string?, xs:string) as xs:integer?", PURE,
+                (c, a, at) -> compare(a[0], a[1], collation(a[2], c, at), c));
         l.add("fn:codepoint-equal(xs:string?, xs:string?) as xs:boolean?", PURE, (c, a, at) -> {
             if (a[0].isEmpty() || a[1].isEmpty()) return Items.EMPTY;
             return BooleanValue.of(str(a[0]).equals(str(a[1])));
@@ -95,16 +95,21 @@ final class Strings {
             return string(s.toLowerCase(Locale.ROOT), c);
         });
         l.add("fn:translate(xs:string?, xs:string, xs:string) as xs:string", PURE, (c, a, at) -> translate(str(a[0]), str(a[1]), str(a[2]), c));
-        l.add("fn:contains(xs:string?, xs:string?) as xs:boolean", PURE, (c, a, at) -> contains(a, c, at, 0));
-        l.add("fn:contains(xs:string?, xs:string?, xs:string) as xs:boolean", PURE, (c, a, at) -> contains(a, c, at, 0));
-        l.add("fn:starts-with(xs:string?, xs:string?) as xs:boolean", PURE, (c, a, at) -> contains(a, c, at, 1));
-        l.add("fn:starts-with(xs:string?, xs:string?, xs:string) as xs:boolean", PURE, (c, a, at) -> contains(a, c, at, 1));
-        l.add("fn:ends-with(xs:string?, xs:string?) as xs:boolean", PURE, (c, a, at) -> contains(a, c, at, 2));
-        l.add("fn:ends-with(xs:string?, xs:string?, xs:string) as xs:boolean", PURE, (c, a, at) -> contains(a, c, at, 2));
-        l.add("fn:substring-before(xs:string?, xs:string?) as xs:string", PURE, (c, a, at) -> around(a, c, at, true));
-        l.add("fn:substring-before(xs:string?, xs:string?, xs:string) as xs:string", PURE, (c, a, at) -> around(a, c, at, true));
-        l.add("fn:substring-after(xs:string?, xs:string?) as xs:string", PURE, (c, a, at) -> around(a, c, at, false));
-        l.add("fn:substring-after(xs:string?, xs:string?, xs:string) as xs:string", PURE, (c, a, at) -> around(a, c, at, false));
+        l.add("fn:contains(xs:string?, xs:string?) as xs:boolean", PURE, (c, a, at) -> contains(a, Collation.CODEPOINT, c, 0));
+        l.add("fn:contains(xs:string?, xs:string?, xs:string) as xs:boolean", PURE,
+                (c, a, at) -> contains(a, collation(a[2], c, at), c, 0));
+        l.add("fn:starts-with(xs:string?, xs:string?) as xs:boolean", PURE, (c, a, at) -> contains(a, Collation.CODEPOINT, c, 1));
+        l.add("fn:starts-with(xs:string?, xs:string?, xs:string) as xs:boolean", PURE,
+                (c, a, at) -> contains(a, collation(a[2], c, at), c, 1));
+        l.add("fn:ends-with(xs:string?, xs:string?) as xs:boolean", PURE, (c, a, at) -> contains(a, Collation.CODEPOINT, c, 2));
+        l.add("fn:ends-with(xs:string?, xs:string?, xs:string) as xs:boolean", PURE,
+                (c, a, at) -> contains(a, collation(a[2], c, at), c, 2));
+        l.add("fn:substring-before(xs:string?, xs:string?) as xs:string", PURE, (c, a, at) -> around(a, Collation.CODEPOINT, c, true));
+        l.add("fn:substring-before(xs:string?, xs:string?, xs:string) as xs:string", PURE,
+                (c, a, at) -> around(a, collation(a[2], c, at), c, true));
+        l.add("fn:substring-after(xs:string?, xs:string?) as xs:string", PURE, (c, a, at) -> around(a, Collation.CODEPOINT, c, false));
+        l.add("fn:substring-after(xs:string?, xs:string?, xs:string) as xs:string", PURE,
+                (c, a, at) -> around(a, collation(a[2], c, at), c, false));
         Patterns.register(l);
         l.add("fn:tokenize(xs:string?) as xs:string*", PURE, (c, a, at) -> {
             String s = XmlChars.collapse(str(a[0]));
@@ -114,13 +119,13 @@ final class Strings {
             for (String t : s.split(" ")) out.add(StringValue.of(t));
             return Functions.ofList(out, c);
         });
-        l.add("fn:contains-token(xs:string*, xs:string) as xs:boolean", PURE, (c, a, at) -> containsToken(a[0], str(a[1]), c));
-        l.add("fn:contains-token(xs:string*, xs:string, xs:string) as xs:boolean", PURE, (c, a, at) -> {
-            collation(a[2], at);
-            return containsToken(a[0], str(a[1]), c);
-        });
-        l.add("fn:collation-key(xs:string) as xs:base64Binary", PURE, null);
-        l.add("fn:collation-key(xs:string, xs:string) as xs:base64Binary", PURE, null);
+        l.add("fn:contains-token(xs:string*, xs:string) as xs:boolean", PURE,
+                (c, a, at) -> containsToken(a[0], str(a[1]), Collation.CODEPOINT, c));
+        l.add("fn:contains-token(xs:string*, xs:string, xs:string) as xs:boolean", PURE,
+                (c, a, at) -> containsToken(a[0], str(a[1]), collation(a[2], c, at), c));
+        l.add("fn:collation-key(xs:string) as xs:base64Binary", PURE, (c, a, at) -> collationKey(str(a[0]), Collation.CODEPOINT, c));
+        l.add("fn:collation-key(xs:string, xs:string) as xs:base64Binary", PURE,
+                (c, a, at) -> collationKey(str(a[0]), collation(a[1], c, at), c));
 
         l.add("fn:resolve-uri(xs:string?) as xs:anyURI?", CONTEXT, (c, a, at) -> resolve(a[0], c.env.staticBaseUri(), at));
         l.add("fn:resolve-uri(xs:string?, xs:string) as xs:anyURI?", PURE, (c, a, at) -> resolve(a[0], str(a[1]), at));
@@ -131,12 +136,19 @@ final class Strings {
 
     private static double num(Sequence s) { return ((DoubleValue) s.first()).value(); }
 
-    private static Sequence compare(Sequence x, Sequence y, Ctx c) {
+    static Sequence compare(Sequence x, Sequence y, Collation k, Ctx c) {
         if (x.isEmpty() || y.isEmpty()) return Items.EMPTY;
         String a = str(x);
         String b = str(y);
         work(c, Math.min(a.length(), b.length()));
-        return IntegerValue.of(Integer.signum(Values.compareCodepoints(a, b)));
+        return IntegerValue.of(Integer.signum(k.compare(a, b)));
+    }
+
+    static Sequence collationKey(String s, Collation k, Ctx c) {
+        work(c, s.length());
+        byte[] key = k.key(s);
+        c.run.chargeBuilt(40 + key.length);
+        return BinaryValue.of(key, BuiltInType.BASE64_BINARY);
     }
 
     private static Sequence join(Sequence items, String separator, Ctx c, int at) {
@@ -217,38 +229,46 @@ final class Strings {
         return string(b.toString(), c);
     }
 
-    /** {@code fn:contains} (0), {@code fn:starts-with} (1) and {@code fn:ends-with} (2). */
-    private static Sequence contains(Sequence[] a, Ctx c, int at, int which) {
-        if (a.length == 3) collation(a[2], at);
+    /** {@code fn:contains} (0), {@code fn:starts-with} (1) and {@code fn:ends-with} (2), under the collation {@code k}. */
+    static Sequence contains(Sequence[] a, Collation k, Ctx c, int which) {
         String s = str(a[0]);
         String t = str(a[1]);
         work(c, which == 0 ? s.length() : t.length());
-        boolean r = switch (which) {
-            case 0 -> s.contains(t);
-            case 1 -> s.startsWith(t);
-            default -> s.endsWith(t);
-        };
+        boolean r;
+        if (k == Collation.CODEPOINT) {
+            r = switch (which) {
+                case 0 -> s.contains(t);
+                case 1 -> s.startsWith(t);
+                default -> s.endsWith(t);
+            };
+        } else {
+            r = switch (which) {
+                case 0 -> k.indexOf(s, t) >= 0;
+                case 1 -> k.startsWith(s, t);
+                default -> k.endsWith(s, t);
+            };
+        }
         return BooleanValue.of(r);
     }
 
-    private static Sequence around(Sequence[] a, Ctx c, int at, boolean before) {
-        if (a.length == 3) collation(a[2], at);
+    /** {@code fn:substring-before} when {@code before}, else {@code fn:substring-after}, under the collation {@code k}. */
+    static Sequence around(Sequence[] a, Collation k, Ctx c, boolean before) {
         String s = str(a[0]);
         String t = str(a[1]);
         work(c, s.length());
-        int i = s.indexOf(t);
+        int i = k == Collation.CODEPOINT ? s.indexOf(t) : k.indexOf(s, t);
         if (i < 0) return StringValue.EMPTY;
         return string(before ? s.substring(0, i) : s.substring(i + t.length()), c);
     }
 
-    private static Sequence containsToken(Sequence input, String token, Ctx c) {
+    static Sequence containsToken(Sequence input, String token, Collation k, Ctx c) {
         String t = XmlChars.trim(token);
         if (t.isEmpty()) return BooleanValue.FALSE;
         SequenceIterator it = input.iterate();
         for (Item i; (i = it.next()) != null; ) {
             String s = ((AtomicValue) i).stringValue();
             work(c, s.length());
-            for (String part : XmlChars.collapse(s).split(" ")) if (part.equals(t)) return BooleanValue.TRUE;
+            for (String part : XmlChars.collapse(s).split(" ")) if (k.equal(part, t)) return BooleanValue.TRUE;
         }
         return BooleanValue.FALSE;
     }

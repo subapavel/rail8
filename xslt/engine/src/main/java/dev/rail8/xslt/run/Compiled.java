@@ -60,12 +60,21 @@ public final class Compiled {
      */
     public static Compiled xpath(Ast ast, String text, StaticContext context, List<QName> globals, Names names,
                                  XmlRuntime xml, RegexLimits regexLimits, Supplier<Run> folds, Runnable check) {
+        return xpath(ast, text, context, Collation.CODEPOINT, DecimalFormats.STANDARD, globals, names, xml, regexLimits, folds, check);
+    }
+
+    /** {@link #xpath}, with {@code collation} the default collation and {@code formats} the decimal formats. */
+    public static Compiled xpath(Ast ast, String text, StaticContext context, Collation collation, DecimalFormats formats,
+                                 List<QName> globals, Names names, XmlRuntime xml, RegexLimits regexLimits, Supplier<Run> folds,
+                                 Runnable check) {
         Lower lower = new Lower(Library.INSTANCE::lookup, globals, check);
         Expr e = lower.lower(ast);
         check.run();
         UnaryOperator<String> namespaces = p -> p.isEmpty() ? context.defaultElementNamespace() : context.namespace(p);
         Regexes regexes = new Regexes(regexLimits);
         Compiler compiler = new Compiler(names, namespaces, context.backwardsCompatible(), check, regexes);
+        compiler.collation = collation;
+        compiler.decimalFormats = formats;
         Env env = new Env(new Sequence[0], BUILD_INSTANT, DateTimeValue.NO_TIMEZONE, null, xml);
         e = new Optimizer(x -> fold(x, compiler, env, folds, check), check).optimize(e);
         check.run();
@@ -77,12 +86,16 @@ public final class Compiled {
     /**
      * The code of {@code e}, an expression lowered elsewhere (by the XSLT front end): optimised, its constant parts
      * evaluated at build as {@link #xpath} evaluates them, then compiled, its constant patterns into {@code regexes}.
-     * {@code fn:function-lookup} finds what {@code lookup} gives when the built-in functions have no such function.
+     * {@code fn:function-lookup} finds what {@code lookup} gives when the built-in functions have no such function;
+     * {@code collation} is the default collation and {@code formats} the decimal formats.
      */
-    public static Code code(Expr e, Names names, UnaryOperator<String> namespaces, boolean compatible, XmlRuntime xml,
-                            Supplier<Run> folds, Regexes regexes, Runnable check, BiFunction<QName, Integer, Callable> lookup) {
+    public static Code code(Expr e, Names names, UnaryOperator<String> namespaces, boolean compatible, Collation collation,
+                            DecimalFormats formats, XmlRuntime xml, Supplier<Run> folds, Regexes regexes, Runnable check,
+                            BiFunction<QName, Integer, Callable> lookup) {
         Compiler compiler = new Compiler(names, namespaces, compatible, check, regexes);
         compiler.lookup = lookup;
+        compiler.collation = collation;
+        compiler.decimalFormats = formats;
         Env env = new Env(new Sequence[0], BUILD_INSTANT, DateTimeValue.NO_TIMEZONE, null, xml);
         e = new Optimizer(x -> fold(x, compiler, env, folds, check), check).optimize(e);
         return compiler.compile(e);

@@ -35,14 +35,22 @@ final class Calls {
 
     /**
      * The built-in function {@code f} as it is named where {@code k} compiles: {@code fn:function-lookup#2}, called or
-     * referred to, looks up a constructor function that resolves the prefix of a QName with the namespaces of that place.
+     * referred to, looks up a constructor function that resolves the prefix of a QName with the namespaces of that place,
+     * and the built-in functions bound as follows; a function that leaves its collation out uses the default collation of
+     * that place, and {@code fn:format-number} its decimal formats.
      */
     static Builtin builtin(Compiler k, Callable f) {
         Builtin b = builtin(f);
         if (b.arity() == 2 && b.name().local().equals("function-lookup") && Namespaces.FN.equals(b.name().uri())) {
-            return b.with(Higher.lookup(k.namespaces, k.lookup));
+            return b.with(Higher.lookup(k.namespaces, k.lookup, x -> bound(k, x)));
         }
-        return b;
+        return bound(k, b);
+    }
+
+    /** {@code b} with the default collation and the decimal formats of the place {@code k} compiles. */
+    private static Builtin bound(Compiler k, Builtin b) {
+        if (k.collation != Collation.CODEPOINT) b = Library.INSTANCE.withCollation(b, k.collation);
+        return Formats.site(k, b);
     }
 
     /** A static call of a built-in function: no frame of its own, in the caller's focus. */

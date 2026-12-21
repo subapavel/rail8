@@ -21,6 +21,17 @@ public final class EngineRuns {
     }
 
     /**
+     * {@link #compile(Engine, String, Map, List)} with {@code collation}, a URI, the default collation and {@code formats}
+     * the decimal formats: each by its EQName ({@code ""} for the unnamed one) to its properties as xsl:decimal-format
+     * spells them; XPath 1.0 compatibility mode on when {@code compatible}. Throws IllegalArgumentException when the
+     * engine has no such collation or a property is not one.
+     */
+    public static Program compile(Engine engine, String text, Map<String, String> namespaces, List<String> externals,
+                                  String collation, Map<String, Map<String, String>> formats, boolean compatible) {
+        return Raw.compile(engine, text, namespaces, externals, collation, formats, compatible);
+    }
+
+    /**
      * Runs {@code program} on {@code input} with {@code bindings}, each of {@code documents} bound to the external variable
      * its key names, and gives its value as a result the assertions query. An assertion reads the prefixes in scope on
      * it, but not the catalog's default namespace: its names are in no namespace. Errors as {@link Program#run}.

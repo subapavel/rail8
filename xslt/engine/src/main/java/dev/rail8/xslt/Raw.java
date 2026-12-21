@@ -1,5 +1,7 @@
 package dev.rail8.xslt;
 
+import dev.rail8.xslt.run.Collation;
+import dev.rail8.xslt.run.DecimalFormats;
 import dev.rail8.xslt.run.Run;
 import dev.rail8.xslt.ser.Params;
 import dev.rail8.xslt.xdm.Item;
@@ -32,6 +34,29 @@ final class Raw {
         List<QName> names = new ArrayList<>();
         for (String e : externals) names.add(name(e));
         return engine.compile((XPathSource) Source.xpath(text, namespaces, Files.none(), Options.defaults()), names);
+    }
+
+    /**
+     * {@link #compile(Engine, String, Map, List)} in a static context whose default collation is {@code collation}, a URI,
+     * and whose decimal formats are {@code formats}: each by its name, an EQName ({@code ""} for the unnamed one), to its
+     * properties as xsl:decimal-format spells them; XPath 1.0 compatibility mode on when {@code compatible}. Throws
+     * IllegalArgumentException when the engine has no such collation or a property is not one.
+     */
+    static Program compile(Engine engine, String text, Map<String, String> namespaces, List<String> externals, String collation,
+                           Map<String, Map<String, String>> formats, boolean compatible) {
+        Collation k = Collation.named(collation);
+        if (k == null) throw new IllegalArgumentException("no collation " + collation);
+        DecimalFormats.Format unnamed = DecimalFormats.Format.STANDARD;
+        Map<QName, DecimalFormats.Format> named = new LinkedHashMap<>();
+        for (Map.Entry<String, Map<String, String>> f : formats.entrySet()) {
+            DecimalFormats.Format format = DecimalFormats.Format.STANDARD.with(f.getValue());
+            if (f.getKey().isEmpty()) unnamed = format;
+            else named.put(name(f.getKey()), format);
+        }
+        List<QName> names = new ArrayList<>();
+        for (String e : externals) names.add(name(e));
+        return engine.compile((XPathSource) Source.xpath(text, namespaces, Files.none(), Options.defaults()), names, k,
+                new DecimalFormats(unnamed, named), compatible);
     }
 
     /**

@@ -108,21 +108,16 @@ final class Seqs {
             if (a[0].count() != 1) throw Errors.dynamic("FORG0005", "fn:exactly-one was not given exactly one item", at);
             return a[0];
         });
-        l.add("fn:distinct-values(xs:anyAtomicType*) as xs:anyAtomicType*", PURE | LAZY, (c, a, at) -> distinct(a[0], c));
-        l.add("fn:distinct-values(xs:anyAtomicType*, xs:string) as xs:anyAtomicType*", PURE | LAZY, (c, a, at) -> {
-            collation(a[1], at);
-            return distinct(a[0], c);
-        });
-        l.add("fn:index-of(xs:anyAtomicType*, xs:anyAtomicType) as xs:integer*", PURE, (c, a, at) -> indexOf(a[0], (AtomicValue) a[1].first(), c));
-        l.add("fn:index-of(xs:anyAtomicType*, xs:anyAtomicType, xs:string) as xs:integer*", PURE, (c, a, at) -> {
-            collation(a[2], at);
-            return indexOf(a[0], (AtomicValue) a[1].first(), c);
-        });
+        l.add("fn:distinct-values(xs:anyAtomicType*) as xs:anyAtomicType*", PURE | LAZY, (c, a, at) -> distinct(a[0], Collation.CODEPOINT, c));
+        l.add("fn:distinct-values(xs:anyAtomicType*, xs:string) as xs:anyAtomicType*", PURE | LAZY,
+                (c, a, at) -> distinct(a[0], collation(a[1], c, at), c));
+        l.add("fn:index-of(xs:anyAtomicType*, xs:anyAtomicType) as xs:integer*", PURE,
+                (c, a, at) -> indexOf(a[0], (AtomicValue) a[1].first(), Collation.CODEPOINT, c));
+        l.add("fn:index-of(xs:anyAtomicType*, xs:anyAtomicType, xs:string) as xs:integer*", PURE,
+                (c, a, at) -> indexOf(a[0], (AtomicValue) a[1].first(), collation(a[2], c, at), c));
         l.add("fn:deep-equal(item()*, item()*) as xs:boolean", PURE, (c, a, at) -> BooleanValue.of(Values.deepEqual(a[0], a[1], c, at)));
-        l.add("fn:deep-equal(item()*, item()*, xs:string) as xs:boolean", PURE, (c, a, at) -> {
-            collation(a[2], at);
-            return BooleanValue.of(Values.deepEqual(a[0], a[1], c, at));
-        });
+        l.add("fn:deep-equal(item()*, item()*, xs:string) as xs:boolean", PURE,
+                (c, a, at) -> BooleanValue.of(Values.deepEqual(a[0], a[1], collation(a[2], c, at), c, at)));
 
         l.add("fn:count(item()*) as xs:integer", PURE | LAZY, (c, a, at) -> {
             Sequence s = a[0];
@@ -150,16 +145,12 @@ final class Seqs {
             AtomicValue total = sum(a[0], c, at);
             return total == null ? a[1] : total;
         });
-        l.add("fn:max(xs:anyAtomicType*) as xs:anyAtomicType?", PURE | LAZY, (c, a, at) -> extreme(a[0], 1, c, at));
-        l.add("fn:max(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?", PURE | LAZY, (c, a, at) -> {
-            collation(a[1], at);
-            return extreme(a[0], 1, c, at);
-        });
-        l.add("fn:min(xs:anyAtomicType*) as xs:anyAtomicType?", PURE | LAZY, (c, a, at) -> extreme(a[0], -1, c, at));
-        l.add("fn:min(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?", PURE | LAZY, (c, a, at) -> {
-            collation(a[1], at);
-            return extreme(a[0], -1, c, at);
-        });
+        l.add("fn:max(xs:anyAtomicType*) as xs:anyAtomicType?", PURE | LAZY, (c, a, at) -> extreme(a[0], 1, Collation.CODEPOINT, c, at));
+        l.add("fn:max(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?", PURE | LAZY,
+                (c, a, at) -> extreme(a[0], 1, collation(a[1], c, at), c, at));
+        l.add("fn:min(xs:anyAtomicType*) as xs:anyAtomicType?", PURE | LAZY, (c, a, at) -> extreme(a[0], -1, Collation.CODEPOINT, c, at));
+        l.add("fn:min(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?", PURE | LAZY,
+                (c, a, at) -> extreme(a[0], -1, collation(a[1], c, at), c, at));
 
         l.add("fn:position() as xs:integer", FOCUS, (c, a, at) -> {
             if (c.item == null) throw Errors.noFocus(at);
@@ -169,7 +160,7 @@ final class Seqs {
             if (c.item == null) throw Errors.noFocus(at);
             return IntegerValue.of(c.size);
         });
-        l.add("fn:default-collation() as xs:string", PURE, (c, a, at) -> StringValue.of(Functions.CODEPOINT));
+        l.add("fn:default-collation() as xs:string", PURE, (c, a, at) -> StringValue.of(Collation.CODEPOINT.uri()));
         l.add("fn:default-language() as xs:language", PURE, (c, a, at) -> Casts.cast(StringValue.of("en"), BuiltInType.LANGUAGE, null, at));
         l.add("fn:static-base-uri() as xs:anyURI?", CONTEXT, (c, a, at) -> {
             String b = c.env.staticBaseUri();
@@ -280,12 +271,12 @@ final class Seqs {
     }
 
     /** The key under which {@code fn:distinct-values} hashes a value, numbers at {@code width}: values that are eq share one. */
-    private static int hash(AtomicValue v, int zone, int width) {
+    private static int hash(AtomicValue v, int zone, int width, Collation k) {
         if (v instanceof DateTimeValue d) {
             long s = d.hasTimezone() ? d.epochSeconds() : d.epochSeconds() - Values.zoneSeconds(zone);
             return Long.hashCode(s) * 31 + d.nano();
         }
-        if (v instanceof StringValue s) return s.value().hashCode();
+        if (v instanceof StringValue s) return k.fold(s.value()).hashCode();
         if (width == FLOATS && v.type().isNumeric()) {
             float f = (float) Arith.toDouble(v);
             return f == 0 ? 0 : Float.hashCode(f);
@@ -297,9 +288,9 @@ final class Seqs {
         return v.keyHash();
     }
 
-    private static boolean eq(AtomicValue a, AtomicValue b, int zone) {
+    private static boolean eq(AtomicValue a, AtomicValue b, int zone, Collation k) {
         try {
-            return Values.equalValues(a, b, zone);
+            return Values.equalValues(a, b, zone, k);
         } catch (XdmError e) {
             return false;
         }
@@ -310,7 +301,7 @@ final class Seqs {
      * position of each value kept, plus one, at the slot of its hash; zero marks a free slot. When a float or a double
      * first comes, the values kept so far are hashed again at its width, at most twice in all.
      */
-    private static Sequence distinct(Sequence s, Ctx c) {
+    static Sequence distinct(Sequence s, Collation k, Ctx c) {
         int zone = c.env.implicitZone();
         Item[] out = new Item[16];
         int[] hashes = new int[16];
@@ -326,17 +317,17 @@ final class Seqs {
                 widest = hashWidth(v);
                 for (int j = 0; j < n; j++) {
                     c.run.tick();
-                    hashes[j] = hash((AtomicValue) out[j], zone, widest);
+                    hashes[j] = hash((AtomicValue) out[j], zone, widest, k);
                 }
                 fill(table, hashes, n);
             }
-            int h = hash(v, zone, widest);
+            int h = hash(v, zone, widest, k);
             int mask = table.length - 1;
             int i = slot(h, mask);
-            for (int k; (k = table[i]) != 0; i = i + 1 & mask) {
-                if (hashes[k - 1] != h) continue;
+            for (int t; (t = table[i]) != 0; i = i + 1 & mask) {
+                if (hashes[t - 1] != h) continue;
                 c.run.tick();
-                if (eq(v, (AtomicValue) out[k - 1], zone)) continue outer;
+                if (eq(v, (AtomicValue) out[t - 1], zone, k)) continue outer;
             }
             if (n == out.length) {
                 out = Arrays.copyOf(out, 2 * n);
@@ -371,7 +362,7 @@ final class Seqs {
         return (m ^ m >>> 16) & mask;
     }
 
-    private static Sequence indexOf(Sequence s, AtomicValue search, Ctx c) {
+    static Sequence indexOf(Sequence s, AtomicValue search, Collation k, Ctx c) {
         if (Values.isNaN(search)) return Items.EMPTY;
         int zone = c.env.implicitZone();
         List<Item> out = new ArrayList<>();
@@ -379,7 +370,7 @@ final class Seqs {
         long i = 1;
         for (Item x; (x = it.next()) != null; i++) {
             c.run.tick();
-            if (eq((AtomicValue) x, search, zone)) out.add(IntegerValue.of(i));
+            if (eq((AtomicValue) x, search, zone, k)) out.add(IntegerValue.of(i));
         }
         return Functions.ofList(out, c);
     }
@@ -444,7 +435,7 @@ final class Seqs {
     }
 
     /** {@code fn:max} ({@code sign} 1) and {@code fn:min} (-1). */
-    private static Sequence extreme(Sequence s, int sign, Ctx c, int at) {
+    static Sequence extreme(Sequence s, int sign, Collation k, Ctx c, int at) {
         SequenceIterator it = s.iterate();
         Item first = it.next();
         if (first == null) return Items.EMPTY;
@@ -466,7 +457,7 @@ final class Seqs {
             if (nan) continue;
             int r;
             try {
-                r = Values.compare(v, best, true, c.env.implicitZone(), at);
+                r = Values.compare(v, best, true, c.env.implicitZone(), k, at);
             } catch (XdmError e) {
                 throw Errors.dynamic("FORG0006", "the values cannot be compared", at);
             }

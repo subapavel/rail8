@@ -1,6 +1,8 @@
 package dev.rail8.xslt.run;
 
 import dev.rail8.xslt.ir.Callable;
+import dev.rail8.xslt.xdm.AtomicValue;
+import dev.rail8.xslt.xdm.BooleanValue;
 import dev.rail8.xslt.xdm.BuiltInType;
 import dev.rail8.xslt.xdm.ItemType;
 import dev.rail8.xslt.xdm.Namespaces;
@@ -58,6 +60,41 @@ public final class Library {
             case "static-base-uri#0" -> b.with((c, a, at) -> StringValue.uri(base));
             case "resolve-uri#1" -> b.with((c, a, at) -> Strings.resolve(a[0], base, at));
             default -> null;
+        };
+    }
+
+    /**
+     * The built-in function {@code b} as a call sees it where the default collation is {@code k}: a function whose
+     * arity leaves the collation out, or {@code fn:default-collation}, done with {@code k}; {@code b} itself for any
+     * other function.
+     */
+    Builtin withCollation(Builtin b, Collation k) {
+        QName name = b.name();
+        if (!name.uri().equals(Namespaces.FN) && !name.uri().equals(Namespaces.ARRAY)) return b;
+        String key = (name.uri().equals(Namespaces.ARRAY) ? "array:" : "") + name.local() + "#" + b.arity();
+        return switch (key) {
+            case "default-collation#0" -> b.with((c, a, at) -> StringValue.of(k.uri()));
+            case "compare#2" -> b.with((c, a, at) -> Strings.compare(a[0], a[1], k, c));
+            case "contains#2" -> b.with((c, a, at) -> Strings.contains(a, k, c, 0));
+            case "starts-with#2" -> b.with((c, a, at) -> Strings.contains(a, k, c, 1));
+            case "ends-with#2" -> b.with((c, a, at) -> Strings.contains(a, k, c, 2));
+            case "substring-before#2" -> b.with((c, a, at) -> Strings.around(a, k, c, true));
+            case "substring-after#2" -> b.with((c, a, at) -> Strings.around(a, k, c, false));
+            case "contains-token#2" -> b.with((c, a, at) -> Strings.containsToken(a[0], Functions.str(a[1]), k, c));
+            case "collation-key#1" -> b.with((c, a, at) -> Strings.collationKey(Functions.str(a[0]), k, c));
+            case "distinct-values#1" -> b.with((c, a, at) -> Seqs.distinct(a[0], k, c));
+            case "index-of#2" -> b.with((c, a, at) -> Seqs.indexOf(a[0], (AtomicValue) a[1].first(), k, c));
+            case "deep-equal#2" -> b.with((c, a, at) -> BooleanValue.of(Values.deepEqual(a[0], a[1], k, c, at)));
+            case "max#1" -> b.with((c, a, at) -> Seqs.extreme(a[0], 1, k, c, at));
+            case "min#1" -> b.with((c, a, at) -> Seqs.extreme(a[0], -1, k, c, at));
+            case "sort#1" -> b.with((c, a, at) -> Higher.sort(a[0], null, k, c, at));
+            case "sort#2" -> b.with((c, a, at) -> Higher.sort(a[0], null, Higher.sortCollation(a[1], k, c, at), c, at));
+            case "sort#3" -> b.with((c, a, at) -> Higher.sort(a[0], Functions.function(a[2]), Higher.sortCollation(a[1], k, c, at), c, at));
+            case "array:sort#1" -> b.with((c, a, at) -> Higher.sortArray(Functions.array(a[0]), null, k, c, at));
+            case "array:sort#2" -> b.with((c, a, at) -> Higher.sortArray(Functions.array(a[0]), null, Higher.sortCollation(a[1], k, c, at), c, at));
+            case "array:sort#3" -> b.with((c, a, at) -> Higher.sortArray(Functions.array(a[0]), Functions.function(a[2]),
+                    Higher.sortCollation(a[1], k, c, at), c, at));
+            default -> b;
         };
     }
 

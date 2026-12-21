@@ -69,6 +69,16 @@ class RunnerTest {
     }
 
     @Test
+    void theEngineRunsQt3CasesWithTheirDecimalFormatsCollationsAndCompatibilityMode() throws Exception {
+        Map<String, Runner.Line> lines = run(Suite.QT3, "qt3", new EngineCandidate());
+        for (String id : List.of("decimal-formats", "default-collation", "compatibility")) {
+            assertThat(lines.get("fixture/" + id).verdict()).as(id + ": " + lines.get("fixture/" + id).detail()).isEqualTo(Verdict.PASS);
+        }
+        assertThat(lines.get("fixture/collation-missing").verdict()).isEqualTo(Verdict.NOT_RUN);
+        assertThat(lines.get("fixture/collation-missing").detail()).contains("caseblind");
+    }
+
+    @Test
     void theEngineRunsXsltCasesWithTheirOwnPackagesAndTheCatalogsDefaults() throws Exception {
         Map<String, Runner.Line> lines = run(Suite.XSLT30, "xslt30", new EngineCandidate());
         for (String id : List.of("package-a", "package-b", "string-value", "serialized-error", "serialized-nan",

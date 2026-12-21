@@ -213,6 +213,11 @@ public final class Values {
      * that has no order.
      */
     static int compare(AtomicValue a, AtomicValue b, boolean ordered, int implicitZone, int at) {
+        return compare(a, b, ordered, implicitZone, Collation.CODEPOINT, at);
+    }
+
+    /** {@link #compare}, strings compared under the collation {@code k}. */
+    static int compare(AtomicValue a, AtomicValue b, boolean ordered, int implicitZone, Collation k, int at) {
         if (a instanceof DateTimeValue x && b instanceof DateTimeValue y) {
             BuiltInType p = x.type().primitive();
             if (p != y.type().primitive() || ordered && p != BuiltInType.DATE_TIME && p != BuiltInType.DATE && p != BuiltInType.TIME) {
@@ -223,7 +228,7 @@ public final class Values {
         BuiltInType ta = a.type();
         BuiltInType tb = b.type();
         if (ta.isNumeric() && tb.isNumeric()) return compareNumbers(a, b);
-        if (stringLike(ta) && stringLike(tb)) return Integer.signum(compareCodepoints(a.stringValue(), b.stringValue()));
+        if (stringLike(ta) && stringLike(tb)) return Integer.signum(k.compare(a.stringValue(), b.stringValue()));
         BuiltInType pa = ta.primitive();
         BuiltInType pb = tb.primitive();
         if (a instanceof BooleanValue x && b instanceof BooleanValue y) return Boolean.compare(x.value(), y.value());
@@ -290,10 +295,15 @@ public final class Values {
 
     /** The value comparison {@code op} of two atomic values (XPath 3.1 §3.7.1). */
     public static boolean valueCompare(Op op, AtomicValue a, AtomicValue b, int implicitZone, int at) {
+        return valueCompare(op, a, b, implicitZone, Collation.CODEPOINT, at);
+    }
+
+    /** {@link #valueCompare}, strings compared under the collation {@code k}. */
+    static boolean valueCompare(Op op, AtomicValue a, AtomicValue b, int implicitZone, Collation k, int at) {
         if (a.type() == BuiltInType.UNTYPED_ATOMIC) a = StringValue.of(a.stringValue());
         if (b.type() == BuiltInType.UNTYPED_ATOMIC) b = StringValue.of(b.stringValue());
         boolean ordered = op != Op.EQ && op != Op.NE;
-        int c = compare(a, b, ordered, implicitZone, at);
+        int c = compare(a, b, ordered, implicitZone, k, at);
         return holds(op, c);
     }
 
@@ -328,19 +338,23 @@ public final class Values {
      * double beside a number, a string beside a string or an untyped value, else a value of the other's type.
      */
     public static boolean generalPair(Op op, AtomicValue a, AtomicValue b, int implicitZone, int at) {
-        return generalPair(op, a, b, implicitZone, null, at);
+        return generalPair(op, a, b, implicitZone, null, Collation.CODEPOINT, at);
     }
 
-    /** {@link #generalPair}, an untyped value cast to a QName resolving its prefix by {@code namespaces}. */
-    static boolean generalPair(Op op, AtomicValue a, AtomicValue b, int implicitZone, UnaryOperator<String> namespaces, int at) {
+    /**
+     * {@link #generalPair}, an untyped value cast to a QName resolving its prefix by {@code namespaces}, and strings
+     * compared under the collation {@code k}.
+     */
+    static boolean generalPair(Op op, AtomicValue a, AtomicValue b, int implicitZone, UnaryOperator<String> namespaces,
+                               Collation k, int at) {
         boolean ua = a.type() == BuiltInType.UNTYPED_ATOMIC;
         boolean ub = b.type() == BuiltInType.UNTYPED_ATOMIC;
         if (ua != ub && (ua ? b : a).type() == BuiltInType.STRING || ua && ub) {
-            return holds(op, compareCodepoints(a.stringValue(), b.stringValue()));
+            return holds(op, k.compare(a.stringValue(), b.stringValue()));
         }
         if (ua && !ub) a = untypedAs(a, b, namespaces, at);
         else if (ub && !ua) b = untypedAs(b, a, namespaces, at);
-        return valueCompare(valueOp(op), a, b, implicitZone, at);
+        return valueCompare(valueOp(op), a, b, implicitZone, k, at);
     }
 
     private static AtomicValue untypedAs(AtomicValue untyped, AtomicValue other, UnaryOperator<String> namespaces, int at) {
@@ -352,17 +366,20 @@ public final class Values {
 
     /** A general comparison of two sequences: whether some pair of their atomized values satisfies {@code op}. */
     public static boolean general(Op op, SequenceIterator left, Sequence right, boolean compatible, Ctx c, int at) {
-        return general(op, left, right, compatible, null, c, at);
+        return general(op, left, right, compatible, null, Collation.CODEPOINT, c, at);
     }
 
-    /** {@link #general}, an untyped value cast to a QName resolving its prefix by {@code namespaces}. */
+    /**
+     * {@link #general}, an untyped value cast to a QName resolving its prefix by {@code namespaces}, and strings compared
+     * under the collation {@code k}.
+     */
     static boolean general(Op op, SequenceIterator left, Sequence right, boolean compatible, UnaryOperator<String> namespaces,
-                           Ctx c, int at) {
+                           Collation k, Ctx c, int at) {
         if (right instanceof AtomicValue one) {
             SequenceIterator l = atomize(left, at);
             for (Item x; (x = l.next()) != null; ) {
                 c.run.tick();
-                if (pair(op, (AtomicValue) x, one, compatible, namespaces, c, at)) return true;
+                if (pair(op, (AtomicValue) x, one, compatible, namespaces, k, c, at)) return true;
             }
             return false;
         }
@@ -378,7 +395,7 @@ public final class Values {
             }
             for (AtomicValue y : rights) {
                 c.run.tick();
-                if (pair(op, (AtomicValue) x, y, compatible, namespaces, c, at)) return true;
+                if (pair(op, (AtomicValue) x, y, compatible, namespaces, k, c, at)) return true;
             }
         }
         return false;
@@ -433,11 +450,11 @@ public final class Values {
 
     /** Whether one pair of a general comparison satisfies {@code op}, in XPath 1.0 compatibility mode or not. */
     private static boolean pair(Op op, AtomicValue x, AtomicValue y, boolean compatible, UnaryOperator<String> namespaces,
-                                Ctx c, int at) {
-        if (!compatible) return generalPair(op, x, y, c.env.implicitZone(), namespaces, at);
+                                Collation k, Ctx c, int at) {
+        if (!compatible) return generalPair(op, x, y, c.env.implicitZone(), namespaces, k, at);
         AtomicValue[] pair = dev.rail8.xslt.xdm.Compatibility.comparands(x, y,
                 op == Op.GENERAL_LT || op == Op.GENERAL_LE || op == Op.GENERAL_GT || op == Op.GENERAL_GE);
-        return generalPair(op, pair[0], pair[1], c.env.implicitZone(), namespaces, at);
+        return generalPair(op, pair[0], pair[1], c.env.implicitZone(), namespaces, k, at);
     }
 
     // ----- equality of values as deep-equal and distinct-values see it
@@ -447,10 +464,15 @@ public final class Values {
      * {@code eq}, NaN equal to NaN, and values that cannot be compared unequal.
      */
     public static boolean equalValues(AtomicValue a, AtomicValue b, int implicitZone) {
+        return equalValues(a, b, implicitZone, Collation.CODEPOINT);
+    }
+
+    /** {@link #equalValues}, strings compared under the collation {@code k}. */
+    static boolean equalValues(AtomicValue a, AtomicValue b, int implicitZone, Collation k) {
         try {
             if (a.type() == BuiltInType.UNTYPED_ATOMIC) a = StringValue.of(a.stringValue());
             if (b.type() == BuiltInType.UNTYPED_ATOMIC) b = StringValue.of(b.stringValue());
-            int c = compare(a, b, false, implicitZone, -1);
+            int c = compare(a, b, false, implicitZone, k, -1);
             if (c == UNORDERED) return isNaN(a) && isNaN(b);
             return c == 0;
         } catch (XdmError e) {
@@ -463,7 +485,10 @@ public final class Values {
     }
 
     /** {@code fn:deep-equal} of two sequences, by the codepoint collation. */
-    public static boolean deepEqual(Sequence a, Sequence b, Ctx c, int at) {
+    public static boolean deepEqual(Sequence a, Sequence b, Ctx c, int at) { return deepEqual(a, b, Collation.CODEPOINT, c, at); }
+
+    /** {@code fn:deep-equal} of two sequences, strings compared under the collation {@code k}. */
+    static boolean deepEqual(Sequence a, Sequence b, Collation k, Ctx c, int at) {
         SequenceIterator x = a.iterate();
         SequenceIterator y = b.iterate();
         while (true) {
@@ -471,25 +496,25 @@ public final class Values {
             Item j = y.next();
             if (i == null || j == null) return i == j;
             c.run.tick();
-            if (!deepEqual(i, j, c, at)) return false;
+            if (!deepEqual(i, j, k, c, at)) return false;
         }
     }
 
-    private static boolean deepEqual(Item i, Item j, Ctx c, int at) {
-        if (i instanceof AtomicValue x) return j instanceof AtomicValue y && equalValues(x, y, c.env.implicitZone());
-        if (i instanceof NodeItem x) return j instanceof NodeItem y && Nodes.deepEqual(x, y, c);
+    private static boolean deepEqual(Item i, Item j, Collation k, Ctx c, int at) {
+        if (i instanceof AtomicValue x) return j instanceof AtomicValue y && equalValues(x, y, c.env.implicitZone(), k);
+        if (i instanceof NodeItem x) return j instanceof NodeItem y && Nodes.deepEqual(x, y, k, c);
         if (i instanceof MapItem x) {
             if (!(j instanceof MapItem y) || x.size() != y.size()) return false;
             for (SequenceIterator keys = x.keys(); ; ) {
-                AtomicValue k = (AtomicValue) keys.next();
-                if (k == null) return true;
-                Sequence v = y.get(k);
-                if (v == null || !deepEqual(x.get(k), v, c, at)) return false;
+                AtomicValue key = (AtomicValue) keys.next();
+                if (key == null) return true;
+                Sequence v = y.get(key);
+                if (v == null || !deepEqual(x.get(key), v, k, c, at)) return false;
             }
         }
         if (i instanceof ArrayItem x) {
             if (!(j instanceof ArrayItem y) || x.size() != y.size()) return false;
-            for (long k = 0; k < x.size(); k++) if (!deepEqual(x.get(k), y.get(k), c, at)) return false;
+            for (long m = 0; m < x.size(); m++) if (!deepEqual(x.get(m), y.get(m), k, c, at)) return false;
             return true;
         }
         if (j instanceof AtomicValue || j instanceof NodeItem || j instanceof MapItem || j instanceof ArrayItem) return false;

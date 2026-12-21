@@ -44,4 +44,31 @@
     <test>for $x in (1, 2) where $x = 1 return $x</test>
     <result><error code="XPST0003"/></result>
   </test-case>
+  <test-case name="decimal-formats">
+    <environment>
+      <decimal-format decimal-separator="," grouping-separator="."/>
+      <decimal-format xmlns:f="urn:f" name="f:minus" minus-sign="_"/>
+    </environment>
+    <test>concat(format-number(1234.5, '#.##0,0'), ' ', format-number(-1, '#', 'Q{urn:f}minus'))</test>
+    <result><assert-string-value>1.234,5 _1</assert-string-value></result>
+  </test-case>
+  <test-case name="default-collation">
+    <environment>
+      <collation uri="http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive" default="true"/>
+    </environment>
+    <test>'ABC' eq 'abc' and compare('A', 'a') eq 0 and ends-with(default-collation(), 'html-ascii-case-insensitive')</test>
+    <result><assert-true/></result>
+  </test-case>
+  <test-case name="collation-missing">
+    <environment>
+      <collation uri="http://www.w3.org/2010/09/qt-fots-catalog/collation/caseblind"/>
+    </environment>
+    <test>compare('A', 'a', 'http://www.w3.org/2010/09/qt-fots-catalog/collation/caseblind')</test>
+    <result><assert-eq>0</assert-eq></result>
+  </test-case>
+  <test-case name="compatibility">
+    <dependency type="feature" value="xpath-1.0-compatibility"/>
+    <test>format-number('x', '#')</test>
+    <result><assert-string-value>NaN</assert-string-value></result>
+  </test-case>
 </test-set>
