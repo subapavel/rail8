@@ -10,7 +10,8 @@ import java.util.Map;
  * counted on from COPTIC EPACT DIGIT ONE by the characters' Unicode names, followed by what a shallow run writes after
  * it. The format reads the recursion's variable, so that it is not computed as the expression compiles. With
  * {@code plain}, it compiles and runs {@link #PLAIN} and prints what it wrote; with {@code number} and a format, it
- * compiles {@link #numbered}, initializes {@link Marker}, then runs it and prints what it wrote.
+ * compiles {@link #numbered}, initializes {@link Marker}, then runs it and prints what it wrote; with {@code route} and an
+ * XPath expression, the same for that expression.
  */
 public final class NamesProbe {
 
@@ -60,9 +61,17 @@ public final class NamesProbe {
                 Files.none(), Options.defaults()));
     }
 
+    private static Program xpath(Engine engine, String text) {
+        return engine.compile(Source.xpath(text, Map.of(), Files.none(), Options.defaults()));
+    }
+
     public static void main(String[] args) {
         Engine engine = new Engine(Host.sandboxed(), Limits.defaults());
-        if (args[0].equals("plain")) {
+        if (args[0].equals("route")) {
+            Program program = xpath(engine, args[1]);
+            if (Marker.AT == 0) throw new IllegalStateException();
+            System.out.println("route " + program.run(Input.absent(), Want.strings(10), Bindings.none()));
+        } else if (args[0].equals("plain")) {
             System.out.println("plain " + stylesheet(engine, PLAIN).run(Input.absent(), Want.strings(10), Bindings.none()));
         } else if (args[0].equals("number")) {
             Program program = stylesheet(engine, numbered(args[1]));

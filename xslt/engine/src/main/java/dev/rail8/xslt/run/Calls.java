@@ -25,7 +25,7 @@ final class Calls {
         if (e.function() instanceof UserFunction u) return new UserFunction.StaticCall(e.at(), u, k.all(e.args()));
         Builtin b = builtin(k, e.function());
         Code[] args = k.all(e.args());
-        Formats.readNames(b, args);
+        Formats.readNames(b, args.length > 1 ? args[1] : null);
         return new Static(e.at(), Patterns.site(k, b, args), args, k.compatible);
     }
 
@@ -171,16 +171,19 @@ final class Calls {
             calls[i] = ap.function() instanceof UserFunction u
                     ? new Applied(ap.at(), null, new Compiler.Const(ap.at(), u), args, k.compatible)
                     : ap.function() != null
-                    ? new Applied(ap.at(), applied(k, ap.function()), null, args, k.compatible)
+                    ? new Applied(ap.at(), applied(k, ap.function(), args), null, args, k.compatible)
                     : new Applied(ap.at(), null, k.compile(ap.dynamic()), args, k.compatible);
         }
         return new Arrow(a.at(), k.compile(a.base()), calls);
     }
 
-    /** The built-in function of an arrow application, whose picture, if it takes one, is among values not yet known. */
-    private static Builtin applied(Compiler k, Callable f) {
+    /**
+     * The built-in function of an arrow application with its own arguments {@code args}, after the value so far: the
+     * picture, if it takes one, is the first of them.
+     */
+    private static Builtin applied(Compiler k, Callable f, Code[] args) {
         Builtin b = builtin(k, f);
-        Formats.readNames(b, null);
+        Formats.readNames(b, args.length > 0 ? args[0] : null);
         return b;
     }
 

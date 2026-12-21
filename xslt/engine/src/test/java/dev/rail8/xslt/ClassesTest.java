@@ -135,6 +135,67 @@ class ClassesTest {
         }
     }
 
+    /** A picture computed as the expression runs: ROMAN NUMERAL ONE. */
+    private static final String COMPUTED = "(if (current-date() lt xs:date('2000-01-01')) then '1' else codepoints-to-string(8544))";
+
+    @Test
+    void formatIntegerWithAPictureComputedAsItRunsReadsTheUnicodeNamesAsItCompiles() throws Exception {
+        assertReadAsItCompiles("string-to-codepoints(format-integer(3, " + COMPUTED + "))");
+    }
+
+    @Test
+    void formatIntegerAsAFunctionItemReadsTheUnicodeNamesAsItCompiles() throws Exception {
+        assertReadAsItCompiles("string-to-codepoints(format-integer#2(3, " + COMPUTED + "))");
+    }
+
+    @Test
+    void formatIntegerInAnArrowWithAComputedPictureReadsTheUnicodeNamesAsItCompiles() throws Exception {
+        assertReadAsItCompiles("string-to-codepoints(3 => format-integer(" + COMPUTED + "))");
+    }
+
+    @Test
+    void functionLookupReadsTheUnicodeNamesAsItCompiles() throws Exception {
+        assertReadAsItCompiles("string-to-codepoints(function-lookup(xs:QName('fn:format-integer'), 2)(3, " + COMPUTED + "))");
+    }
+
+    @Test
+    void formatIntegerInAnArrowWithAFixedPlainPictureNeverReadsTheUnicodeNames() throws Exception {
+        assertThat(namesRead("string-to-codepoints(3 => format-integer('1'))", "route [51]")).isEqualTo(-1);
+    }
+
+    /**
+     * Asserts that {@code expression}, writing ROMAN NUMERAL THREE (U+2162), reads the Unicode names as it compiles,
+     * before its run starts.
+     */
+    private static void assertReadAsItCompiles(String expression) throws Exception {
+        assertThat(namesRead(expression, "route [8546]")).isNotNegative();
+    }
+
+    /**
+     * Where, in a fresh JVM's log of the classes it initializes, it first reads the Unicode names as it compiles and runs
+     * {@code expression}, which must write {@code expected}: below zero when it never reads them. The names read in the
+     * run fail the assertion.
+     */
+    private static int namesRead(String expression, String expected) throws Exception {
+        Path log = java.nio.file.Files.createTempFile("class-init", ".log");
+        try {
+            String out = output(start(List.of("route", expression), "-Xlog:class+init=info:file=" + log));
+            assertThat(out).as(expression).isEqualTo(expected);
+            String text = java.nio.file.Files.readString(log);
+            int names = text.indexOf("Initializing '" + NAMES + "'");
+            int marker = text.indexOf("Initializing '" + NamesProbe.Marker.class.getName().replace('.', '/') + "'");
+            assertThat(marker).as(expression).isPositive();
+            assertThat(names).as("the names read in the run of " + expression).isLessThan(marker);
+            return names;
+        } finally {
+            java.nio.file.Files.deleteIfExists(log);
+        }
+    }
+
+    /** The lines a probe prints for the test, after anything the JVM prints. */
+    private static final java.util.regex.Pattern PROBE_LINE =
+            java.util.regex.Pattern.compile("(deep|edge|plain|number|route) ");
+
     /** A JVM with a small stack and the {@code options} that runs {@link NamesProbe} with {@code arg}. */
     private static Process start(String arg, String... options) throws Exception {
         return start(List.of(arg), options);
@@ -155,7 +216,7 @@ class ClassesTest {
     private static String output(Process p) throws Exception {
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(p.waitFor()).as(out).isZero();
-        return out.lines().filter(l -> l.startsWith("deep ") || l.startsWith("edge ") || l.startsWith("plain ") || l.startsWith("number ")).findFirst().orElse(out);
+        return out.lines().filter(l -> PROBE_LINE.matcher(l).lookingAt()).findFirst().orElse(out);
     }
 
     /** The packages whose classes the engine initializes before any run: its own, and those of the JDK it calls. */

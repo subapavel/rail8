@@ -12,7 +12,6 @@ import dev.rail8.xslt.Source;
 import dev.rail8.xslt.Want;
 import dev.rail8.xslt.XmlError;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
@@ -472,15 +471,31 @@ class InstructionsTest {
         assertThat(error(() -> run(grouped, built(64L << 20), xml))).isEqualTo("LIMIT-BUILT");
     }
 
+    /** The bytes this thread has allocated so far, as the JVM's management interface counts them. */
+    private static long allocated() {
+        try {
+            // by reflection: the engine's module does not read the JVM's management modules
+            Object threads = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null);
+            return (long) Class.forName("com.sun.management.ThreadMXBean").getMethod("getCurrentThreadAllocatedBytes").invoke(threads);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     @Test
-    @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void numberingChargesAHugeIntegerBeforeWritingIt() {
-        // 2^(2^28) has some eighty million digits: writing them takes minutes, the charge before them stops it at once
-        List<Object> huge = List.of(BigInteger.ONE.shiftLeft(1 << 28));
+        // 2^(2^22) has some 1.26 million digits, megabytes to write: the charge before them stops it before they are made
+        List<Object> huge = List.of(BigInteger.ONE.shiftLeft(1 << 22));
+        // a first huge number, so that the classes it loads are not counted
+        assertThatThrownBy(() -> Numbering.format(huge, Numbering.parse("1"), false, null, "en", ',', 3, n -> {
+            if (n > 1_000_000) throw new IllegalStateException("over");
+        })).hasMessage("over");
         for (String format : new String[] {"1", "w", "i", "\u2460"}) {
+            long before = allocated();
             assertThatThrownBy(() -> Numbering.format(huge, Numbering.parse(format), format.equals("w"), null, "en", ',', 3, n -> {
                 if (n > 1_000_000) throw new IllegalStateException("over");
             })).hasMessage("over");
+            assertThat(allocated() - before).as(format).isLessThan(500_000);
         }
         // the charge is never below what is written, however the digits are grouped
         BigInteger big = BigInteger.TEN.pow(200).subtract(BigInteger.ONE);
