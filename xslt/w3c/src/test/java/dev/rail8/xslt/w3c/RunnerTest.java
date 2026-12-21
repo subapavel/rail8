@@ -76,6 +76,10 @@ class RunnerTest {
         }
         assertThat(lines.get("fixture/collation-missing").verdict()).isEqualTo(Verdict.NOT_RUN);
         assertThat(lines.get("fixture/collation-missing").detail()).contains("caseblind");
+        for (String id : List.of("decimal-format-clash", "decimal-format-twice")) {
+            assertThat(lines.get("fixture/" + id).verdict()).as(id).isEqualTo(Verdict.FAIL);
+            assertThat(lines.get("fixture/" + id).detail()).as(id).startsWith("incapable: the engine cannot build the environment");
+        }
     }
 
     @Test

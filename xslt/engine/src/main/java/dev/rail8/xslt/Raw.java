@@ -40,7 +40,8 @@ final class Raw {
      * {@link #compile(Engine, String, Map, List)} in a static context whose default collation is {@code collation}, a URI,
      * and whose decimal formats are {@code formats}: each by its name, an EQName ({@code ""} for the unnamed one), to its
      * properties as xsl:decimal-format spells them; XPath 1.0 compatibility mode on when {@code compatible}. Throws
-     * IllegalArgumentException when the engine has no such collation or a property is not one.
+     * IllegalArgumentException when the engine has no such collation, a property is not one, or two picture characters
+     * of a format are one character.
      */
     static Program compile(Engine engine, String text, Map<String, String> namespaces, List<String> externals, String collation,
                            Map<String, Map<String, String>> formats, boolean compatible) {
@@ -50,6 +51,8 @@ final class Raw {
         Map<QName, DecimalFormats.Format> named = new LinkedHashMap<>();
         for (Map.Entry<String, Map<String, String>> f : formats.entrySet()) {
             DecimalFormats.Format format = DecimalFormats.Format.STANDARD.with(f.getValue());
+            String clash = format.clash();
+            if (clash != null) throw new IllegalArgumentException("in a decimal format, " + clash);
             if (f.getKey().isEmpty()) unnamed = format;
             else named.put(name(f.getKey()), format);
         }

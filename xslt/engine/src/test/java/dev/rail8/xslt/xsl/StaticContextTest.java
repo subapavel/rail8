@@ -96,6 +96,14 @@ class StaticContextTest {
     }
 
     @Test
+    void theUcaIsNotACollationTheEngineHasYet() {
+        String uca = "http://www.w3.org/2013/collation/UCA?strength=primary";
+        String list = "default-collation=\"" + uca + " " + HTML + "\"";
+        assertThat(run(main(list, "", "<xsl:value-of select=\"default-collation()\"/>"))).isEqualTo(HTML);
+        assertThat(error(main("default-collation=\"" + uca + "\"", "", "x"))).isEqualTo("XTSE0125");
+    }
+
+    @Test
     void aFunctionLookedUpUsesTheDefaultCollationOfTheLookup() {
         String content = "<xsl:value-of select=\"function-lookup(QName('http://www.w3.org/2005/xpath-functions', 'compare'), 2)"
                 + "('A', 'a')\"/>";

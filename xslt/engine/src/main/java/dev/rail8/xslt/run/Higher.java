@@ -124,10 +124,10 @@ final class Higher {
             for (Item i, j; (i = x.next()) != null && (j = y.next()) != null; ) append(out, call(f, c, at, i, j), c);
             return Functions.ofList(out, c);
         });
-        l.add("fn:sort(item()*) as item()*", 0, (c, a, at) -> sort(a[0], null, Collation.CODEPOINT, c, at));
-        l.add("fn:sort(item()*, xs:string?) as item()*", 0, (c, a, at) -> sort(a[0], null, sortCollation(a[1], Collation.CODEPOINT, c, at), c, at));
-        l.add("fn:sort(item()*, xs:string?, function(item()) as xs:anyAtomicType*) as item()*", 0,
-                (c, a, at) -> sort(a[0], function(a[2]), sortCollation(a[1], Collation.CODEPOINT, c, at), c, at));
+        l.collated("fn:sort(item()*) as item()*", 0, (c, a, k, at) -> sort(a[0], null, k, c, at));
+        l.collated("fn:sort(item()*, xs:string?) as item()*", 0, (c, a, k, at) -> sort(a[0], null, sortCollation(a[1], k, c, at), c, at));
+        l.collated("fn:sort(item()*, xs:string?, function(item()) as xs:anyAtomicType*) as item()*", 0,
+                (c, a, k, at) -> sort(a[0], function(a[2]), sortCollation(a[1], k, c, at), c, at));
         l.add("fn:apply(function(*), array(*)) as item()*", 0, (c, a, at) -> {
             FunctionItem f = function(a[0]);
             ArrayItem args = array(a[1]);
@@ -423,11 +423,11 @@ final class Higher {
             for (int i = 0; i < Math.min(x.size(), y.size()); i++) out.add(c.hold(call(f, c, at, x.get(i), y.get(i))));
             return ArrayItem.of(out);
         });
-        l.add("array:sort(array(*)) as array(*)", 0, (c, a, at) -> sortArray(array(a[0]), null, Collation.CODEPOINT, c, at));
-        l.add("array:sort(array(*), xs:string?) as array(*)", 0,
-                (c, a, at) -> sortArray(array(a[0]), null, sortCollation(a[1], Collation.CODEPOINT, c, at), c, at));
-        l.add("array:sort(array(*), xs:string?, function(item()*) as xs:anyAtomicType*) as array(*)", 0,
-                (c, a, at) -> sortArray(array(a[0]), function(a[2]), sortCollation(a[1], Collation.CODEPOINT, c, at), c, at));
+        l.collated("array:sort(array(*)) as array(*)", 0, (c, a, k, at) -> sortArray(array(a[0]), null, k, c, at));
+        l.collated("array:sort(array(*), xs:string?) as array(*)", 0,
+                (c, a, k, at) -> sortArray(array(a[0]), null, sortCollation(a[1], k, c, at), c, at));
+        l.collated("array:sort(array(*), xs:string?, function(item()*) as xs:anyAtomicType*) as array(*)", 0,
+                (c, a, k, at) -> sortArray(array(a[0]), function(a[2]), sortCollation(a[1], k, c, at), c, at));
         l.add("array:flatten(item()*) as item()*", PURE, (c, a, at) -> {
             List<Item> out = new ArrayList<>();
             flatten(a[0], out, c);
