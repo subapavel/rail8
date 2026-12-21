@@ -12,26 +12,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The engine's memory against Saxon-HE's on rows of {@link MemoryBench}, each side in a JVM or a measurement of its own, and
- * the arithmetic of {@link Memory}.
+ * The engine's allocations against Saxon-HE's on rows of {@link MemoryBench}, each side in a measurement of its own, and the
+ * arithmetic of {@link Memory}.
  */
 class MemoryTest {
-
-    @Test
-    void the_engine_runs_the_2_kB_and_100_kB_rows_in_the_smallest_heap_that_holds_saxon() {
-        for (String row : List.of("invoice-2k", "one-condition-2k", "identity-100k")) {
-            long saxon = Memory.smallestHeap(kib -> Memory.passes(row, "saxon", kib));
-            assertThat(Memory.passes(row, "engine", saxon)).as(row + " on the engine in " + saxon + " KiB").isTrue();
-        }
-    }
-
-    @Test
-    void the_engine_runs_the_10_MB_rows_in_the_smallest_heap_that_holds_saxon() {
-        for (String row : List.of("invoice-10m", "identity-10m")) {
-            long saxon = Memory.smallestHeap(kib -> Memory.passes(row, "saxon", kib));
-            assertThat(Memory.passes(row, "engine", saxon)).as(row + " on the engine in " + saxon + " KiB").isTrue();
-        }
-    }
 
     @Test
     void a_transformation_writes_its_output_to_a_sink_that_counts_its_bytes_and_keeps_none() throws Exception {

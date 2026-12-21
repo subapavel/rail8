@@ -60,6 +60,12 @@ public final class Memory {
     /** The time a peak-heap JVM runs the operation at least. */
     static final long PEAK_MILLIS = 3_000;
 
+    /**
+     * The system property that names a peak-heap JVM's class path, a single jar for each side to load its classes from as
+     * {@code benchmarks.jar} does; without it, this JVM's own class path.
+     */
+    static final String CLASS_PATH = "rail8.memory.classpath";
+
     /** The longest a peak-heap JVM may take before its heap counts as too small. */
     static final long PEAK_TIMEOUT_SECONDS = 120;
 
@@ -119,7 +125,7 @@ public final class Memory {
             File log = File.createTempFile("rail8-memory", ".log");
             try {
                 Process p = new ProcessBuilder(java, "-XX:+UseSerialGC", "-Xms" + kib + "k", "-Xmx" + kib + "k", "-Xss16m",
-                        "-XX:+ExitOnOutOfMemoryError", "-cp", System.getProperty("java.class.path"),
+                        "-XX:+ExitOnOutOfMemoryError", "-cp", System.getProperty(CLASS_PATH, System.getProperty("java.class.path")),
                         MemoryBench.class.getName(), row, side)
                         .redirectErrorStream(true).redirectOutput(log).start();
                 if (!p.waitFor(PEAK_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
