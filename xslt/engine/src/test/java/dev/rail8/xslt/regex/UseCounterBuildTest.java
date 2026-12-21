@@ -25,10 +25,18 @@ class UseCounterBuildTest {
     private static final List<String> CLAIM_METHODS = List.of("startBuild", "needAutomata");
 
     /**
-     * How many spins a call may take to end or to wait for a claim. A correct call ends or blocks within under a
-     * thousand; this is only a net against a hang, a thousand times above any run seen.
+     * How many spins a call may take to end or to wait for a claim. A correct call ends or blocks within a few
+     * thousand spins on an idle machine; the bound is only a net against a hang, and is set to outlast a call that
+     * waits for a processor on a loaded one.
      */
-    private static final long MAX_SPINS = 1_000_000L;
+    private static final long MAX_SPINS = 1_000_000_000L;
+
+    /**
+     * How many times a blocked call's stack may be read without finding it in a method that takes the claim. A read
+     * of a stack is slow, so this bound is far lower than {@link #MAX_SPINS}; a correct call is blocked elsewhere only
+     * for the moment another thread loads a class.
+     */
+    private static final long MAX_STACK_READS = 20_000L;
 
     /** A meter that throws when its thread was interrupted, as the engine's does. */
     private static final class Interruptible implements Meter {
@@ -60,19 +68,22 @@ class UseCounterBuildTest {
          * it is blocked in one of the two methods that take the claim, which take no other monitor before it; a call
          * blocked elsewhere for a moment, such as on a class another thread is loading, goes on spinning. The state is
          * read after the frames, so a call seen in one of those methods before the claim, and blocked afterwards, is
-         * blocked on the claim. A call that does neither within {@link #MAX_SPINS} spins fails the test.
+         * blocked on the claim. A call that does neither within {@link #MAX_SPINS} spins or {@link #MAX_STACK_READS} stack reads fails the test.
          */
         boolean endsOrWaits() {
-            for (long spins = 0; spins < MAX_SPINS; spins++) {
+            long spins = 0;
+            long reads = 0;
+            for (; spins < MAX_SPINS && reads < MAX_STACK_READS; spins++) {
                 if (!thread.isAlive()) return true;
                 if (thread.getState() == Thread.State.BLOCKED) {
+                    reads++;
                     StackTraceElement[] frames = thread.getStackTrace();
                     if (frames.length > 0 && takesTheClaim(frames[0]) && thread.getState() == Thread.State.BLOCKED) return false;
                 }
                 Thread.onSpinWait();
             }
             throw new AssertionError("the call neither ended nor blocked in " + CLAIM_METHODS + " of Regex within "
-                    + MAX_SPINS + " spins; its state is " + thread.getState());
+                    + spins + " spins and " + reads + " stack reads; its state is " + thread.getState());
         }
     }
 
