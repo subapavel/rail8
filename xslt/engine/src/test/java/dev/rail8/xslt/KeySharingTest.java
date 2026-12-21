@@ -29,11 +29,16 @@ class KeySharingTest {
 
     /** A text-output stylesheet whose declarations are {@code body}, with a parameter {@code p}, by default empty. */
     private static Program compile(String body, Options options) {
+        return compile(ENGINE, body, options);
+    }
+
+    /** {@link #compile(String, Options)} on {@code engine}. */
+    private static Program compile(Engine engine, String body, Options options) {
         String main = "<xsl:stylesheet " + XSL + " xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" xmlns:f=\"f\""
                 + " version=\"3.0\"><xsl:output method=\"text\"/><xsl:param name=\"p\" select=\"''\"/>" + body
                 + "</xsl:stylesheet>";
         String uri = "file:///s/main.xsl";
-        return ENGINE.compile(Source.stylesheet(uri, Files.of(Map.of(uri, main.getBytes(StandardCharsets.UTF_8))), Files.none(), options));
+        return engine.compile(Source.stylesheet(uri, Files.of(Map.of(uri, main.getBytes(StandardCharsets.UTF_8))), Files.none(), options));
     }
 
     /** An input of {@code n} elements {@code i}, the k-th with {@code k="a<k>"} and {@code n="<k>"}. */
@@ -194,9 +199,15 @@ class KeySharingTest {
             + "<xsl:template match=\"/\"><xsl:variable name=\"big\" select=\"string-join((1 to $extra) ! 'abcdefgh')\"/>"
             + "<xsl:value-of select=\"string-length($big), if ($use) then key('k', 'a7')/@n else ()\"/></xsl:template>";
 
+    /**
+     * The bytes a later run is charged for the input's tree are those its parse cost the run that built it, and a parse
+     * costs more on an engine whose scratch sets are new: each half runs on an engine of its own, so that the input's
+     * first parse is the engine's first, whatever other tests ran before.
+     */
     @Test
     void aRunThatTakesAKeptIndexIsChargedTheBytesAndFuelItsBuildWasCharged() {
-        Program built = compile(EXTRA, Options.defaults().limits(Limits.defaults().builtBytes(8_000_000)));
+        Program built = compile(new Engine(Host.sandboxed(), Limits.defaults()), EXTRA,
+                Options.defaults().limits(Limits.defaults().builtBytes(8_000_000)));
         Input in = input(20_000);
         assertThat(run(built, in, Bindings.none())).isEqualTo("0 7");
         assertThat(in.kept().keptCount()).isEqualTo(1);
@@ -204,7 +215,8 @@ class KeySharingTest {
                 e -> assertThat(e.code().getLocalPart()).isEqualTo("LIMIT-BUILT"));
         assertThat(run(built, in, params("extra", "300000", "use", "false()"))).isEqualTo("2400000");
 
-        Program fuel = compile(EXTRA, Options.defaults().limits(Limits.defaults().fuel(1_250_000)));
+        Program fuel = compile(new Engine(Host.sandboxed(), Limits.defaults()), EXTRA,
+                Options.defaults().limits(Limits.defaults().fuel(1_250_000)));
         Input again = input(20_000);
         assertThat(run(fuel, again, Bindings.none())).isEqualTo("0 7");
         assertThat(again.kept().keptCount()).isEqualTo(1);
