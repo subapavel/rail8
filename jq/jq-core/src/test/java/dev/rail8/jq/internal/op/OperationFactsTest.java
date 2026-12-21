@@ -2,6 +2,7 @@ package dev.rail8.jq.internal.op;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
 import dev.rail8.jq.JqEngine;
 import dev.rail8.jq.JqException;
@@ -12,6 +13,7 @@ import dev.rail8.jq.internal.value.BuiltArray;
 import dev.rail8.jq.internal.value.BuiltObject;
 import dev.rail8.jq.internal.value.BuiltString;
 import dev.rail8.jq.internal.value.Detach;
+import dev.rail8.jq.internal.value.DoubleNumber;
 import dev.rail8.jq.internal.value.KeyProof;
 import dev.rail8.jq.internal.value.Keyed;
 import dev.rail8.jq.internal.value.Members;
@@ -36,6 +38,7 @@ import dev.rail8.jq.query.run.Owner;
 import dev.rail8.jq.query.run.Many;
 import dev.rail8.jq.query.run.RunState;
 import dev.rail8.jq.value.JqArray;
+import dev.rail8.jq.value.JqNumber;
 import dev.rail8.jq.value.JqObject;
 import dev.rail8.jq.value.JqString;
 import dev.rail8.jq.value.JqValue;
@@ -63,7 +66,9 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 
 /**
  * Each operation's {@code keepsArgs} fact: whether a result may share a container or string with an argument or with
@@ -112,17 +117,30 @@ class OperationFactsTest {
           ". >= .", "{a: .}", "{(.): .}", "\"\\(.)\"", "@text", "@json", "@csv", "@tsv", "@html", "@uri", "@urid",
           "@sh", "@base64", "@base64d", "@foo", "reduce . as $x (.; .)", "foreach . as $x (.; .)");
 
-  /** Each operation of {@link #CORPUS}'s IR, with the number of arguments of its first Intrinsic. */
-  private static Map<Operation, Integer> corpus() {
-    Map<Operation, Integer> found = new IdentityHashMap<>();
+  /**
+   * Each operation of {@link #CORPUS}'s IR once, with the number of arguments of its first Intrinsic, in the order the
+   * corpus first holds it: the same order in every run, so that each operation's test has the same place among {@link
+   * #keepsArgsIsSound}'s tests every time.
+   */
+  private static List<Map.Entry<Operation, Integer>> corpus() {
+    List<Map.Entry<Operation, Integer>> found = new ArrayList<>();
+    Set<Operation> seen = Collections.newSetFromMap(new IdentityHashMap<>());
     for (String filter : CORPUS) {
-      collect(filter, found);
+      collect(filter, found, seen);
     }
     return found;
   }
 
-  /** Adds each operation of {@code filter}'s IR to {@code found}, with the number of arguments of its first Intrinsic. */
-  private static void collect(String filter, Map<Operation, Integer> found) {
+  /** The operations of {@link #corpus()}. */
+  private static List<Operation> operations() {
+    return corpus().stream().map(Map.Entry::getKey).toList();
+  }
+
+  /**
+   * Adds each operation of {@code filter}'s IR not in {@code seen} to {@code found} and {@code seen}, with the number
+   * of arguments of its first Intrinsic.
+   */
+  private static void collect(String filter, List<Map.Entry<Operation, Integer>> found, Set<Operation> seen) {
     Program program = Resolver.resolve(Parser.parse(filter));
     ArrayDeque<Object> todo = new ArrayDeque<>();
     todo.push(program.main());
@@ -130,7 +148,9 @@ class OperationFactsTest {
     while (!todo.isEmpty()) {
       Object next = todo.pop();
       if (next instanceof Intrinsic i) {
-        found.putIfAbsent(i.op(), i.args().size());
+        if (seen.add(i.op())) {
+          found.add(Map.entry(i.op(), i.args().size()));
+        }
       }
       for (RecordComponent c : next.getClass().getRecordComponents()) {
         Object part = read(c, next);
@@ -167,7 +187,7 @@ class OperationFactsTest {
   @Test
   void everyOperationDeclaresWhetherItKeepsItsArguments() {
     Map<String, Boolean> declared = new TreeMap<>();
-    for (Operation op : corpus().keySet()) {
+    for (Operation op : operations()) {
       Boolean before = declared.put(pinned(op), op.facts().keepsArgs());
       assertThat(before == null || before == op.facts().keepsArgs()).as("both operations named %s declare the same keepsArgs", pinned(op)).isTrue();
     }
@@ -240,7 +260,7 @@ class OperationFactsTest {
   /** The names of the operations of the corpus whose {@code fact} is {@code value}; both operations of a name agree. */
   private static Set<String> declaring(Predicate<Facts> fact, boolean value) {
     Map<String, Boolean> declared = new TreeMap<>();
-    for (Operation op : corpus().keySet()) {
+    for (Operation op : operations()) {
       boolean is = fact.test(op.facts());
       Boolean before = declared.put(pinned(op), is);
       assertThat(before == null || before == is).as("both operations named %s declare the same fact", pinned(op)).isTrue();
@@ -257,7 +277,7 @@ class OperationFactsTest {
   @Test
   void forwardsIsSound() {
     List<String> violations = new ArrayList<>();
-    for (Map.Entry<Operation, Integer> e : corpus().entrySet()) {
+    for (Map.Entry<Operation, Integer> e : corpus()) {
       if (e.getKey().facts().forwards()) {
         violations.addAll(notForwarded(e.getKey(), e.getValue()));
       }
@@ -315,10 +335,10 @@ class OperationFactsTest {
   void everyOperationDeclaresItsPathRule() {
     Map<String, Set<PathRule>> declared = new TreeMap<>();
     for (String filter : CORPUS) {
-      Map<Operation, Integer> found = new IdentityHashMap<>();
-      collect(filter, found);
+      List<Map.Entry<Operation, Integer>> found = new ArrayList<>();
+      collect(filter, found, Collections.newSetFromMap(new IdentityHashMap<>()));
       Set<PathRule> rules = EnumSet.noneOf(PathRule.class);
-      found.keySet().forEach(op -> rules.add(op.facts().path()));
+      found.forEach(e -> rules.add(e.getKey().facts().path()));
       rules.remove(PathRule.NONE);
       if (!rules.isEmpty()) {
         declared.put(filter, rules);
@@ -346,7 +366,7 @@ class OperationFactsTest {
   @Test
   void theCorpusHoldsEveryConstantOperation() throws Exception {
     Set<Operation> found = Collections.newSetFromMap(new IdentityHashMap<>());
-    found.addAll(corpus().keySet());
+    found.addAll(operations());
     List<String> missing = new ArrayList<>();
     for (Operation op : constants()) {
       if (!found.contains(op)) {
@@ -394,22 +414,39 @@ class OperationFactsTest {
           "have_decnum", "have_literal_numbers", "infinite", "interpolation", "isinfinite", "isnan", "isnormal", "last",
           "nan", "now", "tojson", "tostring", "type", "{...}");
 
+  /**
+   * The operations whose argument 0 is an order whose loops take as many steps as the order: {@code jn} and {@code yn}
+   * run up to 2^31 steps for the large numbers the inputs hold, minutes for the 2 000 calls. What this test checks does
+   * not depend on the order's size, so their order is held within {@link #ORDER_BOUND}.
+   */
+  private static final Set<String> ORDERED = Set.of("jn", "yn");
+
+  /**
+   * The largest order, either sign, {@link #ORDERED} operations are given: their loops of that many steps take
+   * microseconds.
+   */
+  private static final double ORDER_BOUND = 1_000;
+
   /** Levels of an array nested past jq's depth limits of equality and ordering, 10 000. */
   private static final int DEEP = 10_002;
 
   /**
-   * Every operation of the corpus, driven on random inputs and arguments of every kind, wrong kinds among them: one
-   * that declares {@code keepsArgs} false gives no result that shares storage with an argument or the input; one that
-   * declares {@code payload} false raises no error whose value shares it, and raises at least once unless it is one of
-   * {@link #CANNOT_RAISE}; and an in-place one whose target is an argument gives the same answer whatever its input.
+   * One test per operation of the corpus, each driving it on random inputs and arguments of every kind, wrong kinds
+   * among them: one that declares {@code keepsArgs} false gives no result that shares storage with an argument or the
+   * input; one that declares {@code payload} false raises no error whose value shares it, and raises at least once
+   * unless it is one of {@link #CANNOT_RAISE}; and an in-place one whose target is an argument gives the same answer
+   * whatever its input. It fails when the corpus holds no operation.
    */
-  @Test
-  void keepsArgsIsSound() {
-    List<String> violations = new ArrayList<>();
-    for (Map.Entry<Operation, Integer> e : corpus().entrySet()) {
-      violations.addAll(shared(e.getKey(), e.getValue()));
-    }
-    assertThat(violations).as("results and errors of operations that share storage with an argument or the input against their facts").isEmpty();
+  @TestFactory
+  Stream<DynamicTest> keepsArgsIsSound() {
+    List<Map.Entry<Operation, Integer>> corpus = corpus();
+    assertThat(corpus).as("the operations of the corpus").isNotEmpty();
+    return corpus.stream()
+        .map(
+            e ->
+                dynamicTest(
+                    e.getKey().name() + "/" + e.getValue(),
+                    () -> assertThat(shared(e.getKey(), e.getValue())).as("results and errors of %s that share storage with an argument or the input against its facts", e.getKey().name()).isEmpty()));
   }
 
   @Test
@@ -467,6 +504,9 @@ class OperationFactsTest {
       Object[] args = new Object[argc];
       for (int i = 0; i < args.length; i++) {
         args[i] = argument(r, in);
+      }
+      if (ORDERED.contains(op.name()) && args[0] instanceof JqNumber order && !(Math.abs(order.doubleValue()) <= ORDER_BOUND)) {
+        args[0] = new DoubleNumber(Math.copySign(ORDER_BOUND, order.doubleValue()));
       }
       Storage held = new Storage();
       held.add(in);
