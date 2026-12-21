@@ -174,6 +174,20 @@ class KeySharingTest {
         assertThat(in.kept().keptFound()).isEqualTo(3);
     }
 
+    @Test
+    void aTreeKeepsAtMostItsLimitOfIndexes() {
+        StringBuilder keys = new StringBuilder();
+        StringBuilder search = new StringBuilder("0");
+        for (int k = 0; k <= dev.rail8.xslt.tree.Tree.MAX_KEPT; k++) {
+            keys.append("<xsl:key name=\"k").append(k).append("\" match=\"i\" use=\"@k\"/>");
+            search.append(" + count(key('k").append(k).append("', 'a7'))");
+        }
+        Program p = compile(keys + "<xsl:template match=\"/\"><xsl:value-of select=\"" + search + "\"/></xsl:template>", Options.defaults());
+        Input in = input(10);
+        assertThat(run(p, in, Bindings.none())).isEqualTo(Integer.toString(dev.rail8.xslt.tree.Tree.MAX_KEPT + 1));
+        assertThat(in.kept().keptCount()).isEqualTo(dev.rail8.xslt.tree.Tree.MAX_KEPT);
+    }
+
     /** A stylesheet that builds a string of {@code $extra} × 8 characters, and searches key {@code k} when {@code $use}. */
     private static final String EXTRA = "<xsl:param name=\"extra\" as=\"xs:integer\" select=\"0\"/>"
             + "<xsl:param name=\"use\" as=\"xs:boolean\" select=\"true()\"/><xsl:key name=\"k\" match=\"i\" use=\"@k\"/>"
