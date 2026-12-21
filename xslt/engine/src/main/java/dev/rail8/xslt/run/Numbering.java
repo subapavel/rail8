@@ -4,9 +4,7 @@ import dev.rail8.xslt.xdm.XdmError;
 
 import java.math.BigInteger;
 import java.util.Locale;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongFunction;
-import java.util.regex.Pattern;
 
 /**
  * Integers as {@code fn:format-integer} writes them: a picture's primary token and its modifier, parsed once, and the
@@ -229,8 +227,8 @@ final class Numbering {
                 case GREEK -> n < 1 ? null : letterCase == UPPER ? alphabet(n, 0x391, 24, 0x3a2) : alphabet(n, 0x3b1, 25, -1);
                 case ROMAN -> n < 1 || n > 4999 ? null : roman((int) n, letterCase == UPPER);
                 case WORDS -> words(n, language);
-                case COUNTED -> n <= 100 ? counted(one, (int) n) : null;
-                case CHINESE -> n >= 1 && n <= 9999 ? chinese((int) n) : null;
+                case COUNTED -> counted(one, n);
+                case CHINESE -> n >= 0 && n <= 9999 ? chinese((int) n) : null;
                 default -> null;
             };
         }
@@ -253,8 +251,8 @@ final class Numbering {
     }
 
     /**
-     * Whether the token {@code t} counts on from one: one character, not a decimal digit, whose numeric value is one, such
-     * as the circled digit one.
+     * Whether the token {@code t} is a character one: one character, not a decimal digit, whose numeric value is one, such
+     * as the circled digit one. Those of the table of sequences count on; any other writes decimal digits.
      */
     private static boolean counts(String t) {
         int c = t.codePointAt(0);
@@ -263,56 +261,36 @@ final class Numbering {
     }
 
     /**
-     * The sequences of a character one whose zero or higher numbers lie elsewhere in Unicode: the character, its zero,
-     * then runs of three, the first code point of a run, its first number and its last.
+     * The characters one that count on, and how: the character, its zero or -1 when it has none, then runs of three, the
+     * first code point of a run, its first number and its last. These are the sequences Saxon-HE counts; any other
+     * character whose numeric value is one writes decimal digits.
      */
     private static final int[][] SEQUENCES = {
         {0x2460, 0x24EA, 0x2460, 1, 20, 0x3251, 21, 35, 0x32B1, 36, 50},
+        {0x2474, -1, 0x2474, 1, 20},
         {0x2488, 0x1F100, 0x2488, 1, 20},
+        {0x24F5, -1, 0x24F5, 1, 10},
         {0x2776, 0x24FF, 0x2776, 1, 10, 0x24EB, 11, 20},
         {0x2780, 0x1F10B, 0x2780, 1, 10},
         {0x278A, 0x1F10C, 0x278A, 1, 10},
+        {0x3220, -1, 0x3220, 1, 10},
+        {0x3280, -1, 0x3280, 1, 10},
+        {0x10107, -1, 0x10107, 1, 10},
+        {0x10E60, -1, 0x10E60, 1, 10},
+        {0x11052, -1, 0x11052, 1, 10},
+        {0x1D360, -1, 0x1D360, 1, 9},
+        {0x1F102, 0x1F101, 0x1F102, 1, 9},
     };
 
-    /**
-     * {@code n}, 0 to 100, counted on from the character {@code one}: by the table of sequences, or else the code point
-     * {@code n − 1} after it (for zero, the one before it) when its Unicode name is the name of {@code one} with
-     * {@code ONE} replaced by the number, and perhaps {@code DIGIT} by {@code NUMBER}; null when there is no such
-     * character.
-     */
-    private static String counted(int one, int n) {
-        return COUNTS.computeIfAbsent(one, Numbering::counting)[n];
-    }
-
-    /**
-     * The numbers 0 to 100 counted on from each character one a picture has used, made once for each, since a Unicode
-     * name is slow to look up; as many entries as there are characters whose numeric value is one, a few hundred.
-     */
-    private static final ConcurrentHashMap<Integer, String[]> COUNTS = new ConcurrentHashMap<>();
-
-    /** The numbers 0 to 100 counted on from {@code one}, by {@link #count}. */
-    private static String[] counting(int one) {
-        String[] out = new String[101];
-        for (int n = 0; n <= 100; n++) out[n] = count(one, n);
-        return out;
-    }
-
-    private static final Pattern ONE_WORD = Pattern.compile("\\bONE\\b");
-
-    /** {@code n} counted on from {@code one}, as {@link #counted} says, or null. */
-    private static String count(int one, int n) {
+    /** {@code n}, not negative, counted on from the character {@code one} by the table of sequences, or null. */
+    private static String counted(int one, long n) {
         for (int[] q : SEQUENCES) {
             if (q[0] != one) continue;
-            if (n == 0) return cp(q[1]);
+            if (n == 0) return q[1] < 0 ? null : cp(q[1]);
             for (int i = 2; i < q.length; i += 3) if (n >= q[i + 1] && n <= q[i + 2]) return cp(q[i] + n - q[i + 1]);
             return null;
         }
-        String name = Character.getName(one);
-        int c = n == 0 ? one - 1 : one + n - 1;
-        if (name == null || !Character.isValidCodePoint(c)) return null;
-        String expected = ONE_WORD.matcher(name).replaceFirst(English.cardinal(n).toUpperCase(Locale.ROOT));
-        String actual = Character.getName(c);
-        return actual != null && (actual.equals(expected) || actual.equals(expected.replace("DIGIT", "NUMBER"))) ? cp(c) : null;
+        return null;
     }
 
     /** The powers of ten a long holds. */
@@ -398,7 +376,7 @@ final class Numbering {
     private static final String CHINESE_DIGITS = "\u3007\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d";
     private static final String CHINESE_UNITS = "\u5343\u767e\u5341";
 
-    /** {@code n}, 1 to 9999, in Chinese numerals: a digit one before a unit is left out, and so are zeros. */
+    /** {@code n}, 0 to 9999, in Chinese numerals: a digit one before a unit is left out, and so are zeros but a lone one. */
     private static String chinese(int n) {
         StringBuilder b = new StringBuilder();
         int[] scale = {1000, 100, 10};
@@ -408,7 +386,7 @@ final class Numbering {
             if (d > 1) b.append(CHINESE_DIGITS.charAt(d));
             b.append(CHINESE_UNITS.charAt(i));
         }
-        if (n % 10 != 0) b.append(CHINESE_DIGITS.charAt(n % 10));
+        if (n % 10 != 0 || n == 0) b.append(CHINESE_DIGITS.charAt(n % 10));
         return b.toString();
     }
 
@@ -472,6 +450,9 @@ final class Numbering {
             String c = cardinal(n);
             int space = c.lastIndexOf(' ') + 1;
             String last = c.substring(space);
+            String before = c.substring(0, space);
+            // the tens and the unit of an ordinal are joined by a hyphen, as in "twenty-first"
+            if (n % 100 > 20 && n % 10 != 0) before = before.substring(0, space - 1) + "-";
             String o = switch (last) {
                 case "one" -> "first";
                 case "two" -> "second";
@@ -482,7 +463,7 @@ final class Numbering {
                 case "twelve" -> "twelfth";
                 default -> last.endsWith("y") ? last.substring(0, last.length() - 1) + "ieth" : last + "th";
             };
-            return c.substring(0, space) + o;
+            return before + o;
         }
     }
 

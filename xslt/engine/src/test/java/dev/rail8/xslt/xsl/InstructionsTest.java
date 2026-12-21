@@ -400,8 +400,9 @@ class InstructionsTest {
         assertThat(root("<xsl:number value=\"1234567\" grouping-separator=\",\" grouping-size=\"3\"/>", null)).isEqualTo("1,234,567");
         assertThat(root("<xsl:number value=\"28\" format=\"a\"/>|<xsl:number value=\"1999\" format=\"I\"/>", null)).isEqualTo("ab|MCMXCIX");
         assertThat(root("<xsl:number value=\"121\" format=\"Ww\"/>|<xsl:number value=\"22\" format=\"w\" ordinal=\"yes\"/>"
-                + "|<xsl:number value=\"113\" format=\"1\" ordinal=\"yes\"/>", null))
-                .isEqualTo("One Hundred and Twenty One|twenty second|113th");
+                + "|<xsl:number value=\"113\" format=\"1\" ordinal=\"yes\"/>|<xsl:number value=\"121\" format=\"Ww\" ordinal=\"yes\"/>"
+                + "|<xsl:number value=\"0, 20\" format=\"&#x4e00;\"/>", null))
+                .isEqualTo("One Hundred and Twenty One|twenty-second|113th|One Hundred and Twenty-First|\u3007.\u4e8c\u5341");
         assertThat(root("<xsl:number value=\"0, 3, 23\" format=\"&#x2460;\"/>|<xsl:number value=\"12\" format=\"&#x0661;\"/>",
                 null)).isEqualTo("\u24ea.\u2462.\u3253|\u0661\u0662");
         assertThat(root("<xsl:number value=\"1, 1, 1, 1\" start-at=\"3 0 -1\"/>|<xsl:number value=\"2.5\" format=\"(1)\"/>", null))
@@ -420,7 +421,7 @@ class InstructionsTest {
         assertThat(root(sheet, null)).isEmpty();
         assertThat(root("<xsl:number value=\"121\" format=\"Ww\"/>|<xsl:number value=\"2, 3\" format=\"&#x2776;\"/>"
                 + "|<xsl:number value=\"3\" format=\"&#x2160;\"/>|<xsl:value-of select=\"format-integer(18, '&#x3b1;')\"/>", null))
-                .isEqualTo("One Hundred and Twenty One|\u2777.\u2778|\u2162|\u03c2");
+                .isEqualTo("One Hundred and Twenty One|\u2777.\u2778|3|\u03c2");
     }
 
     @Test

@@ -59,8 +59,10 @@ class ClassesTest {
             List<String> inRuns = new ArrayList<>();
             for (String l : lines.subList(start + 1, lines.size())) {
                 int at = l.indexOf("Initializing '");
-                if (at < 0 || l.contains("(no method)")) continue;
+                if (at < 0) continue;
                 String name = l.substring(at + 14, l.indexOf('\'', at + 14));
+                if (name.equals(NAMES)) inRuns.add(name);
+                if (l.contains("(no method)")) continue;
                 for (String prefix : WARMED) if (name.startsWith(prefix)) inRuns.add(name);
             }
             assertThat(inRuns).isEmpty();
@@ -107,4 +109,7 @@ class ClassesTest {
         "dev/rail8/xslt/", "java/text/", "jdk/internal/icu/", "java/time/", "jdk/internal/math/", "java/math/", "java/net/",
         "sun/nio/cs/",
     };
+
+    /** The class that reads the JDK's Unicode names, a large table, as it is first used: no run uses it. */
+    private static final String NAMES = "java/lang/CharacterName";
 }
