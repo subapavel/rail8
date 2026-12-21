@@ -62,8 +62,9 @@ class DateNamesTest {
     }
 
     @Test
-    void a_read_that_fails_is_thrown_with_its_cause_leaves_the_names_unread_and_the_next_reads_again() throws Exception {
-        assertThat(line(start("fail"), "fail ")).isEqualTo("fail IllegalArgumentException: no names; false true");
+    void a_compile_whose_read_of_the_names_fails_is_cancelled_naming_the_failure_and_the_next_reads_again() throws Exception {
+        assertThat(line(start("fail", SHEET.formatted("<xsl:value-of select=\"format-date(current-date(), '[MNn]')\"/>")), "fail "))
+                .isEqualTo("fail CANCELLED naming the failure; false true");
     }
 
     @Test

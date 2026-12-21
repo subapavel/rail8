@@ -1,6 +1,7 @@
 package dev.rail8.xslt.run;
 
 import dev.rail8.xslt.Bindings;
+import dev.rail8.xslt.BuildError;
 import dev.rail8.xslt.Engine;
 import dev.rail8.xslt.Files;
 import dev.rail8.xslt.Host;
@@ -22,8 +23,8 @@ import java.util.Map;
  *   written after it;</li>
  *   <li>{@code interrupt}: has the names read by a caller that is interrupted, then by one that is not, and prints
  *   what the first call ended with, whether the interrupt stayed set, and whether the names counted as read after each;</li>
- *   <li>{@code fail}: has the names read by a read that throws, then by the JDK's, and prints the failure the first
- *   call threw and whether the names counted as read after each;</li>
+ *   <li>{@code fail <stylesheet>}: compiles the stylesheet while the read of the names throws, then while it is the
+ *   JDK's, and prints the error of the first compile and whether the names counted as read after each;</li>
  *   <li>{@code format <expression>}: prints what the expression gives;</li>
  * </ul>
  */
@@ -32,6 +33,11 @@ public final class DateNamesProbe {
     private DateNamesProbe() { }
 
     static final String GERMAN = "format-date(xs:date('2002-12-31'), '[MNn] [FNn]', 'de', (), ())";
+
+    private static void compile(Engine engine, String sheet) {
+        engine.compile(Source.stylesheet("file:///p.xsl", Files.of(Map.of("file:///p.xsl", sheet.getBytes(StandardCharsets.UTF_8))),
+                Files.none(), Options.defaults()));
+    }
 
     private static String run(Engine engine, String x) {
         return String.join(" ", engine.compile(Source.xpath(x, Map.of(), Files.none(), Options.defaults()))
@@ -64,8 +70,7 @@ public final class DateNamesProbe {
                 boolean made = DatePicture.namesRead();
                 System.out.println("made");
                 System.out.flush();
-                engine.compile(Source.stylesheet("file:///p.xsl", Files.of(Map.of("file:///p.xsl", args[1].getBytes(StandardCharsets.UTF_8))),
-                        Files.none(), Options.defaults()));
+                compile(engine, args[1]);
                 System.out.println("names " + made + " " + DatePicture.namesRead());
             }
             case "stack" -> {
@@ -87,17 +92,22 @@ public final class DateNamesProbe {
                 System.out.println("interrupt " + first + " " + interrupted + " " + after + " " + DatePicture.namesRead());
             }
             case "fail" -> {
+                String sheet = args[1];
+                DatePicture.read = () -> {
+                    throw new IllegalArgumentException("no names");
+                };
                 String first;
                 try {
-                    DatePicture.readNames(() -> {
-                        throw new IllegalArgumentException("no names");
-                    });
-                    first = "read";
-                } catch (IllegalStateException e) {
-                    first = e.getCause().getClass().getSimpleName() + ": " + e.getCause().getMessage();
+                    compile(engine, sheet);
+                    first = "compiled";
+                } catch (BuildError e) {
+                    first = e.code().getLocalPart() + (e.getMessage().endsWith(
+                            ": the JDK could not read the names of dates: java.lang.IllegalArgumentException: no names")
+                            ? " naming the failure" : " " + e.getMessage());
                 }
                 boolean after = DatePicture.namesRead();
-                DatePicture.readNames();
+                DatePicture.read = DatePicture::readJdk;
+                compile(engine, sheet);
                 System.out.println("fail " + first + "; " + after + " " + DatePicture.namesRead());
             }
             case "format" -> System.out.println("format " + run(engine, args[1]));

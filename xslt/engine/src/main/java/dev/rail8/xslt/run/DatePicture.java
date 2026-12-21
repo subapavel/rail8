@@ -70,12 +70,15 @@ final class DatePicture {
      * as it binds a function of {@link #READ_NAMES}, so that a program that may format a date has them before it runs,
      * and a program that binds none of them, which never formats a date, keeps none of them. Callers at once wait for the
      * one thread. The names count as read only once the thread has ended well. CANCELLED ({@link Limit}) when the caller
-     * is interrupted while it waits: the thread finishes for the next caller. A read that fails throws its failure, wrapped
-     * in an {@link IllegalStateException}, and the next caller starts a read again.
+     * is interrupted while it waits: the thread finishes for the next caller. A read that fails is CANCELLED too, its
+     * message naming the failure, and the next caller starts a read again.
      */
     static void readNames() {
-        readNames(DatePicture::readJdk);
+        readNames(read);
     }
+
+    /** The read {@link #readNames()} makes: the JDK's, which a test may replace with one that fails. */
+    static volatile Runnable read = DatePicture::readJdk;
 
     /** {@link #readNames}, with {@code read} as the read a thread this call starts makes. */
     static void readNames(Runnable read) {
@@ -89,7 +92,7 @@ final class DatePicture {
         }
         if (r.failure != null) {
             forget(r);
-            throw new IllegalStateException("the JDK could not read the names of dates", r.failure);
+            throw new Limit("CANCELLED", "the JDK could not read the names of dates: " + r.failure);
         }
         namesRead = true;
     }
@@ -110,7 +113,7 @@ final class DatePicture {
     }
 
     /** The JDK's read of its names of months, days, eras, the half-day and zones. */
-    private static void readJdk() {
+    static void readJdk() {
         var _ = Month.JANUARY.getDisplayName(TextStyle.FULL, Locale.ROOT)
                 + DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, Locale.ROOT)
                 + IsoEra.CE.getDisplayName(TextStyle.SHORT, Locale.ROOT)
