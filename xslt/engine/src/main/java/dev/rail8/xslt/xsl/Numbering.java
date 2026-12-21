@@ -3,6 +3,7 @@ package dev.rail8.xslt.xsl;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.LongConsumer;
 
 /**
  * The number to string conversion of {@code xsl:number}: a sequence of numbers, each a {@code Long}, a {@code BigInteger}
@@ -57,23 +58,50 @@ final class Numbering {
 
     /**
      * {@code numbers} written by {@code f}; {@code ordinal} asks for ordinal numbers, and a positive {@code groupingSize}
-     * puts {@code groupingSeparator} between groups of that many digits of a decimal number.
+     * puts {@code groupingSeparator} between groups of that many digits of a decimal number. {@code built} is told the
+     * bytes of each part before the part is written, two per character.
      */
-    static String format(List<Object> numbers, Format f, boolean ordinal, String groupingSeparator, int groupingSize) {
+    static String format(List<Object> numbers, Format f, boolean ordinal, String groupingSeparator, int groupingSize,
+            LongConsumer built) {
+        int[][] decimals = new int[f.tokens.length][];
+        built.accept(2L * f.prefix.length());
         StringBuilder b = new StringBuilder(f.prefix);
         for (int i = 0; i < numbers.size(); i++) {
             int k = Math.min(i, f.tokens.length - 1);
-            if (i > 0) b.append(k >= 1 ? f.separators[k] : ".");
+            if (i > 0) {
+                String between = k >= 1 ? f.separators[k] : ".";
+                built.accept(2L * between.length());
+                b.append(between);
+            }
             String token = k < 0 ? "1" : f.tokens[k];
-            one(b, numbers.get(i), token, ordinal, groupingSeparator, groupingSize);
+            if (k >= 0 && decimals[k] == null) decimals[k] = zeroAndWidth(token);
+            int start = b.length();
+            if (!one(b, numbers.get(i), token, ordinal)) {
+                int[] d = k < 0 ? new int[] {'0', 1} : decimals[k];
+                decimal(b, numbers.get(i), d[0], d[1], groupingSeparator, groupingSize, built);
+                start = b.length();
+                if (ordinal) b.append(ordinalSuffix(numbers.get(i)));
+            }
+            built.accept(2L * (b.length() - start));
         }
+        built.accept(2L * f.suffix.length());
         return b.append(f.suffix).toString();
     }
 
-    private static void one(StringBuilder b, Object number, String token, boolean ordinal, String separator, int size) {
+    /** The zero and the width of a decimal token; for any other token, of {@code 1}. */
+    private static int[] zeroAndWidth(String token) {
+        int[] digits = token.codePoints().toArray();
+        return decimal(digits) ? new int[] {digits[0] - Character.digit(digits[0], 10), digits.length} : new int[] {'0', 1};
+    }
+
+    /**
+     * Writes {@code number} by a token that is not decimal, when the token can write it: a short text. False when the
+     * number is to be written in decimal.
+     */
+    private static boolean one(StringBuilder b, Object number, String token, boolean ordinal) {
         if (number instanceof String s) {
             b.append(s);
-            return;
+            return true;
         }
         long n = number instanceof Long l ? l : -1;
         boolean small = number instanceof Long && n >= 0;
@@ -81,19 +109,19 @@ final class Numbering {
             case "a", "A" -> {
                 if (small && n >= 1) {
                     letters(b, n, token.charAt(0), 26);
-                    return;
+                    return true;
                 }
             }
             case "\u03b1", "\u0391" -> {
                 if (small && n >= 1) {
                     greek(b, n, token.equals("\u03b1"));
-                    return;
+                    return true;
                 }
             }
             case "i", "I" -> {
                 if (small && n >= 1 && n <= 4999) {
                     roman(b, (int) n, token.equals("I"));
-                    return;
+                    return true;
                 }
             }
             case "w", "W", "Ww" -> {
@@ -101,22 +129,14 @@ final class Numbering {
                     String w = ordinal ? ordinalWords(n) : words(n);
                     b.append(token.equals("w") ? w.toLowerCase(java.util.Locale.ROOT)
                             : token.equals("W") ? w.toUpperCase(java.util.Locale.ROOT) : w);
-                    return;
+                    return true;
                 }
             }
             default -> {
-                if (small && n <= 100 && counted(b, token, (int) n)) return;
+                if (small && n <= 100 && counted(b, token, (int) n)) return true;
             }
         }
-        int zero = '0';
-        int width = 1;
-        int[] digits = token.codePoints().toArray();
-        if (decimal(digits)) {
-            zero = digits[0] - Character.digit(digits[0], 10);
-            width = digits.length;
-        }
-        decimal(b, number, zero, width, separator, size);
-        if (ordinal) b.append(ordinalSuffix(number));
+        return false;
     }
 
     /**
@@ -177,20 +197,23 @@ final class Numbering {
         return true;
     }
 
-    private static void decimal(StringBuilder b, Object number, int zero, int width, String separator, int size) {
+    /**
+     * Writes {@code number} in the digits from {@code zero}, at least {@code width} of them, a separator between groups
+     * of {@code size}; {@code built} is told its length first.
+     */
+    private static void decimal(StringBuilder b, Object number, int zero, int width, String separator, int size,
+            LongConsumer built) {
         String s = number.toString();
         boolean negative = s.startsWith("-");
-        if (negative) {
-            b.append('-');
-            s = s.substring(1);
-        }
-        StringBuilder d = new StringBuilder();
-        for (int i = s.length(); i < width; i++) d.append('0');
-        d.append(s);
-        int len = d.length();
+        if (negative) s = s.substring(1);
+        int len = Math.max(width, s.length());
+        long groups = separator != null && size > 0 ? (len - 1) / size : 0;
+        built.accept(2L * (len * (long) Character.charCount(zero) + 1 + (groups == 0 ? 0 : groups * separator.length())));
+        if (negative) b.append('-');
         for (int i = 0; i < len; i++) {
-            if (separator != null && size > 0 && i > 0 && (len - i) % size == 0) b.append(separator);
-            b.appendCodePoint(zero + d.charAt(i) - '0');
+            if (groups > 0 && i > 0 && (len - i) % size == 0) b.append(separator);
+            int digit = i < len - s.length() ? 0 : s.charAt(i - (len - s.length())) - '0';
+            b.appendCodePoint(zero + digit);
         }
     }
 

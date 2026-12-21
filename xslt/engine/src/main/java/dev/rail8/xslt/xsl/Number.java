@@ -93,9 +93,7 @@ final class Number extends Inst {
         }
         if (separator == null) size = 0;
         c.run.charge(numbers.size());
-        String result = Numbering.format(numbers, Numbering.parse(f), ord, separator, size);
-        c.run.chargeBuilt(2L * result.length());
-        return result;
+        return Numbering.format(numbers, Numbering.parse(f), ord, separator, size, c.run::chargeBuilt);
     }
 
     // ------------------------------------------------------------------ attribute values
@@ -145,6 +143,7 @@ final class Number extends Inst {
         SequenceIterator it = Values.atomize(value.iterate(c), at);
         for (Item i; (i = it.next()) != null; ) {
             c.run.tick();
+            c.run.chargeBuilt(24);
             out.add(integer((AtomicValue) i));
             if (compat) break;
         }
@@ -156,6 +155,11 @@ final class Number extends Inst {
         if (v instanceof IntegerValue i) {
             if (i.signum() < 0 && !compat) throw XdmError.at("XTDE0980", "xsl:number cannot number " + i.stringValue(), at);
             return i.isLong() ? (Object) i.longValue() : i.bigValue();
+        }
+        if (v instanceof dev.rail8.xslt.xdm.DecimalValue d) {
+            BigInteger r = d.value().add(new BigDecimal("0.5")).setScale(0, java.math.RoundingMode.FLOOR).toBigIntegerExact();
+            if (r.signum() < 0 && !compat) throw XdmError.at("XTDE0980", "xsl:number cannot number " + v.stringValue(), at);
+            return normal(r);
         }
         double d = Compatibility.number(v).value();
         if (Double.isNaN(d) || Double.isInfinite(d)) {

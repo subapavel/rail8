@@ -67,6 +67,8 @@ class InstructionsTest {
 
     private static Options fuel(long units) { return Options.defaults().limits(Limits.defaults().fuel(units)); }
 
+    private static Options built(long bytes) { return Options.defaults().limits(Limits.defaults().builtBytes(bytes)); }
+
     // ------------------------------------------------------------------ sorting
 
     @Test
@@ -165,6 +167,38 @@ class InstructionsTest {
         assertThat(root("<xsl:for-each-group select=\"*/i\" group-by=\"@a, @b\" composite=\"yes\">"
                 + "<xsl:value-of select=\"count(current-group())\"/>;</xsl:for-each-group>", "<r><i a='1' b='Aa'/><i a='1' b='BB'/></r>"))
                 .isEqualTo("1;1;");
+    }
+
+    /** A stylesheet writing the number of groups that {@code attributes} make. */
+    private static String groups(String attributes) {
+        return sheet("<xsl:template match=\"/\"><xsl:for-each-group " + attributes + "><xsl:if test=\"position() = last()\">"
+                + "<xsl:value-of select=\"last()\"/></xsl:if></xsl:for-each-group></xsl:template>");
+    }
+
+    @Test
+    void groupingIsChargedToFuelAndBuiltBytesForEachItemAndGroup() {
+        String by = groups("select=\"1 to 200000\" group-by=\".\"");
+        String adjacent = groups("select=\"1 to 200000\" group-adjacent=\".\"");
+        String plain = sheet("<xsl:template match=\"/\"><xsl:for-each select=\"1 to 200000\"><xsl:if test=\"position() = last()\">"
+                + "<xsl:value-of select=\"last()\"/></xsl:if></xsl:for-each></xsl:template>");
+        for (Options o : new Options[] {fuel(1_500_000), built(19_000_000)}) {
+            assertThat(run(plain, o, "<x/>")).isEqualTo("200000");
+            assertThat(error(() -> run(by, o, "<x/>"))).startsWith("LIMIT-");
+        }
+        assertThat(error(() -> run(adjacent, fuel(1_300_000), "<x/>"))).isEqualTo("LIMIT-FUEL");
+        assertThat(error(() -> run(adjacent, built(19_000_000), "<x/>"))).isEqualTo("LIMIT-BUILT");
+        assertThat(run(by, "<x/>")).isEqualTo("200000");
+        assertThat(run(adjacent, "<x/>")).isEqualTo("200000");
+
+        String xml = "<r>" + "<i/><j/>".repeat(50_000) + "</r>";
+        String starting = groups("select=\"r/*\" group-starting-with=\"i\"");
+        String matched = sheet("<xsl:template match=\"/\"><xsl:for-each select=\"r/*[self::i]\"><xsl:if test=\"position() = last()\">"
+                + "<xsl:value-of select=\"last()\"/></xsl:if></xsl:for-each></xsl:template>");
+        for (Options o : new Options[] {fuel(575_000), built(10_000_000)}) {
+            assertThat(run(matched, o, xml)).isEqualTo("50000");
+            assertThat(error(() -> run(starting, o, xml))).startsWith("LIMIT-");
+        }
+        assertThat(run(starting, xml)).isEqualTo("50000");
     }
 
     @Test
@@ -311,6 +345,29 @@ class InstructionsTest {
         assertThat(error(() -> root("<xsl:for-each select=\"1\"><xsl:number/></xsl:for-each>", null))).isEqualTo("XTTE0990");
         assertThat(error(() -> root("<xsl:number value=\"1\" letter-value=\"other\"/>", null))).isEqualTo("XTSE0020");
         assertThat(error(() -> root("<xsl:number value=\"1\" start-at=\"{'x'}\"/>", null))).isEqualTo("XTDE0030");
+    }
+
+    @Test
+    void aDecimalIsRoundedWithAllItsDigits() {
+        assertThat(root("<xsl:number value=\"12345678901234567890.5, 2.5, 0.49\" format=\"1 1\"/>", null))
+                .isEqualTo("12345678901234567891 3 0");
+    }
+
+    @Test
+    void numberingChargesTheNumbersItHoldsAndTheDigitsItWrites() {
+        String many = sheet("<xsl:template match=\"/\"><xsl:number value=\"(1 to 1000000) ! 1\"/></xsl:template>");
+        String joined = sheet("<xsl:template match=\"/\"><xsl:value-of select=\"(1 to 1000000) ! 1\" separator=\".\"/></xsl:template>");
+        assertThat(run(joined, built(30L << 20), "<x/>")).hasSize(1_999_999);
+        assertThat(error(() -> run(many, built(30L << 20), "<x/>"))).isEqualTo("LIMIT-BUILT");
+
+        String xml = "<x f='" + "0".repeat(200_000) + "1'/>";
+        String wide = sheet("<xsl:template match=\"/\"><xsl:number value=\"1 to 3000\" format=\"{/x/@f}\"/></xsl:template>");
+        assertThat(run(wide.replace("1 to 3000", "1 to 3"), built(64L << 20), xml)).hasSize(3 * 200_002 - 1);
+        assertThat(error(() -> run(wide, built(64L << 20), xml))).isEqualTo("LIMIT-BUILT");
+        String grouped = sheet("<xsl:template match=\"/\"><xsl:number value=\"xs:integer('1' || string-join((1 to 1000) ! '0'))\""
+                + " grouping-separator=\"{/x/@f}\" grouping-size=\"1\"/></xsl:template>");
+        assertThat(run(grouped.replace("1 to 1000", "1 to 2"), built(64L << 20), xml)).hasSize(3 + 2 * 200_001);
+        assertThat(error(() -> run(grouped, built(64L << 20), xml))).isEqualTo("LIMIT-BUILT");
     }
 
     @Test
