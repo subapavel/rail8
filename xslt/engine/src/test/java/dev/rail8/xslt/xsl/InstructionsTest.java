@@ -360,13 +360,14 @@ class InstructionsTest {
         assertThat(run(joined, built(30L << 20), "<x/>")).hasSize(1_999_999);
         assertThat(error(() -> run(many, built(30L << 20), "<x/>"))).isEqualTo("LIMIT-BUILT");
 
+        // each of these would write more characters than a string holds: the limit stops it before the digits are written
         String xml = "<x f='" + "0".repeat(200_000) + "1'/>";
-        String wide = sheet("<xsl:template match=\"/\"><xsl:number value=\"1 to 3000\" format=\"{/x/@f}\"/></xsl:template>");
-        assertThat(run(wide.replace("1 to 3000", "1 to 3"), built(64L << 20), xml)).hasSize(3 * 200_002 - 1);
+        String wide = sheet("<xsl:template match=\"/\"><xsl:number value=\"1 to 20000\" format=\"{/x/@f}\"/></xsl:template>");
+        assertThat(run(wide.replace("1 to 20000", "1 to 3"), built(64L << 20), xml)).hasSize(3 * 200_002 - 1);
         assertThat(error(() -> run(wide, built(64L << 20), xml))).isEqualTo("LIMIT-BUILT");
-        String grouped = sheet("<xsl:template match=\"/\"><xsl:number value=\"xs:integer('1' || string-join((1 to 1000) ! '0'))\""
+        String grouped = sheet("<xsl:template match=\"/\"><xsl:number value=\"xs:integer('1' || string-join((1 to 20000) ! '0'))\""
                 + " grouping-separator=\"{/x/@f}\" grouping-size=\"1\"/></xsl:template>");
-        assertThat(run(grouped.replace("1 to 1000", "1 to 2"), built(64L << 20), xml)).hasSize(3 + 2 * 200_001);
+        assertThat(run(grouped.replace("1 to 20000", "1 to 2"), built(64L << 20), xml)).hasSize(3 + 2 * 200_001);
         assertThat(error(() -> run(grouped, built(64L << 20), xml))).isEqualTo("LIMIT-BUILT");
     }
 
