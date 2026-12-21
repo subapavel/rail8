@@ -65,6 +65,19 @@ report differential-interp "x${T}PASS${T}${T}d2\n"
 check "def changed" "$(run check)" 1
 has "def named" 'def'
 
+# --- check --defs: only the definition hashes, from reports a plain build writes ---
+fresh
+printf 'x\td1\tinterp\nz\td9\tinterp\n' > "$root/ratchet/oracle/differential.txt"
+report differential-interp "x${T}PASS${T}${T}d1\n"
+check "defs: equal hash, a case without a report row" "$(run check --defs)" 0
+report differential-interp "x${T}PASS${T}${T}d2\n"
+check "defs: a changed case without its ratchet row fails" "$(run check --defs)" 1
+has "defs: the changed hash named" 'x def changed (d1 -> d2)'
+report differential-interp "x${T}FAIL${T}boom${T}d1\n"
+check "defs: a failing verdict is left to the full check" "$(run check --defs)" 0
+fresh
+check "defs: no reports at all" "$(run check --defs)" 0
+
 # --- compile.txt mode column ---
 fresh
 printf 'x\td1\tconservative\nx\td1\tcopy-only\n' > "$root/ratchet/oracle/compile.txt"

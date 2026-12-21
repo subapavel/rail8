@@ -73,6 +73,9 @@ benchmark baseline moves only on a gain beyond its tolerance; lowering one takes
   pass list's `def` is report column 4 (differential, compile, backend); its `label` is column 4
   and its `def` column 5 (json). A listed id whose verdict is not `PASS`, whose `def` or `label`
   changed, or that is missing, fails.
+  `check --defs` runs only the `def` and `label` comparisons, for the cases that are in a report, and
+  needs no report beyond what a plain build writes. A case whose definition changed is re-ratcheted by
+  deleting its rows, running the oracle tests with `-Pcompile-oracle`, and `regen --oracles`.
 - **Coverage**: JaCoCo `jacoco.csv`; class-C modules from `oracle/target/site/jacoco-aggregate/` rows
   whose `GROUP` is the module, any other module from `<module>/target/site/jacoco/`. A module without
   a report prints `NOT_RUN`.
