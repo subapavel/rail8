@@ -26,7 +26,12 @@ public final class RunError extends XmlError {
         /** A run limit was reached; the code names it. */
         LIMIT,
         /** A value computed at the run is outside what the engine is allowed to do. */
-        REFUSED
+        REFUSED,
+        /**
+         * The engine could not get something it needs from the JVM; the stylesheet and the input are not at fault, and
+         * the next run tries again.
+         */
+        INTERNAL
     }
 
     private final Kind kind;

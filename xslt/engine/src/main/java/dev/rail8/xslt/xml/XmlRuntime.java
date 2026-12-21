@@ -105,7 +105,8 @@ public final class XmlRuntime {
      * them failed for the life of the JVM if they met the end of the stack. Null when this runtime has no charset by that
      * name, as for any unknown encoding: the table of names is the building JDK's. Callers that ask for one charset at once wait
      * for one thread. Each reads the result only once it has joined the thread, so none outlives the call. An interrupt
-     * ends the wait, not the thread, which finishes for the next caller.
+     * ends the wait, not the thread, which finishes for the next caller. A charset its thread fails to ready is INTERNAL
+     * ({@link Limit}), its message naming the failure, and the next caller starts another thread.
      */
     static Charset readied(String canonical) {
         Helper h = READIED.computeIfAbsent(canonical, Helper::started);
@@ -117,7 +118,8 @@ public final class XmlRuntime {
         }
         if (h.failure instanceof UnsupportedCharsetException) return null;
         if (h.charset == null) {
-            throw new IllegalStateException("the charset " + canonical + " could not be initialized", h.failure);
+            READIED.remove(canonical, h);
+            throw new Limit("INTERNAL", "the JDK could not ready the charset " + canonical + ": " + h.failure);
         }
         return h.charset;
     }
@@ -149,7 +151,7 @@ public final class XmlRuntime {
         public void run() {
             try {
                 Charset c = Charset.forName(canonical);
-                decode(c);
+                ready.accept(c);
                 charset = c;
             } catch (RuntimeException | Error e) {
                 failure = e;
@@ -172,6 +174,9 @@ public final class XmlRuntime {
 
     /** The charsets looked up and initialized, or being so, by their own names, in this JVM: at most the JDK's charsets. */
     private static final Map<String, Helper> READIED = new ConcurrentHashMap<>();
+
+    /** What a charset's thread does to ready it once it has it: its coders' classes initialized; a test may replace it. */
+    static volatile java.util.function.Consumer<Charset> ready = XmlRuntime::decode;
 
     /** The threads {@link #readied} has started, in this JVM. */
     private static final AtomicInteger HELPERS = new AtomicInteger();

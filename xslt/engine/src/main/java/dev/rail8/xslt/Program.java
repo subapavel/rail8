@@ -324,6 +324,8 @@ public final class Program {
     RuntimeException error(Exception e) {
         return switch (e) {
             case XdmError x -> sheet != null ? error(x, sheet.where(x.offset())) : error(x, Where.EXPRESSION, text);
+            case Limit l when l.code().equals("INTERNAL") ->
+                    new RunError(RunError.Kind.INTERNAL, Engine.engineCode("INTERNAL"), null, l.getMessage(), null);
             case Limit l -> limit(l.code(), l.getMessage());
             case RegexLimit r -> limit("LIMIT-REGEX", "a regular expression reached its limit");
             case ParseError p -> new RunError(RunError.Kind.INPUT, Engine.engineCode("INPUT"), null, p.getMessage(), p.detail());
