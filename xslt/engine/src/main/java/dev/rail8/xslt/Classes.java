@@ -121,6 +121,7 @@ final class Classes {
             "dev.rail8.xslt.xdm.BooleanValue",
             "dev.rail8.xslt.xdm.BuiltInType",
             "dev.rail8.xslt.xdm.BuiltInType$Variety",
+            "dev.rail8.xslt.xdm.Charges",
             "dev.rail8.xslt.xdm.DateTimeValue$1",
             "dev.rail8.xslt.xdm.DoubleValue",
             "dev.rail8.xslt.xdm.IntegerRange",

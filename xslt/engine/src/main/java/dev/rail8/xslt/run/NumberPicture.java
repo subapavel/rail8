@@ -239,6 +239,7 @@ final class NumberPicture {
             }
             default -> throw new IllegalStateException("not a number: " + v.type());
         }
+        dev.rail8.xslt.xdm.Charges.work(dev.rail8.xslt.xdm.Charges.plainBits(x), 3);
         return write(x, minus ? negative : positive);
     }
 

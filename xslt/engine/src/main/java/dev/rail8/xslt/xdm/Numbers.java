@@ -29,7 +29,10 @@ final class Numbers {
         }
         if (a instanceof IntegerValue x && b instanceof IntegerValue y) return x.compareTo(y) == 0;
         if (aFloating && !Double.isFinite(asDouble(a)) || bFloating && !Double.isFinite(asDouble(b))) return false;
-        return exact(a).compareTo(exact(b)) == 0;
+        BigDecimal x = exact(a);
+        BigDecimal y = exact(b);
+        Charges.compare(x, y);
+        return x.compareTo(y) == 0;
     }
 
     /** The exact value of a finite numeric value. */
@@ -53,8 +56,10 @@ final class Numbers {
 
     /** A hash equal for numeric values that are the same key. */
     static int keyHash(BigDecimal d) {
+        Charges.strip(d);
         BigDecimal s = d.stripTrailingZeros();
-        if (s.scale() <= 0) {
+        // a whole number from 10^19 up is past a long, and hashes as a decimal whatever its digits
+        if (s.scale() <= 0 && s.scale() > -19) {
             java.math.BigInteger whole = s.toBigIntegerExact();
             if (whole.bitLength() < 64) return Long.hashCode(whole.longValue());
         }

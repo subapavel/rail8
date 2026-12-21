@@ -234,7 +234,7 @@ final class Functions {
     static Sequence abs(AtomicValue v) {
         return switch (v) {
             case IntegerValue i -> i.signum() < 0 ? Arith.negate(i, true, -1) : Arith.promoteNumber(i);
-            case DecimalValue d -> DecimalValue.of(d.value().abs());
+            case DecimalValue d -> d.value().signum() < 0 ? DecimalValue.of(Arith.negate(d.value())) : d;
             case FloatValue f -> FloatValue.of(Math.abs(f.value()));
             case DoubleValue d -> DoubleValue.of(Math.abs(d.value()));
             default -> throw new IllegalStateException();
@@ -273,6 +273,13 @@ final class Functions {
     }
 
     private static BigDecimal round(BigDecimal x, RoundingMode mode, int scale) {
+        long bits = dev.rail8.xslt.xdm.Charges.bits(x);
+        long to = mode == null ? scale + 1L : scale;
+        long shift = Math.abs(to - x.scale());
+        long result = bits + dev.rail8.xslt.xdm.Charges.tenBits(Math.max(to - x.scale(), 0)) + 1;
+        if (result + dev.rail8.xslt.xdm.Charges.tenBits(shift) > dev.rail8.xslt.xdm.Charges.SMALL_BITS) dev.rail8.xslt.xdm.Charges.charge(dev.rail8.xslt.xdm.Charges.scaling(bits, shift)
+                + dev.rail8.xslt.xdm.Charges.quotient(bits, dev.rail8.xslt.xdm.Charges.tenBits(shift)),
+                result + dev.rail8.xslt.xdm.Charges.tenBits(Math.abs(to)));
         if (mode != null) return x.setScale(scale, mode);
         BigDecimal half = BigDecimal.ONE.movePointLeft(scale).divide(BigDecimal.valueOf(2));
         return x.add(half).setScale(scale, RoundingMode.FLOOR);

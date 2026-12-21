@@ -186,6 +186,7 @@ final class Numbering {
         /** {@code value} written in this picture's sequence, in {@code language} where the sequence has words. */
         String format(BigInteger value, String language) {
             if (value.signum() < 0) return "-" + format(value.negate(), language);
+            dev.rail8.xslt.xdm.Charges.work(value.bitLength(), 2);
             String s = kind == DIGITS ? digits.format(value.toString()) : sequence(value, language);
             boolean decimal = kind == DIGITS;
             if (s == null) {

@@ -772,7 +772,7 @@ public final class SimpleTypes {
         }
         if (kind.primitive() != BuiltInType.DECIMAL) return AtomicValue.parse(kind, v.stringValue(), NO_NAMESPACES);
         if (kind == BuiltInType.DECIMAL) return DecimalValue.of(((IntegerValue) v).decimalValue());
-        IntegerValue i = v instanceof IntegerValue n ? n : IntegerValue.of(((DecimalValue) v).value().toBigInteger());
+        IntegerValue i = v instanceof IntegerValue n ? n : IntegerValue.of(dev.rail8.xslt.xdm.Charges.whole(((DecimalValue) v).value()));
         return i.isLong() ? IntegerValue.of(i.longValue(), kind) : IntegerValue.of(i.bigValue(), kind);
     }
 

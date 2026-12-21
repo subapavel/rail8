@@ -83,7 +83,7 @@ final class Raw {
         Run run = program.start();
         Sheet.Result r;
         try {
-            r = program.execute(run, input, bindings, select, serialize);
+            r = dev.rail8.xslt.xdm.Charges.within(run, () -> program.execute(run, input, bindings, select, serialize));
         } catch (Exception e) {
             throw program.error(e);
         } catch (StackOverflowError e) {

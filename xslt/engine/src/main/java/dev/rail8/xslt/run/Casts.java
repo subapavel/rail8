@@ -205,7 +205,9 @@ public final class Casts {
                 if (v instanceof BooleanValue b) return FloatValue.of(b.value() ? 1 : 0);
                 if (v instanceof DoubleValue d) return FloatValue.of((float) d.value());
                 if (v instanceof FloatValue f) return f;
-                return FloatValue.of(new BigDecimal(Arith.toDecimal(v).toString()).floatValue());
+                BigDecimal exact = Arith.toDecimal(v);
+                dev.rail8.xslt.xdm.Charges.work(dev.rail8.xslt.xdm.Charges.bits(exact), 2);
+                return FloatValue.of(new BigDecimal(exact.toString()).floatValue());
             }
             case DECIMAL -> {
                 boolean integer = target.derivesFrom(INTEGER);
@@ -222,7 +224,7 @@ public final class Casts {
                 }
                 if (integer) {
                     if (v instanceof IntegerValue i) return i.isLong() ? IntegerValue.of(i.longValue()) : IntegerValue.of(i.bigValue());
-                    return IntegerValue.of(d.toBigInteger());
+                    return IntegerValue.of(dev.rail8.xslt.xdm.Charges.whole(d));
                 }
                 return DecimalValue.of(d);
             }

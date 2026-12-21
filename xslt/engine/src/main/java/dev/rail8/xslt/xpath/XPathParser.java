@@ -1,7 +1,7 @@
 package dev.rail8.xslt.xpath;
 
+import dev.rail8.xslt.xdm.AtomicValue;
 import dev.rail8.xslt.xdm.BuiltInType;
-import dev.rail8.xslt.xdm.DecimalValue;
 import dev.rail8.xslt.xdm.DoubleValue;
 import dev.rail8.xslt.xdm.IntegerValue;
 import dev.rail8.xslt.xdm.ItemType;
@@ -13,8 +13,6 @@ import dev.rail8.xslt.xdm.StringValue;
 import dev.rail8.xslt.xdm.XdmError;
 import dev.rail8.xslt.xdm.XmlChars;
 
-import java.math.BigDecimal;
-import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -598,8 +596,9 @@ public class XPathParser {
         int at = lx.start;
         String t = lx.token();
         Ast.Literal l = switch (lx.kind) {
-            case INTEGER -> new Ast.Literal(at, t.length() <= 18 ? IntegerValue.of(Long.parseLong(t)) : IntegerValue.of(new BigInteger(t)));
-            case DECIMAL -> new Ast.Literal(at, DecimalValue.of(new BigDecimal(t)));
+            case INTEGER -> new Ast.Literal(at, t.length() <= 18 ? IntegerValue.of(Long.parseLong(t))
+                    : AtomicValue.parse(BuiltInType.INTEGER, t, null));
+            case DECIMAL -> new Ast.Literal(at, AtomicValue.parse(BuiltInType.DECIMAL, t, null));
             case DOUBLE -> new Ast.Literal(at, DoubleValue.of(Double.parseDouble(t)));
             default -> new Ast.Literal(at, StringValue.of(lx.string()));
         };

@@ -8,6 +8,7 @@ import dev.rail8.xslt.run.Ctx;
 import dev.rail8.xslt.run.DecimalFormats;
 import dev.rail8.xslt.run.Limit;
 import dev.rail8.xslt.run.Run;
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.xdm.Sequence;
 import dev.rail8.xslt.xdm.XdmError;
 import dev.rail8.xslt.xml.XmlRuntime;
@@ -85,25 +86,27 @@ public final class Engine {
         Supplier<Run> folds = () -> new Run(host.clock(), lowered.fuel(),
                 Math.max(0, Math.min(lowered.deadline().toNanos(), budget - (nanos() - begin))), lowered.frames(),
                 lowered.builtBytes(), lowered.ioStall().toNanos(), foldRegexes);
-        try {
-            Map<dev.rail8.xslt.xdm.QName, Sequence> statics = new LinkedHashMap<>();
-            for (Map.Entry<String, String> p : source.options().staticParams().entrySet()) {
-                statics.put(Program.eqName(p.getKey()), staticValue(p.getKey(), p.getValue(), folds.get(), start));
+        return Charges.within(folds.get(), () -> {
+            try {
+                Map<dev.rail8.xslt.xdm.QName, Sequence> statics = new LinkedHashMap<>();
+                for (Map.Entry<String, String> p : source.options().staticParams().entrySet()) {
+                    statics.put(Program.eqName(p.getKey()), staticValue(p.getKey(), p.getValue(), folds.get(), start));
+                }
+                Sheet sheet = Build.compile(source.principal(), source.modules(), statics, source.options().assertions(), xml, folds,
+                        new Regexes(regexLimits), check, lowered.sourceBytes());
+                return new Program(this, sheet, lowered);
+            } catch (StaticError e) {
+                dev.rail8.xslt.xdm.QName code = e.code();
+                throw new BuildError(new QName(code.uri(), code.local()), e.where() == null ? start : e.where(), e.getMessage(), List.of());
+            } catch (XdmError e) {
+                dev.rail8.xslt.xdm.QName code = e.code();
+                throw new BuildError(new QName(code.uri(), code.local()), start, e.getMessage(), List.of());
+            } catch (Limit l) {
+                throw new BuildError(engineCode(l.code()), start, l.getMessage(), List.of());
+            } catch (StackOverflowError e) {
+                throw new BuildError(engineCode("LIMIT-DEPTH"), start, "the stylesheet nests deeper than the thread's stack allows", List.of());
             }
-            Sheet sheet = Build.compile(source.principal(), source.modules(), statics, source.options().assertions(), xml, folds,
-                    new Regexes(regexLimits), check, lowered.sourceBytes());
-            return new Program(this, sheet, lowered);
-        } catch (StaticError e) {
-            dev.rail8.xslt.xdm.QName code = e.code();
-            throw new BuildError(new QName(code.uri(), code.local()), e.where() == null ? start : e.where(), e.getMessage(), List.of());
-        } catch (XdmError e) {
-            dev.rail8.xslt.xdm.QName code = e.code();
-            throw new BuildError(new QName(code.uri(), code.local()), start, e.getMessage(), List.of());
-        } catch (Limit l) {
-            throw new BuildError(engineCode(l.code()), start, l.getMessage(), List.of());
-        } catch (StackOverflowError e) {
-            throw new BuildError(engineCode("LIMIT-DEPTH"), start, "the stylesheet nests deeper than the thread's stack allows", List.of());
-        }
+        });
     }
 
     /**
@@ -162,22 +165,24 @@ public final class Engine {
         Supplier<Run> folds = () -> new Run(host.clock(), lowered.fuel(),
                 Math.max(0, Math.min(lowered.deadline().toNanos(), budget - (nanos() - start))), lowered.frames(),
                 lowered.builtBytes(), lowered.ioStall().toNanos(), foldRegexes);
-        try {
-            Ast ast = XPathParser.parse(text, context);
-            check.run();
-            Compiled compiled = Compiled.xpath(ast, text, context, collation, formats, externals, xml.names(), xml, regexLimits,
-                    folds, check);
-            return new Program(this, compiled, text, lowered);
-        } catch (XdmError e) {
-            dev.rail8.xslt.xdm.QName code = e.code();
-            throw new BuildError(new QName(code.uri(), code.local()), where(text, e.offset()), e.getMessage(), List.of());
-        } catch (Limit l) {
-            throw new BuildError(engineCode(l.code()), new Where(Where.EXPRESSION, 1, 1), l.getMessage(), List.of());
-        } catch (StackOverflowError e) {
-            // the compile shares only the engine's table of names, which an overflow leaves as it was
-            throw new BuildError(engineCode("LIMIT-DEPTH"), new Where(Where.EXPRESSION, 1, 1),
-                    "the expression nests deeper than the thread's stack allows", List.of());
-        }
+        return Charges.within(folds.get(), () -> {
+            try {
+                Ast ast = XPathParser.parse(text, context);
+                check.run();
+                Compiled compiled = Compiled.xpath(ast, text, context, collation, formats, externals, xml.names(), xml, regexLimits,
+                        folds, check);
+                return new Program(this, compiled, text, lowered);
+            } catch (XdmError e) {
+                dev.rail8.xslt.xdm.QName code = e.code();
+                throw new BuildError(new QName(code.uri(), code.local()), where(text, e.offset()), e.getMessage(), List.of());
+            } catch (Limit l) {
+                throw new BuildError(engineCode(l.code()), new Where(Where.EXPRESSION, 1, 1), l.getMessage(), List.of());
+            } catch (StackOverflowError e) {
+                // the compile shares only the engine's table of names, which an overflow leaves as it was
+                throw new BuildError(engineCode("LIMIT-DEPTH"), new Where(Where.EXPRESSION, 1, 1),
+                        "the expression nests deeper than the thread's stack allows", List.of());
+            }
+        });
     }
 
     /** The place of {@code offset} in {@code text}: its start when the offset is not known. */

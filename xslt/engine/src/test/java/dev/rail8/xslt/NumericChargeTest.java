@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import javax.xml.namespace.QName;
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.time.ZoneOffset;
@@ -85,7 +86,7 @@ class NumericChargeTest {
 
     @Test
     void integerModulusChargesTheWorkOfItsDivision() {
-        assertOver(X, "sum((1 to 1000) ! ($x mod 7))", FUEL, "LIMIT-FUEL");
+        assertOver(X, "sum((1 to 5000) ! ($x mod 7))", FUEL, "LIMIT-FUEL");
     }
 
     @Test
@@ -122,7 +123,8 @@ class NumericChargeTest {
 
     @Test
     void aDurationScaledByALargeDecimalChargesTheWork() {
-        assertOver(D, "xs:dayTimeDuration('PT1S') div $x", FUEL, "LIMIT-FUEL");
+        assertOver("xs:decimal('1.' || string-join((1 to 4000) ! '0000000001'))", "xs:dayTimeDuration('PT1S') * $x",
+                Limits.defaults().fuel(3_000_000), "LIMIT-FUEL");
     }
 
     // ----- conversions, comparisons and parsing
@@ -144,10 +146,13 @@ class NumericChargeTest {
                 () -> serialized.run(Input.absent(), Want.serialized(new ByteArrayOutputStream(), 1L << 30), Bindings.none()));
         assertThat(e).isNotNull();
         assertThat(e.code()).isEqualTo(new QName(XmlError.ENGINE_CODES, "LIMIT-FUEL"));
-        Program valueOf = engine().compile(Source.stylesheet("""
+        String sheet = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                   <xsl:template name="xsl:initial-template"><a><xsl:value-of select="%s"/></a></xsl:template>
-                </xsl:stylesheet>""".formatted(X), Files.none(), Files.none(), Options.defaults().limits(FUEL)));
+                </xsl:stylesheet>""".formatted(X);
+        Program valueOf = engine().compile(Source.stylesheet("file:///main.xsl",
+                Files.of(Map.of("file:///main.xsl", sheet.getBytes(StandardCharsets.UTF_8))), Files.none(),
+                Options.defaults().limits(FUEL)));
         e = catchThrowableOfType(RunError.class,
                 () -> valueOf.run(Input.absent(), Want.serialized(new ByteArrayOutputStream(), 1L << 30), Bindings.none()));
         assertThat(e).isNotNull();
@@ -162,6 +167,19 @@ class NumericChargeTest {
         assertLimit("xs:integer(" + digits + ") > 0", fuel, "LIMIT-FUEL");
         assertLimit("xs:decimal(" + digits + ") > 0", fuel, "LIMIT-FUEL");
         assertLimit("xs:decimal(" + digits + " || '.5') > 0", fuel, "LIMIT-FUEL");
+    }
+
+    @Test
+    void aLongNumeralInTheInputIsChargedWhereTheRunReadsIt() {
+        byte[] xml = ("<a>" + "1234567890".repeat(2_000) + "</a>").getBytes(StandardCharsets.UTF_8);
+        Input input = Input.of(() -> new java.io.ByteArrayInputStream(xml), xml.length, xml.length);
+        Limits fuel = Limits.defaults().fuel(300_000);
+        assertThat(compile("string-length(/a)", fuel).run(input, Want.strings(1), Bindings.none())).containsExactly("20000");
+        for (String text : List.of("xs:integer(/a) > 0", "/a cast as xs:decimal > 0")) {
+            RunError e = catchThrowableOfType(RunError.class, () -> compile(text, fuel).run(input, Want.strings(1), Bindings.none()));
+            assertThat(e).as(text).isNotNull();
+            assertThat(e.code()).isEqualTo(new QName(XmlError.ENGINE_CODES, "LIMIT-FUEL"));
+        }
     }
 
     @Test

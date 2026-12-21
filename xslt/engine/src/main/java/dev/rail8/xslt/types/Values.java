@@ -3,6 +3,7 @@ package dev.rail8.xslt.types;
 import dev.rail8.xslt.xdm.AtomicValue;
 import dev.rail8.xslt.xdm.BinaryValue;
 import dev.rail8.xslt.xdm.BooleanValue;
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.xdm.BuiltInType;
 import dev.rail8.xslt.xdm.DateTimeValue;
 import dev.rail8.xslt.xdm.DecimalValue;
@@ -41,14 +42,19 @@ final class Values {
     static int compare(AtomicValue a, AtomicValue b) {
         return switch (a) {
             case IntegerValue i when b instanceof IntegerValue j -> Integer.signum(i.compareTo(j));
-            case IntegerValue i -> decimal(i).compareTo(decimal(b));
-            case DecimalValue d -> d.value().compareTo(decimal(b));
+            case IntegerValue i -> decimals(decimal(i), decimal(b));
+            case DecimalValue d -> decimals(d.value(), decimal(b));
             case DoubleValue d -> order(d.value(), number(b));
             case FloatValue f -> order(f.value(), number(b));
             case DurationValue d -> duration(d, (DurationValue) b);
             case DateTimeValue d -> dateTime(d, (DateTimeValue) b);
             default -> INCOMPARABLE;
         };
+    }
+
+    private static int decimals(BigDecimal x, BigDecimal y) {
+        Charges.compare(x, y);
+        return x.compareTo(y);
     }
 
     private static BigDecimal decimal(AtomicValue v) {
@@ -192,8 +198,9 @@ final class Values {
     /** The hash of a decimal: that of its long when it is whole and fits one, so that 5, 5.0 and the integer 5 hash alike. */
     private static int decimalHash(BigDecimal d) {
         if (d.signum() == 0) return 0;
+        Charges.work(Charges.bits(d), 2);
         BigDecimal s = d.stripTrailingZeros();
-        if (s.scale() <= 0 && s.precision() - s.scale() <= 19) {
+        if (s.scale() <= 0 && s.scale() > -19 && s.precision() - s.scale() <= 19) {
             BigInteger whole = s.toBigIntegerExact();
             if (whole.bitLength() < 64) return Long.hashCode(whole.longValue());
         }
@@ -222,6 +229,7 @@ final class Values {
             if (n == 0) return 0;
             return n < 0 ? 19 : 19 - countLeadingDecimalZeros(n);
         }
+        Charges.work(Charges.bits(decimal(v)), 2);
         BigDecimal d = decimal(v).stripTrailingZeros();
         if (d.signum() == 0) return 0;
         int scale = d.scale();
@@ -246,6 +254,7 @@ final class Values {
         if (v instanceof IntegerValue) return 0;
         BigDecimal d = ((DecimalValue) v).value();
         if (d.scale() <= 0) return 0;
+        Charges.strip(d);
         return Math.max(d.stripTrailingZeros().scale(), 0);
     }
 }

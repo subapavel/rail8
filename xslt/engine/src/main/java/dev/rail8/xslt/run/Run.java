@@ -24,7 +24,7 @@ import java.util.IdentityHashMap;
  * <p>It is the meter of the regex package (fuel, deadline, interrupt) and the XML parser's checkpoint; {@link #xmlMeter()}
  * is the parser's meter, which counts what a parse retains as built.
  */
-public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
+public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint, dev.rail8.xslt.xdm.Charges.Account {
 
     /** The fuel spent between two readings of the clock and the interrupt flag. */
     public static final long CHECK_EVERY = 1L << 16;

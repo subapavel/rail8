@@ -92,7 +92,8 @@ public final class IntegerValue extends AtomicValue implements Comparable<Intege
             return of(negative ? -v : v, type);
         }
         if (!Numbers.digits(lexical, i, to)) throw invalid(type, lexical);
-        return of(new BigInteger(lexical.substring(from, to)), type);
+        BigInteger v = Charges.parse(lexical, i, to);
+        return of(negative ? v.negate() : v, type);
     }
 
     /** Whether the value fits a {@code long}. */
@@ -110,14 +111,22 @@ public final class IntegerValue extends AtomicValue implements Comparable<Intege
     @Override
     public int compareTo(IntegerValue o) {
         if (big == null && o.big == null) return Long.compare(value, o.value);
-        return bigValue().compareTo(o.bigValue());
+        BigInteger x = bigValue();
+        BigInteger y = o.bigValue();
+        Charges.charge(Charges.linear(Math.min(x.bitLength(), y.bitLength())), 0);
+        return x.compareTo(y);
     }
 
     @Override
     public BuiltInType type() { return type; }
 
     @Override
-    public String stringValue() { return big != null ? big.toString() : Long.toString(value); }
+    public String stringValue() {
+        if (big == null) return Long.toString(value);
+        long bits = big.bitLength();
+        Charges.text(bits, Charges.digits(bits) + 1);
+        return big.toString();
+    }
 
     @Override
     public boolean sameKey(AtomicValue other) {

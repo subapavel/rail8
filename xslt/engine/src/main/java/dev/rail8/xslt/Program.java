@@ -7,6 +7,7 @@ import dev.rail8.xslt.run.Ctx;
 import dev.rail8.xslt.run.Env;
 import dev.rail8.xslt.run.Limit;
 import dev.rail8.xslt.run.Run;
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.run.Values;
 import dev.rail8.xslt.ser.OutputFailed;
 import dev.rail8.xslt.ser.Params;
@@ -79,8 +80,12 @@ public final class Program {
         Objects.requireNonNull(input, "input");
         Objects.requireNonNull(want, "want");
         Objects.requireNonNull(bindings, "bindings");
-        if (sheet != null) return transform(input, want, bindings);
         Run run = start();
+        return Charges.within(run, () -> sheet != null ? transform(run, input, want, bindings) : query(run, input, want, bindings));
+    }
+
+    /** A run of the XPath expression: its value as {@code want} asks. */
+    private <R> R query(Run run, Input input, Want<R> want, Bindings bindings) {
         try {
             Ctx c = context(run, input, bindings, Map.of());
             Object result = switch (want.kind()) {
@@ -100,8 +105,7 @@ public final class Program {
     }
 
     /** A run of the stylesheet: its principal result as {@code want} asks. */
-    private <R> R transform(Input input, Want<R> want, Bindings bindings) {
-        Run run = start();
+    private <R> R transform(Run run, Input input, Want<R> want, Bindings bindings) {
         try {
             Sheet.Result r = execute(run, input, bindings, null, want.kind() == Want.Kind.SERIALIZED);
             SequenceIterator it = r.principal().iterate();
@@ -198,27 +202,31 @@ public final class Program {
     /** The value of a run, held: what the W3C runner's assertions read. Errors as {@link #run}. */
     Sequence value(Input input, Bindings bindings, Map<dev.rail8.xslt.xdm.QName, Function<Run, Sequence>> values) {
         Run run = start();
-        try {
-            Ctx c = context(run, input, bindings, values);
-            return c.hold(compiled.eval(c));
-        } catch (Exception e) {
-            throw error(e);
-        } catch (StackOverflowError e) {
-            throw stack();
-        }
+        return Charges.within(run, () -> {
+            try {
+                Ctx c = context(run, input, bindings, values);
+                return c.hold(compiled.eval(c));
+            } catch (Exception e) {
+                throw error(e);
+            } catch (StackOverflowError e) {
+                throw stack();
+            }
+        });
     }
 
     /** The value of a run with {@code item} its context item, held: what the W3C runner's assertions read. */
     Sequence value(Item item, Map<dev.rail8.xslt.xdm.QName, Function<Run, Sequence>> values) {
         Run run = start();
-        try {
-            Ctx c = compiled.context(run, env(run, Bindings.none(), values), item);
-            return c.hold(compiled.iterate(c));
-        } catch (Exception e) {
-            throw error(e);
-        } catch (StackOverflowError e) {
-            throw stack();
-        }
+        return Charges.within(run, () -> {
+            try {
+                Ctx c = compiled.context(run, env(run, Bindings.none(), values), item);
+                return c.hold(compiled.iterate(c));
+            } catch (Exception e) {
+                throw error(e);
+            } catch (StackOverflowError e) {
+                throw stack();
+            }
+        });
     }
 
     /** The engine that compiled the program. */

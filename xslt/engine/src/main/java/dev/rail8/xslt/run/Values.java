@@ -204,7 +204,10 @@ public final class Values {
             }
             return x == y ? 0 : x < y ? -1 : 1;
         }
-        return Arith.toDecimal(a).compareTo(Arith.toDecimal(b));
+        java.math.BigDecimal x = Arith.toDecimal(a);
+        java.math.BigDecimal y = Arith.toDecimal(b);
+        dev.rail8.xslt.xdm.Charges.compare(x, y);
+        return x.compareTo(y);
     }
 
     /**

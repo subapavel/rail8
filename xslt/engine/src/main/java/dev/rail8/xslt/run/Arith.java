@@ -2,6 +2,7 @@ package dev.rail8.xslt.run;
 
 import dev.rail8.xslt.xdm.AtomicValue;
 import dev.rail8.xslt.xdm.BuiltInType;
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.xdm.DateTimeValue;
 import dev.rail8.xslt.xdm.DecimalValue;
 import dev.rail8.xslt.xdm.DoubleValue;
@@ -78,12 +79,24 @@ public final class Arith {
         if (!v.type().isNumeric()) throw Errors.type("XPTY0004", "a sign applies to numbers, not to " + v.type(), at);
         if (!minus) return promoteNumber(v);
         return switch (v) {
-            case IntegerValue i -> i.isLong() && i.longValue() != Long.MIN_VALUE ? IntegerValue.of(-i.longValue()) : IntegerValue.of(i.bigValue().negate());
-            case DecimalValue d -> DecimalValue.of(d.value().negate());
+            case IntegerValue i -> {
+                if (i.isLong() && i.longValue() != Long.MIN_VALUE) yield IntegerValue.of(-i.longValue());
+                BigInteger x = i.bigValue();
+                Charges.charge(Charges.linear(x.bitLength()), x.bitLength());
+                yield IntegerValue.of(x.negate());
+            }
+            case DecimalValue d -> DecimalValue.of(negate(d.value()));
             case FloatValue f -> FloatValue.of(-f.value());
             case DoubleValue d -> DoubleValue.of(-d.value());
             default -> throw new IllegalStateException();
         };
+    }
+
+    /** {@code -x}, its digits charged. */
+    static BigDecimal negate(BigDecimal x) {
+        long bits = Charges.plainBits(x);
+        Charges.charge(Charges.linear(bits), bits);
+        return x.negate();
     }
 
     /** A number as its primitive numeric type: a value of a type derived from integer as an integer. */
@@ -157,17 +170,28 @@ public final class Arith {
         }
         BigInteger x = a.bigValue();
         BigInteger y = b.bigValue();
+        long bx = x.bitLength();
+        long by = y.bitLength();
         return switch (op) {
-            case PLUS -> IntegerValue.of(x.add(y));
-            case MINUS -> IntegerValue.of(x.subtract(y));
-            case MULTIPLY -> IntegerValue.of(x.multiply(y));
+            case PLUS, MINUS -> {
+                long bits = Math.max(bx, by) + 1;
+                Charges.charge(Charges.linear(bits), bits);
+                yield IntegerValue.of(op == Op.PLUS ? x.add(y) : x.subtract(y));
+            }
+            case MULTIPLY -> {
+                Charges.charge(Charges.product(bx, by), bx + by);
+                yield IntegerValue.of(x.multiply(y));
+            }
             case DIV -> decimals(op, new BigDecimal(x), new BigDecimal(y), at);
             case IDIV -> {
                 if (y.signum() == 0) throw Errors.dynamic("FOAR0001", "integer division by zero", at);
+                long q = Math.max(bx - by + 1, 1);
+                Charges.charge(Charges.quotient(q, by), q);
                 yield IntegerValue.of(x.divide(y));
             }
             default -> {
                 if (y.signum() == 0) throw Errors.dynamic("FOAR0001", "modulus by zero", at);
+                Charges.charge(Charges.quotient(Math.max(bx - by + 1, 1), by), by);
                 yield IntegerValue.of(x.remainder(y));
             }
         };
@@ -175,19 +199,54 @@ public final class Arith {
 
     private static AtomicValue decimals(Op op, BigDecimal x, BigDecimal y, int at) {
         return switch (op) {
-            case PLUS -> DecimalValue.of(x.add(y));
-            case MINUS -> DecimalValue.of(x.subtract(y));
-            case MULTIPLY -> DecimalValue.of(x.multiply(y));
+            case PLUS -> DecimalValue.of(add(x, y, false));
+            case MINUS -> DecimalValue.of(add(x, y, true));
+            case MULTIPLY -> {
+                long bx = Charges.bits(x);
+                long by = Charges.bits(y);
+                Charges.charge(Charges.product(bx, by), bx + by + Charges.tenBits(Math.abs((long) x.scale() + y.scale())));
+                yield DecimalValue.of(x.multiply(y));
+            }
             case DIV -> DecimalValue.of(divide(x, y, at));
             case IDIV -> {
                 if (y.signum() == 0) throw Errors.dynamic("FOAR0001", "integer division by zero", at);
-                yield IntegerValue.of(x.divideToIntegralValue(y).toBigInteger());
+                integral(x, y, false);
+                yield IntegerValue.of(Charges.whole(x.divideToIntegralValue(y)));
             }
             default -> {
                 if (y.signum() == 0) throw Errors.dynamic("FOAR0001", "modulus by zero", at);
+                integral(x, y, true);
                 yield DecimalValue.of(x.remainder(y));
             }
         };
+    }
+
+    /** {@code x + y}, or {@code x - y} when {@code minus}: the operands aligned to the larger scale, its digits charged. */
+    private static BigDecimal add(BigDecimal x, BigDecimal y, boolean minus) {
+        long bx = Charges.bits(x);
+        long by = Charges.bits(y);
+        long sx = x.scale();
+        long sy = y.scale();
+        long s = Math.max(sx, sy);
+        long bits = Math.max(bx + Charges.tenBits(s - sx), by + Charges.tenBits(s - sy)) + 1;
+        Charges.charge(Charges.linear(bits) + Charges.scaling(bx, s - sx) + Charges.scaling(by, s - sy),
+                bits + Charges.tenBits(Math.abs(s)));
+        return minus ? x.subtract(y) : x.add(y);
+    }
+
+    /**
+     * Charges the whole quotient of {@code x} by {@code y}, and the remainder after it when {@code remainder}: the JDK
+     * divides to as many digits as both operands and the difference of their scales hold, then cuts the fraction.
+     */
+    private static void integral(BigDecimal x, BigDecimal y, boolean remainder) {
+        long bx = Charges.bits(x);
+        long by = Charges.bits(y);
+        long shift = Math.abs((long) x.scale() - y.scale());
+        long q = bx + 4 * by + Charges.tenBits(shift) + 8;
+        if (q <= Charges.SMALL_BITS) return;
+        long fuel = Charges.scaling(bx, Charges.digits(q)) + Charges.quotient(q, by) + Charges.textFuel(q);
+        if (remainder) fuel += Charges.product(q, by) + Charges.linear(q);
+        Charges.charge(fuel, q + by);
     }
 
     /**
@@ -197,6 +256,17 @@ public final class Arith {
     static BigDecimal divide(BigDecimal x, BigDecimal y, int at) {
         if (y.signum() == 0) throw Errors.dynamic("FOAR0001", "decimal division by zero", at);
         int scale = Math.max(DIVIDE_SCALE, Math.max(x.scale(), y.scale()));
+        long bx = Charges.bits(x);
+        long by = Charges.bits(y);
+        long shift = (long) scale - x.scale() + y.scale();
+        long dividend = bx + Charges.tenBits(Math.max(shift, 0));
+        long divisor = by + Charges.tenBits(Math.max(-shift, 0));
+        long quotient = Math.max(dividend - divisor + 2, 1);
+        if (dividend > Charges.SMALL_BITS || divisor > Charges.SMALL_BITS) {
+            Charges.charge(Charges.scaling(bx, Math.max(shift, 0)) + Charges.scaling(by, Math.max(-shift, 0))
+                    + Charges.quotient(quotient, divisor) + Charges.textFuel(quotient),
+                    Math.max(quotient + Charges.tenBits(scale), Math.max(dividend, divisor)));
+        }
         BigDecimal q = x.divide(y, scale, RoundingMode.HALF_DOWN);
         return q.signum() == 0 ? BigDecimal.ZERO : q.stripTrailingZeros();
     }
@@ -289,6 +359,7 @@ public final class Arith {
             throw Errors.dynamic("FODT0002", "a duration multiplied by infinity", at);
         }
         BigDecimal factor = n instanceof DoubleValue || n instanceof FloatValue ? new BigDecimal(Double.toString(f)) : toDecimal(n);
+        Charges.work(Charges.plainBits(factor) + 128, 1);
         if (ym(d)) {
             BigDecimal m = BigDecimal.valueOf(d.months());
             BigDecimal r = divide ? m.divide(factor, 20, RoundingMode.HALF_EVEN) : m.multiply(factor);
