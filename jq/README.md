@@ -15,6 +15,10 @@ Build from the repository's root with `./mvnw -B -f jq/pom.xml verify`, or from 
 `../mvnw -B verify`. `ci/check jq`, from the repository's root, runs that build, then each test class the change adds
 or modifies and that starts threads again and again, for 60 s in one JVM per module (`ci/check help`).
 
+A change's speed against `main` on a JMH row is measured with `bench/ab.sh`. It runs the two builds' benchmark
+jars fork by fork, in alternating order, because the build machine's speed drifts by tens of percent over minutes. If
+each jar's forks run as one block, the result measures that drift as much as the change.
+
 This is an independent implementation and is not affiliated with the jq project.
 
 Licence: Apache 2.0 (`LICENSE`). Third-party notices: `NOTICE`.
