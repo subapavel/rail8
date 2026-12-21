@@ -50,7 +50,7 @@ change touches. Everything in the repository is in English, except the UI's tran
    | the UI's server (`ui/server/`, `ui/src/**/server/`, `ui/vite.config.ts`), the admin API (`platform/runtime/**/admin/`), `ui/e2e/`, `mapping/corpus/` | `ci/check ui-stack quickstart adapter-kit` | `ui-ci`, `ci` |
    | `docs/QUICKSTART.md`, `docs/ADAPTERS.md`, `HANDOVER.md`, a compose file, `deploy/`, `bin/`, `examples/`, `platform/cli/`, how the node starts (`platform/node/`, `platform/runtime/**/Main.java`) | `ci/check quickstart adapter-kit stack` | `ci` |
    | `mapping/` | `ci/check mapping` | `mapping-ci` |
-   | `jq/` | `ci/check jq` | `jq-ci` |
+   | `jq/` | `ci/check jq` | `jq-ci`, `jq-nightly` |
    | `xslt/`, `platform/steps/xslt/` | `ci/check xslt` | `xslt-ci` |
    | a file a test or script reads (`git grep -l <its name>`) | the area of that test | its workflow |
    | `ci/check`, `.github/workflows/` | every area the change alters | their workflows |
@@ -124,6 +124,10 @@ mutation tests, a second Postgres, Windows and performance are switched off for 
   repository, modified or shipped.
 - Unicode data the XSLT engine keeps as a table of its own (the names of the Unicode blocks) is under the Unicode
   licence (Unicode-3.0), allowed for that one use; its licence notice stays next to the table.
+- A speed gate is read on a noisy runner like this: each row against its baseline in the same run, with
+  several forks; three runs interleaved; a row fails when its median misses the bound in all three runs, and
+  a run that meets the bound is noise. The pull request gives the ranges. A gate is never lowered and never
+  read more softly: when one fails, the same pull request builds the speed, or its numbers go to the parent.
 - Never weaken or skip a test to go green; never put a secret in the repository.
 - A security weakness goes to the parent session by message, and to no issue, pull request, commit
   or comment until its fix is merged; the fix's own text names what it changes, never the attack.
