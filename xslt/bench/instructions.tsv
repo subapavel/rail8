@@ -1,0 +1,9 @@
+row	work	engine_ms	engine_error_ms	engine_bytes_per_op	reference_ms	reference_bytes_per_op	ratio	verdict
+N1	xsl:sort of every line by two keys, a number descending and a string	15.84	15.53	13241478	25.75	13540886	1.63	met
+N2	xsl:for-each-group group-by of every line, the groups sorted, counted and summed	8.63	6.92	10376703	20.94	9019108	2.43	met
+N3	xsl:for-each-group group-starting-with, a group every five lines	7.30	1.96	12418356	22.84	12728257	3.13	met
+N4	xsl:for-each-group group-adjacent, a group every five lines	5.81	0.59	11442393	21.83	14318112	3.76	met
+N5	fn:key once for every line, over an index of every line by its price	13.48	1.66	19425276	30.90	44002925	2.29	met
+N6	xsl:number of every line, level single	6.17	1.16	13311547	2843.60	2931516590	461.05	met
+N7	xsl:number of every line, level any, counting lines and their prices	8.51	2.45	18558063	5837.24	14554247888	686.20	met
+N8	xsl:number of every price, level multiple with a format	13.69	7.16	28894886	937.61	2946335993	68.50	met
