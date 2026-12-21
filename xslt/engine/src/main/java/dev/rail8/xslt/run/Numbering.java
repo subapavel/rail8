@@ -1,0 +1,486 @@
+package dev.rail8.xslt.run;
+
+import dev.rail8.xslt.xdm.XdmError;
+
+import java.math.BigInteger;
+import java.util.Locale;
+
+/**
+ * Integers as {@code fn:format-integer} writes them: a picture's primary token and its modifier, parsed once, and the
+ * numbering sequences a token names — decimal digits of any Unicode digit family with grouping separators, the Latin and
+ * Greek alphabets, Roman numerals, words in English, German, French and Italian, circled and parenthesized digits and
+ * Chinese numerals. A token the engine has no sequence for numbers with {@code 1}; a number a sequence cannot write is
+ * written in decimal.
+ */
+final class Numbering {
+
+    private Numbering() { }
+
+    static final int DIGITS = 0;
+    static final int LATIN = 1;
+    static final int ROMAN = 2;
+    static final int WORDS = 3;
+    static final int GREEK = 4;
+    static final int CIRCLED = 5;
+    static final int PARENTHESIZED = 6;
+    static final int FULL_STOP = 7;
+    static final int CHINESE = 8;
+
+    static final int LOWER = 0;
+    static final int UPPER = 1;
+    static final int TITLE = 2;
+
+    /**
+     * A decimal digit pattern: the digit family by its zero, the number of mandatory and of all digit signs, and where the
+     * grouping separators go — every {@code regular} digits with {@code separator}, or at each of {@code positions}
+     * (digits to the right) the character of {@code separators}.
+     */
+    record Digits(int zero, int mandatory, int total, int regular, int separator, int[] positions, int[] separators) {
+
+        /** The digits of {@code decimal}, ASCII digits with no sign, padded and grouped as this pattern says. */
+        String format(String decimal) {
+            int n = Math.max(decimal.length(), mandatory);
+            StringBuilder b = new StringBuilder(n + n / 2);
+            for (int i = 0; i < n; i++) {
+                int fromRight = n - i;
+                int d = i < n - decimal.length() ? 0 : decimal.charAt(i - (n - decimal.length())) - '0';
+                if (i > 0) {
+                    if (regular > 0) {
+                        if (fromRight % regular == 0) b.appendCodePoint(separator);
+                    } else {
+                        for (int k = 0; k < positions.length; k++) if (positions[k] == fromRight) b.appendCodePoint(separators[k]);
+                    }
+                }
+                b.appendCodePoint(zero + d);
+            }
+            return b.toString();
+        }
+
+        /** The pattern of the token {@code t}, or a dynamic error {@code code} when {@code t} is not a valid one. */
+        static Digits parse(String t, String code, int at) {
+            int zero = -1;
+            int mandatory = 0;
+            int total = 0;
+            int count = 0;
+            int[] at0 = new int[t.length()];
+            int[] chars = new int[t.length()];
+            boolean lastSeparator = false;
+            for (int i = 0; i < t.length(); ) {
+                int c = t.codePointAt(i);
+                i += Character.charCount(c);
+                if (Character.getType(c) == Character.DECIMAL_DIGIT_NUMBER) {
+                    int z = c - Character.digit(c, 10);
+                    if (zero >= 0 && z != zero) throw bad(code, t, "mixes digits of two families", at);
+                    zero = z;
+                    mandatory++;
+                    total++;
+                    lastSeparator = false;
+                } else if (c == '#') {
+                    if (mandatory > 0) throw bad(code, t, "has an optional digit after a mandatory one", at);
+                    total++;
+                    lastSeparator = false;
+                } else if (Character.isLetter(c) || isNumber(c)) {
+                    throw bad(code, t, "has a letter or a number that is not a decimal digit", at);
+                } else {
+                    if (total == 0) throw bad(code, t, "starts with a grouping separator", at);
+                    if (lastSeparator) throw bad(code, t, "has two grouping separators side by side", at);
+                    at0[count] = total;
+                    chars[count++] = c;
+                    lastSeparator = true;
+                }
+            }
+            if (lastSeparator) throw bad(code, t, "ends with a grouping separator", at);
+            if (mandatory == 0) throw bad(code, t, "has no mandatory digit", at);
+            int[] positions = new int[count];
+            int[] separators = new int[count];
+            for (int k = 0; k < count; k++) {
+                positions[k] = total - at0[k];
+                separators[k] = chars[k];
+            }
+            return new Digits(zero, mandatory, total, regular(positions, separators, total),
+                    count == 0 ? 0 : separators[0], positions, separators);
+        }
+
+        /** The grouping size when the separators are regular, 0 otherwise. */
+        private static int regular(int[] positions, int[] separators, int total) {
+            int n = positions.length;
+            if (n == 0) return 0;
+            for (int s : separators) if (s != separators[0]) return 0;
+            int g = positions[n - 1];
+            for (int k = 0; k < n; k++) if (positions[n - 1 - k] != g * (k + 1)) return 0;
+            return (long) g * (n + 1) >= total ? g : 0;
+        }
+    }
+
+    private static boolean isNumber(int c) {
+        int t = Character.getType(c);
+        return t == Character.LETTER_NUMBER || t == Character.OTHER_NUMBER;
+    }
+
+    private static XdmError bad(String code, String token, String why, int at) {
+        return XdmError.at(code, "the picture '" + token + "' " + why, at);
+    }
+
+    /**
+     * A parsed picture: the sequence and its case, its digit pattern when it is decimal, the token's first character for
+     * the alphabets, and whether it numbers ordinals and with which variant (the text in parentheses, or null).
+     */
+    record Picture(int kind, int letterCase, Digits digits, boolean ordinal, String variant) {
+
+        /** The picture of {@code fn:format-integer}: a primary token, then optionally {@code ;} and a modifier. */
+        static Picture parse(String picture, int at) {
+            int semi = picture.lastIndexOf(';');
+            String token = semi < 0 ? picture : picture.substring(0, semi);
+            String modifier = semi < 0 ? "" : picture.substring(semi + 1);
+            if (token.isEmpty()) throw bad("FODF1310", picture, "has no primary format token", at);
+            boolean ordinal = false;
+            String variant = null;
+            int i = 0;
+            if (i < modifier.length() && (modifier.charAt(i) == 'c' || modifier.charAt(i) == 'o')) {
+                ordinal = modifier.charAt(i) == 'o';
+                i++;
+                if (i < modifier.length() && modifier.charAt(i) == '(') {
+                    int close = modifier.lastIndexOf(')');
+                    if (close <= i + 1) throw bad("FODF1310", picture, "has a format modifier that is not valid", at);
+                    variant = modifier.substring(i + 1, close);
+                    i = close + 1;
+                }
+            }
+            if (i < modifier.length() && (modifier.charAt(i) == 'a' || modifier.charAt(i) == 't')) i++;
+            if (i != modifier.length()) throw bad("FODF1310", picture, "has a format modifier that is not valid", at);
+            return token(token, ordinal, variant, "FODF1310", at);
+        }
+
+        /** The picture of the primary token {@code t} alone; an invalid decimal digit pattern raises {@code code}. */
+        static Picture token(String t, boolean ordinal, String variant, String code, int at) {
+            boolean digit = false;
+            for (int i = 0; i < t.length(); ) {
+                int c = t.codePointAt(i);
+                i += Character.charCount(c);
+                digit |= Character.getType(c) == Character.DECIMAL_DIGIT_NUMBER;
+            }
+            if (digit) return new Picture(DIGITS, LOWER, Digits.parse(t, code, at), ordinal, variant);
+            Picture p = known(t, ordinal, variant);
+            return p != null ? p : new Picture(DIGITS, LOWER, ONE, ordinal, variant);
+        }
+
+        /** The picture of {@code t}, a token with no decimal digit, when it names a sequence the engine has; null otherwise. */
+        static Picture known(String t, boolean ordinal, String variant) {
+            int kind = switch (t) {
+                case "a", "A" -> LATIN;
+                case "i", "I" -> ROMAN;
+                case "w", "W", "Ww" -> WORDS;
+                case "\u03b1", "\u0391" -> GREEK;
+                case "\u2460" -> CIRCLED;
+                case "\u2474" -> PARENTHESIZED;
+                case "\u2488" -> FULL_STOP;
+                case "\u4e00" -> CHINESE;
+                default -> -1;
+            };
+            if (kind < 0) return null;
+            int letterCase = t.equals("Ww") ? TITLE : Character.isUpperCase(t.codePointAt(0)) ? UPPER : LOWER;
+            return new Picture(kind, letterCase, null, ordinal, variant);
+        }
+
+        /** {@code value} written in this picture's sequence, in {@code language} where the sequence has words. */
+        String format(BigInteger value, String language) {
+            if (value.signum() < 0) return "-" + format(value.negate(), language);
+            String s = kind == DIGITS ? digits.format(value.toString()) : sequence(value, language);
+            boolean decimal = kind == DIGITS;
+            if (s == null) {
+                s = ONE.format(value.toString());
+                decimal = true;
+            }
+            return ordinal && decimal ? s + suffix(value, language, variant) : s;
+        }
+
+        /** {@code value}, not negative, in this sequence; null when the sequence cannot write it. */
+        private String sequence(BigInteger value, String language) {
+            if (value.bitLength() > 62) return null;
+            long n = value.longValue();
+            return switch (kind) {
+                case LATIN -> n < 1 ? null : alphabet(n, letterCase == UPPER ? 'A' : 'a', 26, -1);
+                case GREEK -> n < 1 ? null : alphabet(n, letterCase == UPPER ? 0x391 : 0x3b1, 24, letterCase == UPPER ? 0x3a2 : 0x3c2);
+                case ROMAN -> n < 1 || n > 4999 ? null : roman((int) n, letterCase == UPPER);
+                case WORDS -> words(n, language);
+                case CIRCLED -> n == 0 ? "\u24ea" : n <= 20 ? cp(0x2460 + n - 1) : n <= 35 ? cp(0x3251 + n - 21) : n <= 50 ? cp(0x32b1 + n - 36) : null;
+                case PARENTHESIZED -> n >= 1 && n <= 20 ? cp(0x2474 + n - 1) : null;
+                case FULL_STOP -> n >= 1 && n <= 20 ? cp(0x2488 + n - 1) : null;
+                case CHINESE -> n >= 1 && n <= 9999 ? chinese((int) n) : null;
+                default -> null;
+            };
+        }
+
+        private String words(long n, String language) {
+            String w = switch (Numbering.language(language)) {
+                case "de" -> ordinal ? German.ordinal(n, ending(variant, "e")) : German.cardinal(n);
+                case "fr" -> ordinal ? French.ordinal(n, feminine(variant)) : French.cardinal(n);
+                case "it" -> ordinal ? Italian.ordinal(n, ending(variant, "o")) : Italian.cardinal(n);
+                default -> ordinal ? English.ordinal(n) : English.cardinal(n);
+            };
+            return switch (letterCase) {
+                case UPPER -> w.toUpperCase(Locale.ROOT);
+                case TITLE -> title(w);
+                default -> w;
+            };
+        }
+    }
+
+    /** The token {@code 1}: decimal ASCII digits, no grouping. */
+    static final Digits ONE = new Digits('0', 1, 1, 0, 0, new int[0], new int[0]);
+
+    /** The primary language subtag of {@code language}, lower case; "en" when it is null or empty. */
+    static String language(String language) {
+        if (language == null || language.isEmpty()) return "en";
+        int dash = 0;
+        while (dash < language.length() && language.charAt(dash) != '-' && language.charAt(dash) != '_') dash++;
+        return language.substring(0, dash).toLowerCase(Locale.ROOT);
+    }
+
+    /** The ending a variant such as {@code -er} names, or {@code otherwise}. */
+    private static String ending(String variant, String otherwise) {
+        if (variant != null && variant.startsWith("-") && variant.length() > 1) return variant.substring(1);
+        if (variant != null && variant.contains("feminine")) return otherwise.equals("o") ? "a" : otherwise;
+        return otherwise;
+    }
+
+    private static boolean feminine(String variant) {
+        return variant != null && (variant.equals("-e") || variant.contains("feminine"));
+    }
+
+    /** The ordinal suffix of a number written in digits. */
+    private static String suffix(BigInteger value, String language, String variant) {
+        int last2 = value.mod(BigInteger.valueOf(100)).intValue();
+        return switch (language(language)) {
+            case "de" -> ".";
+            case "fr" -> !value.equals(BigInteger.ONE) ? "e" : feminine(variant) ? "re" : "er";
+            case "it" -> ending(variant, "o").equals("a") ? "\u00aa" : "\u00ba";
+            default -> {
+                int last = last2 % 10;
+                if (last2 / 10 == 1 || last == 0 || last > 3) yield "th";
+                yield last == 1 ? "st" : last == 2 ? "nd" : "rd";
+            }
+        };
+    }
+
+    private static String cp(long c) { return Character.toString((int) c); }
+
+    /** {@code n} (at least 1) in a bijective base of {@code size} letters from {@code first}, skipping {@code gap}. */
+    private static String alphabet(long n, int first, int size, int gap) {
+        StringBuilder b = new StringBuilder();
+        for (long m = n; m > 0; m = (m - 1) / size) {
+            int c = first + (int) ((m - 1) % size);
+            if (gap >= 0 && c >= gap) c++;
+            b.insert(0, Character.toChars(c));
+        }
+        return b.toString();
+    }
+
+    private static final int[] ROMAN_VALUES = {1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1};
+    private static final String[] ROMAN_DIGITS = {"m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i"};
+
+    private static String roman(int n, boolean upper) {
+        StringBuilder b = new StringBuilder();
+        int m = n;
+        for (int i = 0; i < ROMAN_VALUES.length; i++) {
+            while (m >= ROMAN_VALUES[i]) {
+                b.append(ROMAN_DIGITS[i]);
+                m -= ROMAN_VALUES[i];
+            }
+        }
+        return upper ? b.toString().toUpperCase(Locale.ROOT) : b.toString();
+    }
+
+    private static final String CHINESE_DIGITS = "\u3007\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d";
+    private static final String CHINESE_UNITS = "\u5343\u767e\u5341";
+
+    /** {@code n}, 1 to 9999, in Chinese numerals: a digit one before a unit is left out, and so are zeros. */
+    private static String chinese(int n) {
+        StringBuilder b = new StringBuilder();
+        int[] scale = {1000, 100, 10};
+        for (int i = 0; i < 3; i++) {
+            int d = n / scale[i] % 10;
+            if (d == 0) continue;
+            if (d > 1) b.append(CHINESE_DIGITS.charAt(d));
+            b.append(CHINESE_UNITS.charAt(i));
+        }
+        if (n % 10 != 0) b.append(CHINESE_DIGITS.charAt(n % 10));
+        return b.toString();
+    }
+
+    /** {@code s} with the first letter of each word, after a space or a hyphen, in upper case. */
+    static String title(String s) {
+        StringBuilder b = new StringBuilder(s.length());
+        boolean start = true;
+        for (int i = 0; i < s.length(); ) {
+            int c = s.codePointAt(i);
+            i += Character.charCount(c);
+            b.appendCodePoint(start ? Character.toTitleCase(c) : c);
+            start = c == ' ' || c == '-';
+        }
+        return b.toString();
+    }
+
+    /**
+     * Numbers in English words, in the British way: "and" after a hundred, and after a thousand or a larger unit when
+     * less than a hundred follows ("two thousand and one", "one hundred and five").
+     */
+    static final class English {
+        private English() { }
+
+        private static final String[] UNITS = {"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+            "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"};
+        private static final String[] TENS = {"", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"};
+        private static final String[] SCALES = {"quintillion", "quadrillion", "trillion", "billion", "million", "thousand"};
+        private static final long[] SCALE_VALUES = {1_000_000_000_000_000_000L, 1_000_000_000_000_000L, 1_000_000_000_000L,
+            1_000_000_000L, 1_000_000L, 1_000L};
+
+        static String cardinal(long n) {
+            if (n < 20) return UNITS[(int) n];
+            if (n < 100) return TENS[(int) (n / 10)] + (n % 10 == 0 ? "" : " " + UNITS[(int) (n % 10)]);
+            if (n < 1000) return UNITS[(int) (n / 100)] + " hundred" + (n % 100 == 0 ? "" : " and " + cardinal(n % 100));
+            for (int i = 0; i < SCALES.length; i++) {
+                if (n >= SCALE_VALUES[i]) {
+                    long r = n % SCALE_VALUES[i];
+                    return cardinal(n / SCALE_VALUES[i]) + " " + SCALES[i] + (r == 0 ? "" : (r < 100 ? " and " : " ") + cardinal(r));
+                }
+            }
+            throw new IllegalStateException();
+        }
+
+        static String ordinal(long n) {
+            String c = cardinal(n);
+            int space = c.lastIndexOf(' ') + 1;
+            String last = c.substring(space);
+            String o = switch (last) {
+                case "one" -> "first";
+                case "two" -> "second";
+                case "three" -> "third";
+                case "five" -> "fifth";
+                case "eight" -> "eighth";
+                case "nine" -> "ninth";
+                case "twelve" -> "twelfth";
+                default -> last.endsWith("y") ? last.substring(0, last.length() - 1) + "ieth" : last + "th";
+            };
+            return c.substring(0, space) + o;
+        }
+    }
+
+    /** Numbers in German words. */
+    static final class German {
+        private German() { }
+
+        private static final String[] UNITS = {"null", "eins", "zwei", "drei", "vier", "f\u00fcnf", "sechs", "sieben", "acht",
+            "neun", "zehn", "elf", "zw\u00f6lf", "dreizehn", "vierzehn", "f\u00fcnfzehn", "sechzehn", "siebzehn", "achtzehn",
+            "neunzehn"};
+        private static final String[] TENS = {"", "", "zwanzig", "drei\u00dfig", "vierzig", "f\u00fcnfzig", "sechzig", "siebzig",
+            "achtzig", "neunzig"};
+
+        static String cardinal(long n) {
+            if (n < 20) return UNITS[(int) n];
+            if (n < 100) return n % 10 == 0 ? TENS[(int) (n / 10)] : prefix(n % 10) + "und" + TENS[(int) (n / 10)];
+            if (n < 1000) return prefix(n / 100) + "hundert" + rest(n % 100);
+            if (n < 1_000_000) return prefix(n / 1000) + "tausend" + rest(n % 1000);
+            if (n < 1_000_000_000) {
+                long m = n / 1_000_000;
+                return (m == 1 ? "eine Million" : cardinal(m) + " Millionen") + (n % 1_000_000 == 0 ? "" : " " + cardinal(n % 1_000_000));
+            }
+            long m = n / 1_000_000_000;
+            return (m == 1 ? "eine Milliarde" : cardinal(m) + " Milliarden") + (n % 1_000_000_000 == 0 ? "" : " " + cardinal(n % 1_000_000_000));
+        }
+
+        private static String prefix(long n) { return n == 1 ? "ein" : cardinal(n); }
+
+        private static String rest(long n) { return n == 0 ? "" : cardinal(n); }
+
+        static String ordinal(long n, String ending) {
+            String c = cardinal(n);
+            String stem;
+            if (c.endsWith("eins")) stem = c.substring(0, c.length() - 4) + "erst";
+            else if (c.endsWith("drei")) stem = c.substring(0, c.length() - 4) + "dritt";
+            else if (c.endsWith("sieben")) stem = c.substring(0, c.length() - 6) + "siebt";
+            else if (c.endsWith("acht")) stem = c;
+            else stem = c + (n % 100 < 20 && n % 100 != 0 || n == 0 ? "t" : "st");
+            return stem + ending;
+        }
+    }
+
+    /** Numbers in French words. */
+    static final class French {
+        private French() { }
+
+        private static final String[] UNITS = {"z\u00e9ro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf",
+            "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize", "dix-sept", "dix-huit", "dix-neuf"};
+        private static final String[] TENS = {"", "", "vingt", "trente", "quarante", "cinquante", "soixante"};
+
+        static String cardinal(long n) {
+            if (n < 20) return UNITS[(int) n];
+            if (n < 70) {
+                String t = TENS[(int) (n / 10)];
+                long u = n % 10;
+                return u == 0 ? t : u == 1 ? t + " et un" : t + "-" + UNITS[(int) u];
+            }
+            if (n < 80) return n == 71 ? "soixante et onze" : "soixante-" + UNITS[(int) (n - 60)];
+            if (n < 100) return n == 80 ? "quatre-vingts" : "quatre-vingt-" + UNITS[(int) (n - 80)];
+            if (n < 1000) {
+                long h = n / 100;
+                long r = n % 100;
+                return (h == 1 ? "cent" : UNITS[(int) h] + " cent" + (r == 0 ? "s" : "")) + (r == 0 ? "" : " " + cardinal(r));
+            }
+            if (n < 1_000_000) {
+                long t = n / 1000;
+                return (t == 1 ? "mille" : cardinal(t) + " mille") + (n % 1000 == 0 ? "" : " " + cardinal(n % 1000));
+            }
+            long m = n / 1_000_000;
+            return (m == 1 ? "un million" : cardinal(m) + " millions") + (n % 1_000_000 == 0 ? "" : " " + cardinal(n % 1_000_000));
+        }
+
+        static String ordinal(long n, boolean feminine) {
+            if (n == 1) return feminine ? "premi\u00e8re" : "premier";
+            String c = cardinal(n);
+            if (c.endsWith("cinq")) c += "u";
+            else if (c.endsWith("neuf")) c = c.substring(0, c.length() - 1) + "v";
+            else if (c.endsWith("s") && (c.endsWith("vingts") || c.endsWith("cents") || c.endsWith("millions"))) c = c.substring(0, c.length() - 1);
+            if (c.endsWith("e")) c = c.substring(0, c.length() - 1);
+            return c + "i\u00e8me";
+        }
+    }
+
+    /** Numbers in Italian words. */
+    static final class Italian {
+        private Italian() { }
+
+        private static final String[] UNITS = {"zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove",
+            "dieci", "undici", "dodici", "tredici", "quattordici", "quindici", "sedici", "diciassette", "diciotto", "diciannove"};
+        private static final String[] TENS = {"", "", "venti", "trenta", "quaranta", "cinquanta", "sessanta", "settanta",
+            "ottanta", "novanta"};
+        private static final String[] ORDINALS = {"", "prim", "second", "terz", "quart", "quint", "sest", "settim", "ottav",
+            "non", "decim"};
+
+        static String cardinal(long n) {
+            if (n < 20) return UNITS[(int) n];
+            if (n < 100) {
+                String t = TENS[(int) (n / 10)];
+                long u = n % 10;
+                if (u == 0) return t;
+                if (u == 1 || u == 8) return t.substring(0, t.length() - 1) + UNITS[(int) u];
+                return t + (u == 3 ? "tr\u00e9" : UNITS[(int) u]);
+            }
+            if (n < 1000) return (n / 100 == 1 ? "" : UNITS[(int) (n / 100)]) + "cento" + (n % 100 == 0 ? "" : cardinal(n % 100));
+            if (n < 1_000_000) {
+                long t = n / 1000;
+                return (t == 1 ? "mille" : cardinal(t) + "mila") + (n % 1000 == 0 ? "" : cardinal(n % 1000));
+            }
+            long m = n / 1_000_000;
+            return (m == 1 ? "un milione" : cardinal(m) + " milioni") + (n % 1_000_000 == 0 ? "" : " " + cardinal(n % 1_000_000));
+        }
+
+        static String ordinal(long n, String ending) {
+            if (n >= 1 && n <= 10) return ORDINALS[(int) n] + ending;
+            String c = cardinal(n);
+            if (c.endsWith("tr\u00e9")) c = c.substring(0, c.length() - 1) + "e";
+            else if (!c.endsWith("sei")) c = c.substring(0, c.length() - 1);
+            return c + "esim" + ending;
+        }
+    }
+}

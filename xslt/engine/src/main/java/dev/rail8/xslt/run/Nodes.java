@@ -56,16 +56,16 @@ final class Nodes {
         return Items.wrap(items, 0, k);
     }
 
-    /** Whether two nodes are deep-equal (F&O 3.1 §14.2.1). */
-    static boolean deepEqual(NodeItem a, NodeItem b, Ctx c) {
+    /** Whether two nodes are deep-equal (F&O 3.1 §14.2.1), their strings compared under the collation {@code k}. */
+    static boolean deepEqual(NodeItem a, NodeItem b, Collation k, Ctx c) {
         c.run.tick();
-        int k = a.kind();
-        if (k != b.kind()) return false;
-        return switch (k) {
-            case NodeItem.DOCUMENT -> sameChildren(a, b, c);
-            case NodeItem.ELEMENT -> Objects.equals(a.name(), b.name()) && sameAttributes(a, b) && sameChildren(a, b, c);
-            case NodeItem.ATTRIBUTE, NodeItem.PI, NodeItem.NAMESPACE -> Objects.equals(name(a), name(b)) && a.stringValue().equals(b.stringValue());
-            default -> a.stringValue().equals(b.stringValue());
+        int kind = a.kind();
+        if (kind != b.kind()) return false;
+        return switch (kind) {
+            case NodeItem.DOCUMENT -> sameChildren(a, b, k, c);
+            case NodeItem.ELEMENT -> Objects.equals(a.name(), b.name()) && sameAttributes(a, b, k) && sameChildren(a, b, k, c);
+            case NodeItem.ATTRIBUTE, NodeItem.PI, NodeItem.NAMESPACE -> Objects.equals(name(a), name(b)) && k.equal(a.stringValue(), b.stringValue());
+            default -> k.equal(a.stringValue(), b.stringValue());
         };
     }
 
@@ -73,7 +73,7 @@ final class Nodes {
         return n.kind() == NodeItem.NAMESPACE ? n.namespacePrefix() : n.name();
     }
 
-    private static boolean sameAttributes(NodeItem a, NodeItem b) {
+    private static boolean sameAttributes(NodeItem a, NodeItem b, Collation k) {
         List<NodeItem> x = attributes(a);
         List<NodeItem> y = attributes(b);
         if (x.size() != y.size()) return false;
@@ -82,7 +82,7 @@ final class Nodes {
             QName name = i.name();
             for (NodeItem j : y) {
                 if (name.equals(j.name())) {
-                    if (!i.stringValue().equals(j.stringValue())) return false;
+                    if (!k.equal(i.stringValue(), j.stringValue())) return false;
                     continue outer;
                 }
             }
@@ -113,11 +113,11 @@ final class Nodes {
         return out;
     }
 
-    private static boolean sameChildren(NodeItem a, NodeItem b, Ctx c) {
+    private static boolean sameChildren(NodeItem a, NodeItem b, Collation k, Ctx c) {
         List<NodeItem> x = children(a);
         List<NodeItem> y = children(b);
         if (x.size() != y.size()) return false;
-        for (int i = 0; i < x.size(); i++) if (!deepEqual(x.get(i), y.get(i), c)) return false;
+        for (int i = 0; i < x.size(); i++) if (!deepEqual(x.get(i), y.get(i), k, c)) return false;
         return true;
     }
 }

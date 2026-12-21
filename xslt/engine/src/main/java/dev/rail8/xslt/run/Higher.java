@@ -51,10 +51,14 @@ final class Higher {
      * {@code fn:function-lookup}: a built-in function bound to the focus of the lookup, or a constructor function that
      * resolves a QName's prefix with {@code namespaces} (none when null).
      */
-    static Builtin.Impl lookup(UnaryOperator<String> namespaces) { return lookup(namespaces, null); }
+    static Builtin.Impl lookup(UnaryOperator<String> namespaces) { return lookup(namespaces, null, null); }
 
-    /** As {@link #lookup(UnaryOperator)}, a function the built-ins do not have looked up with {@code more} (when not null). */
-    static Builtin.Impl lookup(UnaryOperator<String> namespaces, BiFunction<QName, Integer, Callable> more) {
+    /**
+     * As {@link #lookup(UnaryOperator)}, a function the built-ins do not have looked up with {@code more}, and a built-in
+     * function found bound by {@code bind} to the static context of the lookup (each when not null).
+     */
+    static Builtin.Impl lookup(UnaryOperator<String> namespaces, BiFunction<QName, Integer, Callable> more,
+                               UnaryOperator<Builtin> bind) {
         return (c, a, at) -> {
             QName name = ((QNameValue) a[0].first()).name();
             long arity = Functions.integer(a[1]);
@@ -69,7 +73,9 @@ final class Higher {
             Builtin b = (Builtin) f;
             // function-lookup found by function-lookup looks up with the same namespaces
             if (arity == 2 && name.local().equals("function-lookup") && name.uri().equals(dev.rail8.xslt.xdm.Namespaces.FN)) {
-                b = b.with(lookup(namespaces, more));
+                b = b.with(lookup(namespaces, more, bind));
+            } else if (bind != null) {
+                b = bind.apply(b);
             }
             return new Fn.Named(b, c.item, c.pos, c.size);
         };
@@ -118,15 +124,10 @@ final class Higher {
             for (Item i, j; (i = x.next()) != null && (j = y.next()) != null; ) append(out, call(f, c, at, i, j), c);
             return Functions.ofList(out, c);
         });
-        l.add("fn:sort(item()*) as item()*", 0, (c, a, at) -> sort(a[0], null, c, at));
-        l.add("fn:sort(item()*, xs:string?) as item()*", 0, (c, a, at) -> {
-            if (!a[1].isEmpty()) collation(a[1], at);
-            return sort(a[0], null, c, at);
-        });
-        l.add("fn:sort(item()*, xs:string?, function(item()) as xs:anyAtomicType*) as item()*", 0, (c, a, at) -> {
-            if (!a[1].isEmpty()) collation(a[1], at);
-            return sort(a[0], function(a[2]), c, at);
-        });
+        l.add("fn:sort(item()*) as item()*", 0, (c, a, at) -> sort(a[0], null, Collation.CODEPOINT, c, at));
+        l.add("fn:sort(item()*, xs:string?) as item()*", 0, (c, a, at) -> sort(a[0], null, sortCollation(a[1], Collation.CODEPOINT, c, at), c, at));
+        l.add("fn:sort(item()*, xs:string?, function(item()) as xs:anyAtomicType*) as item()*", 0,
+                (c, a, at) -> sort(a[0], function(a[2]), sortCollation(a[1], Collation.CODEPOINT, c, at), c, at));
         l.add("fn:apply(function(*), array(*)) as item()*", 0, (c, a, at) -> {
             FunctionItem f = function(a[0]);
             ArrayItem args = array(a[1]);
@@ -149,25 +150,30 @@ final class Higher {
         }
     }
 
+    /** The collation a sort's argument names, or {@code otherwise}, the default collation, when it is empty. */
+    static Collation sortCollation(Sequence s, Collation otherwise, Ctx c, int at) {
+        return s.isEmpty() ? otherwise : collation(s, c, at);
+    }
+
     /** Sorts by the atomized items or by the keys {@code key} gives, stably, as {@code fn:sort} orders. */
-    static Sequence sort(Sequence s, FunctionItem key, Ctx c, int at) {
+    static Sequence sort(Sequence s, FunctionItem key, Collation k, Ctx c, int at) {
         List<Item> items = Functions.list(s, c);
         List<Sequence> keys = new ArrayList<>(items.size());
         for (Item i : items) {
-            Sequence k = key == null ? i : call(key, c, at, i);
-            keys.add(c.hold(Values.atomize(k.iterate(), at)));
+            Sequence v = key == null ? i : call(key, c, at, i);
+            keys.add(c.hold(Values.atomize(v.iterate(), at)));
         }
         Integer[] order = new Integer[items.size()];
         for (int i = 0; i < order.length; i++) order[i] = i;
         int zone = c.env.implicitZone();
         c.run.charge(order.length * (long) (33 - Integer.numberOfLeadingZeros(Math.max(order.length, 1))));
-        java.util.Arrays.sort(order, (x, y) -> compareKeys(keys.get(x), keys.get(y), zone, at));
+        java.util.Arrays.sort(order, (x, y) -> compareKeys(keys.get(x), keys.get(y), zone, k, at));
         List<Item> out = new ArrayList<>(order.length);
         for (Integer i : order) out.add(items.get(i));
         return Functions.ofList(out, c);
     }
 
-    private static int compareKeys(Sequence a, Sequence b, int zone, int at) {
+    private static int compareKeys(Sequence a, Sequence b, int zone, Collation k, int at) {
         SequenceIterator x = a.iterate();
         SequenceIterator y = b.iterate();
         while (true) {
@@ -187,7 +193,7 @@ final class Higher {
             }
             int r;
             try {
-                r = Values.compare(u, v, true, zone, at);
+                r = Values.compare(u, v, true, zone, k, at);
             } catch (XdmError e) {
                 throw Errors.type("XPTY0004", "the sort keys cannot be compared", at);
             }
@@ -417,15 +423,11 @@ final class Higher {
             for (int i = 0; i < Math.min(x.size(), y.size()); i++) out.add(c.hold(call(f, c, at, x.get(i), y.get(i))));
             return ArrayItem.of(out);
         });
-        l.add("array:sort(array(*)) as array(*)", 0, (c, a, at) -> sortArray(array(a[0]), null, c, at));
-        l.add("array:sort(array(*), xs:string?) as array(*)", 0, (c, a, at) -> {
-            if (!a[1].isEmpty()) collation(a[1], at);
-            return sortArray(array(a[0]), null, c, at);
-        });
-        l.add("array:sort(array(*), xs:string?, function(item()*) as xs:anyAtomicType*) as array(*)", 0, (c, a, at) -> {
-            if (!a[1].isEmpty()) collation(a[1], at);
-            return sortArray(array(a[0]), function(a[2]), c, at);
-        });
+        l.add("array:sort(array(*)) as array(*)", 0, (c, a, at) -> sortArray(array(a[0]), null, Collation.CODEPOINT, c, at));
+        l.add("array:sort(array(*), xs:string?) as array(*)", 0,
+                (c, a, at) -> sortArray(array(a[0]), null, sortCollation(a[1], Collation.CODEPOINT, c, at), c, at));
+        l.add("array:sort(array(*), xs:string?, function(item()*) as xs:anyAtomicType*) as array(*)", 0,
+                (c, a, at) -> sortArray(array(a[0]), function(a[2]), sortCollation(a[1], Collation.CODEPOINT, c, at), c, at));
         l.add("array:flatten(item()*) as item()*", PURE, (c, a, at) -> {
             List<Item> out = new ArrayList<>();
             flatten(a[0], out, c);
@@ -491,14 +493,14 @@ final class Higher {
         return a.slice(from, from + n);
     }
 
-    private static Sequence sortArray(ArrayItem a, FunctionItem key, Ctx c, int at) {
+    static Sequence sortArray(ArrayItem a, FunctionItem key, Collation k, Ctx c, int at) {
         List<Sequence> m = members(a, c);
         List<Sequence> keys = new ArrayList<>(m.size());
         for (Sequence s : m) keys.add(c.hold(Values.atomize((key == null ? s : call(key, c, at, s)).iterate(), at)));
         Integer[] order = new Integer[m.size()];
         for (int i = 0; i < order.length; i++) order[i] = i;
         int zone = c.env.implicitZone();
-        java.util.Arrays.sort(order, (x, y) -> compareKeys(keys.get(x), keys.get(y), zone, at));
+        java.util.Arrays.sort(order, (x, y) -> compareKeys(keys.get(x), keys.get(y), zone, k, at));
         List<Sequence> out = new ArrayList<>(order.length);
         for (Integer i : order) out.add(m.get(i));
         return ArrayItem.of(out);

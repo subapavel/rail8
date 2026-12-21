@@ -76,12 +76,6 @@ final class Times {
             else if (t.hasTimezone() && t.timezone() != tz) throw Errors.dynamic("FORG0008", "the date and the time have different timezones", at);
             return DateTimeValue.of(BuiltInType.DATE_TIME, d.year(), d.month(), d.day(), t.hour(), t.minute(), t.second(), t.nano(), tz);
         });
-        l.add("fn:format-dateTime(xs:dateTime?, xs:string) as xs:string?", 0, null);
-        l.add("fn:format-dateTime(xs:dateTime?, xs:string, xs:string?, xs:string?, xs:string?) as xs:string?", 0, null);
-        l.add("fn:format-date(xs:date?, xs:string) as xs:string?", 0, null);
-        l.add("fn:format-date(xs:date?, xs:string, xs:string?, xs:string?, xs:string?) as xs:string?", 0, null);
-        l.add("fn:format-time(xs:time?, xs:string) as xs:string?", 0, null);
-        l.add("fn:format-time(xs:time?, xs:string, xs:string?, xs:string?, xs:string?) as xs:string?", 0, null);
         l.add("fn:parse-ietf-date(xs:string?) as xs:dateTime?", PURE,
                 (c, a, at) -> a[0].isEmpty() ? Items.EMPTY : IetfDate.parse(Functions.str(a[0]), at));
     }

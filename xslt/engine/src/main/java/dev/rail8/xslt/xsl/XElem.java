@@ -47,6 +47,8 @@ final class XElem {
     /** The namespaces excluded from literal result elements, and the extension namespaces. */
     java.util.Set<String> excluded = java.util.Set.of();
     java.util.Set<String> extensions = java.util.Set.of();
+    /** The default collation of its expressions. */
+    dev.rail8.xslt.run.Collation collation = dev.rail8.xslt.run.Collation.CODEPOINT;
     /** The static context of its expressions, made on first use. */
     dev.rail8.xslt.xpath.StaticContext context;
 
@@ -193,6 +195,7 @@ final class XElem {
         c.parent = parent;
         c.version = version;
         c.xpathNs = xpathNs;
+        c.collation = collation;
         c.expandText = expandText;
         c.defaultMode = defaultMode;
         c.excluded = excluded;

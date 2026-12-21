@@ -270,9 +270,9 @@ final class Ops {
         Code l = k.compile(e.left());
         Code r = k.compile(e.right());
         return switch (e.op()) {
-            case GENERAL_EQ, GENERAL_NE, GENERAL_LT, GENERAL_LE, GENERAL_GT, GENERAL_GE -> new General(e.at(), e.op(), l, r, k.compatible, k.namespaces);
+            case GENERAL_EQ, GENERAL_NE, GENERAL_LT, GENERAL_LE, GENERAL_GT, GENERAL_GE -> new General(e.at(), e.op(), l, r, k.compatible, k.namespaces, k.collation);
             case IS, PRECEDES, FOLLOWS -> new NodeCompare(e.at(), e.op(), l, r);
-            default -> new ValueCompare(e.at(), e.op(), l, r);
+            default -> new ValueCompare(e.at(), e.op(), l, r, k.collation);
         };
     }
 
@@ -283,14 +283,17 @@ final class Ops {
         final boolean compatible;
         /** The statically known namespaces, for an untyped value compared with a QName. */
         final UnaryOperator<String> namespaces;
+        /** The default collation, which compares strings. */
+        final Collation collation;
 
-        General(int at, Op op, Code left, Code right, boolean compatible, UnaryOperator<String> namespaces) {
+        General(int at, Op op, Code left, Code right, boolean compatible, UnaryOperator<String> namespaces, Collation collation) {
             super(at);
             this.op = op;
             this.left = left;
             this.right = right;
             this.compatible = compatible;
             this.namespaces = namespaces;
+            this.collation = collation;
         }
 
         @Override
@@ -301,15 +304,15 @@ final class Ops {
                 Sequence l = c.hold(left.eval(c));
                 if (single(l)) r = BooleanValue.of(Values.ebv(r.iterate(), at));
                 else if (single(r)) l = BooleanValue.of(Values.ebv(l.iterate(), at));
-                return Values.general(op, l.iterate(), r, true, namespaces, c, at);
+                return Values.general(op, l.iterate(), r, true, namespaces, collation, c, at);
             }
             if (r instanceof IntegerRange range) return Values.againstRange(op, left.iterate(c), range, false, c, at);
             if (left instanceof Range || left instanceof Compiler.Local || left instanceof Compiler.Const) {
                 Sequence l = left.eval(c);
                 if (l instanceof IntegerRange range) return Values.againstRange(op, r.iterate(), range, true, c, at);
-                return Values.general(op, l.iterate(), r, false, namespaces, c, at);
+                return Values.general(op, l.iterate(), r, false, namespaces, collation, c, at);
             }
-            return Values.general(op, left.iterate(c), r, false, namespaces, c, at);
+            return Values.general(op, left.iterate(c), r, false, namespaces, collation, c, at);
         }
 
         @Override public Sequence eval(Ctx c) { return BooleanValue.of(ebv(c)); }
@@ -324,12 +327,15 @@ final class Ops {
         final Op op;
         final Code left;
         final Code right;
+        /** The default collation, which compares strings. */
+        final Collation collation;
 
-        ValueCompare(int at, Op op, Code left, Code right) {
+        ValueCompare(int at, Op op, Code left, Code right, Collation collation) {
             super(at);
             this.op = op;
             this.left = left;
             this.right = right;
+            this.collation = collation;
         }
 
         @Override
@@ -340,7 +346,7 @@ final class Ops {
             c.run.tick();
             if (a.type() == BuiltInType.UNTYPED_ATOMIC) a = StringValue.of(a.stringValue());
             if (b.type() == BuiltInType.UNTYPED_ATOMIC) b = StringValue.of(b.stringValue());
-            return BooleanValue.of(Values.valueCompare(op, a, b, c.env.implicitZone(), at));
+            return BooleanValue.of(Values.valueCompare(op, a, b, c.env.implicitZone(), collation, at));
         }
 
         @Override

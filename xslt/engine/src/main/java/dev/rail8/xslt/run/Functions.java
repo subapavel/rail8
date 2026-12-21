@@ -42,8 +42,6 @@ final class Functions {
 
     private Functions() { }
 
-    static final String CODEPOINT = "http://www.w3.org/2005/xpath-functions/collation/codepoint";
-
     // ----- arguments
 
     /** An argument of type {@code xs:string?} as a string, "" for none. */
@@ -76,9 +74,24 @@ final class Functions {
         return (NodeItem) args[0].first();
     }
 
-    static void collation(Sequence s, int at) {
+    /**
+     * The collation an argument names: an absolute URI, or one relative to the static base URI; FOCH0002 when the
+     * engine has no collation of that name.
+     */
+    static Collation collation(Sequence s, Ctx c, int at) {
         String uri = str(s);
-        if (!uri.equals(CODEPOINT)) throw Errors.dynamic("FOCH0002", "the collation " + uri + " is not supported", at);
+        Collation k = Collation.named(uri);
+        if (k != null) return k;
+        String base = c.env.staticBaseUri();
+        if (base != null) {
+            try {
+                k = Collation.named(new java.net.URI(base).resolve(uri).toString());
+            } catch (java.net.URISyntaxException | IllegalArgumentException e) {
+                k = null;
+            }
+            if (k != null) return k;
+        }
+        throw Errors.dynamic("FOCH0002", "the collation " + uri + " is not supported", at);
     }
 
     static List<Item> list(Sequence s, Ctx c) {
@@ -149,10 +162,6 @@ final class Functions {
             return number(Values.atomizeOne(c.item.iterate(), at));
         });
         l.add("fn:number(xs:anyAtomicType?) as xs:double", PURE, (c, a, at) -> number(atom(a[0])));
-        l.add("fn:format-integer(xs:integer?, xs:string) as xs:string", PURE, null);
-        l.add("fn:format-integer(xs:integer?, xs:string, xs:string?) as xs:string", PURE, null);
-        l.add("fn:format-number(xs:numeric?, xs:string) as xs:string", PURE, null);
-        l.add("fn:format-number(xs:numeric?, xs:string, xs:string?) as xs:string", PURE, null);
         l.add("math:pi() as xs:double", PURE, (c, a, at) -> DoubleValue.of(Math.PI));
         math(l, "exp", Math::exp);
         math(l, "exp10", x -> Math.pow(10, x));
@@ -173,6 +182,7 @@ final class Functions {
         Seqs.register(l);
         Nodes2.register(l);
         Times.register(l);
+        Formats.register(l);
         Higher.register(l);
     }
 

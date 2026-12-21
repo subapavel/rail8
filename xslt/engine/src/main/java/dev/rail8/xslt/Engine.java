@@ -2,8 +2,10 @@ package dev.rail8.xslt;
 
 import dev.rail8.xslt.regex.RegexLimits;
 import dev.rail8.xslt.regex.Regexes;
+import dev.rail8.xslt.run.Collation;
 import dev.rail8.xslt.run.Compiled;
 import dev.rail8.xslt.run.Ctx;
+import dev.rail8.xslt.run.DecimalFormats;
 import dev.rail8.xslt.run.Limit;
 import dev.rail8.xslt.run.Run;
 import dev.rail8.xslt.xdm.Sequence;
@@ -125,6 +127,15 @@ public final class Engine {
 
     /** The program of {@code xpath}, whose free variables may be {@code externals}, bound at each run. */
     Program compile(XPathSource xpath, List<dev.rail8.xslt.xdm.QName> externals) {
+        return compile(xpath, externals, Collation.CODEPOINT, DecimalFormats.STANDARD, false);
+    }
+
+    /**
+     * {@link #compile(XPathSource, List)}, with {@code collation} the default collation, {@code formats} the decimal
+     * formats, and XPath 1.0 compatibility mode on when {@code compatible}.
+     */
+    Program compile(XPathSource xpath, List<dev.rail8.xslt.xdm.QName> externals, Collation collation, DecimalFormats formats,
+                    boolean compatible) {
         if (!xpath.documents().names().isEmpty()) {
             throw new UnsupportedOperationException("listed documents are not read yet");
         }
@@ -135,7 +146,7 @@ public final class Engine {
             throw new BuildError(engineCode("LIMIT-SOURCE"), new Where(Where.EXPRESSION, 1, 1),
                     "the source is longer than " + max + " bytes", List.of());
         }
-        StaticContext context = StaticContext.xpath(xpath.namespaces());
+        StaticContext context = StaticContext.xpath(xpath.namespaces()).backwardsCompatible(compatible);
         long start = nanos();
         long budget = lowered.compileTime().toNanos();
         Runnable check = () -> {
@@ -154,7 +165,8 @@ public final class Engine {
         try {
             Ast ast = XPathParser.parse(text, context);
             check.run();
-            Compiled compiled = Compiled.xpath(ast, text, context, externals, xml.names(), xml, regexLimits, folds, check);
+            Compiled compiled = Compiled.xpath(ast, text, context, collation, formats, externals, xml.names(), xml, regexLimits,
+                    folds, check);
             return new Program(this, compiled, text, lowered);
         } catch (XdmError e) {
             dev.rail8.xslt.xdm.QName code = e.code();

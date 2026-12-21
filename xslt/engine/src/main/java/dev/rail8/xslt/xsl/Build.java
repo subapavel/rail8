@@ -10,7 +10,9 @@ import dev.rail8.xslt.regex.Regexes;
 import dev.rail8.xslt.run.Code;
 import dev.rail8.xslt.run.Compiled;
 import dev.rail8.xslt.run.Convert;
+import dev.rail8.xslt.run.Collation;
 import dev.rail8.xslt.run.Ctx;
+import dev.rail8.xslt.run.DecimalFormats;
 import dev.rail8.xslt.run.Library;
 import dev.rail8.xslt.run.Limit;
 import dev.rail8.xslt.run.Run;
@@ -605,6 +607,7 @@ public final class Build {
         if (p == null) return;
         e.version = p.version;
         e.xpathNs = p.xpathNs;
+        e.collation = p.collation;
         e.expandText = p.expandText;
         e.defaultMode = p.defaultMode;
         e.excluded = p.excluded;
@@ -659,8 +662,15 @@ public final class Build {
         String dc = e.std("default-collation");
         if (dc != null) {
             boolean known = false;
-            for (String u : dc.trim().split("\\s+")) known |= !u.isEmpty() && collation(Uris.resolve(u, e.base));
+            Collation first = null;
+            for (String u : dc.trim().split("\\s+")) {
+                if (u.isEmpty()) continue;
+                String uri = Uris.resolve(u, e.base);
+                known |= collation(uri);
+                if (first == null) first = Collation.named(uri);
+            }
             if (!known) throw err(e, "XTSE0125", "default-collation names no collation the engine knows");
+            if (first != null) e.collation = first;
         }
         String ex = e.std("exclude-result-prefixes");
         if (ex != null) e.excluded = prefixes(e, ex, e.excluded, "XTSE0808", "XTSE0809");
@@ -870,7 +880,7 @@ public final class Build {
             Expr x = lower.lower(ast);
             StaticContext sc = context(e);
             return Compiled.code(x, xml.names(), p -> p.isEmpty() ? sc.defaultElementNamespace() : sc.namespace(p),
-                    e.compat(), xml, folds, regexes, check, (n, a) -> n.uri().equals(Names.XSL) && n.local().equals("original") ? null : function(e, isStatic, n, a));
+                    e.compat(), e.collation, decimalFormats, xml, folds, regexes, check, (n, a) -> n.uri().equals(Names.XSL) && n.local().equals("original") ? null : function(e, isStatic, n, a));
         } finally {
             scope = savedScope;
             scopeStatic = savedStatic;
@@ -1113,6 +1123,7 @@ public final class Build {
     // ================================================================== declarations
 
     private void declare() {
+        declareDecimalFormats();
         mode(Names.UNNAMED);
         for (Use u : uses) accept(u);
         for (Decl d : decls) {
@@ -1844,6 +1855,65 @@ public final class Build {
             }
             default -> { }
         }
+    }
+
+    /** The decimal formats of the package's expressions, as its xsl:decimal-format declarations define them. */
+    private DecimalFormats decimalFormats = DecimalFormats.STANDARD;
+
+    /** Reads the package's xsl:decimal-format declarations into {@link #decimalFormats}, by name. */
+    private void declareDecimalFormats() {
+        List<Decl> unnamed = new ArrayList<>();
+        Map<QName, List<Decl>> byName = new LinkedHashMap<>();
+        for (Decl d : decls) {
+            XElem e = d.e();
+            if (!e.is("decimal-format")) continue;
+            empty(e);
+            if (e.attr("name") == null) unnamed.add(d);
+            else byName.computeIfAbsent(qname(e, "name"), k -> new ArrayList<>()).add(d);
+        }
+        if (unnamed.isEmpty() && byName.isEmpty()) return;
+        Map<QName, DecimalFormats.Format> named = new HashMap<>();
+        for (Map.Entry<QName, List<Decl>> f : byName.entrySet()) named.put(f.getKey(), decimalFormat(f.getValue()));
+        decimalFormats = new DecimalFormats(unnamed.isEmpty() ? DecimalFormats.Format.STANDARD : decimalFormat(unnamed), named);
+    }
+
+    /**
+     * The decimal format the declarations {@code ds} of one name define: each property the value the declaration of
+     * highest import precedence that gives it gives, else the standard one. XTSE0020 for a character property that is not
+     * one character, XTSE1290 when two declarations of that highest precedence give different values, XTSE1295 for a
+     * zero digit that is not a digit whose value is zero, XTSE1300 when two picture characters are the same.
+     */
+    private static DecimalFormats.Format decimalFormat(List<Decl> ds) {
+        Map<String, String> values = new HashMap<>();
+        for (String p : DecimalFormats.Format.PROPERTIES) {
+            Decl best = null;
+            for (Decl d : ds) {
+                String v = d.e().attr(p);
+                if (v == null) continue;
+                if (!p.equals("infinity") && !p.equals("NaN") && (v.isEmpty() || v.codePointCount(0, v.length()) != 1)) {
+                    throw err(d.e(), "XTSE0020", "the " + p + " of a decimal format must be one character, not \"" + v + "\"");
+                }
+                if (best == null || d.precedence() > best.precedence()) best = d;
+            }
+            if (best == null) continue;
+            String v = best.e().attr(p);
+            for (Decl d : ds) {
+                if (d.precedence() == best.precedence() && d.e().attr(p) != null && !d.e().attr(p).equals(v)) {
+                    throw err(d.e(), "XTSE1290", "two declarations of one decimal format and one import precedence give its "
+                            + p + " different values");
+                }
+            }
+            values.put(p, v);
+        }
+        DecimalFormats.Format f;
+        try {
+            f = DecimalFormats.Format.STANDARD.with(values);
+        } catch (IllegalArgumentException x) {
+            throw err(ds.getLast().e(), "XTSE1295", "the zero-digit of a decimal format must be a digit whose value is zero");
+        }
+        String clash = f.clash();
+        if (clash != null) throw err(ds.getLast().e(), "XTSE1300", "in a decimal format, " + clash);
+        return f;
     }
 
     private void declareAlias(Decl d) {
