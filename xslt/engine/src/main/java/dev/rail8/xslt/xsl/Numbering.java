@@ -54,13 +54,28 @@ final class Numbering {
     }
 
     /**
-     * {@code numbers} written by {@code f} in {@code language}; {@code ordinal} asks for ordinal numbers in
-     * {@code variant}, and a positive {@code groupingSize} puts the code point {@code separator} between groups of that
-     * many decimal digits. {@code built} is told the bytes of each part before the part is added, two per character.
+     * A format string ready to write numbers: its parts, and for each of its tokens (for none, the token {@code 1}) the
+     * {@link IntegerToken} that writes it, with ordinal numbers when {@code ordinal} asks, in {@code variant}, and a
+     * positive {@code groupingSize} putting the code point {@code separator} between groups of that many decimal digits.
      */
-    static String format(List<Object> numbers, Format f, boolean ordinal, String variant, String language, int separator,
-            int groupingSize, LongConsumer built) {
-        IntegerToken[] pictures = new IntegerToken[Math.max(1, f.tokens.length)];
+    record Prepared(Format format, IntegerToken[] tokens) {
+
+        static Prepared of(String format, boolean ordinal, String variant, int separator, int groupingSize) {
+            Format f = parse(format);
+            IntegerToken[] tokens = new IntegerToken[Math.max(1, f.tokens.length)];
+            for (int i = 0; i < tokens.length; i++) {
+                tokens[i] = IntegerToken.of(f.tokens.length == 0 ? "1" : f.tokens[i], ordinal, variant, separator, groupingSize);
+            }
+            return new Prepared(f, tokens);
+        }
+    }
+
+    /**
+     * {@code numbers} written by {@code p} in {@code language}. {@code built} is told the bytes of each part, two per char,
+     * before the part is added.
+     */
+    static String format(List<Object> numbers, Prepared p, String language, LongConsumer built) {
+        Format f = p.format;
         built.accept(2L * f.prefix.length());
         StringBuilder b = new StringBuilder(f.prefix);
         for (int i = 0; i < numbers.size(); i++) {
@@ -70,19 +85,16 @@ final class Numbering {
                 built.accept(2L * between.length());
                 b.append(between);
             }
-            String s;
-            if (numbers.get(i) instanceof String text) {
-                s = text;
+            Object n = numbers.get(i);
+            IntegerToken t = p.tokens[Math.max(k, 0)];
+            if (n instanceof String text) {
+                built.accept(2L * text.length());
+                b.append(text);
+            } else if (n instanceof Long l) {
+                t.append(b, l, language, built);
             } else {
-                int t = Math.max(k, 0);
-                if (pictures[t] == null) {
-                    pictures[t] = IntegerToken.of(k < 0 ? "1" : f.tokens[k], ordinal, variant, separator, groupingSize);
-                }
-                Object n = numbers.get(i);
-                s = pictures[t].format(n instanceof Long l ? BigInteger.valueOf(l) : (BigInteger) n, language);
+                t.append(b, (BigInteger) n, language, built);
             }
-            built.accept(2L * s.length());
-            b.append(s);
         }
         built.accept(2L * f.suffix.length());
         return b.append(f.suffix).toString();

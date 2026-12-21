@@ -12,11 +12,15 @@ import dev.rail8.xslt.Source;
 import dev.rail8.xslt.Want;
 import dev.rail8.xslt.XmlError;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Sorting, grouping, keys and numbering, each through the engine's public contract. */
 class InstructionsTest {
@@ -465,6 +469,31 @@ class InstructionsTest {
                 + " grouping-separator=\",\" grouping-size=\"1\"/></xsl:template>");
         assertThat(run(grouped.replace("1 to 20000", "1 to 2"), built(64L << 20), xml)).hasSize(2 * 400_001 + 1);
         assertThat(error(() -> run(grouped, built(64L << 20), xml))).isEqualTo("LIMIT-BUILT");
+    }
+
+    @Test
+    @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void numberingChargesAHugeIntegerBeforeWritingIt() {
+        // 2^(2^28) has some eighty million digits: writing them takes minutes, the charge before them stops it at once
+        List<Object> huge = List.of(BigInteger.ONE.shiftLeft(1 << 28));
+        for (String format : new String[] {"1", "w", "i", "\u2460"}) {
+            Numbering.Prepared p = Numbering.Prepared.of(format, format.equals("w"), null, ',', 3);
+            assertThatThrownBy(() -> Numbering.format(huge, p, "en", n -> {
+                if (n > 1_000_000) throw new IllegalStateException("over");
+            })).hasMessage("over");
+        }
+        // the charge is never below what is written, however the digits are grouped
+        BigInteger big = BigInteger.TEN.pow(200).subtract(BigInteger.ONE);
+        for (Object n : List.of(big, big.negate(), big.multiply(big))) {
+            for (String format : new String[] {"1", "001", "w", "Ww", "a", "\u2460", "1;o"}) {
+                for (int size : new int[] {0, 1, 3}) {
+                    Numbering.Prepared p = Numbering.Prepared.of(format.replace(";o", ""), format.endsWith(";o"), null, '\u2009', size);
+                    long[] charged = {0};
+                    String out = Numbering.format(List.of(n), p, "en", c -> charged[0] += c);
+                    assertThat(charged[0]).as(format + " " + size).isGreaterThanOrEqualTo(2L * out.length());
+                }
+            }
+        }
     }
 
     @Test
