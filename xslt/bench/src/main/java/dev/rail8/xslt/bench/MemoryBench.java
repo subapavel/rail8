@@ -1,0 +1,206 @@
+package dev.rail8.xslt.bench;
+
+import dev.rail8.api.Envelope;
+import dev.rail8.steps.xslt.SaxonXml;
+import dev.rail8.xslt.Bindings;
+import dev.rail8.xslt.Engine;
+import dev.rail8.xslt.Files;
+import dev.rail8.xslt.Host;
+import dev.rail8.xslt.Input;
+import dev.rail8.xslt.Limits;
+import dev.rail8.xslt.Options;
+import dev.rail8.xslt.Program;
+import dev.rail8.xslt.Source;
+import dev.rail8.xslt.Want;
+import io.vertx.core.buffer.Buffer;
+import net.sf.saxon.s9api.Processor;
+import net.sf.saxon.s9api.SaxonApiException;
+import net.sf.saxon.s9api.Xslt30Transformer;
+import net.sf.saxon.s9api.XsltExecutable;
+import org.openjdk.jmh.annotations.Benchmark;
+import org.openjdk.jmh.annotations.BenchmarkMode;
+import org.openjdk.jmh.annotations.Fork;
+import org.openjdk.jmh.annotations.Level;
+import org.openjdk.jmh.annotations.Measurement;
+import org.openjdk.jmh.annotations.Mode;
+import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Param;
+import org.openjdk.jmh.annotations.Scope;
+import org.openjdk.jmh.annotations.Setup;
+import org.openjdk.jmh.annotations.State;
+import org.openjdk.jmh.annotations.Warmup;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+import javax.xml.transform.stream.StreamSource;
+
+/**
+ * The rows on which the engine's memory is held to Saxon-HE's: one operation of one side ({@code engine} or {@code saxon}) on
+ * one row, timed, with the bytes it allocates from JMH's GC profiler. {@link Memory} runs it and measures each side's peak
+ * heap by running {@link #main} in JVMs of decreasing heap.
+ *
+ * <ul>
+ *   <li>{@code invoice-*} and {@code identity-*}: the invoice-to-partner stylesheet and the identity-modify stylesheet over
+ *       an invoice of 2 kB, 100 kB or 10 MB, from the input's bytes to the output's bytes. Saxon runs on the processor of
+ *       today's {@code xslt} step, the engine on an engine of default limits.
+ *   <li>{@code five-conditions-*} and {@code one-condition-*}: S2's conditions, as {@link EngineConditions} runs them, on a
+ *       message written to the blob store as ingress writes it.
+ *   <li>{@code compile}: S7, today's stylesheet compiled, as {@link EngineStylesheet} compiles it.
+ * </ul>
+ */
+@Fork(value = 1, jvmArgsAppend = {"-Xms2g", "-Xmx2g", "-Xss16m"})
+@Warmup(iterations = 3, time = 2)
+@Measurement(iterations = 5, time = 2)
+@BenchmarkMode(Mode.AverageTime)
+@OutputTimeUnit(TimeUnit.MICROSECONDS)
+public class MemoryBench {
+
+    /** Every row, in the order of the report. */
+    static final List<String> ROWS = List.of("invoice-2k", "invoice-100k", "invoice-10m", "identity-100k", "identity-10m",
+            "five-conditions-2k", "five-conditions-100k", "one-condition-2k", "one-condition-100k", "compile");
+
+    /** The two sides, the engine first. */
+    static final List<String> SIDES = List.of("engine", "saxon");
+
+    /** One row on one side, prepared: its operation. */
+    @State(Scope.Thread)
+    public static class Row {
+        @Param({"invoice-2k", "invoice-100k", "invoice-10m", "identity-100k", "identity-10m", "five-conditions-2k",
+                "five-conditions-100k", "one-condition-2k", "one-condition-100k", "compile"})
+        public String row;
+
+        @Param({"engine", "saxon"})
+        public String side;
+
+        Callable<Object> op;
+
+        @Setup(Level.Trial)
+        public void prepare() throws SaxonApiException {
+            op = op(row, side);
+        }
+    }
+
+    @Benchmark
+    public Object op(Row r) throws Exception {
+        return r.op.call();
+    }
+
+    /** The input's size of {@code row}: the number after its last dash, in kB or MB. */
+    static long bodyBytes(String row) {
+        String size = row.substring(row.lastIndexOf('-') + 1);
+        long n = Long.parseLong(size.substring(0, size.length() - 1));
+        return size.endsWith("m") ? n * 1_000_000 : n * 1_000;
+    }
+
+    /** The operation of {@code row} on {@code side}, compiled and with its input made. */
+    static Callable<Object> op(String row, String side) throws SaxonApiException {
+        boolean engine = switch (side) {
+            case "engine" -> true;
+            case "saxon" -> false;
+            default -> throw new IllegalArgumentException("no side " + side);
+        };
+        if (row.equals("compile")) return engine ? engineCompile() : saxonCompile();
+        if (row.startsWith("invoice-") || row.startsWith("identity-")) {
+            String stylesheet = row.startsWith("invoice-") ? Inputs.INVOICE_TO_PARTNER : Inputs.IDENTITY_MODIFY;
+            byte[] in = Inputs.invoice(bodyBytes(row));
+            return engine ? engineTransform(stylesheet, in) : saxonTransform(stylesheet, in);
+        }
+        if (row.startsWith("five-conditions-") || row.startsWith("one-condition-")) {
+            String[] conditions = row.startsWith("five-") ? Inputs.CONDITIONS
+                    : new String[] {Inputs.CONDITIONS[Inputs.CONDITIONS.length - 1]};
+            Buffer body = Buffer.buffer(Inputs.invoice(bodyBytes(row)));
+            return engine ? engineConditions(conditions, body) : saxonConditions(conditions, body);
+        }
+        throw new IllegalArgumentException("no row " + row);
+    }
+
+    private static Program engineProgram(String stylesheet) {
+        Files files = Files.of(Map.of("s.xsl", stylesheet.getBytes(StandardCharsets.UTF_8)));
+        return new Engine(Host.sandboxed(), Limits.defaults())
+                .compile(Source.stylesheet("s.xsl", files, Files.none(), Options.defaults()));
+    }
+
+    private static Callable<Object> engineTransform(String stylesheet, byte[] in) {
+        Program p = engineProgram(stylesheet);
+        return () -> {
+            ByteArrayOutputStream out = new ByteArrayOutputStream(in.length);
+            p.run(Input.of(() -> new ByteArrayInputStream(in), in.length, in.length), Want.serialized(out, Long.MAX_VALUE),
+                    Bindings.none());
+            return out;
+        };
+    }
+
+    private static Callable<Object> saxonTransform(String stylesheet, byte[] in) throws SaxonApiException {
+        Processor processor = new SaxonXml().processor();
+        XsltExecutable x = processor.newXsltCompiler().compile(new StreamSource(new StringReader(stylesheet)));
+        return () -> {
+            ByteArrayOutputStream out = new ByteArrayOutputStream(in.length);
+            Xslt30Transformer t = x.load30();
+            t.transform(new StreamSource(new ByteArrayInputStream(in)), t.newSerializer(out));
+            return out;
+        };
+    }
+
+    /** The conditions in order until one holds, on a fresh message of {@code body}; the last one holds. */
+    private static Callable<Object> engineConditions(String[] conditions, Buffer body) {
+        Deployed deployed = new Deployed(1);
+        Engine e = new Engine(Host.sandboxed(), Limits.defaults());
+        List<Program> programs = Arrays.stream(conditions)
+                .map(c -> e.compile(Source.xpath(c, Map.of(), Files.none(), Options.defaults()))).toList();
+        return () -> {
+            byte[] bytes = deployed.message(body).body().whole().getBytes();
+            Input in = Input.of(() -> new ByteArrayInputStream(bytes), bytes.length, bytes.length);
+            for (Program p : programs) {
+                if (p.run(in, Want.truth(), Bindings.none())) return true;
+            }
+            throw new IllegalStateException("no condition held");
+        };
+    }
+
+    private static Callable<Object> saxonConditions(String[] conditions, Buffer body) {
+        Deployed deployed = new Deployed(1);
+        SaxonXml xml = new SaxonXml();
+        List<Predicate<Envelope>> predicates = Arrays.stream(conditions).map(c -> deployed.condition(xml, c)).toList();
+        return () -> {
+            Envelope m = deployed.message(body);
+            for (Predicate<Envelope> c : predicates) {
+                if (c.test(m)) return true;
+            }
+            throw new IllegalStateException("no condition held");
+        };
+    }
+
+    private static Callable<Object> engineCompile() {
+        Engine engine = new Engine(Host.sandboxed(), Limits.defaults());
+        Files files = Files.of(Map.of("invoice.xsl", Inputs.INVOICE_TO_PARTNER.getBytes(StandardCharsets.UTF_8)));
+        return () -> engine.compile(Source.stylesheet("invoice.xsl", files, Files.none(), Options.defaults()));
+    }
+
+    private static Callable<Object> saxonCompile() {
+        Deployed deployed = new Deployed(1);
+        SaxonXml xml = new SaxonXml();
+        deployed.write("invoice.xsl", Inputs.INVOICE_TO_PARTNER);
+        return () -> deployed.step(xml.steps().getFirst(), "invoice.xsl");
+    }
+
+    /**
+     * Runs one row on one side for the peak-heap search of {@link Memory}: {@code <row> <side>} prepares the operation and
+     * runs it {@link Memory#PEAK_OPS} times at least and for {@link Memory#PEAK_MILLIS} at least, then exits with status 0.
+     * A heap too small for it ends the JVM through {@code -XX:+ExitOnOutOfMemoryError}.
+     */
+    public static void main(String[] args) throws Exception {
+        Callable<Object> op = op(args[0], args[1]);
+        long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Memory.PEAK_MILLIS);
+        for (int n = 0; n < Memory.PEAK_OPS || System.nanoTime() < end; n++) {
+            if (op.call() == null) throw new IllegalStateException("no result");
+        }
+    }
+}
