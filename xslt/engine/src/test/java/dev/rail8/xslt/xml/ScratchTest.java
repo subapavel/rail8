@@ -183,6 +183,19 @@ class ScratchTest {
     }
 
     @Test
+    void a_module_after_a_document_that_grew_the_attributes_has_their_positions_too() {
+        ScratchPool one = new ScratchPool(1, 64L << 20, 4L << 20);
+        XmlRuntime rt = runtime(new Names(K0, K1), one);
+        Xml.parse(Docs.source(Docs.utf8("<m a='1'/>")), Shape.MODULE, Docs.env(rt, D, new Docs.Counting()));
+        StringBuilder many = new StringBuilder("<r");
+        for (int i = 0; i < 2000; i++) many.append(" a").append(i).append("='").append(i).append('\'');
+        byte[] b = Docs.utf8(many.append("/>").toString());
+        assertThat(parse(rt, b).attributes).isEqualTo(2000);
+        Tree module = Xml.parse(Docs.source(b), Shape.MODULE, Docs.env(rt, D, new Docs.Counting()));
+        assertThat(module.attributes).isEqualTo(2000);
+    }
+
+    @Test
     void a_document_after_a_larger_one_equals_the_same_document_on_fresh_scratch() {
         Names names = new Names(K0, K1);
         ScratchPool one = new ScratchPool(1, 64L << 20, 4L << 20);
