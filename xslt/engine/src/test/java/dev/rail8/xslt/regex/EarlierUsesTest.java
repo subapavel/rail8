@@ -104,7 +104,11 @@ class EarlierUsesTest {
             Regexes regexes = new Regexes(RegexLimits.defaults());
             AtomicBoolean done = new AtomicBoolean();
             List<String> got;
-            try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            // Platform threads: each user loops until the main thread is done, and a virtual thread that loops without
+            // blocking keeps its carrier. Were they virtual, the users whose calls no longer need the claim could fill
+            // every carrier, while the virtual thread a call leaving the claim's monitor woke to take it next waits for
+            // a carrier, and the main thread waits behind it: no thread would ever end.
+            try (ExecutorService pool = Executors.newThreadPerTaskExecutor(Thread.ofPlatform().factory())) {
                 for (int t = 0; t < 64; t++) {
                     pool.submit(() -> {
                         while (!done.get()) use(c, regexes, 1);
