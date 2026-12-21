@@ -117,7 +117,9 @@ final class Keys {
         if (found.size() == 1 && top == null) {
             long[] list = found.getFirst();
             c.run.charge(list[0]);
-            Map<long[], Sequence> kept = XCtx.of(c).run.keyFound;
+            XRun run = XCtx.of(c).run;
+            if (run.keyFound == null) run.keyFound = new java.util.IdentityHashMap<>();
+            Map<long[], Sequence> kept = run.keyFound;
             Sequence made = kept.get(list);
             if (made == null) {
                 made = nodes(c, t, found, null);
