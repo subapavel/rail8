@@ -13,6 +13,7 @@ import dev.rail8.xslt.Want;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 
 /**
  * The main class of a fresh JVM that makes an engine and then, by its first argument:
@@ -25,6 +26,9 @@ import java.util.Map;
  *   what the first call ended with, whether the interrupt stayed set, and whether the names counted as read after each;</li>
  *   <li>{@code fail <stylesheet>}: compiles the stylesheet while the read of the names throws, then while it is the
  *   JDK's, and prints the error of the first compile and whether the names counted as read after each;</li>
+ *   <li>{@code interrupted-fail}: has the names read by a caller that is interrupted while the read it started is to fail,
+ *   lets that read fail once the JDK's is back, then has them read by the next caller, and prints what each call ended
+ *   with, whether the interrupt stayed set, and whether the names counted as read at the end;</li>
  *   <li>{@code format <expression>}: prints what the expression gives;</li>
  * </ul>
  */
@@ -63,6 +67,16 @@ public final class DateNamesProbe {
         }
     }
 
+    /** What one call of {@link DatePicture#readNames()} ended with: {@code read}, or the code of its {@link Limit}. */
+    private static String readNames() {
+        try {
+            DatePicture.readNames();
+            return "read";
+        } catch (Limit l) {
+            return l.code();
+        }
+    }
+
     public static void main(String[] args) {
         Engine engine = new Engine(Host.sandboxed(), Limits.defaults());
         switch (args[0]) {
@@ -93,22 +107,51 @@ public final class DateNamesProbe {
             }
             case "fail" -> {
                 String sheet = args[1];
+                var jdk = DatePicture.read;
                 DatePicture.read = () -> {
-                    throw new IllegalArgumentException("no names");
+                    throw new ExceptionInInitializerError(new IllegalArgumentException("no names"));
                 };
                 String first;
                 try {
                     compile(engine, sheet);
                     first = "compiled";
                 } catch (BuildError e) {
-                    first = e.code().getLocalPart() + (e.getMessage().endsWith(
-                            ": the JDK could not read the names of dates: java.lang.IllegalArgumentException: no names")
+                    first = e.code().getLocalPart() + (e.getMessage().endsWith(": the JDK could not read the names of dates: "
+                            + "java.lang.ExceptionInInitializerError; caused by java.lang.IllegalArgumentException: no names")
                             ? " naming the failure" : " " + e.getMessage());
                 }
                 boolean after = DatePicture.namesRead();
-                DatePicture.read = DatePicture::readJdk;
+                DatePicture.read = jdk;
                 compile(engine, sheet);
                 System.out.println("fail " + first + "; " + after + " " + DatePicture.namesRead());
+            }
+            case "interrupted-fail" -> {
+                var jdk = DatePicture.read;
+                var started = new CountDownLatch(1);
+        var go = new CountDownLatch(1);
+        var thread = new Thread[1];
+                DatePicture.read = () -> {
+                    thread[0] = Thread.currentThread();
+                    started.countDown();
+                    try {
+                        go.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    throw new IllegalArgumentException("no names");
+                };
+                Thread.currentThread().interrupt();
+                String first = readNames();
+                boolean interrupted = Thread.interrupted();
+                DatePicture.read = jdk;
+                try {
+                    started.await();
+                    go.countDown();
+                    thread[0].join();
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+                System.out.println("interrupted-fail " + first + " " + interrupted + " " + readNames() + " " + DatePicture.namesRead());
             }
             case "format" -> System.out.println("format " + run(engine, args[1]));
         }

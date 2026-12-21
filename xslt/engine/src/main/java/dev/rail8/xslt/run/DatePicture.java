@@ -70,35 +70,28 @@ final class DatePicture {
      * as it binds a function of {@link #READ_NAMES}, so that a program that may format a date has them before it runs,
      * and a program that binds none of them, which never formats a date, keeps none of them. Callers at once wait for the
      * one thread. The names count as read only once the thread has ended well. CANCELLED ({@link Limit}) when the caller
-     * is interrupted while it waits: the thread finishes for the next caller. A read that fails is INTERNAL, its message
-     * naming the failure's class and message, and the next caller starts a read again.
+     * is interrupted while it waits: the thread finishes for the next caller. A read that fails is forgotten as its thread
+     * ends: the callers that waited for it get INTERNAL ({@link Limit#internal}), and a caller that comes after starts a
+     * read again, whether or not the caller that started the failed one was interrupted.
      */
     static void readNames() {
-        readNames(read);
-    }
-
-    /** The read {@link #readNames()} makes: the JDK's, which a test may replace with one that fails. */
-    static volatile Runnable read = DatePicture::readJdk;
-
-    /** {@link #readNames}, with {@code read} as the read a thread this call starts makes. */
-    static void readNames(Runnable read) {
         if (namesRead) return;
-        Reader r = reader(read);
+        Reader r = reader();
         try {
             r.thread.join();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new Limit("CANCELLED", "the run was cancelled");
         }
-        if (r.failure != null) {
-            forget(r);
-            throw new Limit("INTERNAL", "the JDK could not read the names of dates: " + r.failure);
-        }
+        if (r.failure != null) throw Limit.internal("the JDK could not read the names of dates", r.failure);
         namesRead = true;
     }
 
-    /** The read under way or ended well, or one this call starts, which makes {@code read}. */
-    private static synchronized Reader reader(Runnable read) {
+    /** The read {@link #readNames()} has a thread make: the JDK's, which a test may replace with one that fails. */
+    static volatile Runnable read = DatePicture::readJdk;
+
+    /** The read under way or ended well, or one this call starts, which makes {@link #read}. */
+    private static synchronized Reader reader() {
         if (reader == null) {
             Reader r = new Reader(read);
             r.thread.start();
@@ -107,13 +100,13 @@ final class DatePicture {
         return reader;
     }
 
-    /** Forgets {@code r}, a read that failed, so that the next caller starts another. */
+    /** Forgets {@code r}, a read that has failed, so that a caller that comes after starts another. */
     private static synchronized void forget(Reader r) {
         if (reader == r) reader = null;
     }
 
     /** The JDK's read of its names of months, days, eras, the half-day and zones. */
-    static void readJdk() {
+    private static void readJdk() {
         var _ = Month.JANUARY.getDisplayName(TextStyle.FULL, Locale.ROOT)
                 + DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, Locale.ROOT)
                 + IsoEra.CE.getDisplayName(TextStyle.SHORT, Locale.ROOT)
@@ -137,6 +130,7 @@ final class DatePicture {
                 read.run();
             } catch (RuntimeException | Error e) {
                 failure = e;
+                forget(this);
             }
         }
     }

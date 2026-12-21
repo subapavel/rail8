@@ -23,6 +23,11 @@ class CharsetFailureTest {
         assertThat(probe("compile")).isEqualTo("compile build INTERNAL naming the failure; ok");
     }
 
+    @Test
+    void a_charset_whose_thread_fails_after_the_caller_that_started_it_was_interrupted_is_readied_for_the_next_caller() throws Exception {
+        assertThat(probe("interrupted")).isEqualTo("interrupted CANCELLED true ok");
+    }
+
     /** The line a {@link CharsetFailureProbe} printed with {@code mode}; it must end well, within a minute. */
     private static String probe(String mode) throws Exception {
         Path out = java.nio.file.Files.createTempFile("charset-failure", ".out");

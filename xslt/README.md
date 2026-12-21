@@ -99,8 +99,8 @@ heap.
 The names of dates are read once per JVM, on a thread of their own, as the first stylesheet that may format a date
 compiles. A compile whose read of them, or of a charset, fails ends with `INTERNAL`, and so does a run whose read of a
 charset fails, as a `RunError` of kind `INTERNAL`: the engine could not get something it needs from the JVM (its locale
-or Unicode data, a helper thread, memory); the stylesheet and the input are not at fault, nothing is left half-changed,
-and the next compile or run tries again.
+or Unicode data, memory); the stylesheet and the input are not at fault, nothing is left half-changed, and the next
+compile or run tries again.
 
 ## The W3C suites
 

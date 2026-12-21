@@ -62,6 +62,11 @@ class DateNamesTest {
     }
 
     @Test
+    void a_read_that_fails_after_the_caller_that_started_it_was_interrupted_leaves_the_next_caller_to_read_again() throws Exception {
+        assertThat(line(start("interrupted-fail"), "interrupted-fail ")).isEqualTo("interrupted-fail CANCELLED true read true");
+    }
+
+    @Test
     void a_compile_whose_read_of_the_names_fails_is_internal_naming_the_failure_and_the_next_reads_again() throws Exception {
         assertThat(line(start("fail", SHEET.formatted("<xsl:value-of select=\"format-date(current-date(), '[MNn]')\"/>")), "fail "))
                 .isEqualTo("fail INTERNAL naming the failure; false true");

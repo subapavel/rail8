@@ -20,6 +20,17 @@ public final class Limit extends RuntimeException {
         this.code = code;
     }
 
+    /**
+     * INTERNAL: the engine could not get {@code what} from the JVM, because of {@code failure}. The message names the
+     * failure's class and message and, when it has a cause, its root cause's: {@code <what>: <class>: <message>; caused by
+     * <root class>: <root message>}.
+     */
+    public static Limit internal(String what, Throwable failure) {
+        Throwable root = failure;
+        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        return new Limit("INTERNAL", what + ": " + failure + (root == failure ? "" : "; caused by " + root));
+    }
+
     /** The local part of the code. */
     public String code() { return code; }
 }
