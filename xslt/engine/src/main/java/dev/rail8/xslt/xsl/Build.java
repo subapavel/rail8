@@ -2376,7 +2376,7 @@ public final class Build {
         if (pr != null) {
             BigDecimal value = decimal(pr);
             if (value == null) throw err(e, "XTSE0530", "the priority \"" + pr + "\" is not a decimal");
-            priority = value.doubleValue();
+            priority = Charges.toDouble(value);
         }
         List<Mode> modes = new ArrayList<>();
         boolean all = false;

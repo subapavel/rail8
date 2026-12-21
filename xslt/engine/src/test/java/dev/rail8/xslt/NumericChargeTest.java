@@ -36,6 +36,16 @@ class NumericChargeTest {
     /** Fuel that pays for making {@link #X} or {@link #D}, but not for writing either as text. */
     private static final Limits FUEL = Limits.defaults().fuel(1_500_000);
 
+    /** Two hundred 20-digit factors, whose product a fold computes only past {@link #BUILT}. */
+    private static final String PRODUCT = String.join(" * ", java.util.Collections.nCopies(200, "99999999999999999999"));
+
+    /** {@link #X}, read from the clock so that no fold computes it: built bytes within {@link #BUILT} once, not twice. */
+    private static final String LATE =
+            "fold-left(1 to 11, 99999999999999999999 + year-from-date(current-date()) idiv 100000, function($x, $i) { $x * $x })";
+
+    /** Fuel that pays for making {@link #LATE} and for one of it as a double, but not for two. */
+    private static final Limits CONVERT = Limits.defaults().fuel(1_000_000);
+
     private static Engine engine() {
         return new Engine(new Host(InstantSource.fixed(Instant.parse("2026-01-01T00:00:00Z")), ZoneOffset.UTC,
                 Diagnostics.discard()), Limits.defaults());
@@ -54,6 +64,20 @@ class NumericChargeTest {
         assertThat(e).as(text).isNotNull();
         assertThat(e.kind()).isEqualTo(RunError.Kind.LIMIT);
         assertThat(e.code()).isEqualTo(new QName(XmlError.ENGINE_CODES, code));
+    }
+
+    /** A stylesheet module of {@code declarations}. */
+    private static String sheet(String declarations) {
+        return "<xsl:stylesheet version=\"3.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\""
+                + " xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">" + declarations + "</xsl:stylesheet>";
+    }
+
+    /** The strings of a run of the stylesheet whose modules are {@code modules} by name, {@code main.xsl} first. */
+    private static List<String> runSheet(Map<String, String> modules, Options options) {
+        Map<String, byte[]> files = new java.util.HashMap<>();
+        modules.forEach((name, text) -> files.put("file:///" + name, text.getBytes(StandardCharsets.UTF_8)));
+        return engine().compile(Source.stylesheet("file:///main.xsl", Files.of(files), Files.none(), options))
+                .run(Input.absent(), Want.strings(10), Bindings.none());
     }
 
     /** {@code use} of {@code $x} bound to {@code value} ends with {@code code}, while the run that only makes it does not. */
@@ -258,16 +282,59 @@ class NumericChargeTest {
 
     @Test
     void aFoldPastItsLimitLeavesTheRestOfTheCompileItsAccount() {
-        String product = String.join(" * ", java.util.Collections.nCopies(200, "99999999999999999999"));
-        String sheet = """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
-                  <xsl:template match="/"><a><xsl:value-of select="if (exists(/*)) then (%s) gt 0 else 0"/></a></xsl:template>
-                  <xsl:template name="xsl:initial-template"><a><xsl:value-of select="1%s > 0"/></a></xsl:template>
-                </xsl:stylesheet>""".formatted(product, "0".repeat(100));
-        Program p = engine().compile(Source.stylesheet("file:///main.xsl",
-                Files.of(Map.of("file:///main.xsl", sheet.getBytes(StandardCharsets.UTF_8))), Files.none(),
-                Options.defaults().limits(BUILT)));
-        assertThat(p.run(Input.absent(), Want.strings(10), Bindings.none())).containsExactly("true");
+        String sheet = sheet("<xsl:template match=\"/\"><a><xsl:value-of select=\"if (exists(/*)) then (" + PRODUCT
+                + ") gt 0 else 0\"/></a></xsl:template>"
+                + "<xsl:template name=\"xsl:initial-template\"><a><xsl:value-of select=\"1" + "0".repeat(100) + " > 0\"/></a></xsl:template>");
+        assertThat(runSheet(Map.of("main.xsl", sheet), Options.defaults().limits(BUILT))).containsExactly("true");
+    }
+
+    @Test
+    void eachStaticParameterTheCallerGivesChargesARunOfItsOwn() {
+        String sheet = sheet("<xsl:param name=\"p\" static=\"yes\"/><xsl:param name=\"q\" static=\"yes\"/>"
+                + "<xsl:template name=\"xsl:initial-template\"><a><xsl:value-of select=\"$p, $q\"/></a></xsl:template>");
+        assertThat(runSheet(Map.of("main.xsl", sheet), Options.defaults().limits(BUILT)
+                .staticParams(Map.of("p", "count(" + LATE + ")", "q", "count(" + LATE + ")")))).containsExactly("1 1");
+        String never = "if (current-date() lt xs:date('1000-01-01')) then (" + PRODUCT + ") gt 0 else 'a' || 'b'";
+        assertThat(runSheet(Map.of("main.xsl", sheet), Options.defaults().limits(BUILT)
+                .staticParams(Map.of("p", never, "q", "1")))).containsExactly("ab 1");
+    }
+
+    @Test
+    void eachStaticVariableChargesARunOfItsOwn() {
+        String sheet = sheet("<xsl:variable name=\"a\" static=\"yes\" select=\"count(" + LATE + ")\"/>"
+                + "<xsl:variable name=\"b\" static=\"yes\" select=\"count(" + LATE + ")\"/>"
+                + "<xsl:template name=\"xsl:initial-template\"><a><xsl:value-of select=\"$a, $b\"/></a></xsl:template>");
+        assertThat(runSheet(Map.of("main.xsl", sheet), Options.defaults().limits(BUILT))).containsExactly("1 1");
+    }
+
+    @Test
+    void eachStaticValueConvertedToItsTypeChargesARunOfItsOwn() {
+        String sheet = sheet("<xsl:param name=\"p\" static=\"yes\" as=\"xs:double\" select=\"xs:decimal(" + LATE + ")\"/>"
+                + "<xsl:param name=\"q\" static=\"yes\" as=\"xs:double\" select=\"xs:decimal(" + LATE + ")\"/>"
+                + "<xsl:template name=\"xsl:initial-template\"><a><xsl:value-of select=\"$p gt 0, $q gt 0\"/></a></xsl:template>");
+        assertThat(runSheet(Map.of("main.xsl", sheet), Options.defaults().limits(CONVERT))).containsExactly("true true");
+    }
+
+    @Test
+    void eachStaticVariableComparedWithTheOneItOverridesChargesARunOfItsOwn() {
+        String module = sheet("<xsl:variable name=\"v\" static=\"yes\" select=\"xs:decimal(" + LATE + ") * 1.0\"/>"
+                + "<xsl:variable name=\"w\" static=\"yes\" select=\"xs:decimal(" + LATE + ") * 1.0\"/>");
+        String main = sheet("<xsl:import href=\"module.xsl\"/>"
+                + "<xsl:variable name=\"v\" static=\"yes\" select=\"xs:decimal(" + LATE + ") * 1.00\"/>"
+                + "<xsl:variable name=\"w\" static=\"yes\" select=\"xs:decimal(" + LATE + ") * 1.00\"/>"
+                + "<xsl:template name=\"xsl:initial-template\"><a><xsl:value-of select=\"$v gt 0, $w gt 0\"/></a></xsl:template>");
+        assertThat(runSheet(Map.of("main.xsl", main, "module.xsl", module), Options.defaults().limits(FUEL)))
+                .containsExactly("true true");
+    }
+
+    @Test
+    void aLongPriorityIsChargedWhenItIsCompiled() {
+        // reading these 20 003 characters takes about 539 000 fuel, and the priority as a double about 135 000 more
+        String sheet = sheet("<xsl:template match=\"/\" priority=\"1." + "0".repeat(20_000) + "1\"><a/></xsl:template>");
+        BuildError e = catchThrowableOfType(BuildError.class,
+                () -> runSheet(Map.of("main.xsl", sheet), Options.defaults().limits(Limits.defaults().fuel(600_000))));
+        assertThat(e).isNotNull();
+        assertThat(e.code()).isEqualTo(new QName(XmlError.ENGINE_CODES, "LIMIT-FUEL"));
     }
 
     // ----- the run's accounts

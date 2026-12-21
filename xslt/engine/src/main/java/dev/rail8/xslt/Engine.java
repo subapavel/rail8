@@ -90,7 +90,7 @@ public final class Engine {
             try {
                 Map<dev.rail8.xslt.xdm.QName, Sequence> statics = new LinkedHashMap<>();
                 for (Map.Entry<String, String> p : source.options().staticParams().entrySet()) {
-                    statics.put(Program.eqName(p.getKey()), staticValue(p.getKey(), p.getValue(), folds.get(), start));
+                    statics.put(Program.eqName(p.getKey()), staticValue(p.getKey(), p.getValue(), folds, start));
                 }
                 Sheet sheet = Build.compile(source.principal(), source.modules(), statics, source.options().assertions(), xml, folds,
                         new Regexes(regexLimits), check, lowered.sourceBytes());
@@ -110,15 +110,17 @@ public final class Engine {
     }
 
     /**
-     * The value of the static parameter {@code name}'s {@code expression}, evaluated in {@code run} with no context item.
+     * The value of the static parameter {@code name}'s {@code expression}, evaluated with no context item in a run of
+     * {@code folds}, which also gives each fold in it a run of its own.
      * An error in it, static or dynamic, is placed in that expression, in the module {@code binding:} and the name, or at
      * {@code start} when it has no offset.
      */
-    private Sequence staticValue(String name, String expression, Run run, Where start) {
+    private Sequence staticValue(String name, String expression, Supplier<Run> folds, Where start) {
+        Run run = folds.get();
         try {
             StaticContext context = StaticContext.xpath(Map.of());
             Compiled value = Compiled.xpath(XPathParser.parse(expression, context), expression, context, List.of(), xml.names(),
-                    xml, regexLimits, () -> run, run::check);
+                    xml, regexLimits, folds, run::check);
             Ctx c = value.context(run, Compiled.buildEnv(new Sequence[0], null, xml), null);
             return Charges.within(run, () -> c.hold(value.iterate(c)));
         } catch (XdmError x) {
