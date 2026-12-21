@@ -1,5 +1,6 @@
 package dev.rail8.xslt.xml;
 
+import dev.rail8.xslt.run.Limit;
 import dev.rail8.xslt.tree.DocNames;
 import dev.rail8.xslt.tree.Names;
 
@@ -10,8 +11,10 @@ import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
 import java.security.SecureRandom;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -74,69 +77,90 @@ public final class XmlRuntime {
     Charset charset(String name) { return named(name); }
 
     /**
-     * The charset {@code name} names, by its name or an alias compared without ASCII case, or null when the JDK knows none
-     * by that name; its decoder's and encoder's classes initialized ({@link #ready}).
+     * The charset {@code name} names, by its name or an alias compared without ASCII case, or null when the JDK has none by
+     * that name; its decoder's and encoder's classes initialized ({@link #ready}). A name the JDK has no charset by starts
+     * no thread and is not kept. CANCELLED ({@link Limit}) when the thread is interrupted while it waits for the charset.
      */
     public static Charset named(String name) {
-        StringBuilder lower = new StringBuilder(name.length());
-        for (int i = 0; i < name.length(); i++) {
-            char c = name.charAt(i);
-            lower.append(c >= 'A' && c <= 'Z' ? (char) (c + 32) : c);
-        }
-        String key = lower.toString();
+        String key = lower(name);
         Charset known = NAMED.get(key);
-        if (known != null || !legal(key) || UNKNOWN.contains(key)) return known;
-        Charset[] found = new Charset[1];
-        onItsOwnThread(() -> {
-            try {
-                found[0] = Charset.forName(key);
-            } catch (IllegalArgumentException notKnown) {
-                return;
+        if (known != null) return known;
+        String canonical = CharsetNames.canonical(key);
+        if (canonical == null) return null;
+        Charset c = readied(canonical);
+        NAMED.put(key, c);
+        return c;
+    }
+
+    /**
+     * Initializes the classes of {@code c}'s decoder and encoder, and their tables with them, the first time in the JVM that
+     * anything names it. CANCELLED ({@link Limit}) when the thread is interrupted while it waits.
+     */
+    public static void ready(Charset c) {
+        named(c.name());
+    }
+
+    /**
+     * The charset the JDK has by the lower-case {@code canonical}, looked up and its coders' classes initialized on a platform thread of
+     * its own, the first time in the JVM: so that a run deep in its stack never runs their initializers, which would leave
+     * them failed for the life of the JVM if they met the end of the stack. Callers that ask for one charset at once wait
+     * for one thread, and each joins it, so none outlives the call. An interrupt ends the wait, not the thread, which
+     * finishes for the next caller.
+     */
+    private static Charset readied(String canonical) {
+        Helper h = READIED.get(canonical);
+        if (h == null) {
+            FutureTask<Charset> task = new FutureTask<>(() -> {
+                Charset c = Charset.forName(canonical);
+                decode(c);
+                return c;
+            });
+            Helper mine = new Helper(task, Thread.ofPlatform().name("rail8-xslt-charset").unstarted(task));
+            h = READIED.putIfAbsent(canonical, mine);
+            if (h == null) {
+                h = mine;
+                HELPERS.incrementAndGet();
+                mine.thread().start();
             }
-            decode(found[0]);
-        });
-        if (found[0] != null) {
-            READY.add(found[0]);
-            NAMED.put(key, found[0]);
-        } else if (key.length() <= 64 && UNKNOWN.size() < MAX_UNKNOWN) {
-            UNKNOWN.add(key);
         }
-        return found[0];
+        try {
+            Charset c = h.task().get();
+            h.thread().join();
+            return c;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Limit("CANCELLED", "the run was cancelled");
+        } catch (ExecutionException e) {
+            throw new IllegalStateException("the charset " + canonical + " could not be initialized", e.getCause());
+        }
+    }
+
+    /** The thread that looks a charset up and initializes it, and its result. */
+    private record Helper(FutureTask<Charset> task, Thread thread) { }
+
+    /** {@code s} with ASCII letters in lower case, as the JDK compares charset names. */
+    private static String lower(String s) {
+        StringBuilder b = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            b.append(c >= 'A' && c <= 'Z' ? (char) (c + 32) : c);
+        }
+        return b.toString();
     }
 
     /** The lower-case names and aliases that have named a charset, in this JVM: at most the JDK's names and aliases. */
     private static final Map<String, Charset> NAMED = new ConcurrentHashMap<>();
 
-    /** Lower-case names of at most 64 chars the JDK knows no charset by, at most {@link #MAX_UNKNOWN} of them, in this JVM. */
-    private static final Set<String> UNKNOWN = ConcurrentHashMap.newKeySet();
-    private static final int MAX_UNKNOWN = 1024;
+    /** The charsets looked up and initialized, or being so, by their own names, in this JVM: at most the JDK's charsets. */
+    private static final Map<String, Helper> READIED = new ConcurrentHashMap<>();
 
-    /** The charsets whose decoder's classes {@link #ready} has initialized, in this JVM. */
-    private static final Set<Charset> READY = ConcurrentHashMap.newKeySet();
+    /** The threads {@link #readied} has started, in this JVM. */
+    private static final AtomicInteger HELPERS = new AtomicInteger();
 
-    /** Whether {@code name} is a legal charset name: a letter or digit, then letters, digits and {@code - + : _ .}. */
-    private static boolean legal(String name) {
-        if (name.isEmpty()) return false;
-        for (int i = 0; i < name.length(); i++) {
-            char c = name.charAt(i);
-            boolean letterOrDigit = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9';
-            if (!letterOrDigit && (i == 0 || "-+:_.".indexOf(c) < 0)) return false;
-        }
-        return true;
-    }
+    static int helpers() { return HELPERS.get(); }
 
-    /**
-     * Initializes the classes of {@code c}'s decoder and encoder, and their tables with them, the first time in the JVM that
-     * an input or an output names it: on a platform thread of its own, so that a run deep in its stack never runs their initializers, which
-     * would leave them failed for the life of the JVM if they met the end of the stack. Looking a charset up by name runs
-     * on that thread too, as it initializes the charset's class; only the charsets that are named hold their tables in the
-     * heap.
-     */
-    public static void ready(Charset c) {
-        if (READY.contains(c)) return;
-        onItsOwnThread(() -> decode(c));
-        READY.add(c);
-    }
+    /** The names and charsets this JVM keeps. */
+    static int kept() { return NAMED.size() + READIED.size(); }
 
     private static void decode(Charset c) {
         try {
@@ -152,20 +176,5 @@ public final class XmlRuntime {
         } catch (CharacterCodingException | RuntimeException notOneThatEncodesThese) {
             // its classes are initialized all the same
         }
-    }
-
-    /** Runs {@code work} on a platform thread of its own and waits for it, keeping the caller's interrupt. */
-    private static void onItsOwnThread(Runnable work) {
-        Thread t = Thread.ofPlatform().name("rail8-xslt-charset").start(work);
-        boolean interrupted = false;
-        while (true) {
-            try {
-                t.join();
-                break;
-            } catch (InterruptedException e) {
-                interrupted = true;
-            }
-        }
-        if (interrupted) Thread.currentThread().interrupt();
     }
 }

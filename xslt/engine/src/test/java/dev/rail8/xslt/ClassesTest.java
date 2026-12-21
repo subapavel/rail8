@@ -56,14 +56,32 @@ class ClassesTest {
             int start = 0;
             while (start < lines.size() && !lines.get(start).contains(marker)) start++;
             assertThat(start).as("the log marks where the runs start").isLessThan(lines.size());
+            // the runs are on the main thread; a charset's thread is the only other one that initializes a class
             List<String> inRuns = new ArrayList<>();
+            List<String> besideRuns = new ArrayList<>();
+            List<String> charsets = new ArrayList<>();
             for (String l : lines.subList(start + 1, lines.size())) {
                 int at = l.indexOf("Initializing '");
                 if (at < 0 || l.contains("(no method)")) continue;
                 String name = l.substring(at + 14, l.indexOf('\'', at + 14));
-                for (String prefix : WARMED) if (name.startsWith(prefix)) inRuns.add(name);
+                if (l.endsWith("by thread \"rail8-xslt-charset\"")) {
+                    charsets.add(name);
+                    if (!CHARSET.matcher(name).matches()) besideRuns.add(name);
+                } else if (l.endsWith("by thread \"main\"")) {
+                    for (String prefix : WARMED) if (name.startsWith(prefix)) inRuns.add(name);
+                }
             }
             assertThat(inRuns).isEmpty();
+            assertThat(besideRuns).as("classes a thread beside the runs initialized").isEmpty();
+            // the charsets the last run names first, by its input's declaration and by a computed encoding: on their thread
+            assertThat(charsets).contains("sun/nio/cs/MS1257$Holder", "sun/nio/cs/ISO_8859_5$Holder");
+            // the encodings a program or a stylesheet spells literally are made ready as it compiles
+            assertThat(out).contains("encoding=\"ISO-8859-3\"");
+            assertThat(lines.subList(0, start)).anyMatch(l -> l.contains("'sun/nio/cs/ISO_8859_2$Holder'"))
+                    .anyMatch(l -> l.contains("'sun/nio/cs/ISO_8859_3$Holder'"))
+                    .anyMatch(l -> l.contains("'sun/nio/cs/ISO_8859_4$Holder'"));
+            assertThat(charsets).doesNotContain("sun/nio/cs/ISO_8859_2$Holder", "sun/nio/cs/ISO_8859_3$Holder",
+                    "sun/nio/cs/ISO_8859_4$Holder");
         } finally {
             java.nio.file.Files.deleteIfExists(log);
         }
@@ -101,6 +119,9 @@ class ClassesTest {
         assertThat(p.waitFor()).as(out).isZero();
         return out.lines().filter(l -> l.startsWith("deep ") || l.startsWith("edge ")).findFirst().orElse(out);
     }
+
+    /** The classes of a charset of the JDK, its coders' and their tables', which a charset's own thread initializes. */
+    private static final java.util.regex.Pattern CHARSET = java.util.regex.Pattern.compile("sun/nio/cs/(ext/)?[A-Za-z0-9_$]+");
 
     /** The packages whose classes the engine initializes before any run: its own, and those of the JDK it calls. */
     private static final String[] WARMED = {

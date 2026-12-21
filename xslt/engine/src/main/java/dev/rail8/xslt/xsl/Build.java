@@ -66,6 +66,9 @@ public final class Build {
 
     private final XmlRuntime xml;
     private final Files files;
+    /** The namespace of serialization parameter elements. */
+    private static final String SERIALIZATION = "http://www.w3.org/2010/xslt-xquery-serialization";
+
     private final Map<QName, Sequence> staticParams;
     /** Whether {@code xsl:assert} instructions are checked. */
     private final boolean assertions;
@@ -2022,6 +2025,8 @@ public final class Build {
 
     private Object outputValue(XElem e, String k, String v) {
         if (BOOLEAN_OUTPUT.contains(k)) return bool(e, k, v);
+        // an encoding written here is known now: its charset is made ready at the build, not in a run
+        if (k.equals("encoding")) XmlRuntime.named(v.trim());
         return switch (k) {
             case "parameter-document" -> Uris.resolve(v.trim(), e.base);
             case "method" -> {
@@ -2890,6 +2895,11 @@ public final class Build {
                     .contains(n.local()) && !STANDARD.contains(n.local()) && !e.forwards()) {
                 throw err(e, "XTSE0805", "a literal result element has no attribute " + n.lexical());
             }
+        }
+        // an encoding a serialization parameter element spells literally is known now: made ready at the build
+        if (e.name.uri().equals(SERIALIZATION) && e.name.local().equals("encoding")) {
+            String v = e.attr("value");
+            if (v != null && v.indexOf('{') < 0) XmlRuntime.named(v.trim());
         }
         QName name = alias(e.name, true);
         List<String> prefixes = new ArrayList<>();
