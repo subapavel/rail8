@@ -517,12 +517,15 @@ env TZ=Nowhere/Land
 engine-stdout "UTC +0000"\n
 end
 
-# Deviation: an empty TZ is UTC, named UTC, which glibc names Universal
+# Deviation: an empty TZ is UTC, named UTC, which glibc names Universal. glibc takes the name from the zone
+# file Universal when the machine's tz data has one (then it is UTC), so the data directory is pointed at a
+# directory that does not exist and the name is Universal on every machine
 case dates/deviation-tz-empty
 deviation tz-not-iana
 arg -c
 filter .[] | strflocaltime("%Z %z")
 stdin [0]\n
 env TZ=
+env TZDIR=/nonexistent
 engine-stdout "UTC +0000"\n
 end

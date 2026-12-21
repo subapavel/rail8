@@ -470,7 +470,7 @@ stderr
 end
 
 case dates/deviation-tz-empty
-def 8e069e563b61
+def 62bf7f40034f
 rc 0
 stdout "Universal +0000"\n
 stderr
