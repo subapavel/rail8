@@ -93,6 +93,11 @@ class NamedCharsetsTest {
     }
 
     @Test
+    void a_name_in_the_table_that_this_runtime_has_no_charset_by_is_an_unknown_encoding() {
+        assertThat(XmlRuntime.readied("x-no-runtime-has-this-charset")).isNull();
+    }
+
+    @Test
     void an_interrupt_while_a_charset_is_initialized_cancels_the_wait_and_the_thread_finishes_for_the_next() {
         int cancelled = 0;
         for (Charset c : half(1)) {

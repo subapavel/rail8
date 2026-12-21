@@ -9,6 +9,7 @@ import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
+import java.nio.charset.UnsupportedCharsetException;
 import java.security.SecureRandom;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -86,7 +87,7 @@ public final class XmlRuntime {
         String canonical = CharsetNames.canonical(key);
         if (canonical == null) return null;
         Charset c = readied(canonical);
-        NAMED.put(key, c);
+        if (c != null) NAMED.put(key, c);
         return c;
     }
 
@@ -101,11 +102,12 @@ public final class XmlRuntime {
     /**
      * The charset the JDK has by the lower-case {@code canonical}, looked up and its coders' classes initialized on a platform thread of
      * its own, the first time in the JVM: so that a run deep in its stack never runs their initializers, which would leave
-     * them failed for the life of the JVM if they met the end of the stack. Callers that ask for one charset at once wait
+     * them failed for the life of the JVM if they met the end of the stack. Null when this runtime has no charset by that
+     * name, as for any unknown encoding: the table of names is the building JDK's. Callers that ask for one charset at once wait
      * for one thread. Each reads the result only once it has joined the thread, so none outlives the call. An interrupt
      * ends the wait, not the thread, which finishes for the next caller.
      */
-    private static Charset readied(String canonical) {
+    static Charset readied(String canonical) {
         Helper h = READIED.computeIfAbsent(canonical, Helper::started);
         try {
             h.thread.join();
@@ -113,6 +115,7 @@ public final class XmlRuntime {
             Thread.currentThread().interrupt();
             throw new Limit("CANCELLED", "the run was cancelled");
         }
+        if (h.failure instanceof UnsupportedCharsetException) return null;
         if (h.charset == null) {
             throw new IllegalStateException("the charset " + canonical + " could not be initialized", h.failure);
         }
