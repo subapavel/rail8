@@ -892,6 +892,26 @@ public final class Build {
 
     /** The function {@code name#arity} as the element {@code e} sees it, in a static expression when {@code isStatic}. */
     private Callable function(XElem e, boolean isStatic, QName name, int arity) {
+        Callable c = find(e, isStatic, name, arity);
+        if (keying && c != null && !sameInEveryRun(c, name, arity)) runBound = true;
+        return c;
+    }
+
+    /** The library's functions whose result may differ between runs although they read no context. */
+    private static final Set<String> RUN_BOUND = Set.of("generate-id", "function-lookup", "trace", "transform", "load-xquery-module");
+
+    /**
+     * Whether a call of {@code c} gives the same in every run of the program for the same arguments and focus:
+     * {@code current()}, or a function of the library that reads nothing of the run besides them.
+     */
+    private static boolean sameInEveryRun(Callable c, QName name, int arity) {
+        boolean fn = name.uri().equals(Names.FN);
+        if (fn && name.local().equals("current") && arity == 0) return true;
+        return c instanceof dev.rail8.xslt.run.Builtin b && Library.INSTANCE.lookup(name, arity) == b && !b.readsContext()
+                && !(fn && RUN_BOUND.contains(name.local()));
+    }
+
+    private Callable find(XElem e, boolean isStatic, QName name, int arity) {
         if (inPattern && arity == 0 && name.uri().equals(Names.FN)
                 && (name.local().equals("current-group") || name.local().equals("current-grouping-key"))) {
             throw err(e, name.local().equals("current-group") ? "XTSE1060" : "XTSE1070", "fn:" + name.local() + " is called in a pattern");
@@ -2266,9 +2286,60 @@ public final class Build {
      * with one collation, the code-point collation, and one value of {@code composite}.
      */
     private void compileKey(QName name, List<Decl> ds) {
-        Keys.Key key = new Keys.Key(name);
+        boolean savedKeying = keying;
+        boolean savedBound = runBound;
+        keying = true;
+        runBound = false;
+        try {
+            compileKey(name, ds, new Keys.Key(name));
+        } finally {
+            keying = savedKeying;
+            runBound = savedBound;
+        }
+    }
+
+    /** Whether a key is being compiled: then {@link #runBound} records whether its values may differ between runs. */
+    private boolean keying;
+    /**
+     * Whether the key being compiled reads a global variable, a function or an instruction whose result may differ
+     * between runs, so that its index may not be kept for other runs.
+     */
+    private boolean runBound;
+
+    /** The instructions whose result depends on nothing but the focus, their operands and the variables in scope. */
+    private static final Set<String> SAME_IN_EVERY_RUN = Set.of("sequence", "value-of", "text", "if", "choose", "when",
+            "otherwise", "for-each", "variable", "copy-of", "copy", "element", "attribute", "comment",
+            "processing-instruction", "namespace", "document", "sort", "perform-sort", "for-each-group", "number",
+            "analyze-string", "matching-substring", "non-matching-substring", "map", "map-entry", "array", "array-member",
+            "where-populated", "on-empty", "on-non-empty", "try", "catch", "fallback");
+
+    /** Whether the content of {@code e} has only instructions of {@link #SAME_IN_EVERY_RUN}, and uses no attribute set. */
+    private static boolean sameInEveryRun(XElem e) {
+        for (Object o : e.children) {
+            if (!(o instanceof XElem c)) continue;
+            boolean xsl = c.name.uri().equals(Names.XSL);
+            if (xsl && !SAME_IN_EVERY_RUN.contains(c.name.local())) return false;
+            if (c.attrs.containsKey(xsl ? QName.of("", "use-attribute-sets") : QName.of(Names.XSL, "use-attribute-sets"))) return false;
+            if (!sameInEveryRun(c)) return false;
+        }
+        return true;
+    }
+
+    private void compileKey(QName name, List<Decl> ds, Keys.Key key) {
         String collation = null;
         Boolean composite = null;
+        Map<QName, Integer> globals = globalNames();
+        Map<QName, Integer> watched = new java.util.AbstractMap<>() {
+            @Override
+            public Integer get(Object n) {
+                Integer g = globals.get(n);
+                if (g != null) runBound = true;
+                return g;
+            }
+
+            @Override
+            public Set<Entry<QName, Integer>> entrySet() { return globals.entrySet(); }
+        };
         for (Decl d : ds) {
             XElem e = d.e();
             check.run();
@@ -2276,7 +2347,8 @@ public final class Build {
             if (match == null) throw err(e, "XTSE0010", "xsl:key has no match attribute");
             String use = e.attr("use");
             boolean content = !e.elements().isEmpty() || hasText(e);
-            Lower lower = new Lower(this::function, globalNames(), check);
+            if (content && !sameInEveryRun(e)) runBound = true;
+            Lower lower = new Lower(this::function, watched, check);
             Inst body = content ? body(e, 0, lower) : null;
             if ((use != null) == content) {
                 throw err(e, "XTSE1205", "xsl:key has " + (content ? "both a use attribute and content" : "neither a use attribute nor content"));
@@ -2296,6 +2368,7 @@ public final class Build {
         }
         key.composite = composite;
         key.compat &= !key.composite;
+        key.shared = !runBound;
         keys.byName.put(name, key);
     }
 

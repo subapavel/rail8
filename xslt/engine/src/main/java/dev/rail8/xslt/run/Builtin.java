@@ -86,6 +86,9 @@ public final class Builtin implements Callable {
 
     @Override public boolean foldable() { return (flags & PURE) != 0 && (flags & (FOCUS | CONTEXT)) == 0 && impl != null; }
 
+    /** Whether it reads the run's context besides its arguments and the focus. */
+    public boolean readsContext() { return (flags & CONTEXT) != 0; }
+
     boolean lazy() { return (flags & LAZY) != 0; }
 
     /** Whether the engine implements it. */

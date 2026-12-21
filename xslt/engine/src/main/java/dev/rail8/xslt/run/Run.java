@@ -49,6 +49,7 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
     private IdentityHashMap<Object, Object> sites;
     private IdentityHashMap<Tree, Integer> documents;
     private java.util.Set<Tree> indexed;
+    private java.util.Set<Tree> shared;
     private java.util.HashMap<Object, Sequence> remembered;
 
     /** The most function results a run remembers; past it, calls are evaluated anew. */
@@ -190,6 +191,15 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
         }
         return i;
     }
+
+    /** Marks {@code t} as a tree other runs read too: an index of it that depends on nothing of a run may be kept with it. */
+    public void share(Tree t) {
+        if (shared == null) shared = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        shared.add(t);
+    }
+
+    /** Whether other runs read {@code t} too. */
+    public boolean shares(Tree t) { return shared != null && shared.contains(t); }
 
     /** The XML parser's meter: what a parse retains is built, and what it gives back stays counted. */
     public dev.rail8.xslt.xml.Meter xmlMeter() {

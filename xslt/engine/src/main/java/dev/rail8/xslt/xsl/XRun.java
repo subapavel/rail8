@@ -27,6 +27,8 @@ final class XRun {
     final java.util.Map<Object, java.util.Set<dev.rail8.xslt.xdm.Item>> matched = new java.util.HashMap<>();
     /** The index of each key over each tree it has searched in this run, by key and tree. */
     final java.util.Map<Object, Object> keyIndexes = new java.util.HashMap<>();
+    /** The nodes a key search found for one value, by that value's list of places in its index, for this run. */
+    final java.util.Map<long[], dev.rail8.xslt.xdm.Sequence> keyFound = new java.util.IdentityHashMap<>();
     /**
      * For each xsl:number and each level above the node it numbers, the last node it numbered there: its tree, its index,
      * its number, and what the count depended on.

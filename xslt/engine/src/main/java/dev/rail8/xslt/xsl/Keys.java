@@ -25,24 +25,31 @@ import java.util.Map;
  * The keys of a package: its {@code xsl:key} declarations by name, and {@code fn:key}. A run builds the index of a key
  * over a tree on the first call that searches that tree: one walk over the tree's nodes in document order, each node the
  * key's patterns match giving its key values; a value then finds its nodes in one probe. The index lives as long as the
- * run, and only its run reads it, as a key's values may depend on the run's parameters.
+ * run. When the tree is one other runs read too (the input they share) and the key's values depend on nothing that may
+ * differ between runs, the tree keeps the index once it is complete, and a later run with the same implicit timezone
+ * takes it from there instead of building its own.
  *
  * <p>The walk is one unit of fuel per node, besides what the patterns and key specifiers cost; each distinct key value
- * is 64 bytes built plus two per character, each node it finds 8. A search is one unit of fuel per node it finds. The
- * nodes of a single value, once found, are kept for the rest of the run, 16 bytes built per node, so that searching the
- * same value again builds nothing.
+ * is 64 bytes built plus two per character, each node it finds 8. A run that takes a kept index is charged the fuel and
+ * the bytes its build was charged. A search is one unit of fuel per node it finds. The nodes of a single value, once
+ * found, are kept for the rest of the run, 16 bytes built per node, so that searching the same value again builds
+ * nothing.
  */
 final class Keys {
 
     /** One {@code xsl:key} declaration: its pattern, and its key specifier, by {@code use} or by content. */
     record Decl(Pattern match, Code use, Inst body, int frame, int at) { }
 
-    /** A key: the declarations of one name, whether its values are composite, and whether it has XSLT 1.0 behaviour. */
+    /**
+     * A key: the declarations of one name, whether its values are composite, whether it has XSLT 1.0 behaviour, and
+     * whether its values are the same in every run, so that its index of a tree other runs read may be kept for them.
+     */
     static final class Key {
         final QName name;
         final List<Decl> decls = new ArrayList<>();
         boolean composite;
         boolean compat;
+        boolean shared;
 
         Key(QName name) { this.name = name; }
     }
@@ -50,13 +57,17 @@ final class Keys {
     final Map<QName, Key> byName = new HashMap<>();
 
     /**
-     * The index of one key over one tree: each key value with the places of its nodes, in document order. A list starts
-     * with its length; a place is {@link #position}.
+     * The index of one key over one tree: each key value with the places of its nodes, in document order, a list starting
+     * with its length, a place being {@link #position}; the implicit timezone its values were compared in; and the fuel
+     * and bytes its build was charged. Once built it is not written to.
      */
     private static final class Index {
         final Map<Grouping.Key, long[]> nodes = new HashMap<>();
-        /** The nodes of a list once a search found them all, by the list: the next search for the same value reuses them. */
-        final Map<long[], Sequence> found = new java.util.IdentityHashMap<>();
+        final int zone;
+        long fuel;
+        long built;
+
+        Index(int zone) { this.zone = zone; }
     }
 
     /** Marks an index being built, in the run's table, so that a key whose values search the same key and tree fails. */
@@ -106,10 +117,11 @@ final class Keys {
         if (found.size() == 1 && top == null) {
             long[] list = found.getFirst();
             c.run.charge(list[0]);
-            Sequence made = index.found.get(list);
+            Map<long[], Sequence> kept = XCtx.of(c).run.keyFound;
+            Sequence made = kept.get(list);
             if (made == null) {
                 made = nodes(c, t, found, null);
-                index.found.put(list, made);
+                kept.put(list, made);
             }
             return made;
         }
@@ -175,17 +187,33 @@ final class Keys {
         return NodeItem.namespace(t, index, (int) (rank - 1));
     }
 
-    /** The index of {@code key} over {@code t} for this run: built now when the run has none. */
+    /**
+     * The index of {@code key} over {@code t} for this run: the one the tree keeps for the runs that share it, when it
+     * keeps one for the run's implicit timezone, or else built now when the run has none.
+     */
     private static Index index(Ctx c, Key key, Tree t, int at) {
         XRun run = XCtx.of(c).run;
         List<Object> id = List.of(key, t);
         Object made = run.keyIndexes.get(id);
         if (made == BUILDING) throw XdmError.at("XTDE0640", "the values of key " + key.name.lexical() + " depend on the key itself", at);
         if (made != null) return (Index) made;
+        boolean share = key.shared && c.run.shares(t);
+        int zone = c.env.implicitZone();
+        if (share && t.kept(key) instanceof Index kept && kept.zone == zone) {
+            c.run.charge(kept.fuel);
+            c.run.chargeBuilt(kept.built);
+            run.keyIndexes.put(id, kept);
+            return kept;
+        }
         run.keyIndexes.put(id, BUILDING);
         try {
-            Index index = build(c, key, t);
+            long fuel = c.run.fuelSpent();
+            long built = c.run.built();
+            Index index = build(c, key, t, zone);
+            index.fuel = c.run.fuelSpent() - fuel;
+            index.built = c.run.built() - built;
             run.keyIndexes.put(id, index);
+            if (share) t.keep(key, index);
             return index;
         } catch (RuntimeException | Error e) {
             run.keyIndexes.remove(id);
@@ -193,8 +221,8 @@ final class Keys {
         }
     }
 
-    private static Index build(Ctx c, Key key, Tree t) {
-        Index index = new Index();
+    private static Index build(Ctx c, Key key, Tree t, int zone) {
+        Index index = new Index(zone);
         boolean attributes = false;
         boolean namespaces = false;
         int frame = 0;
@@ -206,7 +234,6 @@ final class Keys {
         }
         Ctx f = new Ctx(c.run, c.env, new Sequence[frame]);
         f.xsl = XCtx.of(c).bare();
-        int zone = c.env.implicitZone();
         c.run.chargeBuilt(64);
         for (int i = 0; i < t.nodes; i++) {
             c.run.tick();
