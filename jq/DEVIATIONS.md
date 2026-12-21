@@ -556,7 +556,7 @@ zoneinfo. They differ in these ways:
 | --- | --- | --- | --- | --- |
 | `dates/deviation-zone-name` (`deviation zone-names`), `dates/deviation-zone-name-mean-time` (`deviation zone-names`) | `-c '.[] \| strflocaltime("%c %Z %z")'`, `TZ=America/New_York` | `[-850647725]` | `"Sun Jan 17 08:57:55 1943 EWT -0400"` | `"Sun Jan 17 08:57:55 1943 EDT -0400"` |
 | `dates/deviation-dst-sign` (`deviation zone-dst-sign`) | `-c '.[] \| strftime("%s")'`, `TZ=Europe/Dublin` | `[0]` | `"-3600"` | `"0"` |
-| `dates/deviation-tz-posix` (`deviation tz-not-iana`), `dates/deviation-tz-unknown` (`deviation tz-not-iana`), `dates/deviation-tz-empty` (`deviation tz-not-iana`) | `-c '.[] \| strflocaltime("%Z %z")'`, `TZ=JST-9` | `[0]` | `"JST +0900"` | `"UTC +0000"` |
+| `dates/deviation-tz-posix` (`deviation tz-not-iana`), `dates/deviation-tz-unknown` (`deviation tz-not-iana`), `dates/deviation-tz-empty` (`deviation tz-not-iana`) | `-c '.[] \| strflocaltime("%Z %z")'`, `TZ=JST-9`, `TZ=Nowhere/Land`, or an empty `TZ` with `TZDIR=/nonexistent` (no zone file to name Universal) | `[0]` | `"JST +0900"` | `"UTC +0000"` |
 | `DatesTest.aRepeatedLocalTimeTakesTheOffsetTheRunsPreviousConversionFound` | `strflocaltime("%Z %s")` of `[2021,10,7,1,30,0,0,0]`, `TZ=America/New_York`, in a second run | — | the offset the process found last | `EDT 1636263000`, as in the first run |
 
 Reason: the JDK supplies offsets and English names, not tzdata's abbreviations (F-66). A TZif name

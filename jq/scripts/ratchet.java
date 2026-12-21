@@ -87,7 +87,8 @@ public class ratchet {
     int rc;
     switch (cmd) {
       case "check" -> rc = args.length == 1 ? check(false)
-          : args.length == 2 && args[1].equals("--require-compile") ? check(true) : usage();
+          : args.length == 2 && args[1].equals("--require-compile") ? check(true)
+          : args.length == 2 && args[1].equals("--defs") ? checkDefs() : usage();
       case "regen" -> rc = args.length == 2 && args[1].equals("--oracles") ? regen(false)
           : args.length == 2 && args[1].equals("--all") ? regen(true)
           : args.length == 2 && args[1].equals("--bench") ? regenBench() : usage();
@@ -100,7 +101,7 @@ public class ratchet {
 
   static int usage() {
     System.err.println(
-        "usage: java scripts/ratchet.java check [--require-compile] | regen --oracles | regen --all | regen --bench | floor-mutation <module>... | drop compile <file>");
+        "usage: java scripts/ratchet.java check [--require-compile | --defs] | regen --oracles | regen --all | regen --bench | floor-mutation <module>... | drop compile <file>");
     return 2;
   }
 
@@ -144,6 +145,16 @@ public class ratchet {
     checkMutation(floors);
     checkBench();
     return finish("check");
+  }
+
+  /**
+   * Only the definition hashes of the oracle cases: each ratcheted row whose case is in a report must carry the hash the
+   * report gives. Needs no nightly report; the hash is compared whatever the
+   * verdict, and a case without a report row is not looked at.
+   */
+  static int checkDefs() throws IOException {
+    for (Oracle o : ORACLES) checkOracle(o, true);
+    return finish("check --defs");
   }
 
   // --- oracles
@@ -231,6 +242,11 @@ public class ratchet {
 
   /** Checks one pass list; returns the entries that survive (not retired). */
   static List<String> checkOracle(Oracle o) throws IOException {
+    return checkOracle(o, false);
+  }
+
+  /** With defsOnly, a case missing from the report or not passing is left to the full check. */
+  static List<String> checkOracle(Oracle o, boolean defsOnly) throws IOException {
     PassList pl = passList(o);
     Map<String, Row> rep = reports(o);
     List<String> survivors = new ArrayList<>();
@@ -240,6 +256,7 @@ public class ratchet {
       String key = keyOf(o, c);
       Row r = rep.get(key);
       if (r == null) {
+        if (defsOnly) continue;
         if (retirable(id, pl.headers())) {
           System.out.println("warning " + o.name() + ": " + id + " retired, its source file changed");
         } else {
@@ -249,7 +266,7 @@ public class ratchet {
         continue;
       }
       survivors.add(entry);
-      if (!r.verdict().equals("PASS")) {
+      if (!defsOnly && !r.verdict().equals("PASS")) {
         fail(o.name() + ": " + key.replace('\t', ' ') + " is " + r.verdict());
         continue;
       }

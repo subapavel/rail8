@@ -35,7 +35,8 @@ ci/check <area> [arguments] | ci/check <area> <area>...
   ui                   ui/: licences, generated types, typecheck, lint, unit and browser tests, the production build
   ui-stack             the quickstart's node (Docker) and the UI's @stack scenarios against it
   mapping              mapping/: its script tests, build with tests, licences and bans, the LF checkout check
-  jq                   jq/: build with unit and oracle tests, licences, bans and the word check, then the repeated runs
+  jq                   jq/: build with unit and oracle tests, licences, bans and the word check, the definition hashes of the
+                       oracle cases checked against the ratchet, then the repeated runs
   xslt                 xslt/: build with unit tests, licences and bans, the W3C suites fetched at their pinned commits and
                        the ratchet checked against them, the bench built and its reports checked (without running it), then
                        the repeated runs
@@ -270,6 +271,9 @@ check_jq() {
   # jacoco.skip: coverage is not measured on a change
   # shellcheck disable=SC2046 # the goal and its option are words
   ../mvnw -B -Djacoco.skip=true verify $(repeat_classpath "$repeat")
+  # the definition hash of every case in the oracle reports the build wrote, against the ratchet (the rest of its
+  # check needs the nightly reports)
+  java scripts/ratchet.java check --defs
   repeat_tests "$repeat"
 }
 
