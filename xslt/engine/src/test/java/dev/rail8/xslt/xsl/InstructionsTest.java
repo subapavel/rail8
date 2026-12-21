@@ -114,6 +114,50 @@ class InstructionsTest {
     }
 
     @Test
+    void sortGroupAndKeyCompareStringsByTheDefaultCollationUnlessTheyNameOne() {
+        String html = "http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive";
+        String codepoint = "http://www.w3.org/2005/xpath-functions/collation/codepoint";
+        String words = "('b', 'A', 'a', 'B')";
+        String sorted = "<xsl:value-of separator=\" \"><xsl:perform-sort select=\"" + words + "\"><xsl:sort/></xsl:perform-sort></xsl:value-of>";
+        String grouped = "<xsl:for-each-group select=\"" + words + "\" group-by=\".\">[<xsl:value-of select=\"current-group()\"/>]"
+                + "</xsl:for-each-group>";
+        String adjacent = grouped.replace("group-by", "group-adjacent");
+        String body = sorted + "|" + grouped + "|" + adjacent;
+        String in = "<xsl:template match=\"/\" default-collation=\"" + html + "\">" + body + "</xsl:template>";
+        assertThat(run(sheet(in), "<x/>")).isEqualTo("A a b B|[b B][A a]|[b][A a][B]");
+        assertThat(run(sheet(in.replace(html, codepoint)), "<x/>")).isEqualTo("A B a b|[b][A][a][B]|[b][A][a][B]");
+        String named = body.replace("<xsl:sort/>", "<xsl:sort collation=\"" + html + "\"/>")
+                .replace("group-by=\".\"", "group-by=\".\" collation=\"{$c}\"").replace("group-adjacent=\".\"", "group-adjacent=\".\" collation=\"{$c}\"");
+        assertThat(run(sheet("<xsl:param name=\"c\" select=\"'" + html + "'\"/><xsl:template match=\"/\">" + named + "</xsl:template>"),
+                "<x/>")).isEqualTo("A a b B|[b B][A a]|[b][A a][B]");
+        String keys = "<xsl:key name=\"d\" match=\"w\" use=\".\"/><xsl:key name=\"n\" match=\"w\" use=\".\" collation=\"" + codepoint
+                + "\"/><xsl:template match=\"/\"><xsl:value-of select=\"count(key('d', 'ADELE')), count(key('n', 'ADELE'))\"/></xsl:template>";
+        String xml = "<r><w>adele</w><w>Adele</w><w>Bob</w></r>";
+        assertThat(run(sheet(keys).replace("version=", "default-collation=\"" + html + "\" version="), xml)).isEqualTo("2 0");
+        assertThat(run(sheet(keys), xml)).isEqualTo("0 0");
+        String split = "<xsl:key name=\"k\" match=\"w\" use=\".\"/><xsl:key name=\"k\" match=\"v\" use=\".\" collation=\"" + codepoint
+                + "\"/><xsl:template match=\"/\"/>";
+        assertThat(error(() -> run(sheet(split).replace("version=", "default-collation=\"" + html + "\" version="), "<x/>")))
+                .isEqualTo("XTSE1220");
+        assertThat(run(sheet(split), "<x/>")).isEmpty();
+    }
+
+    @Test
+    void aCollationTheEngineHasNotIsTheSpecsErrorAndLangOrCaseOrderLeaveTheOrderAsItIs() {
+        String uca = "http://www.w3.org/2013/collation/UCA?lang=en";
+        assertThat(error(() -> root("<xsl:perform-sort select=\"1\"><xsl:sort collation=\"" + uca + "\"/></xsl:perform-sort>", null)))
+                .isEqualTo("XTDE1035");
+        assertThat(error(() -> root("<xsl:for-each-group select=\"1\" group-by=\".\" collation=\"" + uca + "\"/>", null)))
+                .isEqualTo("XTDE1110");
+        assertThat(error(() -> root("<xsl:for-each-group select=\"1\" group-by=\".\" collation=\"{'urn:no'}\"/>", null)))
+                .isEqualTo("XTDE1110");
+        assertThat(error(() -> run(sheet("<xsl:key name=\"k\" match=\"w\" use=\".\" collation=\"" + uca + "\"/>"), "<x/>")))
+                .isEqualTo("XTSE1210");
+        assertThat(root("<xsl:value-of separator=\" \"><xsl:perform-sort select=\"('b', 'A', 'a', 'B')\"><xsl:sort lang=\"de\" case-order=\"lower-first\"/>"
+                + "</xsl:perform-sort></xsl:value-of>", null)).isEqualTo("A B a b");
+    }
+
+    @Test
     void sortingALargePopulationIsChargedToFuel() {
         String body = "<xsl:variable name=\"s\" as=\"xs:integer*\"><xsl:perform-sort select=\"(1 to 200000) ! (. mod 977)\">"
                 + "<xsl:sort select=\".\" order=\"descending\"/></xsl:perform-sort></xsl:variable>"
@@ -334,6 +378,31 @@ class InstructionsTest {
     }
 
     @Test
+    void numberWritesEachNumberAsFormatIntegerWritesIt() {
+        String tokens = "'1', '01', '\u0661', 'a', 'A', 'i', 'I', 'w', 'W', 'Ww', '\u03b1', '\u2460', '\u2474', '\u2488', '\u2776', "
+                + "'\u2160', '\u4e00', 'x'";
+        String sheet = "<xsl:for-each select=\"" + tokens + "\"><xsl:variable name=\"t\" select=\".\"/>"
+                + "<xsl:for-each select=\"(0 to 30, 99, 100, 121, 1999, 5000, 123456789)\">"
+                + "<xsl:variable name=\"n\"><xsl:number value=\".\" format=\"{$t}\"/></xsl:variable>"
+                + "<xsl:if test=\"string($n) ne format-integer(., $t)\"><xsl:value-of select=\"$t, ., $n, format-integer(., $t)\"/>;"
+                + "</xsl:if></xsl:for-each></xsl:for-each>";
+        assertThat(root(sheet, null)).isEmpty();
+        assertThat(root("<xsl:number value=\"121\" format=\"Ww\"/>|<xsl:number value=\"2, 3\" format=\"&#x2776;\"/>"
+                + "|<xsl:number value=\"3\" format=\"&#x2160;\"/>|<xsl:value-of select=\"format-integer(18, '&#x3b1;')\"/>", null))
+                .isEqualTo("One Hundred and Twenty One|\u2777.\u2778|\u2162|\u03c2");
+    }
+
+    @Test
+    void numberWritesWordsInTheLanguageOfLang() {
+        assertThat(root("<xsl:number value=\"3\" format=\"w\" lang=\"de\"/>|<xsl:number value=\"10\" format=\"w\" lang=\"de-AT\""
+                + " ordinal=\"-er\"/>|<xsl:number value=\"2\" format=\"Ww\" lang=\"it\"/>|<xsl:number value=\"2\" format=\"w\""
+                + " lang=\"cs\"/>|<xsl:number value=\"2\" format=\"1\" lang=\"de\" ordinal=\"yes\"/>", null))
+                .isEqualTo("drei|zehnter|Due|two|2.");
+        assertThat(error(() -> root("<xsl:number value=\"1\" grouping-separator=\"{'::'}\" grouping-size=\"3\"/>", null)))
+                .isEqualTo("XTDE0030");
+    }
+
+    @Test
     void numberErrorsAndXslt10Behaviour() {
         assertThat(error(() -> root("<xsl:number value=\"-1\"/>", null))).isEqualTo("XTDE0980");
         assertThat(error(() -> root("<xsl:number value=\"'x'\"/>", null))).isEqualTo("XTDE0980");
@@ -360,14 +429,14 @@ class InstructionsTest {
         assertThat(run(joined, built(30L << 20), "<x/>")).hasSize(1_999_999);
         assertThat(error(() -> run(many, built(30L << 20), "<x/>"))).isEqualTo("LIMIT-BUILT");
 
-        // each of these would write more characters than a string holds: the limit stops it before the digits are written
+        // each of these would write more characters than a string holds: the limit stops it first
         String xml = "<x f='" + "0".repeat(200_000) + "1'/>";
         String wide = sheet("<xsl:template match=\"/\"><xsl:number value=\"1 to 20000\" format=\"{/x/@f}\"/></xsl:template>");
         assertThat(run(wide.replace("1 to 20000", "1 to 3"), built(64L << 20), xml)).hasSize(3 * 200_002 - 1);
         assertThat(error(() -> run(wide, built(64L << 20), xml))).isEqualTo("LIMIT-BUILT");
-        String grouped = sheet("<xsl:template match=\"/\"><xsl:number value=\"xs:integer('1' || string-join((1 to 20000) ! '0'))\""
-                + " grouping-separator=\"{/x/@f}\" grouping-size=\"1\"/></xsl:template>");
-        assertThat(run(grouped.replace("1 to 20000", "1 to 2"), built(64L << 20), xml)).hasSize(3 + 2 * 200_001);
+        String grouped = sheet("<xsl:template match=\"/\"><xsl:number value=\"1 to 20000\" format=\"{/x/@f}\""
+                + " grouping-separator=\",\" grouping-size=\"1\"/></xsl:template>");
+        assertThat(run(grouped.replace("1 to 20000", "1 to 2"), built(64L << 20), xml)).hasSize(2 * 400_001 + 1);
         assertThat(error(() -> run(grouped, built(64L << 20), xml))).isEqualTo("LIMIT-BUILT");
     }
 

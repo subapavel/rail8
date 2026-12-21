@@ -1,6 +1,7 @@
 package dev.rail8.xslt.xsl;
 
 import dev.rail8.xslt.run.Code;
+import dev.rail8.xslt.run.Collation;
 import dev.rail8.xslt.run.Ctx;
 import dev.rail8.xslt.run.Values;
 import dev.rail8.xslt.tree.Tree;
@@ -50,6 +51,8 @@ final class Keys {
         boolean composite;
         boolean compat;
         boolean shared;
+        /** The collation its string values are compared by. */
+        Collation collation;
 
         Key(QName name) { this.name = name; }
     }
@@ -102,7 +105,7 @@ final class Keys {
                 if (v == null) break;
                 list.add(stringed((AtomicValue) v, false));
             }
-            long[] hit = index.nodes.get(new Grouping.Key(list.toArray(new AtomicValue[0]), zone));
+            long[] hit = index.nodes.get(new Grouping.Key(list.toArray(new AtomicValue[0]), zone, key.collation));
             if (hit != null) found.add(hit);
         } else {
             for (SequenceIterator it = values.iterate(); ; ) {
@@ -110,7 +113,7 @@ final class Keys {
                 if (v == null) break;
                 c.run.tick();
                 AtomicValue a = stringed((AtomicValue) v, key.compat);
-                long[] hit = index.nodes.get(new Grouping.Key(new AtomicValue[] {a}, zone));
+                long[] hit = index.nodes.get(new Grouping.Key(new AtomicValue[] {a}, zone, key.collation));
                 if (hit != null) found.add(hit);
             }
         }
@@ -276,13 +279,13 @@ final class Keys {
             if (key.composite) {
                 List<AtomicValue> list = new ArrayList<>();
                 for (Item v; (v = values.next()) != null; ) list.add(stringed((AtomicValue) v, false));
-                add(c, index, new Grouping.Key(list.toArray(new AtomicValue[0]), zone), place);
+                add(c, index, new Grouping.Key(list.toArray(new AtomicValue[0]), zone, key.collation), place);
                 continue;
             }
             for (Item v; (v = values.next()) != null; ) {
                 c.run.tick();
                 AtomicValue a = stringed((AtomicValue) v, key.compat);
-                if (!Values.isNaN(a)) add(c, index, new Grouping.Key(new AtomicValue[] {a}, zone), place);
+                if (!Values.isNaN(a)) add(c, index, new Grouping.Key(new AtomicValue[] {a}, zone, key.collation), place);
             }
         }
     }

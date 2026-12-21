@@ -463,7 +463,7 @@ public final class Values {
     }
 
     /** {@link #equalValues}, strings compared under the collation {@code k}. */
-    static boolean equalValues(AtomicValue a, AtomicValue b, int implicitZone, Collation k) {
+    public static boolean equalValues(AtomicValue a, AtomicValue b, int implicitZone, Collation k) {
         try {
             if (a.type() == BuiltInType.UNTYPED_ATOMIC) a = StringValue.of(a.stringValue());
             if (b.type() == BuiltInType.UNTYPED_ATOMIC) b = StringValue.of(b.stringValue());
@@ -495,10 +495,11 @@ public final class Values {
 
     /**
      * Compares two atomic values as {@code xsl:sort} orders them, untyped values already strings: by XPath's {@code lt},
-     * NaN equal to NaN and before every other number; XPTY0004 when they cannot be ordered.
+     * strings under the collation {@code k}, NaN equal to NaN and before every other number; XPTY0004 when they cannot be
+     * ordered.
      */
-    public static int order(AtomicValue a, AtomicValue b, int implicitZone, int at) {
-        int c = compare(a, b, true, implicitZone, Collation.CODEPOINT, at);
+    public static int order(AtomicValue a, AtomicValue b, int implicitZone, Collation k, int at) {
+        int c = compare(a, b, true, implicitZone, k, at);
         if (c != UNORDERED) return c;
         boolean x = isNaN(a);
         return x == isNaN(b) ? 0 : x ? -1 : 1;

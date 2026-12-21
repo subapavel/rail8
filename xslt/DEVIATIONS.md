@@ -71,6 +71,32 @@ engine reads the text it is given and nothing else, as it does for every documen
 
 Conformance case that cannot pass: `fn-parse-xml/parse-xml-010`, whose entity is a file next to the test.
 
+### The collations of the Unicode Collation Algorithm are not recognized
+
+XSLT 3.0 section 13.4 and F&O 3.1 section 5.3.3 make every processor recognize the collation URIs of the Unicode
+Collation Algorithm, though not support every tailoring. The engine has two collations, the Unicode codepoint collation
+and the HTML ASCII case-insensitive collation, and no UCA yet: a UCA URI is one it does not recognize, and gets the error
+the Recommendations give for that (`XTDE1035` on `xsl:sort`, `XTDE1110` on `xsl:for-each-group`, `XTSE1210` on
+`xsl:key`, `XTSE0125` in `default-collation`, `FOCH0002` in a function), whatever its `fallback` parameter says: no
+string is ever put in another order than the one its collation names. XSLT 3.0 cases that cannot run for it: those of
+`collations` whose environment declares a UCA collation.
+
+### `case-order` leaves the order of `xsl:sort` as it is
+
+XSLT 3.0 section 13.1.3 says that a collation chosen for `case-order="upper-first"` (or `lower-first`), with no
+`collation` attribute, should put upper-case (or lower-case) letters first where two strings differ only in case. The
+engine has no such collation: the attribute is checked and the strings are compared by the default collation. Where
+section 13.1.3 lets a processor choose (no `collation`, `lang` or `case-order`), the engine also uses the default
+collation in scope; and for `lang`, which names a language the engine has no collation for, it does what the section
+allows for a language a processor does not support, as if the attribute were omitted.
+
+### Numbering in a language the engine has no words for is in English
+
+XSLT 3.0 section 12.4 leaves the languages of `xsl:number` to the processor, and so does F&O 3.1 for
+`fn:format-integer`. The engine has words and ordinals in English, German, French and Italian, picked by the language's
+primary subtag (`de-AT` is German, as the section allows by removing suffixes); any other language is written as if
+`lang` were omitted, in English.
+
 ## Serializer
 
 Where Serialization 3.1 leaves the layout to the implementation (line breaks and indentation, the order of a map's

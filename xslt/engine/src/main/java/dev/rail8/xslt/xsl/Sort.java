@@ -1,6 +1,7 @@
 package dev.rail8.xslt.xsl;
 
 import dev.rail8.xslt.run.Code;
+import dev.rail8.xslt.run.Collation;
 import dev.rail8.xslt.run.Ctx;
 import dev.rail8.xslt.run.Values;
 import dev.rail8.xslt.xdm.AtomicValue;
@@ -19,9 +20,10 @@ import dev.rail8.xslt.xdm.XdmError;
 /**
  * A sort key specification compiled: the {@code xsl:sort} elements of an instruction, and the sort they define. Each
  * item's sort key values are computed once; the items are then ordered by a stable merge sort, so equal items keep the
- * order they came in, whatever the {@code stable} attribute says. Strings compare by the codepoint collation, the one
- * collation the engine has; {@code lang} and {@code case-order} are checked and otherwise leave it in place, as XSLT
- * lets a processor do for a language or an order it has no collation for.
+ * order they came in, whatever the {@code stable} attribute says. Strings compare by the collation of the
+ * {@code collation} attribute, or else by the default collation in scope; the engine has no collation for a language or
+ * a case order, so {@code lang} and {@code case-order} are checked and otherwise leave the collation as it is, as XSLT
+ * lets a processor do for a language it does not support.
  *
  * <p>The run is charged one unit of fuel per item and key besides what evaluating the keys costs, and
  * {@code n·⌈log₂ n⌉} units for the comparisons; the held items, their keys and the order are built bytes.
@@ -30,10 +32,11 @@ final class Sort {
 
     /**
      * One {@code xsl:sort}: its key, by {@code select} or by its content, and its attribute value templates, each null
-     * when absent; {@code base} resolves a relative collation, {@code compat} is XSLT 1.0 behaviour.
+     * when absent; the collation is {@code fixed} unless the {@code collation} template, resolved against {@code base},
+     * is given; {@code compat} is XSLT 1.0 behaviour.
      */
-    record Key(Code select, Inst body, Code order, Code dataType, Code caseOrder, Code lang, Code collation, String base,
-               boolean compat, int at) { }
+    record Key(Code select, Inst body, Code order, Code dataType, Code caseOrder, Code lang, Code collation,
+               Collation fixed, String base, boolean compat, int at) { }
 
     /** Sets the focus of {@code f} on the {@code i}th of the items being sorted. */
     interface Focus {
@@ -88,14 +91,16 @@ final class Sort {
     private static final class Column {
         final AtomicValue[] values;
         final boolean descending;
+        final Collation collation;
         int kind;
         String[] strings;
         double[] doubles;
         long[] longs;
 
-        Column(int n, boolean descending) {
+        Column(int n, boolean descending, Collation collation) {
             this.values = new AtomicValue[n];
             this.descending = descending;
+            this.collation = collation;
         }
     }
 
@@ -113,8 +118,9 @@ final class Sort {
             numbers[k] = key.dataType != null && checked("data-type", key.dataType, c, key.at).equals("number");
             if (key.caseOrder != null) checked("case-order", key.caseOrder, c, key.at);
             if (key.lang != null) checked("lang", key.lang, c, key.at);
-            if (key.collation != null) collation(Avt.string(key.collation, c), key.base, "XTDE1035", key.at);
-            columns[k] = new Column(n, descending);
+            Collation collation = key.collation == null ? key.fixed
+                    : collation(Avt.string(key.collation, c), key.base, "XTDE1035", key.at);
+            columns[k] = new Column(n, descending, collation);
         }
         c.run.chargeBuilt((16L * keys.length + 8) * n);
         Ctx f = c.focus();
@@ -179,7 +185,8 @@ final class Sort {
     }
 
     /**
-     * Picks how a column compares: strings by code points, numbers as doubles when a float or a double is among them, as
+     * Picks how a column compares: strings by code points, as its collation folds them, numbers as doubles when a float
+     * or a double is among them, as
      * longs when all are integers that fit, otherwise by XPath's {@code lt}; XTDE1030 for two values it cannot order.
      */
     private static void classify(Column col, int zone, int at) {
@@ -209,7 +216,7 @@ final class Sort {
         if (strings) {
             col.kind = STRINGS;
             col.strings = new String[v.length];
-            for (int i = 0; i < v.length; i++) if (v[i] != null) col.strings[i] = v[i].stringValue();
+            for (int i = 0; i < v.length; i++) if (v[i] != null) col.strings[i] = col.collation.fold(v[i].stringValue());
         } else if (numeric && (doubles || floats)) {
             col.kind = DOUBLES;
             col.doubles = new double[v.length];
@@ -227,7 +234,7 @@ final class Sort {
             for (AtomicValue x : v) {
                 if (x == null || x == first) continue;
                 try {
-                    Values.order(first, x, zone, at);
+                    Values.order(first, x, zone, col.collation, at);
                 } catch (XdmError e) {
                     throw XdmError.at("XTDE1030", "sort key values of types " + first.type() + " and " + x.type()
                             + " cannot be compared", at);
@@ -253,7 +260,7 @@ final class Sort {
                 yield pn == Double.isNaN(q) ? 0 : pn ? -1 : 1;
             }
             case LONGS -> Long.compare(col.longs[x], col.longs[y]);
-            default -> Values.order(a, b, zone, -1);
+            default -> Values.order(a, b, zone, col.collation, -1);
         };
     }
 
@@ -289,13 +296,12 @@ final class Sort {
         }
     }
 
-    /** The codepoint collation's URI, the one collation the engine has. */
-    static final String CODEPOINT = "http://www.w3.org/2005/xpath-functions/collation/codepoint";
-
-    /** {@code code} unless {@code uri}, resolved against {@code base}, names the codepoint collation. */
-    static void collation(String uri, String base, String code, int at) {
+    /** The collation {@code uri}, resolved against {@code base}, names: the error {@code code} when the engine has none of that name. */
+    static Collation collation(String uri, String base, String code, int at) {
         String u = uri.strip();
-        if (u.equals(CODEPOINT)) return;
-        if (!CODEPOINT.equals(Uris.resolve(u, base))) throw XdmError.at(code, "the collation " + uri + " is not supported", at);
+        Collation k = Collation.named(u);
+        if (k == null) k = Collation.named(Uris.resolve(u, base));
+        if (k == null) throw XdmError.at(code, "the collation " + uri + " is not supported", at);
+        return k;
     }
 }

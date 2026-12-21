@@ -77,23 +77,33 @@ final class Number extends Inst {
         List<Object> numbers = value != null ? values(c) : place(c);
         if (startAt != null) rebase(numbers, Avt.string(startAt, c).strip());
         String f = format == null ? "1" : Avt.string(format, c);
-        if (lang != null) checked("lang", Avt.string(lang, c), at);
+        String language = lang == null ? null : checked("lang", Avt.string(lang, c), at);
         if (letterValue != null) checked("letter-value", Avt.string(letterValue, c), at);
         boolean ord = false;
+        String variant = null;
         if (ordinal != null) {
             String o = Avt.string(ordinal, c).strip();
             ord = !o.isEmpty() && !o.equals("no") && !o.equals("0") && !o.equals("false");
+            if (ord && !o.equals("yes") && !o.equals("1") && !o.equals("true")) variant = o;
         }
-        String separator = groupingSeparator == null ? null : Avt.string(groupingSeparator, c);
+        int separator = groupingSeparator == null ? -1 : character(Avt.string(groupingSeparator, c), at);
         int size = 0;
         if (groupingSize != null) {
             String s = checked("grouping-size", Avt.string(groupingSize, c), at);
             BigInteger b = new BigInteger(s.startsWith("+") ? s.substring(1) : s);
             size = b.signum() <= 0 ? 0 : b.bitLength() > 31 ? Integer.MAX_VALUE : b.intValue();
         }
-        if (separator == null) size = 0;
+        if (separator < 0) size = 0;
         c.run.charge(numbers.size());
-        return Numbering.format(numbers, Numbering.parse(f), ord, separator, size, c.run::chargeBuilt);
+        return Numbering.format(numbers, Numbering.parse(f), ord, variant, language, separator, size, c.run::chargeBuilt);
+    }
+
+    /** The one character {@code v} holds, the value of {@code grouping-separator}. */
+    private static int character(String v, int at) {
+        if (v.isEmpty() || v.codePointCount(0, v.length()) != 1) {
+            throw XdmError.at("XTDE0030", "\"" + v + "\" is not one character, the value grouping-separator needs", at);
+        }
+        return v.codePointAt(0);
     }
 
     // ------------------------------------------------------------------ attribute values

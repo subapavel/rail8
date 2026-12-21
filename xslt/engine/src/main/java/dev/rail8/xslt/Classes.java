@@ -160,7 +160,6 @@ final class Classes {
             "dev.rail8.xslt.xsl.Mode$NoMatch",
             "dev.rail8.xslt.xsl.Names",
             "dev.rail8.xslt.xsl.Number",
-            "dev.rail8.xslt.xsl.Numbering",
             "dev.rail8.xslt.xsl.Pattern$1",
             "dev.rail8.xslt.xsl.Patterns$1",
             "dev.rail8.xslt.xsl.Sheet",

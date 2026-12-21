@@ -2283,7 +2283,8 @@ public final class Build {
 
     /**
      * The declarations of key {@code name}: each a pattern and a key specifier, by {@code use} or by content, and all
-     * with one collation, the code-point collation, and one value of {@code composite}.
+     * with one collation, by the {@code collation} attribute or else the default collation in scope, and one value of
+     * {@code composite}.
      */
     private void compileKey(QName name, List<Decl> ds) {
         boolean savedKeying = keying;
@@ -2326,7 +2327,7 @@ public final class Build {
     }
 
     private void compileKey(QName name, List<Decl> ds, Keys.Key key) {
-        String collation = null;
+        Collation collation = null;
         Boolean composite = null;
         Map<QName, Integer> globals = globalNames();
         Map<QName, Integer> watched = new java.util.AbstractMap<>() {
@@ -2353,11 +2354,10 @@ public final class Build {
             if ((use != null) == content) {
                 throw err(e, "XTSE1205", "xsl:key has " + (content ? "both a use attribute and content" : "neither a use attribute nor content"));
             }
-            String c = e.attr("collation");
-            c = c == null ? Sort.CODEPOINT : Uris.resolve(c.trim(), e.base);
-            if (collation != null && !collation.equals(c)) throw err(e, "XTSE1220", "the declarations of key " + name.lexical() + " differ in collation");
+            String uri = e.attr("collation");
+            Collation c = uri == null ? e.collation : Sort.collation(uri, e.base, "XTSE1210", at(e));
+            if (collation != null && collation != c) throw err(e, "XTSE1220", "the declarations of key " + name.lexical() + " differ in collation");
             collation = c;
-            Sort.collation(c, e.base, "XTSE1210", at(e));
             boolean comp = yes(e, "composite", false);
             if (composite != null && composite != comp) throw err(e, "XTSE1222", "the declarations of key " + name.lexical() + " differ in composite");
             composite = comp;
@@ -2367,6 +2367,7 @@ public final class Build {
             key.compat |= e.compat();
         }
         key.composite = composite;
+        key.collation = collation;
         key.compat &= !key.composite;
         key.shared = !runBound;
         keys.byName.put(name, key);
@@ -3024,10 +3025,14 @@ public final class Build {
         Code key = byPattern ? null : expr(e, QName.of("", GROUPINGS[how]), text, lower, false);
         Pattern pattern = byPattern ? pattern(e, GROUPINGS[how], text, lower) : null;
         Code collation = avt(e, "collation", lower);
-        if (collation instanceof Avt t && t.isConstant()) Sort.collation(t.fixed[0], e.base, "XTDE1110", at(e));
+        Collation fixed = e.collation;
+        if (collation instanceof Avt t && t.isConstant()) {
+            fixed = Sort.collation(t.fixed[0], e.base, "XTDE1110", at(e));
+            collation = null;
+        }
         Sort sort = sorts(e, lower);
         Inst body = body(e, afterSorts(e), lower);
-        return new Grouping(at(e), s, how, key, pattern, yes(e, "composite", false), collation, e.base, sort, body);
+        return new Grouping(at(e), s, how, key, pattern, yes(e, "composite", false), collation, fixed, e.base, sort, body);
     }
 
     /** The {@code xsl:sort} children of {@code e} compiled, or null when it has none. */
@@ -3053,9 +3058,13 @@ public final class Build {
                 }
             }
             Code collation = avt(c, "collation", lower);
-            if (collation instanceof Avt t && t.isConstant()) Sort.collation(t.fixed[0], c.base, "XTDE1035", at(c));
+            Collation fixed = c.collation;
+            if (collation instanceof Avt t && t.isConstant()) {
+                fixed = Sort.collation(t.fixed[0], c.base, "XTDE1035", at(c));
+                collation = null;
+            }
             keys.add(new Sort.Key(key, body, avt(c, "order", lower), avt(c, "data-type", lower), avt(c, "case-order", lower),
-                    avt(c, "lang", lower), collation, c.base, c.compat(), at(c)));
+                    avt(c, "lang", lower), collation, fixed, c.base, c.compat(), at(c)));
         }
         return keys.isEmpty() ? null : new Sort(keys.toArray(new Sort.Key[0]), stable);
     }
