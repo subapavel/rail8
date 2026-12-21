@@ -117,7 +117,10 @@ class InstructionsTest {
                 + "<xsl:sort select=\".\" order=\"descending\"/></xsl:perform-sort></xsl:variable>"
                 + "<xsl:value-of select=\"count($s), $s[1], $s[last()]\" separator=\"|\"/>";
         String main = sheet("<xsl:template match=\"/\">" + body + "</xsl:template>");
-        assertThat(error(() -> run(main, fuel(1_000_000), "<x/>"))).isEqualTo("LIMIT-FUEL");
+        String unsorted = sheet("<xsl:template match=\"/\"><xsl:variable name=\"s\" as=\"xs:integer*\""
+                + " select=\"(1 to 200000) ! (. mod 977)\"/><xsl:value-of select=\"count($s)\"/></xsl:template>");
+        assertThat(run(unsorted, fuel(3_000_000), "<x/>")).isEqualTo("200000");
+        assertThat(error(() -> run(main, fuel(3_000_000), "<x/>"))).isEqualTo("LIMIT-FUEL");
         assertThat(run(main, "<x/>")).isEqualTo("200000|976|0");
     }
 
@@ -158,6 +161,10 @@ class InstructionsTest {
                 + "<xsl:value-of select=\"string-join(current-grouping-key(), '-') || '=' || count(current-group())\"/>;"
                 + "</xsl:for-each-group>", "<r><i a='1' b='x'/><i a='2' b='x'/><i a='1' b='x'/><i a='1' b='y'/></r>"))
                 .isEqualTo("2-x=1;1-x=2;1-y=1;");
+        // "Aa" and "BB" share a hash code: the keys still differ by their second value
+        assertThat(root("<xsl:for-each-group select=\"*/i\" group-by=\"@a, @b\" composite=\"yes\">"
+                + "<xsl:value-of select=\"count(current-group())\"/>;</xsl:for-each-group>", "<r><i a='1' b='Aa'/><i a='1' b='BB'/></r>"))
+                .isEqualTo("1;1;");
     }
 
     @Test
@@ -168,6 +175,8 @@ class InstructionsTest {
                 + "<xsl:template name=\"t\"><xsl:value-of select=\"sum(current-group())\"/></xsl:template>");
         assertThat(run(main, "<x/>")).isEqualTo("42");
         assertThat(error(() -> run(main.replace("sum(current-group())", "f:g()"), "<x/>"))).isEqualTo("XTDE1061");
+        assertThat(error(() -> run(main.replace("sum(current-group())", "let $f := function() { current-group() } return $f()"), "<x/>")))
+                .isEqualTo("XTDE1061");
         assertThat(error(() -> root("<xsl:value-of select=\"current-grouping-key()\"/>", null))).isEqualTo("XTDE1071");
         assertThat(error(() -> root("<xsl:for-each-group select=\"*\" group-starting-with=\"x[current-group()]\"/>", "<x/>")))
                 .isEqualTo("XTSE1060");
@@ -186,9 +195,9 @@ class InstructionsTest {
     void keyFindsTheNodesOfEachValueInDocumentOrderOnce() {
         String main = sheet("<xsl:key name=\"city\" match=\"p\" use=\"@city\"/>"
                 + "<xsl:template match=\"/\"><xsl:value-of select=\"key('city', ('Praha', 'Brno', 'Brno'))/@id\" separator=\"\"/>|"
-                + "<xsl:value-of select=\"key('city', 'Brno', /r/s)/@id\"/>|<xsl:value-of select=\"count(key('city', 'Wien'))\"/>"
-                + "</xsl:template>");
-        assertThat(run(main, PEOPLE)).isEqualTo("abc|c|0");
+                + "<xsl:value-of select=\"key('city', 'Brno', /r/s)/@id\"/>|<xsl:value-of select=\"count(key('city', 'Wien'))\"/>|"
+                + "<xsl:value-of select=\"count(key('city', ('Brno', 'Praha', 'Brno')))\"/></xsl:template>");
+        assertThat(run(main, PEOPLE)).isEqualTo("abc|c|0|3");
     }
 
     @Test
@@ -242,7 +251,9 @@ class InstructionsTest {
         String xml = "<r>" + "<i>abcdefghijklmnopqrstuvwxyz</i>".repeat(1) + "<i>7</i>"
                 + java.util.stream.IntStream.range(0, 20_000).mapToObj(i -> "<i>" + i + "</i>").reduce("", String::concat) + "</r>";
         assertThat(run(main, xml)).isEqualTo("2");
-        Options small = Options.defaults().limits(Limits.defaults().builtBytes(1L << 20));
+        Options small = Options.defaults().limits(Limits.defaults().builtBytes(5L << 19));
+        String unkeyed = sheet("<xsl:template match=\"/\"><xsl:value-of select=\"count(//i[. = '7'])\"/></xsl:template>");
+        assertThat(run(unkeyed, small, xml)).isEqualTo("2");
         assertThat(error(() -> run(main, small, xml))).isEqualTo("LIMIT-BUILT");
     }
 
@@ -264,6 +275,8 @@ class InstructionsTest {
         String main = sheet("<xsl:template match=\"t\"><xsl:number/>,<xsl:number level=\"multiple\" count=\"ch|s|t\"/>,"
                 + "<xsl:number level=\"any\"/>,<xsl:number level=\"any\" from=\"ch\"/>;</xsl:template>");
         assertThat(run(main, BOOK)).isEqualTo("1,1.1,1,1;1,1.2.1,2,2;1,1.3.1,3,3;2,1.3.2,4,4;1,2.1.1,5,1;");
+        String chapters = sheet("<xsl:template match=\"t\"><xsl:number count=\"ch\" from=\"s\"/>.</xsl:template>");
+        assertThat(run(chapters, BOOK)).isEqualTo("1.....");
     }
 
     @Test

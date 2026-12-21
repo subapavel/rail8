@@ -99,7 +99,6 @@ final class Keys {
                 if (v == null) break;
                 c.run.tick();
                 AtomicValue a = stringed((AtomicValue) v, key.compat);
-                if (Values.isNaN(a)) continue;
                 long[] hit = index.nodes.get(new Grouping.Key(new AtomicValue[] {a}, zone));
                 if (hit != null) found.add(hit);
             }
