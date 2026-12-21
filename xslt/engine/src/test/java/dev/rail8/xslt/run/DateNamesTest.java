@@ -14,7 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * When an engine has the JDK read the names of dates, each in a fresh JVM: as a stylesheet that may format a date
- * compiles, and only then; on a thread of their own, whatever the depth of the compile; and in the languages the runtime
+ * compiles, and only then; on a thread of their own, whatever the depth of the caller's stack; and in the languages the runtime
  * has the names of.
  */
 class DateNamesTest {
@@ -51,19 +51,9 @@ class DateNamesTest {
     }
 
     @Test
-    void a_compile_whose_first_date_format_meets_the_end_of_the_stack_leaves_the_languages_names_for_the_next() throws Exception {
-        // the depth of the end of the stack, from code that is only interpreted, as a JVM's first compile's mostly is
-        String edge = line(start("-Xint", "edge"), "edge ");
-        assertThat(edge).startsWith("edge ");
-        int depth = Integer.parseInt(edge.substring(5).strip());
-        List<String> results = new ArrayList<>();
-        for (int from = depth - 48; from <= depth; from += 8) {
-            List<Probe> batch = new ArrayList<>();
-            for (int d = from; d < from + 8 && d <= depth; d++) batch.add(start("deep", Integer.toString(d)));
-            for (Probe p : batch) results.add(line(p, "deep "));
-        }
-        assertThat(results).contains("deep compiled Dezember Dienstag").contains("deep end of the stack Dezember Dienstag");
-        assertThat(results).allMatch(r -> r.endsWith(" Dezember Dienstag"));
+    void a_first_read_of_the_names_at_the_end_of_the_stack_leaves_the_languages_names_for_the_next() throws Exception {
+        assertThat(line(start("stack"), "stack ")).isEqualTo("stack Dezember Dienstag");
+        assertThat(line(start("-Xint", "stack"), "stack ")).isEqualTo("stack Dezember Dienstag");
     }
 
     @Test
