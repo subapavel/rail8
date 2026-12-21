@@ -28,7 +28,9 @@ import java.util.Map;
  * run, and only its run reads it, as a key's values may depend on the run's parameters.
  *
  * <p>The walk is one unit of fuel per node, besides what the patterns and key specifiers cost; each distinct key value
- * is 64 bytes built plus two per character, each node it finds 8.
+ * is 64 bytes built plus two per character, each node it finds 8. A search is one unit of fuel per node it finds. The
+ * nodes of a single value, once found, are kept for the rest of the run, 16 bytes built per node, so that searching the
+ * same value again builds nothing.
  */
 final class Keys {
 
@@ -53,6 +55,8 @@ final class Keys {
      */
     private static final class Index {
         final Map<Grouping.Key, long[]> nodes = new HashMap<>();
+        /** The nodes of a list once a search found them all, by the list: the next search for the same value reuses them. */
+        final Map<long[], Sequence> found = new java.util.IdentityHashMap<>();
     }
 
     /** Marks an index being built, in the run's table, so that a key whose values search the same key and tree fails. */
@@ -76,6 +80,7 @@ final class Keys {
         NodeItem root = origin.root();
         if (root.kind() != NodeItem.DOCUMENT) throw XdmError.at("XTDE1270", "fn:key searches a tree with no document node", at);
         Tree t = root.tree();
+        if (root.equals(top)) top = null;
         Index index = index(c, key, t, at);
         int zone = c.env.implicitZone();
         List<long[]> found = new ArrayList<>();
@@ -99,10 +104,28 @@ final class Keys {
                 if (hit != null) found.add(hit);
             }
         }
+        if (found.size() == 1 && top == null) {
+            long[] list = found.getFirst();
+            c.run.charge(list[0]);
+            Sequence made = index.found.get(list);
+            if (made == null) {
+                made = nodes(c, t, found, null);
+                index.found.put(list, made);
+            }
+            return made;
+        }
+        if (!found.isEmpty()) {
+            long n = 0;
+            for (long[] f : found) n += f[0];
+            c.run.charge(n);
+        }
         return nodes(c, t, found, top);
     }
 
-    /** The nodes of the lists {@code found}, in document order, without repeats; with {@code top}, those under it only. */
+    /**
+     * The nodes of the lists {@code found}, in document order, without repeats; with {@code top}, those under it only. A
+     * list is already in document order without repeats.
+     */
     private static Sequence nodes(Ctx c, Tree t, List<long[]> found, NodeItem top) {
         if (found.isEmpty()) return Items.EMPTY;
         int n = 0;
@@ -113,7 +136,6 @@ final class Keys {
             System.arraycopy(f, 1, order, k, (int) f[0]);
             k += (int) f[0];
         }
-        c.run.charge(n);
         c.run.chargeBuilt(16L * n);
         if (found.size() > 1) Arrays.sort(order);
         boolean subtree = top != null && (top.kind() == NodeItem.ELEMENT || top.kind() == NodeItem.DOCUMENT);

@@ -246,6 +246,15 @@ class InstructionsTest {
         assertThat(error(() -> run(main, small, xml))).isEqualTo("LIMIT-BUILT");
     }
 
+    @Test
+    void searchingTheSameValueAgainBuildsNothingMore() {
+        String main = sheet("<xsl:key name=\"k\" match=\"i\" use=\".\"/><xsl:template match=\"/\"><xsl:variable name=\"d\" select=\"/\"/>"
+                + "<xsl:value-of select=\"sum((1 to 2000) ! count(key('k', '7', $d))), count(key('k', '7', /*))\"/></xsl:template>");
+        String xml = "<r>" + "<i>7</i>".repeat(1000) + "</r>";
+        Options small = Options.defaults().limits(Limits.defaults().builtBytes(4L << 20));
+        assertThat(run(main, small, xml)).isEqualTo("2000000 1000");
+    }
+
     // ------------------------------------------------------------------ numbering
 
     private static final String BOOK = "<book><ch><t/><s><t/></s><s><t/><t/></s></ch><ch><s><t/></s></ch></book>";
@@ -300,6 +309,10 @@ class InstructionsTest {
             String out = run(main, fuel(2_000_000), xml);
             assertThat(out).startsWith("1,2,3,").endsWith(",19999,20000,");
         }
+        String multiple = sheet("<xsl:template match=\"/\"><xsl:for-each select=\"*/g/i\">"
+                + "<xsl:number level=\"multiple\" count=\"*\"/>,</xsl:for-each></xsl:template>");
+        String out = run(multiple, fuel(2_000_000), "<r><g>" + "<i/>".repeat(20_000) + "</g></r>");
+        assertThat(out).startsWith("1.1.1,1.1.2,").endsWith(",1.1.20000,");
         String filtered = single.replace("<xsl:number/>", "<xsl:number count=\"i[true()]\"/>");
         assertThat(error(() -> run(filtered, fuel(2_000_000), xml))).isEqualTo("LIMIT-FUEL");
     }

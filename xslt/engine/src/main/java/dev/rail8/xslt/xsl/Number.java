@@ -186,19 +186,21 @@ final class Number extends Inst {
         List<Object> out = new ArrayList<>(2);
         switch (level) {
             case SINGLE -> {
-                for (NodeItem a = s; a != null; a = a.parent()) {
+                int depth = 0;
+                for (NodeItem a = s; a != null; a = a.parent(), depth++) {
                     c.run.tick();
                     if (counts(m, a, s)) {
-                        out.add(siblingNumber(c, m, a, s));
+                        out.add(siblingNumber(c, m, a, s, depth));
                         break;
                     }
                     if (startsFrom(m, a)) break;
                 }
             }
             case MULTIPLE -> {
-                for (NodeItem a = s; a != null; a = a.parent()) {
+                int depth = 0;
+                for (NodeItem a = s; a != null; a = a.parent(), depth++) {
                     c.run.tick();
-                    if (counts(m, a, s)) out.add(siblingNumber(c, m, a, s));
+                    if (counts(m, a, s)) out.add(siblingNumber(c, m, a, s, depth));
                     if (startsFrom(m, a)) break;
                 }
                 java.util.Collections.reverse(out);
@@ -234,16 +236,16 @@ final class Number extends Inst {
         return from.matches(m, n);
     }
 
-    /** One plus the number of preceding siblings of {@code a} counted. */
-    private long siblingNumber(Ctx c, Ctx m, NodeItem a, NodeItem s) {
+    /** One plus the number of preceding siblings of {@code a} counted; {@code a} is {@code depth} levels above {@code s}. */
+    private long siblingNumber(Ctx c, Ctx m, NodeItem a, NodeItem s, int depth) {
         int h = a.handle();
         if ((h & (Tree.ATTRIBUTE | Tree.NAMESPACE)) != 0 || a.index() < 0 || a.parent() == null) return 1;
         Tree t = a.tree();
         int p = t.parent[h];
         int j = p + 1;
         long n = 1;
-        long sig = signature(s);
-        Object[] memo = sig >= 0 ? XCtx.of(c).run.numbered.get(this) : null;
+        long sig = depth < LEVELS ? signature(s) : -1;
+        Object[] memo = sig >= 0 ? remembered(c, depth) : null;
         if (memo != null && memo[0] == t && (long) memo[3] == sig && t.parent[(int) memo[1]] == p && (int) memo[1] < h) {
             j = t.end[(int) memo[1]];
             n = (long) memo[2] + 1;
@@ -252,7 +254,7 @@ final class Number extends Inst {
             c.run.tick();
             if (counts(m, NodeItem.of(t, j), s)) n++;
         }
-        if (sig >= 0) XCtx.of(c).run.numbered.put(this, new Object[] {t, h, n, sig});
+        if (sig >= 0) remember(c, depth, new Object[] {t, h, n, sig});
         return n;
     }
 
@@ -269,7 +271,7 @@ final class Number extends Inst {
         Tree t = s.tree();
         int last = s.index();
         long sig = leaf ? -1 : signature(s);
-        Object[] memo = sig >= 0 ? XCtx.of(c).run.numbered.get(this) : null;
+        Object[] memo = sig >= 0 ? remembered(c, 0) : null;
         if (memo != null && memo[0] == t && (long) memo[3] == sig && (int) memo[1] < last) {
             long k = (long) memo[2];
             for (int j = (int) memo[1] + 1; j <= last; j++) {
@@ -279,7 +281,7 @@ final class Number extends Inst {
                 if (startsFrom(m, x)) k = counted ? 1 : 0;
                 else if (counted) k++;
             }
-            XCtx.of(c).run.numbered.put(this, new Object[] {t, last, k, sig});
+            remember(c, 0, new Object[] {t, last, k, sig});
             return k;
         }
         for (int j = last; j >= 0; j--) {
@@ -288,8 +290,21 @@ final class Number extends Inst {
             if (counts(m, x, s)) n++;
             if (startsFrom(m, x)) break;
         }
-        if (sig >= 0) XCtx.of(c).run.numbered.put(this, new Object[] {t, last, n, sig});
+        if (sig >= 0) remember(c, 0, new Object[] {t, last, n, sig});
         return n;
+    }
+
+    /** How many levels above the numbered node a remembered answer is kept for: one for each, up to this many. */
+    private static final int LEVELS = 16;
+
+    /** The last answer at {@code depth} levels above the numbered node: its tree, its index, its number and its signature. */
+    private Object[] remembered(Ctx c, int depth) {
+        Object[][] levels = XCtx.of(c).run.numbered.get(this);
+        return levels == null ? null : levels[depth];
+    }
+
+    private void remember(Ctx c, int depth, Object[] answer) {
+        XCtx.of(c).run.numbered.computeIfAbsent(this, k -> new Object[LEVELS][])[depth] = answer;
     }
 
     /**

@@ -27,8 +27,11 @@ final class XRun {
     final java.util.Map<Object, java.util.Set<dev.rail8.xslt.xdm.Item>> matched = new java.util.HashMap<>();
     /** The index of each key over each tree it has searched in this run, by key and tree. */
     final java.util.Map<Object, Object> keyIndexes = new java.util.HashMap<>();
-    /** For each xsl:number, the last node it numbered: its tree, its index, its number, and what the count depended on. */
-    final java.util.Map<Number, Object[]> numbered = new java.util.HashMap<>();
+    /**
+     * For each xsl:number and each level above the node it numbers, the last node it numbered there: its tree, its index,
+     * its number, and what the count depended on.
+     */
+    final java.util.Map<Number, Object[][]> numbered = new java.util.HashMap<>();
 
     XRun(Sheet sheet, Item globalItem, Diagnostics diagnostics) {
         this.sheet = sheet;
