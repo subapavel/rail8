@@ -117,6 +117,9 @@ public final class Build {
     private final Map<QName, Integer> namedPrecedence = new HashMap<>();
     private final Map<QName, AttributeSets.Set> attributeSets = new HashMap<>();
     private final Map<QName, List<Decl>> attributeSetDecls = new HashMap<>();
+    /** The package's keys, and the declarations of each by name, in declaration order. */
+    private final Keys keys = new Keys();
+    private final Map<QName, List<Decl>> keyDecls = new LinkedHashMap<>();
     private final Map<String, String[]> aliases = new HashMap<>();
     private final Map<String, Integer> aliasPrecedence = new HashMap<>();
     private final List<Apply.Call> calls = new ArrayList<>();
@@ -889,12 +892,36 @@ public final class Build {
 
     /** The function {@code name#arity} as the element {@code e} sees it, in a static expression when {@code isStatic}. */
     private Callable function(XElem e, boolean isStatic, QName name, int arity) {
+        Callable c = find(e, isStatic, name, arity);
+        if (keying && c != null && !sameInEveryRun(c, name, arity)) runBound = true;
+        return c;
+    }
+
+    /** The library's functions whose result may differ between runs although they read no context. */
+    private static final Set<String> RUN_BOUND = Set.of("generate-id", "function-lookup", "trace", "transform", "load-xquery-module");
+
+    /**
+     * Whether a call of {@code c} gives the same in every run of the program for the same arguments and focus:
+     * {@code current()}, or a function the library defines that reads nothing of the run besides them.
+     */
+    private static boolean sameInEveryRun(Callable c, QName name, int arity) {
+        boolean fn = name.uri().equals(Names.FN);
+        if (fn && name.local().equals("current") && arity == 0) return true;
+        return c instanceof dev.rail8.xslt.run.Builtin b && !b.readsContext() && Library.INSTANCE.lookup(name, arity) != null
+                && !(fn && RUN_BOUND.contains(name.local()));
+    }
+
+    private Callable find(XElem e, boolean isStatic, QName name, int arity) {
+        if (inPattern && arity == 0 && name.uri().equals(Names.FN)
+                && (name.local().equals("current-group") || name.local().equals("current-grouping-key"))) {
+            throw err(e, name.local().equals("current-group") ? "XTSE1060" : "XTSE1070", "fn:" + name.local() + " is called in a pattern");
+        }
         if (!isStatic && name.uri().equals(Names.XSL) && name.local().equals("original") && e != null) {
             Comp o = original(e);
             return o != null && o.kind.equals("function") && o.arity == arity ? (Callable) o.target : null;
         }
         XFunctions.Scope s = new XFunctions.Scope(e == null ? Map.of() : e.namespaces(), isStatic,
-                (n, a) -> functions.containsKey(Sheet.key(n, a)), e == null ? null : e.base);
+                (n, a) -> functions.containsKey(Sheet.key(n, a)), e == null ? null : e.base, keys);
         Callable c = XFunctions.lookup(name, arity, s);
         if (c != null) return c;
         c = Library.INSTANCE.lookup(name, arity);
@@ -1139,6 +1166,7 @@ public final class Build {
                 case "import-schema" -> throw new UnsupportedOperationException("xsl:import-schema");
                 case "strip-space", "preserve-space" -> declareSpace(d);
                 case "global-context-item" -> declareGlobalItem(e);
+                case "key" -> keyDecls.computeIfAbsent(qname(e, "name"), k -> new ArrayList<>()).add(d);
                 default -> { }
             }
         }
@@ -2193,6 +2221,7 @@ public final class Build {
         for (Map.Entry<UserFunction, Decl> f : functionDecls.entrySet()) compileFunction(f.getKey(), f.getValue());
         for (Map.Entry<UserFunction, Decl> f : shadowedFunctions) compileFunction(f.getKey(), f.getValue());
         for (Map.Entry<QName, List<Decl>> s : attributeSetDecls.entrySet()) compileAttributeSet(s.getKey(), s.getValue());
+        for (Map.Entry<QName, List<Decl>> k : keyDecls.entrySet()) compileKey(k.getKey(), k.getValue());
         for (Object[] t : templates) compileTemplate((Template) t[0], (Decl) t[1]);
     }
 
@@ -2250,6 +2279,98 @@ public final class Build {
         }
         Inst body = body(e, from, lower);
         f.define(body, Math.max(lower.frameSize(), n));
+    }
+
+    /**
+     * The declarations of key {@code name}: each a pattern and a key specifier, by {@code use} or by content, and all
+     * with one collation, by the {@code collation} attribute or else the default collation in scope, and one value of
+     * {@code composite}.
+     */
+    private void compileKey(QName name, List<Decl> ds) {
+        boolean savedKeying = keying;
+        boolean savedBound = runBound;
+        keying = true;
+        runBound = false;
+        try {
+            compileKey(name, ds, new Keys.Key(name));
+        } finally {
+            keying = savedKeying;
+            runBound = savedBound;
+        }
+    }
+
+    /** Whether a key is being compiled: then {@link #runBound} records whether its values may differ between runs. */
+    private boolean keying;
+    /**
+     * Whether the key being compiled reads a global variable, a function or an instruction whose result may differ
+     * between runs, so that its index may not be kept for other runs.
+     */
+    private boolean runBound;
+
+    /** The instructions whose result depends on nothing but the focus, their operands and the variables in scope. */
+    private static final Set<String> SAME_IN_EVERY_RUN = Set.of("sequence", "value-of", "text", "if", "choose", "when",
+            "otherwise", "for-each", "variable", "copy-of", "copy", "element", "attribute", "comment",
+            "processing-instruction", "namespace", "document", "sort", "perform-sort", "for-each-group", "number",
+            "analyze-string", "matching-substring", "non-matching-substring", "map", "map-entry", "array", "array-member",
+            "where-populated", "on-empty", "on-non-empty", "try", "catch", "fallback");
+
+    /** Whether the content of {@code e} has only instructions of {@link #SAME_IN_EVERY_RUN}, and uses no attribute set. */
+    private static boolean sameInEveryRun(XElem e) {
+        for (Object o : e.children) {
+            if (!(o instanceof XElem c)) continue;
+            boolean xsl = c.name.uri().equals(Names.XSL);
+            if (xsl && !SAME_IN_EVERY_RUN.contains(c.name.local())) return false;
+            if (c.attrs.containsKey(xsl ? QName.of("", "use-attribute-sets") : QName.of(Names.XSL, "use-attribute-sets"))) return false;
+            if (!sameInEveryRun(c)) return false;
+        }
+        return true;
+    }
+
+    private void compileKey(QName name, List<Decl> ds, Keys.Key key) {
+        Collation collation = null;
+        Boolean composite = null;
+        Map<QName, Integer> globals = globalNames();
+        Map<QName, Integer> watched = new java.util.AbstractMap<>() {
+            @Override
+            public Integer get(Object n) {
+                Integer g = globals.get(n);
+                if (g != null) runBound = true;
+                return g;
+            }
+
+            @Override
+            public Set<Entry<QName, Integer>> entrySet() { return globals.entrySet(); }
+        };
+        for (Decl d : ds) {
+            XElem e = d.e();
+            check.run();
+            String match = e.attr("match");
+            if (match == null) throw err(e, "XTSE0010", "xsl:key has no match attribute");
+            String use = e.attr("use");
+            boolean content = !e.elements().isEmpty() || hasText(e);
+            if (content && !sameInEveryRun(e)) runBound = true;
+            Lower lower = new Lower(this::function, watched, check);
+            Inst body = content ? body(e, 0, lower) : null;
+            if ((use != null) == content) {
+                throw err(e, "XTSE1205", "xsl:key has " + (content ? "both a use attribute and content" : "neither a use attribute nor content"));
+            }
+            String uri = e.attr("collation");
+            Collation c = uri == null ? e.collation : Sort.collation(uri, e.base, "XTSE1210", at(e));
+            if (collation != null && collation != c) throw err(e, "XTSE1220", "the declarations of key " + name.lexical() + " differ in collation");
+            collation = c;
+            boolean comp = yes(e, "composite", false);
+            if (composite != null && composite != comp) throw err(e, "XTSE1222", "the declarations of key " + name.lexical() + " differ in composite");
+            composite = comp;
+            Pattern p = pattern(e, "match", match, lower);
+            Code u = use == null ? null : expr(e, QName.of("", "use"), use, lower, false);
+            key.decls.add(new Keys.Decl(p, u, body, lower.frameSize(), at(e)));
+            key.compat |= e.compat();
+        }
+        key.composite = composite;
+        key.collation = collation;
+        key.compat &= !key.composite;
+        key.shared = !runBound;
+        keys.byName.put(name, key);
     }
 
     private void compileAttributeSet(QName name, List<Decl> ds) {
@@ -2439,8 +2560,24 @@ public final class Build {
         return m;
     }
 
-    private Pattern pattern(XElem e, String text, Lower lower) {
-        int[] where = e.attrAt.get(QName.of("", "match"));
+    private Pattern pattern(XElem e, String text, Lower lower) { return pattern(e, "match", text, lower); }
+
+    /** Whether a pattern is being compiled: then {@code current-group} and {@code current-grouping-key} are errors. */
+    private boolean inPattern;
+
+    /** The pattern {@code text}, written in attribute {@code attr} of {@code e}. */
+    private Pattern pattern(XElem e, String attr, String text, Lower lower) {
+        boolean saved = inPattern;
+        inPattern = true;
+        try {
+            return compilePattern(e, attr, text, lower);
+        } finally {
+            inPattern = saved;
+        }
+    }
+
+    private Pattern compilePattern(XElem e, String attr, String text, Lower lower) {
+        int[] where = e.attrAt.get(QName.of("", attr));
         int base = positions.add(e.module.spelling, where == null ? e.line : where[0], where == null ? e.column : where[1], text);
         Ast ast;
         try {
@@ -2527,7 +2664,7 @@ public final class Build {
                         roles.add(c.is("on-empty") ? 1 : 2);
                         continue;
                     }
-                    case "sort" -> throw new UnsupportedOperationException("xsl:sort");
+                    case "sort" -> throw err(c, "XTSE0010", "xsl:sort is not allowed here");
                     default -> { }
                 }
             }
@@ -2709,10 +2846,11 @@ public final class Build {
                 String select = e.attr("select");
                 if (select == null) throw err(e, "XTSE0010", "xsl:for-each needs a select attribute");
                 Code s = expr(e, QName.of("", "select"), select, lower, false);
-                for (XElem c : e.elements()) if (c.is("sort")) throw new UnsupportedOperationException("xsl:sort");
+                Sort sort = sorts(e, lower);
+                if (sort != null) s = sort.over(s);
                 boolean saved = sawLast;
                 sawLast = false;
-                Inst b = body(e, 0, lower);
+                Inst b = body(e, afterSorts(e), lower);
                 boolean last = sawLast;
                 sawLast = saved || last;
                 yield new Inst.ForEach(at, s, b, last);
@@ -2747,7 +2885,23 @@ public final class Build {
                         body(e, 0, lower), null, avt(e, "error-code", lower), e.namespaces(), "XTMM9001", true);
                 yield assertions ? new Inst.Assert(at, tested, failure) : new Inst.Empty(at);
             }
-            case "result-document", "number", "for-each-group", "perform-sort", "analyze-string", "iterate", "try", "merge",
+            case "perform-sort" -> {
+                Sort sort = sorts(e, lower);
+                if (sort == null) throw err(e, "XTSE0010", "xsl:perform-sort needs an xsl:sort");
+                String select = e.attr("select");
+                int from = afterSorts(e);
+                if (select == null) yield new Inst.Select(at, sort.over(body(e, from, lower)));
+                for (int i = from; i < e.children.size(); i++) {
+                    Object o = e.children.get(i);
+                    if (o instanceof XElem c ? !c.is("fallback") : !Emit.whitespace(((XElem.Text) o).text())) {
+                        throw err(e, "XTSE1040", "xsl:perform-sort with a select attribute holds only xsl:sort and xsl:fallback");
+                    }
+                }
+                yield new Inst.Select(at, sort.over(expr(e, QName.of("", "select"), select, lower, false)));
+            }
+            case "for-each-group" -> forEachGroup(e, lower);
+            case "number" -> number(e, lower);
+            case "result-document", "analyze-string", "iterate", "try", "merge",
                  "evaluate", "source-document", "fork", "break", "next-iteration" ->
                     throw new UnsupportedOperationException("xsl:" + e.name.local());
             case "import" -> throw err(e, "XTSE0190", "xsl:import is a declaration, not an instruction");
@@ -2839,7 +2993,8 @@ public final class Build {
         String select = e.attr("select");
         Code s = select == null ? expr(e, "child::node()", lower, false, e.line, e.column)
                 : expr(e, QName.of("", "select"), select, lower, false);
-        for (XElem c : e.elements()) if (c.is("sort")) throw new UnsupportedOperationException("xsl:sort");
+        Sort sort = sorts(e, lower);
+        if (sort != null) s = sort.over(s);
         String m = trim(e.attr("mode"));
         Mode mode;
         if (m == null || m.equals("#default")) mode = defaultMode(e);
@@ -2847,6 +3002,110 @@ public final class Build {
         else if (m.equals("#unnamed")) mode = unnamedMode(e);
         else mode = namedMode(e, m);
         return new Apply.Templates(at(e), s, mode, withParams(e, lower, Set.of("sort")), select == null);
+    }
+
+    private static final String[] GROUPINGS = {"group-by", "group-adjacent", "group-starting-with", "group-ending-with"};
+
+    private Inst forEachGroup(XElem e, Lower lower) {
+        String select = e.attr("select");
+        if (select == null) throw err(e, "XTSE0010", "xsl:for-each-group needs a select attribute");
+        int how = -1;
+        for (int k = 0; k < GROUPINGS.length; k++) {
+            if (e.attr(GROUPINGS[k]) == null) continue;
+            if (how >= 0) throw err(e, "XTSE1080", "xsl:for-each-group has both " + GROUPINGS[how] + " and " + GROUPINGS[k]);
+            how = k;
+        }
+        if (how < 0) throw err(e, "XTSE1080", "xsl:for-each-group needs group-by, group-adjacent, group-starting-with or group-ending-with");
+        boolean byPattern = how >= Grouping.STARTING;
+        if (byPattern && (e.attr("collation") != null || e.attr("composite") != null)) {
+            throw err(e, "XTSE1090", "collation and composite go with group-by and group-adjacent only");
+        }
+        Code s = expr(e, QName.of("", "select"), select, lower, false);
+        String text = e.attr(GROUPINGS[how]);
+        Code key = byPattern ? null : expr(e, QName.of("", GROUPINGS[how]), text, lower, false);
+        Pattern pattern = byPattern ? pattern(e, GROUPINGS[how], text, lower) : null;
+        Code collation = avt(e, "collation", lower);
+        Collation fixed = e.collation;
+        if (collation instanceof Avt t && t.isConstant()) {
+            fixed = Sort.collation(t.fixed[0], e.base, "XTDE1110", at(e));
+            collation = null;
+        }
+        Sort sort = sorts(e, lower);
+        Inst body = body(e, afterSorts(e), lower);
+        return new Grouping(at(e), s, how, key, pattern, yes(e, "composite", false), collation, fixed, e.base, sort, body);
+    }
+
+    /** The {@code xsl:sort} children of {@code e} compiled, or null when it has none. */
+    private Sort sorts(XElem e, Lower lower) {
+        List<Sort.Key> keys = new ArrayList<>();
+        Code stable = null;
+        for (XElem c : e.elements()) {
+            if (!c.is("sort")) continue;
+            checkAttributes(c);
+            String select = c.attr("select");
+            boolean content = hasContent(c);
+            if (select != null && content) throw err(c, "XTSE1015", "xsl:sort has both select and content");
+            if (!keys.isEmpty() && c.attr("stable") != null) {
+                throw err(c, "XTSE1017", "only the first xsl:sort of an instruction may have a stable attribute");
+            }
+            if (keys.isEmpty()) stable = avt(c, "stable", lower);
+            Code key = select != null ? expr(c, QName.of("", "select"), select, lower, false) : null;
+            Inst body = content ? body(c, 0, lower) : null;
+            if (key == null && body == null) key = expr(c, ".", lower, false, c.line, c.column);
+            for (String a : List.of("order", "data-type", "case-order", "lang", "stable")) {
+                if (avt(c, a, lower) instanceof Avt t && t.isConstant() && !Sort.valid(a, t.fixed[0].strip())) {
+                    throw err(c, "XTSE0020", "\"" + t.fixed[0] + "\" is not a valid value of " + a);
+                }
+            }
+            Code collation = avt(c, "collation", lower);
+            Collation fixed = c.collation;
+            if (collation instanceof Avt t && t.isConstant()) {
+                fixed = Sort.collation(t.fixed[0], c.base, "XTDE1035", at(c));
+                collation = null;
+            }
+            keys.add(new Sort.Key(key, body, avt(c, "order", lower), avt(c, "data-type", lower), avt(c, "case-order", lower),
+                    avt(c, "lang", lower), collation, fixed, c.base, c.compat(), at(c)));
+        }
+        return keys.isEmpty() ? null : new Sort(keys.toArray(new Sort.Key[0]), stable);
+    }
+
+    /** {@code xsl:number}: with {@code value}, none of {@code select}, {@code level}, {@code count} and {@code from}. */
+    private Inst number(XElem e, Lower lower) {
+        if (!e.elements().isEmpty() || hasText(e)) throw err(e, "XTSE0010", "xsl:number has no content");
+        String value = e.attr("value");
+        if (value != null && (e.attr("select") != null || e.attr("level") != null || e.attr("count") != null || e.attr("from") != null)) {
+            throw err(e, "XTSE0975", "xsl:number has a value attribute and one of select, level, count or from");
+        }
+        String l = e.attr("level");
+        int level = l == null ? Number.SINGLE : switch (l.strip()) {
+            case "single" -> Number.SINGLE;
+            case "multiple" -> Number.MULTIPLE;
+            case "any" -> Number.ANY;
+            default -> throw err(e, "XTSE0020", "\"" + l + "\" is not a valid value of level");
+        };
+        for (String a : List.of("start-at", "grouping-size", "letter-value", "lang")) {
+            if (avt(e, a, lower) instanceof Avt t && t.isConstant() && !Number.valid(a, t.fixed[0])) {
+                throw err(e, "XTSE0020", "\"" + t.fixed[0] + "\" is not a valid value of " + a);
+            }
+        }
+        String select = e.attr("select");
+        String count = e.attr("count");
+        String from = e.attr("from");
+        return new Number(at(e), value == null ? null : expr(e, QName.of("", "value"), value, lower, false),
+                select == null ? null : expr(e, QName.of("", "select"), select, lower, false), level,
+                count == null ? null : pattern(e, "count", count, lower), from == null ? null : pattern(e, "from", from, lower),
+                avt(e, "format", lower), avt(e, "lang", lower), avt(e, "letter-value", lower), avt(e, "ordinal", lower),
+                avt(e, "start-at", lower), avt(e, "grouping-separator", lower), avt(e, "grouping-size", lower), e.compat());
+    }
+
+    /** The index of the first child of {@code e} after the {@code xsl:sort} elements, and the whitespace, it starts with. */
+    private static int afterSorts(XElem e) {
+        int i = 0;
+        for (; i < e.children.size(); i++) {
+            Object o = e.children.get(i);
+            if (o instanceof XElem c ? !c.is("sort") : !Emit.whitespace(((XElem.Text) o).text())) break;
+        }
+        return i;
     }
 
     /** The unnamed mode, named explicitly by {@code e}: a package with {@code declared-modes} must declare it. */

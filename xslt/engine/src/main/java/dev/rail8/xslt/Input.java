@@ -70,6 +70,7 @@ public final class Input {
             while (true) {
                 if (tree != null && builtBy == xml) {
                     run.chargeBuilt(treeBytes);
+                    run.share(tree);
                     return tree;
                 }
                 if (!parsing) break;
@@ -92,12 +93,20 @@ public final class Input {
                 builtBy = xml;
                 treeBytes = run.built() - before;
             }
+            run.share(t);
             return t;
         } finally {
             synchronized (lock) {
                 parsing = false;
                 lock.notifyAll();
             }
+        }
+    }
+
+    /** The tree the input keeps, or null. */
+    Tree kept() {
+        synchronized (lock) {
+            return tree;
         }
     }
 

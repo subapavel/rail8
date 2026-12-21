@@ -337,7 +337,7 @@ final class DatePicture {
         if (m.min > 0 && p.kind() == Numbering.DIGITS && p.digits().positions().length == 0 && p.digits().mandatory() < m.min) {
             Numbering.Digits d = p.digits();
             p = new Numbering.Picture(Numbering.DIGITS, 0, new Numbering.Digits(d.zero(), m.min, Math.max(d.total(), m.min), 0, 0,
-                    d.positions(), d.separators()), p.ordinal(), p.variant());
+                    d.positions(), d.separators()), p.ordinal(), p.variant(), 0);
         }
         String s = p.format(BigInteger.valueOf(value), lang);
         return p.kind() == Numbering.DIGITS ? s : pad(s, m.min);

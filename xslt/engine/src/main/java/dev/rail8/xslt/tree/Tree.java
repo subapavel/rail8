@@ -78,6 +78,11 @@ public final class Tree {
     public final int[] unescaped;
     private volatile int[] lineStarts;
     private volatile Ids ids;
+    /** The indexes kept for the runs that share this tree, by what they index; guarded by the tree. */
+    private java.util.HashMap<Object, Object> kept;
+
+    /** The most indexes a tree keeps for the runs that share it. */
+    public static final int MAX_KEPT = 64;
 
     private final long bytes;
 
@@ -135,6 +140,31 @@ public final class Tree {
 
     /** The retained size, as charged. */
     public long bytes() { return bytes; }
+
+    /** The number of times {@link #kept(Object)} found an index. */
+    private long found;
+
+    /** The index kept under {@code what} for the runs that share this tree, or null. */
+    public synchronized Object kept(Object what) {
+        Object index = kept == null ? null : kept.get(what);
+        if (index != null) found++;
+        return index;
+    }
+
+    /**
+     * Keeps {@code index} under {@code what} for the runs that share this tree, unless one is kept there already or the
+     * tree keeps {@link #MAX_KEPT} indexes. The index is complete and no longer written to.
+     */
+    public synchronized void keep(Object what, Object index) {
+        if (kept == null) kept = new java.util.HashMap<>();
+        if (kept.size() < MAX_KEPT) kept.putIfAbsent(what, index);
+    }
+
+    /** The number of indexes kept. */
+    public synchronized int keptCount() { return kept == null ? 0 : kept.size(); }
+
+    /** The number of times a run asked for a kept index and found one. */
+    public synchronized long keptFound() { return found; }
 
     /**
      * The parts of {@code [from, to)} that {@code unescaped} (pairs of offsets, ascending) covers, as pairs of offsets from

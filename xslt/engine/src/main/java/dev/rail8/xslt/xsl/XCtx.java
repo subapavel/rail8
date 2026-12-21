@@ -7,7 +7,7 @@ import dev.rail8.xslt.xdm.Sequence;
 
 /**
  * The part of a dynamic context XSLT adds to XPath's ({@link Ctx#xsl}): the run's own state, the current template rule
- * and mode, the tunnel parameters and the output state. Immutable: an instruction that changes one makes a new one.
+ * and mode, the tunnel parameters, the current group and the output state. Immutable: an instruction that changes one makes a new one.
  */
 final class XCtx implements Ctx.Xsl {
 
@@ -24,6 +24,8 @@ final class XCtx implements Ctx.Xsl {
     final Mode mode;
     /** The tunnel parameters, or null for none. */
     final Tunnel tunnel;
+    /** The current group of {@code xsl:for-each-group} and its grouping key, or null where it is absent. */
+    final Group group;
     /** The bits {@link #TEMPORARY} and {@link #NO_OUTPUT_URI}. */
     final int state;
     /**
@@ -34,11 +36,12 @@ final class XCtx implements Ctx.Xsl {
     /** This context with more state bits, by those bits, each made when first asked for. */
     private XCtx[] more;
 
-    XCtx(XRun run, Rule rule, Mode mode, Tunnel tunnel, int state) {
+    XCtx(XRun run, Rule rule, Mode mode, Tunnel tunnel, Group group, int state) {
         this.run = run;
         this.rule = rule;
         this.mode = mode;
         this.tunnel = tunnel;
+        this.group = group;
         this.state = state;
         this.temporary = (state & TEMPORARY) != 0;
     }
@@ -46,15 +49,21 @@ final class XCtx implements Ctx.Xsl {
     /** This context in temporary output state. */
     XCtx temporary() { return with(TEMPORARY); }
 
-    /** In a dynamic function call the current output URI is absent. */
-    @Override public Object inDynamicCall() { return with(NO_OUTPUT_URI); }
+    /** In a dynamic function call the current output URI and the current group are absent. */
+    @Override public Object inDynamicCall() {
+        XCtx t = with(NO_OUTPUT_URI);
+        return t.group == null ? t : new XCtx(run, rule, mode, tunnel, null, t.state);
+    }
+
+    /** This context with {@code g} as the current group. */
+    XCtx with(Group g) { return new XCtx(run, rule, mode, tunnel, g, state); }
 
     private XCtx with(int bits) {
         int s = state | bits;
         if (s == state) return this;
         if (more == null) more = new XCtx[4];
         XCtx t = more[s];
-        if (t == null) more[s] = t = new XCtx(run, rule, mode, tunnel, s);
+        if (t == null) more[s] = t = new XCtx(run, rule, mode, tunnel, group, s);
         return t;
     }
 
@@ -83,6 +92,9 @@ final class XCtx implements Ctx.Xsl {
             return null;
         }
     }
+
+    /** A current group: its items, and its grouping key, or null when the grouping key is absent. */
+    record Group(Sequence items, Sequence key) { }
 
     /** The focus a template is invoked on: an item and its position in a sequence of a size. */
     record Focus(Item item, long pos, long size) { }

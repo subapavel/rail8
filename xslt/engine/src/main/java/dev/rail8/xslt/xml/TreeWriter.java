@@ -169,8 +169,11 @@ public final class TreeWriter {
         module = isModule;
         bounds = runtime.bounds;
         if (module && nodeOffset.length < kind.length) {
-            charge(4L * (kind.length - nodeOffset.length) + 4L * (attrOwner.length - attrOffset.length));
+            charge(4L * (kind.length - nodeOffset.length));
             nodeOffset = new int[kind.length];
+        }
+        if (module && attrOffset.length < attrOwner.length) {
+            charge(4L * (attrOwner.length - attrOffset.length));
             attrOffset = new int[attrOwner.length];
         }
     }

@@ -4,14 +4,16 @@ import dev.rail8.xslt.xdm.XdmError;
 
 import java.math.BigInteger;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongFunction;
+import java.util.regex.Pattern;
 
 /**
  * Integers as {@code fn:format-integer} writes them: a picture's primary token and its modifier, parsed once, and the
  * numbering sequences a token names — decimal digits of any Unicode digit family with grouping separators, the Latin and
- * Greek alphabets, Roman numerals, words in English, German, French and Italian, circled and parenthesized digits and
- * Chinese numerals. A token the engine has no sequence for numbers with {@code 1}; a number a sequence cannot write is
- * written in decimal.
+ * Greek alphabets, Roman numerals, words in English, German, French and Italian, the characters counted on from one whose
+ * numeric value is one (circled, parenthesized and dingbat digits, Roman numeral signs) and Chinese numerals. A token the
+ * engine has no sequence for numbers with {@code 1}; a number a sequence cannot write is written in decimal.
  */
 final class Numbering {
 
@@ -22,10 +24,8 @@ final class Numbering {
     static final int ROMAN = 2;
     static final int WORDS = 3;
     static final int GREEK = 4;
-    static final int CIRCLED = 5;
-    static final int PARENTHESIZED = 6;
-    static final int FULL_STOP = 7;
-    static final int CHINESE = 8;
+    static final int COUNTED = 5;
+    static final int CHINESE = 6;
 
     static final int LOWER = 0;
     static final int UPPER = 1;
@@ -55,6 +55,14 @@ final class Numbering {
                 b.appendCodePoint(zero + d);
             }
             return b.toString();
+        }
+
+        /** The chars, at most, a number of {@code digits} decimal digits takes in this pattern. */
+        long charsOf(long digits) {
+            long n = Math.max(digits, mandatory);
+            long c = n * Character.charCount(zero);
+            if (regular > 0) c += (n - 1) / regular * Character.charCount(separator);
+            return c + 2L * positions.length;
         }
 
         /** The pattern of the token {@code t}, or a dynamic error {@code code} when {@code t} is not a valid one. */
@@ -123,10 +131,11 @@ final class Numbering {
     }
 
     /**
-     * A parsed picture: the sequence and its case, its digit pattern when it is decimal, the token's first character for
-     * the alphabets, and whether it numbers ordinals and with which variant (the text in parentheses, or null).
+     * A parsed picture: the sequence and its case, its digit pattern when it is decimal (or the pattern a number the
+     * sequence cannot write is written in, null for {@code 1}), whether it numbers ordinals and with which variant (the
+     * text in parentheses, or null), and for a counted sequence the character that is one.
      */
-    record Picture(int kind, int letterCase, Digits digits, boolean ordinal, String variant) {
+    record Picture(int kind, int letterCase, Digits digits, boolean ordinal, String variant, int one) {
 
         /** The picture of {@code fn:format-integer}: a primary token, then optionally {@code ;} and a modifier. */
         static Picture parse(String picture, int at) {
@@ -160,9 +169,9 @@ final class Numbering {
                 i += Character.charCount(c);
                 digit |= Character.getType(c) == Character.DECIMAL_DIGIT_NUMBER;
             }
-            if (digit) return new Picture(DIGITS, LOWER, Digits.parse(t, code, at), ordinal, variant);
+            if (digit) return new Picture(DIGITS, LOWER, Digits.parse(t, code, at), ordinal, variant, 0);
             Picture p = known(t, ordinal, variant);
-            return p != null ? p : new Picture(DIGITS, LOWER, ONE, ordinal, variant);
+            return p != null ? p : new Picture(DIGITS, LOWER, ONE, ordinal, variant, 0);
         }
 
         /** The picture of {@code t}, a token with no decimal digit, when it names a sequence the engine has; null otherwise. */
@@ -172,15 +181,12 @@ final class Numbering {
                 case "i", "I" -> ROMAN;
                 case "w", "W", "Ww" -> WORDS;
                 case "\u03b1", "\u0391" -> GREEK;
-                case "\u2460" -> CIRCLED;
-                case "\u2474" -> PARENTHESIZED;
-                case "\u2488" -> FULL_STOP;
                 case "\u4e00" -> CHINESE;
-                default -> -1;
+                default -> counts(t) ? COUNTED : -1;
             };
             if (kind < 0) return null;
             int letterCase = t.equals("Ww") ? TITLE : Character.isUpperCase(t.codePointAt(0)) ? UPPER : LOWER;
-            return new Picture(kind, letterCase, null, ordinal, variant);
+            return new Picture(kind, letterCase, null, ordinal, variant, kind == COUNTED ? t.codePointAt(0) : 0);
         }
 
         /** {@code value} written in this picture's sequence, in {@code language} where the sequence has words. */
@@ -189,7 +195,7 @@ final class Numbering {
             String s = kind == DIGITS ? digits.format(value.toString()) : sequence(value, language);
             boolean decimal = kind == DIGITS;
             if (s == null) {
-                s = ONE.format(value.toString());
+                s = (digits != null ? digits : ONE).format(value.toString());
                 decimal = true;
             }
             return ordinal && decimal ? s + suffix(value, language, variant) : s;
@@ -201,19 +207,19 @@ final class Numbering {
             long n = value.longValue();
             return switch (kind) {
                 case LATIN -> n < 1 ? null : alphabet(n, letterCase == UPPER ? 'A' : 'a', 26, -1);
-                case GREEK -> n < 1 ? null : alphabet(n, letterCase == UPPER ? 0x391 : 0x3b1, 24, letterCase == UPPER ? 0x3a2 : 0x3c2);
+                // lower case counts the final sigma as a letter of its own, as the XSLT conformance cases do
+                case GREEK -> n < 1 ? null : letterCase == UPPER ? alphabet(n, 0x391, 24, 0x3a2) : alphabet(n, 0x3b1, 25, -1);
                 case ROMAN -> n < 1 || n > 4999 ? null : roman((int) n, letterCase == UPPER);
                 case WORDS -> words(n, language);
-                case CIRCLED -> n == 0 ? "\u24ea" : n <= 20 ? cp(0x2460 + n - 1) : n <= 35 ? cp(0x3251 + n - 21) : n <= 50 ? cp(0x32b1 + n - 36) : null;
-                case PARENTHESIZED -> n >= 1 && n <= 20 ? cp(0x2474 + n - 1) : null;
-                case FULL_STOP -> n >= 1 && n <= 20 ? cp(0x2488 + n - 1) : null;
-                case CHINESE -> n >= 1 && n <= 9999 ? chinese((int) n) : null;
+                case COUNTED -> counted(one, n);
+                case CHINESE -> n >= 0 && n <= 9999 ? chinese((int) n) : null;
                 default -> null;
             };
         }
 
         private String words(long n, String language) {
-            String w = switch (Numbering.language(language)) {
+            String lang = Numbering.language(language);
+            String w = switch (lang) {
                 case "de" -> ordinal ? German.ordinal(n, ending(variant, "e")) : German.cardinal(n);
                 case "fr" -> ordinal ? French.ordinal(n, feminine(variant)) : French.cardinal(n);
                 case "it" -> ordinal ? Italian.ordinal(n, ending(variant, "o")) : Italian.cardinal(n);
@@ -221,10 +227,110 @@ final class Numbering {
             };
             return switch (letterCase) {
                 case UPPER -> w.toUpperCase(Locale.ROOT);
-                case TITLE -> title(w);
+                // English keeps its "and" in lower case, as in "One Hundred and Five"
+                case TITLE -> lang.equals("de") || lang.equals("fr") || lang.equals("it") ? title(w) : title(w).replace(" And ", " and ");
                 default -> w;
             };
         }
+    }
+
+    /**
+     * Whether the token {@code t} is a character one: one character, not a decimal digit, whose numeric value is one, such
+     * as the circled digit one.
+     */
+    private static boolean counts(String t) {
+        int c = t.codePointAt(0);
+        return Character.charCount(c) == t.length() && Character.getNumericValue(c) == 1
+                && Character.getType(c) != Character.DECIMAL_DIGIT_NUMBER;
+    }
+
+    /**
+     * The characters one that count on, and how: the character, its zero or -1 when it has none, then runs of three, the
+     * first code point of a run, its first number and its last. These are the sequences Saxon-HE counts; a character
+     * one outside the table counts on by its Unicode name.
+     */
+    private static final int[][] SEQUENCES = {
+        {0x2460, 0x24EA, 0x2460, 1, 20, 0x3251, 21, 35, 0x32B1, 36, 50},
+        {0x2474, -1, 0x2474, 1, 20},
+        {0x2488, 0x1F100, 0x2488, 1, 20},
+        {0x24F5, -1, 0x24F5, 1, 10},
+        {0x2776, 0x24FF, 0x2776, 1, 10, 0x24EB, 11, 20},
+        {0x2780, 0x1F10B, 0x2780, 1, 10},
+        {0x278A, 0x1F10C, 0x278A, 1, 10},
+        {0x3220, -1, 0x3220, 1, 10},
+        {0x3280, -1, 0x3280, 1, 10},
+        {0x10107, -1, 0x10107, 1, 10},
+        {0x10E60, -1, 0x10E60, 1, 10},
+        {0x11052, -1, 0x11052, 1, 10},
+        {0x1D360, -1, 0x1D360, 1, 9},
+        {0x1F102, 0x1F101, 0x1F102, 1, 9},
+    };
+
+    /**
+     * {@code n}, not negative, counted on from the character {@code one}: by the table of sequences, or else, up to 100,
+     * the code point {@code n − 1} after it (for zero, the one before it) when its Unicode name is the name of
+     * {@code one} with {@code ONE} replaced by the number, and perhaps {@code DIGIT} by {@code NUMBER}; null when there is
+     * no such character.
+     */
+    private static String counted(int one, long n) {
+        for (int[] q : SEQUENCES) {
+            if (q[0] != one) continue;
+            if (n == 0) return q[1] < 0 ? null : cp(q[1]);
+            for (int i = 2; i < q.length; i += 3) if (n >= q[i + 1] && n <= q[i + 2]) return cp(q[i] + n - q[i + 1]);
+            return null;
+        }
+        return n <= 100 ? COUNTS.computeIfAbsent(one, Numbering::counting)[(int) n] : null;
+    }
+
+    /**
+     * The numbers 0 to 100 counted on by name from each character one a picture has used, made once for each, since a
+     * Unicode name is slow to look up; as many entries as there are characters whose numeric value is one, a few hundred.
+     */
+    private static final ConcurrentHashMap<Integer, String[]> COUNTS = new ConcurrentHashMap<>();
+
+    private static String[] counting(int one) {
+        String[] out = new String[101];
+        for (int n = 0; n <= 100; n++) out[n] = byName(one, n);
+        return out;
+    }
+
+    private static final Pattern ONE_WORD = Pattern.compile("\\bONE\\b");
+
+    /** {@code n} counted on from {@code one} by the Unicode names, as {@link #counted} says, or null. */
+    private static String byName(int one, int n) {
+        String name = Character.getName(one);
+        int c = n == 0 ? one - 1 : one + n - 1;
+        if (name == null || !Character.isValidCodePoint(c)) return null;
+        String expected = ONE_WORD.matcher(name).replaceFirst(English.cardinal(n).toUpperCase(Locale.ROOT));
+        String actual = Character.getName(c);
+        return actual != null && (actual.equals(expected) || actual.equals(expected.replace("DIGIT", "NUMBER"))) ? cp(c) : null;
+    }
+
+    /** Whether {@code picture} holds a character one that counts on by its Unicode name, not by the table of sequences. */
+    static boolean countsByName(String picture) {
+        for (int i = 0; i < picture.length(); ) {
+            int c = picture.codePointAt(i);
+            i += Character.charCount(c);
+            if (Character.getNumericValue(c) != 1 || Character.getType(c) == Character.DECIMAL_DIGIT_NUMBER) continue;
+            boolean listed = false;
+            for (int[] q : SEQUENCES) listed |= q[0] == c;
+            if (!listed) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Reads the JDK's Unicode names, a table of some 2 MB that the JDK reads on first use, when a stylesheet compiles that
+     * may count by them: a picture that holds such a character, or one the compiler cannot see. Their first read is then
+     * never deep in a run.
+     */
+    public static void readNames() {
+        var _ = Character.getName('1');
+    }
+
+    /** {@link #readNames} when the picture {@code picture} may count by name. */
+    public static void readNamesFor(String picture) {
+        if (countsByName(picture)) readNames();
     }
 
     /** The token {@code 1}: decimal ASCII digits, no grouping. */
@@ -295,7 +401,7 @@ final class Numbering {
     private static final String CHINESE_DIGITS = "\u3007\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d";
     private static final String CHINESE_UNITS = "\u5343\u767e\u5341";
 
-    /** {@code n}, 1 to 9999, in Chinese numerals: a digit one before a unit is left out, and so are zeros. */
+    /** {@code n}, 0 to 9999, in Chinese numerals: a digit one before a unit is left out, and so are zeros but a lone one. */
     private static String chinese(int n) {
         StringBuilder b = new StringBuilder();
         int[] scale = {1000, 100, 10};
@@ -305,7 +411,7 @@ final class Numbering {
             if (d > 1) b.append(CHINESE_DIGITS.charAt(d));
             b.append(CHINESE_UNITS.charAt(i));
         }
-        if (n % 10 != 0) b.append(CHINESE_DIGITS.charAt(n % 10));
+        if (n % 10 != 0 || n == 0) b.append(CHINESE_DIGITS.charAt(n % 10));
         return b.toString();
     }
 
@@ -369,6 +475,9 @@ final class Numbering {
             String c = cardinal(n);
             int space = c.lastIndexOf(' ') + 1;
             String last = c.substring(space);
+            String before = c.substring(0, space);
+            // the tens and the unit of an ordinal are joined by a hyphen, as in "twenty-first"
+            if (n % 100 > 20 && n % 10 != 0) before = before.substring(0, space - 1) + "-";
             String o = switch (last) {
                 case "one" -> "first";
                 case "two" -> "second";
@@ -379,7 +488,7 @@ final class Numbering {
                 case "twelve" -> "twelfth";
                 default -> last.endsWith("y") ? last.substring(0, last.length() - 1) + "ieth" : last + "th";
             };
-            return c.substring(0, space) + o;
+            return before + o;
         }
     }
 

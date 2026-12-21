@@ -31,7 +31,8 @@ reads it, so an error inside it is not seen.
 Conformance case that cannot pass: `ibm/ibm-1-1-not-wf-P77-ibm77n14.xml`, whose only error is in its external DTD.
 
 XSLT 3.0 cases that fail for it: `copy-1201`, `copy-1202`, `include-0101` and `whitespace-011`, whose stylesheet modules
-use entities declared in an external DTD subset or an external parameter entity.
+use entities declared in an external DTD subset or an external parameter entity; and `number-4501`, whose source document
+declares its ID attribute in an external DTD subset, so that `id()` in the `count` pattern of `xsl:number` finds nothing.
 
 ### A reference to an external general entity is an error
 
@@ -69,6 +70,52 @@ engine reads the text it is given and nothing else, as it does for every documen
 `FODC0006`, as the text is not well-formed without it.
 
 Conformance case that cannot pass: `fn-parse-xml/parse-xml-010`, whose entity is a file next to the test.
+
+### The collations of the Unicode Collation Algorithm are not recognized
+
+XSLT 3.0 section 13.4 and F&O 3.1 section 5.3.3 make every processor recognize the collation URIs of the Unicode
+Collation Algorithm, though not support every tailoring. The engine has two collations, the Unicode codepoint collation
+and the HTML ASCII case-insensitive collation, and no UCA yet: a UCA URI is one it does not recognize, and gets the error
+the Recommendations give for that (`XTDE1035` on `xsl:sort`, `XTDE1110` on `xsl:for-each-group`, `XTSE1210` on
+`xsl:key`, `XTSE0125` in `default-collation`, `FOCH0002` in a function), whatever its `fallback` parameter says: no
+string is ever put in another order than the one its collation names. XSLT 3.0 cases that cannot run for it: those of
+`collations` whose environment declares a UCA collation.
+
+### `case-order` leaves the order of `xsl:sort` as it is
+
+XSLT 3.0 section 13.1.3 says that a collation chosen for `case-order="upper-first"` (or `lower-first`), with no
+`collation` attribute, should put upper-case (or lower-case) letters first where two strings differ only in case. The
+engine has no such collation: the attribute is checked and the strings are compared by the default collation. Where
+section 13.1.3 lets a processor choose (no `collation`, `lang` or `case-order`), the engine also uses the default
+collation in scope; and for `lang`, which names a language the engine has no collation for, it does what the section
+allows for a language a processor does not support, as if the attribute were omitted.
+
+### Numbering in a language the engine has no words for is in English
+
+XSLT 3.0 section 12.4 leaves the languages of `xsl:number` to the processor, and so does F&O 3.1 for
+`fn:format-integer`. The engine has words and ordinals in English, German, French and Italian, picked by the language's
+primary subtag (`de-AT` is German, as the section allows by removing suffixes); any other language is written as if
+`lang` were omitted, in English. Saxon-HE writes English in every language, so in German, French and Italian the two
+differ; both conform. For example, `format-integer(3, 'w', 'de')` is `drei` in the engine, as the W3C XSLT 3.0 cases
+`number-0802`, `number-0812` and `number-2506` expect, and `three` in Saxon-HE; `format-integer(1, '1;o', 'de')` is `1.`
+in the engine and `1st` in Saxon-HE.
+
+### A numbering token of another character one counts on by Unicode names
+
+F&O 3.1 section 4.6.1 lets a processor choose how a format token that is neither a decimal digit nor a letter it
+knows numbers: for a character whose numeric value is one, the engine writes the characters whose Unicode names count
+on from it (`Ⅰ` gives `Ⅰ Ⅱ Ⅲ` to `Ⅻ`, COPTIC EPACT DIGIT ONE gives the Coptic epact digits), as the W3C XSLT 3.0
+cases expect, and decimal digits past the last such character. Saxon-HE counts only a short list of sequences, such as
+the circled numbers, and writes decimal digits for every other one; both conform. For example,
+`format-integer(3, 'Ⅰ')` is `Ⅲ` in the engine and `3` in Saxon-HE. The engine reads the JDK's Unicode names as it
+compiles a stylesheet whose picture may need them.
+
+### Upper-case Greek numbering has 24 letters
+
+F&O 3.1 section 4.6.1 numbers by the token `Α` with the upper-case Greek alphabet, which has 24 letters. The engine
+writes `Α` to `Ω` for 1 to 24, then `ΑΑ` for 25. Saxon-HE counts U+03A2, a code point with no character between `Ρ`
+and `Σ`, as the eighteenth letter: `format-integer(18, 'Α')` is `Σ` in the engine and U+03A2 in Saxon-HE. The
+lower-case alphabet, where U+03C2 is the final sigma `ς`, agrees in both.
 
 ## Serializer
 

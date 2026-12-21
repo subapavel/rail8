@@ -45,6 +45,20 @@ final class Formats {
     }
 
     /**
+     * Reads the Unicode names, as a call of {@code b} compiles, when {@code b} writes integers by a picture and that
+     * picture may count by name: a constant one that holds such a character, or any other. {@code picture} is the code of
+     * the call's picture, null for a function item, whose picture no call shows.
+     */
+    static void readNames(Builtin b, Code picture) {
+        if (!(b.impl instanceof IntegerSite) && !(b.impl instanceof DateSite)) return;
+        if (picture instanceof Compiler.Const k && k.value instanceof StringValue s) {
+            Numbering.readNamesFor(s.value());
+        } else {
+            Numbering.readNames();
+        }
+    }
+
+    /**
      * The picture a call site parsed last, with the decimal format it was parsed under (null for the others). A record's
      * fields are final, so a site that runs on several threads at once sees one whole or the one before it.
      */
