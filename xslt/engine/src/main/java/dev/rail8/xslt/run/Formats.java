@@ -124,6 +124,8 @@ final class Formats {
                 p = DatePicture.parse(picture, at);
                 last = new Last(picture, null, p);
             }
+            // a minimum width can make the string far longer than its picture: its padding is charged before it is built
+            c.run.chargeBuilt(2L * p.widths);
             return string(p.format(Functions.dateTime(a[0]), optional(a, 2), optional(a, 3), optional(a, 4), namespaces, at), c);
         }
     }

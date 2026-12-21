@@ -8,18 +8,30 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
+import java.text.DateFormatSymbols;
 import java.text.Normalizer;
+import java.time.DayOfWeek;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.Month;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.chrono.IsoEra;
+import java.time.format.DateTimeFormatter;
+import java.time.format.TextStyle;
+import java.time.temporal.IsoFields;
+import java.util.Locale;
 
 /**
  * Initializes, once and before any run, the classes a run would otherwise initialize on first use: every class of the
  * engine that has a static initializer, and the JDK's classes behind the normalization forms, the charsets an input may
- * be decoded from, URIs, time zones, dates, decimals and the strings of numbers. A class whose initializer meets the end
- * of the stack fails, and stays failed for the life of the JVM; one initialized here, by {@link Engine} as it loads,
- * never runs its initializer deep in a run.
+ * be decoded from, URIs, time zones, dates and their names, locales and their case mappings, decimals and the strings of
+ * numbers. A class whose initializer meets the end of the stack fails, and stays failed for the life of the JVM; one
+ * initialized here, by {@link Engine} as it loads, never runs its initializer deep in a run. The JDK's first read of the
+ * names of dates is made here too: one that meets the end of the stack falls back to the root locale's names and keeps
+ * them for the life of the JVM.
  */
 final class Classes {
 
@@ -181,5 +193,10 @@ final class Classes {
         var _ = new BigDecimal("1.50").divide(BigDecimal.valueOf(3), MathContext.DECIMAL128).toPlainString();
         var _ = BigInteger.TEN.pow(40).toString();
         var _ = Double.toString(1.5e300) + Float.toString(1.5f);
+        var _ = LocalDate.EPOCH.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) + Month.JANUARY.getDisplayName(TextStyle.FULL, Locale.ROOT)
+                + DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, Locale.ROOT) + IsoEra.CE.getDisplayName(TextStyle.SHORT, Locale.ROOT)
+                + DateFormatSymbols.getInstance(Locale.ROOT).getAmPmStrings()[0]
+                + DateTimeFormatter.ofPattern("zzz", Locale.ROOT).format(ZonedDateTime.ofInstant(Instant.EPOCH, ZoneId.of("Europe/London")));
+        var _ = "\u03A3\u0130I".toLowerCase(Locale.forLanguageTag("lt")) + "i\u0307".toUpperCase(Locale.forLanguageTag("tr"));
     }
 }

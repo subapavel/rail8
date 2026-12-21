@@ -134,8 +134,8 @@ that the normal run passed; its report is `qt3-forced-<matcher>.tsv` beside `qt3
 
 | Suite | Candidate | Pass | Fail | Not run | Not applicable |
 | --- | --- | --- | --- | --- | --- |
-| QT3 | the engine | 20 682 | 1 172 | 426 | 9 541 |
-| XSLT 3.0 | the engine | 6 341 | 5 391 | 90 | 2 779 |
+| QT3 | the engine | 21 388 | 532 | 360 | 9 541 |
+| XSLT 3.0 | the engine | 6 530 | 5 202 | 90 | 2 779 |
 
 `ratchet/baseline-saxon-he.tsv` counts, per test set of QT3 and XSLT 3.0, the cases that apply to the engine and the
 ones Saxon-HE passes, from `-Pw3c-saxon`; `ratchet/baseline-jdk-xsd.tsv` counts the same for the XSD suite and the JDK's
