@@ -36,7 +36,7 @@ final class DatePicture {
      * The languages the JDK has names for, as the languages of its locales: kept as a table so that no engine lists the
      * JDK's locales, which builds and keeps every one of them. A test holds it equal to the JDK's.
      */
-    static final Set<String> LANGUAGES = Set.of((""
+    static final Set<String> TABLE = Set.of((""
             + "af agq ak am ann ar as asa ast az bal bas be bem bez bg bgc bho blo bm bn bo br brx bs ca ccp ce ceb cgg "
             + "chr ckb cs csw cv cy da dav de dje doi dsb dua dyo dz ebu ee el en eo es et eu ewo fa ff fi fil fo fr "
             + "frr fur fy ga gaa gd gl gsw gu guz gv ha haw he hi hr hsb ht hu hy ia id ie ig ii is it ja jgo jmc jv ka "
@@ -47,20 +47,52 @@ final class DatePicture {
             + "ti tk tn to tok tr tt twq tzm ug uk ur uz vai vec vi vmw vun wae wo xh xnr xog yav yi yo yrl yue za zgh "
             + "zh zu").split(" "));
 
+    /**
+     * The languages this runtime has names for: those of {@link #TABLE} when it has the JDK's locale data, and English
+     * alone, which the base module carries, when it does not. A date in any other language is written in English, said
+     * so in front, as for a language the JDK has no names for.
+     */
+    static final Set<String> LANGUAGES = ModuleLayer.boot().findModule("jdk.localedata").isPresent() ? TABLE : Set.of("en");
+
     /** The functions of the fn namespace that format a date with names, or can find one that does as a program runs. */
     static final Set<String> READ_NAMES = Set.of("format-date", "format-time", "format-dateTime", "function-lookup");
 
     /** Whether this JVM has read the names of dates through {@link #readNames}. */
     private static volatile boolean namesRead;
 
+    /** The thread that reads the names of dates, once it has started; null before. */
+    private static Thread reader;
+
     /**
-     * Reads the JDK's names of months, days, eras, the half-day and zones, once in this JVM: the JDK's first read of them,
-     * when it meets the end of the stack, falls back to the root locale's names and keeps them for the life of the JVM. The
-     * compiler calls it as it binds a function of {@link #READ_NAMES}, so that a program that may format a date has them
-     * before it runs, and a program that binds none of them, which never formats a date, keeps none of them.
+     * Has the JDK read its names of months, days, eras, the half-day and zones, once in this JVM, on a platform thread of
+     * its own, and waits for that thread: the JDK's first read of them, when it meets the end of the stack, falls back to
+     * the root locale's names and keeps them for the life of the JVM, and the compiler that calls this may be deep in its
+     * stack. The compiler calls it as it binds a function of {@link #READ_NAMES}, so that a program that may format a date
+     * has them before it runs, and a program that binds none of them, which never formats a date, keeps none of them.
+     * Callers at once wait for the one thread. CANCELLED ({@link Limit}) when the caller is interrupted while it waits;
+     * the thread finishes for the next caller.
      */
     static void readNames() {
         if (namesRead) return;
+        try {
+            reader().join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Limit("CANCELLED", "the run was cancelled");
+        }
+    }
+
+    /** The thread that reads the names of dates, started by the first caller. */
+    private static synchronized Thread reader() {
+        if (reader == null) {
+            Thread t = Thread.ofPlatform().name("rail8-xslt-date-names").unstarted(DatePicture::read);
+            t.start();
+            reader = t;
+        }
+        return reader;
+    }
+
+    private static void read() {
         var _ = Month.JANUARY.getDisplayName(TextStyle.FULL, Locale.ROOT)
                 + DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, Locale.ROOT)
                 + IsoEra.CE.getDisplayName(TextStyle.SHORT, Locale.ROOT)

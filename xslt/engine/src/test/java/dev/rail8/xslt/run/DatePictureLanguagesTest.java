@@ -14,6 +14,6 @@ class DatePictureLanguagesTest {
     void the_languages_a_picture_writes_names_in_are_the_languages_of_the_jdk_s_locales() {
         Set<String> jdk = new TreeSet<>();
         for (Locale l : Locale.getAvailableLocales()) if (!l.getLanguage().isEmpty()) jdk.add(l.getLanguage());
-        assertThat(new TreeSet<>(DatePicture.LANGUAGES)).isEqualTo(jdk);
+        assertThat(new TreeSet<>(DatePicture.TABLE)).isEqualTo(jdk);
     }
 }
