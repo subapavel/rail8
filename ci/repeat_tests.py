@@ -56,7 +56,7 @@ def select(area: str, files: set[str]) -> dict[str, list[str]]:
 
 def main(argv: list[str]) -> int:
     if len(argv) not in (1, 2):
-        print(__doc__.strip().splitlines()[2].strip(), file=sys.stderr)
+        print(__doc__.strip().splitlines()[3].strip(), file=sys.stderr)
         return 2
     try:
         files = changed(argv[1] if len(argv) == 2 else "origin/main")

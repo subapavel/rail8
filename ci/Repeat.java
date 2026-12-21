@@ -43,6 +43,7 @@ public final class Repeat {
                     .build();
             long start = System.nanoTime();
             int runs = 0;
+            boolean found = true;
             do {
                 int run = ++runs;
                 ScheduledFuture<?> alarm = watchdog.schedule(() -> stalled(name, run, stall), stall, TimeUnit.SECONDS);
@@ -52,6 +53,7 @@ public final class Repeat {
                 TestExecutionSummary summary = listener.getSummary();
                 if (summary.getTestsFoundCount() == 0) {
                     System.out.println("repeat: " + name + ": no test to run");
+                    found = false;
                     break;
                 }
                 if (summary.getTotalFailureCount() > 0) {
@@ -61,7 +63,7 @@ public final class Repeat {
                     System.exit(1);
                 }
             } while (System.nanoTime() - start < budget);
-            System.out.printf("repeat: %s: %d runs in %.1f s, all passed%n", name, runs, (System.nanoTime() - start) / 1e9);
+            if (found) System.out.printf("repeat: %s: %d runs in %.1f s, all passed%n", name, runs, (System.nanoTime() - start) / 1e9);
         }
         System.exit(0);
     }

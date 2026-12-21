@@ -88,7 +88,7 @@
       <artifactId>junit-jupiter</artifactId>
       <scope>test</scope>
     </dependency>
-    <!-- The launcher ci/check's repeated runs start the tests with, at the platform's version of the BOM. -->
+    <!-- The launcher ci/check's repeated runs start the tests with, at the version of JUnit's BOM. -->
     <dependency>
       <groupId>org.junit.platform</groupId>
       <artifactId>junit-platform-launcher</artifactId>
