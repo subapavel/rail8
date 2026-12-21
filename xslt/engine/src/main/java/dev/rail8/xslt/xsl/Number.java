@@ -2,6 +2,7 @@ package dev.rail8.xslt.xsl;
 
 import dev.rail8.xslt.run.Code;
 import dev.rail8.xslt.run.Ctx;
+import dev.rail8.xslt.run.IntegerToken;
 import dev.rail8.xslt.run.Values;
 import dev.rail8.xslt.tree.Tree;
 import dev.rail8.xslt.xdm.AtomicValue;
@@ -68,6 +69,7 @@ final class Number extends Inst {
         this.groupingSize = groupingSize;
         this.compat = compat;
         this.remember = fixed(count) && fixed(from);
+        if (format != null) IntegerToken.readNames(constant(format) ? Avt.string(format, null) : null);
         Numbering.Prepared p = null;
         if (constant(format) && constant(ordinal) && constant(groupingSeparator) && constant(groupingSize)) {
             try {

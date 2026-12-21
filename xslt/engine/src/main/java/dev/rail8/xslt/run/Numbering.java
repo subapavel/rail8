@@ -4,7 +4,9 @@ import dev.rail8.xslt.xdm.XdmError;
 
 import java.math.BigInteger;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongFunction;
+import java.util.regex.Pattern;
 
 /**
  * Integers as {@code fn:format-integer} writes them: a picture's primary token and its modifier, parsed once, and the
@@ -252,7 +254,7 @@ final class Numbering {
 
     /**
      * Whether the token {@code t} is a character one: one character, not a decimal digit, whose numeric value is one, such
-     * as the circled digit one. Those of the table of sequences count on; any other writes decimal digits.
+     * as the circled digit one.
      */
     private static boolean counts(String t) {
         int c = t.codePointAt(0);
@@ -262,8 +264,8 @@ final class Numbering {
 
     /**
      * The characters one that count on, and how: the character, its zero or -1 when it has none, then runs of three, the
-     * first code point of a run, its first number and its last. These are the sequences Saxon-HE counts; any other
-     * character whose numeric value is one writes decimal digits.
+     * first code point of a run, its first number and its last. These are the sequences Saxon-HE counts; a character
+     * one outside the table counts on by its Unicode name.
      */
     private static final int[][] SEQUENCES = {
         {0x2460, 0x24EA, 0x2460, 1, 20, 0x3251, 21, 35, 0x32B1, 36, 50},
@@ -282,7 +284,12 @@ final class Numbering {
         {0x1F102, 0x1F101, 0x1F102, 1, 9},
     };
 
-    /** {@code n}, not negative, counted on from the character {@code one} by the table of sequences, or null. */
+    /**
+     * {@code n}, not negative, counted on from the character {@code one}: by the table of sequences, or else, up to 100,
+     * the code point {@code n − 1} after it (for zero, the one before it) when its Unicode name is the name of
+     * {@code one} with {@code ONE} replaced by the number, and perhaps {@code DIGIT} by {@code NUMBER}; null when there is
+     * no such character.
+     */
     private static String counted(int one, long n) {
         for (int[] q : SEQUENCES) {
             if (q[0] != one) continue;
@@ -290,7 +297,58 @@ final class Numbering {
             for (int i = 2; i < q.length; i += 3) if (n >= q[i + 1] && n <= q[i + 2]) return cp(q[i] + n - q[i + 1]);
             return null;
         }
-        return null;
+        return n <= 100 ? COUNTS.computeIfAbsent(one, Numbering::counting)[(int) n] : null;
+    }
+
+    /**
+     * The numbers 0 to 100 counted on by name from each character one a picture has used, made once for each, since a
+     * Unicode name is slow to look up; as many entries as there are characters whose numeric value is one, a few hundred.
+     */
+    private static final ConcurrentHashMap<Integer, String[]> COUNTS = new ConcurrentHashMap<>();
+
+    private static String[] counting(int one) {
+        String[] out = new String[101];
+        for (int n = 0; n <= 100; n++) out[n] = byName(one, n);
+        return out;
+    }
+
+    private static final Pattern ONE_WORD = Pattern.compile("\\bONE\\b");
+
+    /** {@code n} counted on from {@code one} by the Unicode names, as {@link #counted} says, or null. */
+    private static String byName(int one, int n) {
+        String name = Character.getName(one);
+        int c = n == 0 ? one - 1 : one + n - 1;
+        if (name == null || !Character.isValidCodePoint(c)) return null;
+        String expected = ONE_WORD.matcher(name).replaceFirst(English.cardinal(n).toUpperCase(Locale.ROOT));
+        String actual = Character.getName(c);
+        return actual != null && (actual.equals(expected) || actual.equals(expected.replace("DIGIT", "NUMBER"))) ? cp(c) : null;
+    }
+
+    /** Whether {@code picture} holds a character one that counts on by its Unicode name, not by the table of sequences. */
+    static boolean countsByName(String picture) {
+        for (int i = 0; i < picture.length(); ) {
+            int c = picture.codePointAt(i);
+            i += Character.charCount(c);
+            if (Character.getNumericValue(c) != 1 || Character.getType(c) == Character.DECIMAL_DIGIT_NUMBER) continue;
+            boolean listed = false;
+            for (int[] q : SEQUENCES) listed |= q[0] == c;
+            if (!listed) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Reads the JDK's Unicode names, a table of some 2 MB that the JDK reads on first use, when a stylesheet compiles that
+     * may count by them: a picture that holds such a character, or one the compiler cannot see. Their first read is then
+     * never deep in a run.
+     */
+    public static void readNames() {
+        var _ = Character.getName('1');
+    }
+
+    /** {@link #readNames} when the picture {@code picture} may count by name. */
+    public static void readNamesFor(String picture) {
+        if (countsByName(picture)) readNames();
     }
 
     /** The powers of ten a long holds. */

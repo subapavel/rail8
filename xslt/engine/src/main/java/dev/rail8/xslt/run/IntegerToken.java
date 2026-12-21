@@ -15,6 +15,15 @@ public final class IntegerToken {
     private IntegerToken(Numbering.Picture picture) { this.picture = picture; }
 
     /**
+     * Reads the Unicode names some pictures count by, as a stylesheet compiles: for the picture {@code format} when it
+     * may count by them, and always when the picture is not known until the stylesheet runs ({@code format} null).
+     */
+    public static void readNames(String format) {
+        if (format == null) Numbering.readNames();
+        else Numbering.readNamesFor(format);
+    }
+
+    /**
      * The picture of {@code token}, a run of letters and digits; {@code ordinal} asks for ordinal numbers in
      * {@code variant} (null for the usual one), and a positive {@code groupingSize} puts the code point
      * {@code separator} between groups of that many decimal digits.

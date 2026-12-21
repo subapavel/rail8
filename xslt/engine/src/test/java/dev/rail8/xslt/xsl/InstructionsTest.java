@@ -421,7 +421,7 @@ class InstructionsTest {
         assertThat(root(sheet, null)).isEmpty();
         assertThat(root("<xsl:number value=\"121\" format=\"Ww\"/>|<xsl:number value=\"2, 3\" format=\"&#x2776;\"/>"
                 + "|<xsl:number value=\"3\" format=\"&#x2160;\"/>|<xsl:value-of select=\"format-integer(18, '&#x3b1;')\"/>", null))
-                .isEqualTo("One Hundred and Twenty One|\u2777.\u2778|3|\u03c2");
+                .isEqualTo("One Hundred and Twenty One|\u2777.\u2778|\u2162|\u03c2");
     }
 
     @Test

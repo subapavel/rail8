@@ -87,13 +87,67 @@ class ClassesTest {
         assertThat(results).allMatch(r -> r.equals("deep end of the stack") || r.equals("deep [Dezember Dienstag N. CHR. AM MEZ 1 000]"));
     }
 
+    @Test
+    void aRunWhoseFirstCountByUnicodeNamesMeetsTheEndOfTheStackStillCounts() throws Exception {
+        String edge = output(start("edge", "-Xint"));
+        assertThat(edge).startsWith("edge ");
+        int depth = Integer.parseInt(edge.substring(5).strip());
+        List<String> results = new ArrayList<>();
+        for (int from = depth - 48; from <= depth; from += 8) {
+            List<Process> batch = new ArrayList<>();
+            for (int d = from; d < from + 8 && d <= depth; d++) batch.add(start(List.of(Integer.toString(d), "count")));
+            for (Process p : batch) results.add(output(p));
+        }
+        // COPTIC EPACT DIGIT THREE is U+102E3; each run after the deep one still counts
+        assertThat(results).contains("deep end of the stack then [66275]").contains("deep [66275] then [66275]");
+        assertThat(results).allMatch(r -> r.equals("deep end of the stack then [66275]") || r.equals("deep [66275] then [66275]"));
+    }
+
+    @Test
+    void aStylesheetWhosePicturesCountNothingByNameNeverReadsTheUnicodeNames() throws Exception {
+        Path log = java.nio.file.Files.createTempFile("class-init", ".log");
+        try {
+            String out = output(start("plain", "-Xlog:class+init=info:file=" + log));
+            assertThat(out).startsWith("plain [1").contains("Onei").contains("Threeiii");
+            assertThat(java.nio.file.Files.readString(log)).doesNotContain(NAMES);
+        } finally {
+            java.nio.file.Files.deleteIfExists(log);
+        }
+    }
+
+    @Test
+    void xslNumberWithAFormatThatMayCountByNameReadsTheUnicodeNamesAsItCompiles() throws Exception {
+        // a fixed format of ROMAN NUMERAL ONE, and one computed as the stylesheet runs
+        for (String format : List.of("&#x2160;", "{if (current-date() lt xs:date('2000-01-01')) then '1' else '&#x2160;'}")) {
+            Path log = java.nio.file.Files.createTempFile("class-init", ".log");
+            try {
+                String out = output(start(List.of("number", format), "-Xlog:class+init=info:file=" + log));
+                // ROMAN NUMERAL THREE is U+2162
+                assertThat(out).as(format).isEqualTo("number [8546]");
+                String text = java.nio.file.Files.readString(log);
+                int names = text.indexOf("Initializing '" + NAMES + "'");
+                int marker = text.indexOf("Initializing '" + NamesProbe.Marker.class.getName().replace('.', '/') + "'");
+                assertThat(marker).as(format).isPositive();
+                assertThat(names).as(format).isBetween(0, marker);
+            } finally {
+                java.nio.file.Files.deleteIfExists(log);
+            }
+        }
+    }
+
     /** A JVM with a small stack and the {@code options} that runs {@link NamesProbe} with {@code arg}. */
     private static Process start(String arg, String... options) throws Exception {
+        return start(List.of(arg), options);
+    }
+
+    /** A JVM with a small stack and the {@code options} that runs {@link NamesProbe} with {@code args}. */
+    private static Process start(List<String> args, String... options) throws Exception {
         List<String> command = new ArrayList<>();
         command.add(Paths.get(System.getProperty("java.home"), "bin", "java").toString());
         command.addAll(List.of(options));
         command.addAll(List.of("-Xss512k", "-cp", location(Engine.class) + java.io.File.pathSeparator + location(NamesProbe.class),
-                NamesProbe.class.getName(), arg));
+                NamesProbe.class.getName()));
+        command.addAll(args);
         return new ProcessBuilder(command).redirectErrorStream(true).start();
     }
 
@@ -101,7 +155,7 @@ class ClassesTest {
     private static String output(Process p) throws Exception {
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(p.waitFor()).as(out).isZero();
-        return out.lines().filter(l -> l.startsWith("deep ") || l.startsWith("edge ")).findFirst().orElse(out);
+        return out.lines().filter(l -> l.startsWith("deep ") || l.startsWith("edge ") || l.startsWith("plain ") || l.startsWith("number ")).findFirst().orElse(out);
     }
 
     /** The packages whose classes the engine initializes before any run: its own, and those of the JDK it calls. */

@@ -98,6 +98,15 @@ primary subtag (`de-AT` is German, as the section allows by removing suffixes); 
 `lang` were omitted, in English. Saxon-HE writes English in every language, so in German, French and Italian the two
 differ; both conform.
 
+### A numbering token of another character one counts on by Unicode names
+
+F&O 3.1 section 4.6.1 lets a processor choose how a format token that is neither a decimal digit nor a letter it
+knows numbers: for a character whose numeric value is one, the engine writes the characters whose Unicode names count
+on from it (`Ⅰ` gives `Ⅰ Ⅱ Ⅲ` to `Ⅻ`, COPTIC EPACT DIGIT ONE gives the Coptic epact digits), as the W3C XSLT 3.0
+cases expect, and decimal digits past the last such character. Saxon-HE counts only a short list of sequences, such as
+the circled numbers, and writes decimal digits for every other one; both conform. The engine reads the JDK's Unicode
+names as it compiles a stylesheet whose picture may need them.
+
 ## Serializer
 
 Where Serialization 3.1 leaves the layout to the implementation (line breaks and indentation, the order of a map's
