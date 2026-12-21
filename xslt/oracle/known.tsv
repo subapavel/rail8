@@ -151,3 +151,58 @@ dates-v1/1952	XPath 3.1 §2.3.1	both conform: two errors are present and each si
 dates-v1/1957	XPath 3.1 §2.3.4	both conform: Saxon-HE decides the instance of without evaluating the operand that raises the error
 xslt/w3c/src/test/resources/xslt30/set/use.xsl on the fuzzer's document	XSLT 3.0 §3.5.2	both conform: how a package is found by its name is implementation-defined; the engine finds it among the files beside the stylesheet, the oracle gives Saxon-HE no package library
 xslt/w3c/src/test/resources/xslt30/set/use.xsl on an invoice	XSLT 3.0 §3.5.2	both conform: how a package is found by its name is implementation-defined; the engine finds it among the files beside the stylesheet, the oracle gives Saxon-HE no package library
+numbering format-integer 'Α'	F&O 3.1 §4.6.1	Saxon-HE departs: its upper-case Greek letters count U+03A2, which is no character, as the eighteenth
+numbering format-integer 'w' de	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w' fr	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w' it	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'W' de	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'W' fr	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'W' it	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'Ww' de	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'Ww' fr	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'Ww' it	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;o' de	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;o' fr	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;o' it	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'W;o' de	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'W;o' fr	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'W;o' it	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'Ww;o' de	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'Ww;o' fr	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'Ww;o' it	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer '1;o' de	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer '1;o' fr	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer '1;o' it	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;o(-e)' de	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;o(-e)' fr	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;o(-e)' it	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;o(-er)' de	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;o(-er)' fr	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;o(-er)' it	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;o(-a)' de	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;o(-a)' fr	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;o(-a)' it	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer '1;o(-e)' de	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer '1;o(-e)' fr	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer '1;o(-e)' it	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer '1;o(-a)' de	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer '1;o(-a)' fr	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer '1;o(-a)' it	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;c' de	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;c' fr	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering format-integer 'w;c' it	F&O 3.1 §4.6.1	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number 'w' de	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number 'w' fr	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number 'w' it	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number 'Ww' de	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number 'Ww' fr	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number 'Ww' it	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number 'W' ordinal yes de	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number 'W' ordinal yes fr	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number 'W' ordinal yes it	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number '1' ordinal yes de	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number '1' ordinal yes fr	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number '1' ordinal yes it	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number 'w' ordinal -e de	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number 'w' ordinal -e fr	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one
+numbering xsl:number 'w' ordinal -e it	XSLT 3.0 §12.4	both conform: the languages are the processor's; Saxon-HE writes English in every language, the engine the words and endings of this one

@@ -95,7 +95,8 @@ allows for a language a processor does not support, as if the attribute were omi
 XSLT 3.0 section 12.4 leaves the languages of `xsl:number` to the processor, and so does F&O 3.1 for
 `fn:format-integer`. The engine has words and ordinals in English, German, French and Italian, picked by the language's
 primary subtag (`de-AT` is German, as the section allows by removing suffixes); any other language is written as if
-`lang` were omitted, in English.
+`lang` were omitted, in English. Saxon-HE writes English in every language, so in German, French and Italian the two
+differ; both conform.
 
 ## Serializer
 
