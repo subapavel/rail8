@@ -265,3 +265,101 @@ rc 0
 stdout {"a":10,"b":{}}\n
 stderr
 end
+
+case own-owner/deletes-out-of-order-after-writes
+def a7e4c91aad97
+rc 0
+stdout [{"x":0},{"d":3,"x":0}]\n
+stderr
+end
+
+case own-owner/delete-through-a-negative-key-before-a-plain-one
+def 6aac517c0088
+rc 0
+stdout [[1,2,13],[6]]\n
+stderr
+end
+
+case own-owner/delete-through-a-negative-key-at-two-levels
+def 4d1ac7d4d2b8
+rc 0
+stdout [[11,3],[14]]\n
+stderr
+end
+
+case own-owner/delete-through-a-plain-key-then-a-fraction
+def 36da5e6ff9e9
+rc 0
+stdout [[1,2,3],[14]]\n
+stderr
+end
+
+case own-owner/delete-through-one-and-a-long-literal-one
+def 251a08f355f5
+rc 0
+stdout [[1,2,9],[9]]\n
+stderr
+end
+
+case own-owner/delete-through-a-long-literal-one-alone
+def c29b3f3c4315
+rc 0
+stdout [[1,2,9],[9,5]]\n
+stderr
+end
+
+case own-owner/delete-through-a-slice-key-in-the-middle
+def 381aab45f36d
+rc 0
+stdout [[2],[4,5,6]]\n
+stderr
+end
+
+case own-owner/delete-through-one-as-three-keys-abc
+def 240f95a6d04f
+rc 0
+stdout [1,[12,5]]\n
+stderr
+end
+
+case own-owner/delete-through-one-as-three-keys-acb
+def 4752d8f62770
+rc 0
+stdout [1,[12,5]]\n
+stderr
+end
+
+case own-owner/delete-through-one-as-three-keys-bac
+def 60e10f457f67
+rc 0
+stdout [1,[12,4,5]]\n
+stderr
+end
+
+case own-owner/delete-through-one-as-three-keys-bca
+def a753dd611206
+rc 0
+stdout [1,[12,4,5]]\n
+stderr
+end
+
+case own-owner/delete-through-one-as-three-keys-cab
+def 895a9c04beef
+rc 0
+stdout [1,[12,5]]\n
+stderr
+end
+
+case own-owner/delete-through-one-as-three-keys-cba
+def 4b05bdc115d6
+rc 0
+stdout [1,[12,5]]\n
+stderr
+end
+
+case own-owner/delete-through-a-non-plain-key-late-in-the-list
+def 8804b1732a24
+rc 0
+stdout [0,[0,0,0,0,[{},9],[]]]\n
+stderr
+end

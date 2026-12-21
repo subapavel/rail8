@@ -69,19 +69,16 @@ public final class PathEdits implements PathFormat {
     return Paths.put(state, o, (JqValue) entered, (JqValue) key, (JqValue) v);
   }
 
-  /** The delete list, a built array of path arrays charged as it grows, with {@code p}'s array added. */
+  /** The delete list, charged as a built array of path arrays as it grows, with {@code p} added ({@link DeleteList}). */
   @Override
   public Object keep(RunState state, Object deletes, Path p) {
-    Object path = value(state, p);
-    Built.Elements list = deletes == null ? new Built.Elements(state) : (Built.Elements) deletes;
-    list.add(path);
-    return list;
+    return DeleteList.add(state, (DeleteList) deletes, p);
   }
 
   /** {@code delpaths} of the delete list on {@code root}, under {@code o}; {@code root} itself when there is none. */
   @Override
   public Object end(RunState state, Owner o, Object root, Object deletes) {
-    return deletes == null ? root : Paths.delpaths(state, o, (JqValue) root, ((Built.Elements) deletes).array());
+    return deletes == null ? root : Paths.delpaths(state, o, (JqValue) root, (DeleteList) deletes);
   }
 
   /** The keys of {@code p} in order, as an array; making it charges nothing. */
@@ -110,14 +107,14 @@ public final class PathEdits implements PathFormat {
 
   /**
    * builtin.jq's {@code _modify}: each path read with {@code getpath} on the current root and set with {@code setpath},
-   * or added to the delete list, which is a built array of path arrays charged as it grows; {@code end} is
-   * {@code delpaths} of that list on the root.
+   * or added to the delete list, charged as a built array of path arrays as it grows ({@link DeleteList}); {@code end}
+   * is {@code delpaths} of that list on the root.
    */
   private static final class Modify implements Edit {
     private JqValue root;
 
-    /** The paths to delete, as arrays; null until the first. */
-    private Built.Elements deletes;
+    /** The paths to delete; null until the first. */
+    private DeleteList deletes;
 
     Modify(JqValue root) {
       this.root = root;
@@ -138,16 +135,12 @@ public final class PathEdits implements PathFormat {
 
     @Override
     public void delete(RunState state, Path p) {
-      Object path = FORMAT.value(state, p);
-      if (deletes == null) {
-        deletes = new Built.Elements(state);
-      }
-      deletes.add(path);
+      deletes = DeleteList.add(state, deletes, p);
     }
 
     @Override
     public Object end(RunState state, Owner o) {
-      return deletes == null ? root : Paths.delpaths(state, o, root, deletes.array());
+      return deletes == null ? root : Paths.delpaths(state, o, root, deletes);
     }
   }
 

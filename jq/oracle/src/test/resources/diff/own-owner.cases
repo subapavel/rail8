@@ -232,3 +232,87 @@ arg -c
 filter (.a, .b.c, .b.d) |= (if . == 1 then 10 else empty end)
 stdin {"a":1,"b":{"c":2,"d":3}}\n
 end
+
+case own-owner/deletes-out-of-order-after-writes
+arg -c
+filter (.[0].x, .[1].x, .[1].a, .[0].b, .[1].c) |= (if . == null then 0 else empty end)
+stdin [{"b":1},{"a":1,"c":2,"d":3}]\n
+end
+
+case own-owner/delete-through-a-negative-key-before-a-plain-one
+arg -c
+filter (.[1][0], .[0][2], .[-1][1], .[1][-2]) |= (if . == 4 or . == 3 then . + 10 else empty end)
+stdin [[1,2,3],[4,5,6]]\n
+end
+
+case own-owner/delete-through-a-negative-key-at-two-levels
+arg -c
+filter (.[1][0], .[0][0], .[0][2], .[-2][1], .[-1][-1], .[1][1]) |= (if . == 4 or . == 1 then . + 10 else empty end)
+stdin [[1,2,3],[4,5,6]]\n
+end
+
+case own-owner/delete-through-a-plain-key-then-a-fraction
+arg -c
+filter (.[1][0], .[1][1], .[1.5][1]) |= (if . == 4 then 14 else empty end)
+stdin [[1,2,3],[4,5,6]]\n
+end
+
+case own-owner/delete-through-one-and-a-long-literal-one
+arg -c
+filter (.[0][2], .[1][0], .[1][1], .[1.0000000000000001][1]) |= (if . == 3 then 9 else empty end)
+stdin [[1,2,3],[3,4,5]]\n
+end
+
+case own-owner/delete-through-a-long-literal-one-alone
+arg -c
+filter (.[0][2], .[1][0], .[1.0000000000000001][1]) |= (if . == 3 then 9 else empty end)
+stdin [[1,2,3],[3,4,5]]\n
+end
+
+case own-owner/delete-through-a-slice-key-in-the-middle
+arg -c
+filter (.[0][2], .[0][0], .[0:1][0][1]) |= (if . == 3 then 9 else empty end)
+stdin [[1,2,3],[4,5,6]]\n
+end
+
+case own-owner/delete-through-one-as-three-keys-abc
+arg -c
+filter (1|.+0) as $c | (.[1][0], .[1][1], .[$c][1], .[1.0000000000000001][1]) |= (if . == 2 then 12 else empty end)
+stdin [1,[2,3,4,5]]\n
+end
+
+case own-owner/delete-through-one-as-three-keys-acb
+arg -c
+filter (1|.+0) as $c | (.[1][0], .[1][1], .[1.0000000000000001][1], .[$c][1]) |= (if . == 2 then 12 else empty end)
+stdin [1,[2,3,4,5]]\n
+end
+
+case own-owner/delete-through-one-as-three-keys-bac
+arg -c
+filter (1|.+0) as $c | (.[1][0], .[$c][1], .[1][1], .[1.0000000000000001][1]) |= (if . == 2 then 12 else empty end)
+stdin [1,[2,3,4,5]]\n
+end
+
+case own-owner/delete-through-one-as-three-keys-bca
+arg -c
+filter (1|.+0) as $c | (.[1][0], .[$c][1], .[1.0000000000000001][1], .[1][1]) |= (if . == 2 then 12 else empty end)
+stdin [1,[2,3,4,5]]\n
+end
+
+case own-owner/delete-through-one-as-three-keys-cab
+arg -c
+filter (1|.+0) as $c | (.[1][0], .[1.0000000000000001][1], .[1][1], .[$c][1]) |= (if . == 2 then 12 else empty end)
+stdin [1,[2,3,4,5]]\n
+end
+
+case own-owner/delete-through-one-as-three-keys-cba
+arg -c
+filter (1|.+0) as $c | (.[1][0], .[1.0000000000000001][1], .[$c][1], .[1][1]) |= (if . == 2 then 12 else empty end)
+stdin [1,[2,3,4,5]]\n
+end
+
+case own-owner/delete-through-a-non-plain-key-late-in-the-list
+arg -c
+filter (1|.+0) as $c | (.[$c][4][0], .[1][5][0], .[1.0000000000000001][4][0].k, .[1][4][2]) |= (if . == 3 then 9 else empty end)
+stdin [0,[0,0,0,0,[{"k":1},{"k":2},3],[7]]]\n
+end

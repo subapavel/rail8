@@ -54,6 +54,7 @@ import dev.rail8.jq.value.JqString;
 import dev.rail8.jq.value.JqValue;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -332,6 +333,7 @@ public final class Paths {
     }
     sorted = MergeSort.sort(sorted, n, (a, b) -> Order.compare(state, a, b));
     JqValue[][] keys = new JqValue[n][];
+    boolean plain = true;
     for (int i = 0; i < n; i++) {
       if (!(sorted[i] instanceof JqArray path)) {
         throw error("Path must be specified as array, not " + NavigationErrors.kind(sorted[i]));
@@ -341,7 +343,9 @@ public final class Paths {
       int k = 0;
       for (int c = of.first(); c != -1; c = of.next(state, c)) {
         state.tick();
-        keys[i][k++] = of.member(state, c);
+        JqValue key = of.member(state, c);
+        plain = plain && DeleteList.plain(key);
+        keys[i][k++] = key;
       }
     }
     if (n == 0) {
@@ -350,16 +354,41 @@ public final class Paths {
     if (keys[0].length == 0) {
       return JqNull.NULL;
     }
-    return deleteSorted(state, o, root, keys, n);
+    return deleteSorted(state, o, root, keys, n, plain);
+  }
+
+  /**
+   * {@link #delpaths(RunState, Owner, JqValue, JqValue)} of an update's delete list: of its paths as an array when they
+   * are not in order. In order, the sort is skipped, with its ticks charged all the same, and the ticks come in the
+   * native's kinds and amounts: one per path, the sort's, one per key; then the walk, as the native's.
+   */
+  static JqValue delpaths(RunState state, Owner o, JqValue root, DeleteList deletes) {
+    if (!deletes.inOrder()) {
+      return delpaths(state, o, root, deletes.array());
+    }
+    int n = deletes.size();
+    DeleteList.tick(state, n);
+    deletes.chargeSortTicks(state);
+    DeleteList.tick(state, deletes.keyCount());
+    JqValue[][] keys = deletes.keys();
+    if (n == 0) {
+      return root;
+    }
+    if (keys[0].length == 0) {
+      return JqNull.NULL;
+    }
+    return deleteSorted(state, o, root, keys, n, deletes.plain());
   }
 
   /**
    * jq's {@code delpaths_sorted} of the sorted, nonempty {@code paths} on {@code root}, its recursion an explicit stack
    * of levels: a level's group whose value is to be written opens the level below, and a finished level writes its
-   * value into the one above. The deletes kept for levels in place are made once the root's level has finished.
+   * value into the one above. The deletes kept for levels in place are made once the root's level has finished. When
+   * every key is {@code plain} ({@link DeleteList#plain(JqValue)}), no level opens a container whose deletes are kept,
+   * so the deletes are kept without a table to find them by.
    */
-  private static JqValue deleteSorted(RunState state, Owner o, JqValue root, JqValue[][] paths, int n) {
-    Kept kept = new Kept();
+  private static JqValue deleteSorted(RunState state, Owner o, JqValue root, JqValue[][] paths, int n, boolean plain) {
+    Kept kept = new Kept(plain);
     Level level = new Level(null, o, root, 0, n);
     for (;;) {
       if (level.next < level.to) {
@@ -804,31 +833,56 @@ public final class Paths {
    * its kept deletes made, as the native makes it, so the rest of the walk sees jq's value and the container itself
    * stays as it was until {@link #make}. The table by container serves those reads; {@link #make} goes through a list
    * of the same deletes in the order the walk kept them: no delete depends on another, and that order, close to the one
-   * the containers were built in, makes them faster than the table's order does. The table and the list are each
-   * charged as a container when the first delete is kept; each kept delete is charged as an entry, two elements and an
-   * element per place or name it holds.
+   * the containers were built in, makes them faster than the table's order does.
+   *
+   * <p>When every key of the call is plain, no container is reached again: an update's own owner stamps a container it
+   * holds in one slot only, and plain keys of distinct values reach distinct slots. Then there is no table, and a read
+   * gives the container as it is; with Java assertions on, the containers kept are still recorded, and a read of one
+   * fails. The table and the list are each charged as a container when the first delete is kept, a table or not; each
+   * kept delete is charged as an entry, two elements and an element per place or name it holds.
    */
   private static final class Kept {
-    /** The deletes by container: an {@code int[]} cover or a {@code Set<String>} of names. */
+    /** Whether the reads of a container reached again are checked: with Java assertions on. */
+    private static final boolean CHECKED = Kept.class.desiredAssertionStatus();
+
+    /** Whether the call's keys are all plain, so no container is reached again. */
+    private final boolean plain;
+
+    /** The deletes by container, an {@code int[]} cover or a {@code Set<String>} of names; null when plain. */
     private IdentityHashMap<JqValue, Object> drops;
+
+    /** With every key plain and assertions on: the containers kept, which no read reaches. */
+    private Set<JqValue> held;
 
     /** Each kept container followed by its deletes, in the order they were kept. */
     private Object[] order;
 
     private int length;
 
+    Kept(boolean plain) {
+      this.plain = plain;
+    }
+
     /** Keeps the deletes {@code drop} of {@code container}, of {@code size} places or names. */
     void add(RunState state, JqValue container, Object drop, int size) {
-      if (drops == null) {
+      if (order == null) {
         state.chargeBuilt(2 * Charges.CONTAINER);
-        drops = new IdentityHashMap<>();
         order = new Object[2 * Built.Elements.FIRST];
+        if (!plain) {
+          drops = new IdentityHashMap<>();
+        } else if (CHECKED) {
+          held = Collections.newSetFromMap(new IdentityHashMap<>());
+        }
       }
       state.chargeBuilt(Charges.ENTRY + 2 * Charges.ELEMENT + Charges.ELEMENT * (long) size);
       if (length == order.length) {
         order = Arrays.copyOf(order, Built.grown(state, length));
       }
-      drops.put(container, drop);
+      if (drops != null) {
+        drops.put(container, drop);
+      } else if (held != null) {
+        held.add(container);
+      }
       order[length++] = container;
       order[length++] = drop;
     }
@@ -836,6 +890,12 @@ public final class Paths {
     /** {@code v} as the walk sees it: a copy with the deletes made when deletes of it are kept, else {@code v}. */
     @SuppressWarnings("unchecked")
     JqValue read(RunState state, JqValue v) {
+      if (plain) {
+        if (held != null && held.contains(v)) {
+          throw new AssertionError("a delete with plain keys reached a container it kept: " + v.toJson());
+        }
+        return v;
+      }
       Object drop = drops == null ? null : drops.get(v);
       if (drop == null) {
         return v;
