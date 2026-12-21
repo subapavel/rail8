@@ -345,6 +345,8 @@ public final class Serializer {
     private static final int ROOT = -1;
     /** As the root of a copy does, where no default namespace is in scope; {@link #COPY_IN_DEFAULT} where one is. */
     private static final int COPY = 0, COPY_IN_DEFAULT = 1;
+    /** As an element below the first of a subtree does: only the declarations it holds itself. */
+    private static final int OWN = -2;
 
     /**
      * Writes the subtree of element {@code e}, its first start declaring the namespaces in scope as {@code scope} says:
@@ -370,7 +372,7 @@ public final class Serializer {
             run.tick();
             switch (t.kind[i] & 7) {
                 case Tree.ELEMENT -> {
-                    start(t, i, i == e ? scope : -2, m);
+                    start(t, i, i == e ? scope : OWN, m);
                     if (depth == o.length) open = o = java.util.Arrays.copyOf(o, depth * 2);
                     o[depth++] = i;
                 }
@@ -386,7 +388,7 @@ public final class Serializer {
         }
     }
 
-    /** Writes the start of element {@code e}: with {@code scope} -2 the declarations it holds, else as {@link #element} says. */
+    /** Writes the start of element {@code e}, its namespaces declared as {@code scope} says ({@link #OWN} or as in {@link #element}). */
     private void start(Tree t, int e, int scope, Markup m) {
         m.startElement(name(t, e, t.name[e]));
         if (scope >= COPY) {

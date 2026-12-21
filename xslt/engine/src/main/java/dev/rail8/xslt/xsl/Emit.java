@@ -472,7 +472,7 @@ abstract class Emit {
                 return;
             }
             if (rawLen == 0) {
-                // in pieces of at most 8 KiB of UTF-8, which the writer joins into one node
+                // in pieces of UTF-8 as long as the scratch buffer, which the writer joins into one node
                 int n = text.length();
                 for (int i = 0; i < n; ) {
                     int from = i;
