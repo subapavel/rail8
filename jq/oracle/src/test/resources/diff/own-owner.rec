@@ -363,3 +363,10 @@ rc 0
 stdout [0,[0,0,0,0,[{},9],[]]]\n
 stderr
 end
+
+case own-owner/delete-through-one-and-a-long-number-of-the-document
+def b14b3d7519d9
+rc 0
+stdout [[1,2,9],[9]]\n
+stderr
+end

@@ -131,6 +131,8 @@ class DeleteListTest {
     sameAsTheSort("a shorter path after a longer one", List.of(keys(num(0), num(1)), keys(num(0))), NULL, false);
     sameAsTheSort("a key of 1 025 bytes", List.of(keys(str("q".repeat(1025)), num(0)), keys(str("q".repeat(1025)), num(1))), NULL, false);
     sameAsTheSort("non-short literals", List.of(keys(lit("1234567890123456"), num(0)), keys(lit("1234567890123456"), num(1)), keys(lit("1.5e3"))), NULL, false);
+    sameAsTheSort("non-short literals in order", List.of(keys(lit("1.5e3")), keys(lit("1234567890123456"), num(0)), keys(lit("1234567890123456"), num(1))), NULL, false);
+    sameAsTheSort("two long literals of one double", List.of(keys(lit("12345678901234567")), keys(lit("12345678901234568"))), NULL, false);
     sameAsTheSort("a non-short number of a document", List.of(keys(VIEWS.get(8), num(0)), keys(VIEWS.get(8), num(1))), NULL, false);
     sameAsTheSort("a NaN key", List.of(keys(num(Double.NaN)), keys(num(1))), NULL, false);
     sameAsTheSort("a null key", List.<JqValue[]>of(keys(JqNull.NULL)), NULL, false);
