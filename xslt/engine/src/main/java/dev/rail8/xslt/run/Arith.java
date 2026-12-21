@@ -33,7 +33,7 @@ public final class Arith {
             case DoubleValue d -> d.value();
             case FloatValue f -> f.value();
             case IntegerValue i -> i.isLong() ? (double) i.longValue() : i.bigValue().doubleValue();
-            case DecimalValue d -> d.value().doubleValue();
+            case DecimalValue d -> Charges.toDouble(d.value());
             default -> throw new IllegalArgumentException(v.type().toString());
         };
     }

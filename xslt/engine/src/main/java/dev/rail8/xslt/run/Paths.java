@@ -5,6 +5,7 @@ import dev.rail8.xslt.ir.Expr;
 import dev.rail8.xslt.ir.Optimizer;
 import dev.rail8.xslt.xdm.ArrayItem;
 import dev.rail8.xslt.xdm.AtomicValue;
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.xdm.DecimalValue;
 import dev.rail8.xslt.xdm.DoubleValue;
 import dev.rail8.xslt.xdm.FloatValue;
@@ -143,7 +144,11 @@ final class Paths {
             case IntegerValue i -> i.isLong() && i.longValue() == pos;
             case DoubleValue d -> d.value() == pos;
             case FloatValue fl -> fl.value() == pos;
-            case DecimalValue d -> d.value().compareTo(java.math.BigDecimal.valueOf(pos)) == 0;
+            case DecimalValue d -> {
+                java.math.BigDecimal p = java.math.BigDecimal.valueOf(pos);
+                Charges.compare(d.value(), p);
+                yield d.value().compareTo(p) == 0;
+            }
             default -> false;
         };
     }

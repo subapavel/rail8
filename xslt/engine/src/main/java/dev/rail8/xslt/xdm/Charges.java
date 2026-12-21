@@ -72,8 +72,28 @@ public final class Charges {
     /** The bits of {@code v}'s magnitude. */
     public static long bits(BigInteger v) { return v.bitLength(); }
 
-    /** The bits of {@code d}'s unscaled value. */
-    public static long bits(BigDecimal d) { return d.unscaledValue().bitLength(); }
+    /** The decimals of {@code ±Long.MAX_VALUE} unscaled and each scale from 0 to 18. */
+    private static final BigDecimal[] LONG_MAX = new BigDecimal[19];
+    private static final BigDecimal[] LONG_MIN = new BigDecimal[19];
+
+    static {
+        for (int s = 0; s < LONG_MAX.length; s++) {
+            LONG_MAX[s] = BigDecimal.valueOf(Long.MAX_VALUE, s);
+            LONG_MIN[s] = BigDecimal.valueOf(-Long.MAX_VALUE, s);
+        }
+    }
+
+    /**
+     * The bits of {@code d}'s unscaled value, or 63 when it fits a long and the scale is from 0 to 18: a comparison with a
+     * long of the same scale tells that case apart in constant time and without making the unscaled value.
+     */
+    public static long bits(BigDecimal d) { return small(d) ? 63 : d.unscaledValue().bitLength(); }
+
+    /** Whether {@code d}'s unscaled value fits a long and its scale is from 0 to 18. */
+    private static boolean small(BigDecimal d) {
+        int s = d.scale();
+        return s >= 0 && s < LONG_MAX.length && (d.signum() >= 0 ? d.compareTo(LONG_MAX[s]) : LONG_MIN[s].compareTo(d)) <= 0;
+    }
 
     /** The bits of {@code d}'s plain form: its unscaled value and the zeros its scale stands for, either side of the point. */
     public static long plainBits(BigDecimal d) { return bits(d) + tenBits(Math.abs((long) d.scale())); }
@@ -101,17 +121,32 @@ public final class Charges {
         return w * w / 32 + product(bits, p);
     }
 
-    /** Charges comparing {@code x} and {@code y}, which aligns their scales when it must. */
+    /**
+     * Charges comparing {@code x} and {@code y}. When their scales differ, the JDK counts the digits of each, which takes
+     * a power of ten as large as it, and then aligns their scales.
+     */
     public static void compare(BigDecimal x, BigDecimal y) {
+        if (x.signum() == 0 || y.signum() == 0) return;
         long bx = bits(x);
         long by = bits(y);
         long sx = x.scale();
         long sy = y.scale();
-        if (bx + by <= SMALL_BITS && sx == sy || x.signum() == 0 || y.signum() == 0) return;
+        if (bx + by <= SMALL_BITS && sx == sy) return;
         long fuel = linear(Math.max(bx, by));
+        if (sx != sy) fuel += precision(bx) + precision(by);
         if (sx < sy) fuel += scaling(bx, sy - sx);
         if (sy < sx) fuel += scaling(by, sx - sy);
         charge(fuel, 0);
+    }
+
+    /** Counting the decimal digits of a number of {@code bits}. */
+    private static long precision(long bits) { return bits > SMALL_BITS ? product(bits, bits) : 0; }
+
+    /** {@code d} as the nearest double, charged: the JDK divides its unscaled value by a power of ten when it is near 1. */
+    public static double toDouble(BigDecimal d) {
+        long b = bits(d);
+        if (b > SMALL_BITS) charge(product(b, b), 0);
+        return d.doubleValue();
     }
 
     /** Charges cutting the trailing zeros of {@code d}, and making the whole number it stands for when its scale is small. */
@@ -122,9 +157,11 @@ public final class Charges {
 
     /** The whole part of {@code d}, its digits charged. */
     public static BigInteger whole(BigDecimal d) {
-        long b = bits(d);
-        long scale = d.scale();
-        charge(scaling(b, Math.abs(scale)) + quotient(b, tenBits(Math.max(scale, 0))), b + tenBits(Math.max(-scale, 0)));
+        if (!small(d)) {
+            long b = bits(d);
+            long scale = d.scale();
+            charge(scaling(b, Math.abs(scale)) + quotient(b, tenBits(Math.max(scale, 0))), b + tenBits(Math.max(-scale, 0)));
+        }
         return d.toBigInteger();
     }
 

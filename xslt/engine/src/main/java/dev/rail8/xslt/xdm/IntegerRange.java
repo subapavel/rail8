@@ -52,6 +52,8 @@ public final class IntegerRange implements Sequence {
     /** The integer at {@code index}, counted from 0 and below {@link #count()}. */
     private IntegerValue at(long index) {
         if (big == null) return IntegerValue.of(first + index);
+        long bits = big.bitLength() + 1L;
+        Charges.charge(Charges.linear(bits), bits);
         BigInteger v = big.add(BigInteger.valueOf(index));
         return v.compareTo(LONG_MIN) >= 0 && v.compareTo(LONG_MAX) <= 0 ? IntegerValue.of(v.longValue()) : IntegerValue.of(v);
     }

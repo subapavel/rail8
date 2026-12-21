@@ -187,6 +187,20 @@ class NumericChargeTest {
         assertOver(X, "let $y := $x + 1 return count((1 to 10000)[$x eq $y])", FUEL, "LIMIT-FUEL");
         assertOver(X, "count(distinct-values((1 to 1000) ! $x))", FUEL, "LIMIT-FUEL");
         assertOver(D, "let $y := $x + 0.1 return count((1 to 100)[$x lt $y])", FUEL, "LIMIT-FUEL");
+        assertOver(X, "let $d := xs:decimal($x) return count((1 to 300)[$d + 0.5 gt $d])", FUEL, "LIMIT-FUEL");
+        assertOver(X, "let $d := xs:decimal($x) return count((1 to 300) ! (1, 2)[$d + 0.5])", FUEL, "LIMIT-FUEL");
+    }
+
+    @Test
+    void aLargeDecimalAsADoubleChargesItsSize() {
+        String d = "xs:decimal('0.' || string-join((1 to 2000) ! '1234567890'))";
+        assertOver(d, "count((1 to 300)[number($x) gt 0])", FUEL, "LIMIT-FUEL");
+        assertOver(d, "count((1 to 300)[$x + 1e0 gt 0])", FUEL, "LIMIT-FUEL");
+    }
+
+    @Test
+    void aRangePastALongChargesEachIntegerItGives() {
+        assertOver(X, "count(for $i in $x to $x + 10000 return 1)", FUEL, "LIMIT-FUEL");
     }
 
     @Test

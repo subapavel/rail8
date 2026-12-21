@@ -16,7 +16,7 @@ public final class Compatibility {
             case DoubleValue d -> d;
             case FloatValue f -> DoubleValue.of(f.value());
             case IntegerValue i -> DoubleValue.of(i.isLong() ? (double) i.longValue() : i.bigValue().doubleValue());
-            case DecimalValue d -> DoubleValue.of(d.value().doubleValue());
+            case DecimalValue d -> DoubleValue.of(Charges.toDouble(d.value()));
             case BooleanValue b -> DoubleValue.of(b.value() ? 1 : 0);
             case StringValue s when s.type() != BuiltInType.ANY_URI -> {
                 try {
