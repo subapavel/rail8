@@ -120,7 +120,7 @@ public final class Engine {
             Compiled value = Compiled.xpath(XPathParser.parse(expression, context), expression, context, List.of(), xml.names(),
                     xml, regexLimits, () -> run, run::check);
             Ctx c = value.context(run, Compiled.buildEnv(new Sequence[0], null, xml), null);
-            return c.hold(value.iterate(c));
+            return Charges.within(run, () -> c.hold(value.iterate(c)));
         } catch (XdmError x) {
             dev.rail8.xslt.xdm.QName code = x.code();
             Where at = x.offset() < 0 ? start : where("binding:" + name, expression, x.offset());

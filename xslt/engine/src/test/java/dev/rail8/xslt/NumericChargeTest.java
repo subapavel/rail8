@@ -256,6 +256,20 @@ class NumericChargeTest {
         assertThat(run("1" + "0".repeat(100) + " > 0", fuel)).containsExactly("true");
     }
 
+    @Test
+    void aFoldPastItsLimitLeavesTheRestOfTheCompileItsAccount() {
+        String product = String.join(" * ", java.util.Collections.nCopies(200, "99999999999999999999"));
+        String sheet = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:template match="/"><a><xsl:value-of select="if (exists(/*)) then (%s) gt 0 else 0"/></a></xsl:template>
+                  <xsl:template name="xsl:initial-template"><a><xsl:value-of select="1%s > 0"/></a></xsl:template>
+                </xsl:stylesheet>""".formatted(product, "0".repeat(100));
+        Program p = engine().compile(Source.stylesheet("file:///main.xsl",
+                Files.of(Map.of("file:///main.xsl", sheet.getBytes(StandardCharsets.UTF_8))), Files.none(),
+                Options.defaults().limits(BUILT)));
+        assertThat(p.run(Input.absent(), Want.strings(10), Bindings.none())).containsExactly("true");
+    }
+
     // ----- the run's accounts
 
     @Test

@@ -776,18 +776,20 @@ public final class Build {
     private boolean consistent(StaticDecl earlier, XElem e, boolean supplied, Sequence v) {
         if (!earlier.e.name.equals(e.name)) return false;
         if (supplied && earlier.supplied) return true;
-        Ctx c = new Ctx(folds.get(), Compiled.buildEnv(new Sequence[0], null, xml), new Sequence[0]);
+        Run run = folds.get();
+        Ctx c = new Ctx(run, Compiled.buildEnv(new Sequence[0], null, xml), new Sequence[0]);
         for (SequenceIterator it = v.iterate(); ; ) {
             Item item = it.next();
             if (item == null) break;
             if (item instanceof FunctionItem) return false;
         }
-        return Values.deepEqual(earlier.value, v, c, at(e));
+        return Charges.within(run, () -> Values.deepEqual(earlier.value, v, c, at(e)));
     }
 
     private Sequence convertStatic(Convert conv, Sequence v, int at) {
-        Ctx c = new Ctx(folds.get(), Compiled.buildEnv(new Sequence[0], null, xml), new Sequence[0]);
-        return conv.apply(v, c, "XTTE0590", at);
+        Run run = folds.get();
+        Ctx c = new Ctx(run, Compiled.buildEnv(new Sequence[0], null, xml), new Sequence[0]);
+        return Charges.within(run, () -> conv.apply(v, c, "XTTE0590", at));
     }
 
     /** XTSE0260 unless {@code e} is empty: no children, but whitespace that {@code xml:space} does not keep. */
@@ -810,7 +812,7 @@ public final class Build {
         Sequence[] values = staticValues.toArray(new Sequence[0]);
         Run run = folds.get();
         Ctx c = new Ctx(run, Compiled.buildEnv(values, e.base, xml), new Sequence[lower.frameSize()]);
-        return c.hold(code.iterate(c));
+        return Charges.within(run, () -> c.hold(code.iterate(c)));
     }
 
     private String staticAvt(XElem e, QName attr, String text) {

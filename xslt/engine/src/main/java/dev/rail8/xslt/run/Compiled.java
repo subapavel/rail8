@@ -9,6 +9,7 @@ import dev.rail8.xslt.regex.RegexLimits;
 import dev.rail8.xslt.regex.Regexes;
 import dev.rail8.xslt.tree.Names;
 import dev.rail8.xslt.xdm.BuiltInType;
+import dev.rail8.xslt.xdm.Charges;
 import dev.rail8.xslt.xdm.DateTimeValue;
 import dev.rail8.xslt.xdm.Item;
 import dev.rail8.xslt.xdm.QName;
@@ -112,7 +113,8 @@ public final class Compiled {
         Run run = folds.get();
         try {
             Ctx c = new Ctx(run, env, new Sequence[0]);
-            return c.hold(compiler.compile(x).iterate(c));
+            // the fold's numbers are charged to its own run, so a fold past its limits leaves the compile's account whole
+            return Charges.within(run, () -> c.hold(compiler.compile(x).iterate(c)));
         } catch (Limit l) {
             if (l.code().equals("CANCELLED")) throw l;
             check.run();
