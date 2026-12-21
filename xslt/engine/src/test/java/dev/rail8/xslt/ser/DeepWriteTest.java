@@ -39,6 +39,12 @@ class DeepWriteTest {
     }
 
     @Test
+    void output_made_under_hundreds_of_levels_of_the_built_in_rules_is_held_until_the_run_comes_back_up() throws Exception {
+        // 990 levels of input, each copied by the built-in rule of shallow-copy, 10 000 characters at the bottom in <r>
+        assertThat(probe("copy", "990", "10000")).startsWith("deep ok " + (990 * 7 + 10000 + 7 + DECLARATION) + " bytes in ");
+    }
+
+    @Test
     void output_made_near_the_top_is_written_as_it_is_made() throws Exception {
         // one level, 100 000 characters
         assertThat(probe("1", "0", "100000")).isEqualTo("deep ok " + (7 + 100000 + DECLARATION) + " bytes in more than one write");

@@ -172,6 +172,24 @@ final class Apply {
      */
     private static void children(Ctx c, Ctx pc, NodeItem n, boolean attributes, Mode m, XCtx.Args args, XCtx.Tunnel t,
                                  Emit out, int at) {
+        c.run.nest(BUILT_IN_LEVEL);
+        try {
+            apply(c, pc, n, attributes, m, args, t, out, at);
+        } finally {
+            c.run.unnest(BUILT_IN_LEVEL);
+        }
+    }
+
+    /**
+     * The nesting one level of the built-in template rules counts as. A level holds about as much of the thread's stack as
+     * a call of a template does, and the 64 calls deep at which a stream stops being written come with 1024 of nesting:
+     * 16 a call.
+     */
+    static final int BUILT_IN_LEVEL = 16;
+
+    /** {@link #children}, uncounted. */
+    private static void apply(Ctx c, Ctx pc, NodeItem n, boolean attributes, Mode m, XCtx.Args args, XCtx.Tunnel t,
+                              Emit out, int at) {
         Tree tree = n.tree();
         int h = n.handle();
         boolean sized = m.usesLast;

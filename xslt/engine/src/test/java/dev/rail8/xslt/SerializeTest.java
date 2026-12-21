@@ -129,6 +129,31 @@ class SerializeTest {
     }
 
     @Test
+    void outputHeldDeepInTheRunReachesASlowStreamInChunksEachWithinTheStallBound() {
+        // 70 levels of templates, deeper than a stream is written at, make 200 000 characters at the bottom; the stream
+        // takes 10 us a byte, so the whole of it at once would block 2 s, past the stall bound of 1 s
+        String sheet = "<xsl:stylesheet version='3.0' xmlns:xsl='http://www.w3.org/1999/XSL/Transform'"
+                + " xmlns:xs='http://www.w3.org/2001/XMLSchema' exclude-result-prefixes='xs'><xsl:output omit-xml-declaration='yes'/>"
+                + "<xsl:template name='xsl:initial-template'><xsl:call-template name='t'><xsl:with-param name='n' select='70'/></xsl:call-template></xsl:template>"
+                + "<xsl:template name='t'><xsl:param name='n' as='xs:integer'/><e><xsl:choose><xsl:when test='$n gt 1'>"
+                + "<xsl:call-template name='t'><xsl:with-param name='n' select='$n - 1'/></xsl:call-template></xsl:when>"
+                + "<xsl:otherwise><xsl:value-of select=\"string-join((1 to 200000) ! 'a')\"/></xsl:otherwise></xsl:choose></e>"
+                + "</xsl:template></xsl:stylesheet>";
+        Program p = engine(Limits.defaults().ioStall(Duration.ofSeconds(1))).compile(Source.stylesheet("file:///s.xsl",
+                Files.of(Map.of("file:///s.xsl", sheet.getBytes(StandardCharsets.UTF_8))), Files.none(), Options.defaults()));
+        long[] largest = new long[1];
+        OutputStream slow = new OutputStream() {
+            @Override public void write(int b) { write(new byte[] {(byte) b}, 0, 1); }
+            @Override public void write(byte[] b, int off, int len) {
+                clock.advance(Duration.ofNanos(10_000L * len));
+                largest[0] = Math.max(largest[0], len);
+            }
+        };
+        assertThat(p.run(Input.absent(), Want.serialized(slow, 1_000_000), Bindings.none()).bytes()).isEqualTo(70 * 7 + 200_000);
+        assertThat(largest[0]).isLessThanOrEqualTo(8192);
+    }
+
+    @Test
     void aWriteOfAnInterruptedRunIsCancelled() {
         OutputStream out = new OutputStream() {
             @Override public void write(int b) throws IOException { write(new byte[] {(byte) b}, 0, 1); }

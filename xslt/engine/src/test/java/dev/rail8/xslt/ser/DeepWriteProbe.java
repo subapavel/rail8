@@ -22,7 +22,8 @@ import java.util.concurrent.locks.LockSupport;
  * one write: a result written as it is made comes in chunks. Its arguments are either the levels of a recursive named
  * template that writes one element around the next level, the {@code xsl:if} elements nested in each level, and the
  * characters written at the bottom; or {@code rules}, the levels of an input whose elements template rules apply
- * templates to one level down, and the characters written at the bottom.
+ * templates to one level down, and the characters written at the bottom; or {@code copy}, the same input copied by the
+ * built-in template rule of shallow-copy.
  */
 public final class DeepWriteProbe {
 
@@ -34,18 +35,25 @@ public final class DeepWriteProbe {
             + "<xsl:template match='x'><r><xsl:value-of select=\"string-join((1 to %d) ! 'a')\"/></r></xsl:template>"
             + "</xsl:stylesheet>";
 
+    /** The built-in template rule of shallow-copy, which copies each element and applies templates to its children. */
+    private static final String COPY = "<xsl:stylesheet version='3.0' xmlns:xsl='http://www.w3.org/1999/XSL/Transform'>"
+            + "<xsl:mode on-no-match='shallow-copy'/>"
+            + "<xsl:template match='x'><r><xsl:value-of select=\"string-join((1 to %d) ! 'a')\"/></r></xsl:template>"
+            + "</xsl:stylesheet>";
+
     /** The bytes written to the stream, and the writes. */
     private static long bytes;
     private static int writes;
 
     public static void main(String[] args) throws Exception {
-        boolean rules = args[0].equals("rules");
+        boolean copy = args[0].equals("copy");
+        boolean rules = copy || args[0].equals("rules");
         int levels = Integer.parseInt(args[rules ? 1 : 0]);
         int ifs = rules ? 0 : Integer.parseInt(args[1]);
         int text = Integer.parseInt(args[2]);
         String open = "<xsl:if test='true()'>".repeat(ifs);
         String close = "</xsl:if>".repeat(ifs);
-        String sheet = rules ? RULES.formatted(text) : "<xsl:stylesheet version='3.0' xmlns:xsl='http://www.w3.org/1999/XSL/Transform'"
+        String sheet = copy ? COPY.formatted(text) : rules ? RULES.formatted(text) : "<xsl:stylesheet version='3.0' xmlns:xsl='http://www.w3.org/1999/XSL/Transform'"
                 + " xmlns:xs='http://www.w3.org/2001/XMLSchema' exclude-result-prefixes='xs'>"
                 + "<xsl:template name='xsl:initial-template'><xsl:call-template name='t'><xsl:with-param name='n' select='"
                 + levels + "'/></xsl:call-template></xsl:template>"
