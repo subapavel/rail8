@@ -154,6 +154,29 @@ class SerializeTest {
     }
 
     @Test
+    void outputHeldDeepInTheRunCostsItsBytesAndNoMore() {
+        // 70 levels of templates, deeper than a stream is written at, make 650 000 bytes at the bottom, and the run builds
+        // about 600 000 bytes besides; held, the output fits a limit of 1 400 000 bytes built, which a buffer doubled to
+        // hold it, 1 MiB, would not
+        String sheet = "<xsl:stylesheet version='3.0' xmlns:xsl='http://www.w3.org/1999/XSL/Transform'"
+                + " xmlns:xs='http://www.w3.org/2001/XMLSchema' exclude-result-prefixes='xs'><xsl:output omit-xml-declaration='yes'/>"
+                + "<xsl:template name='xsl:initial-template'><xsl:call-template name='t'><xsl:with-param name='n' select='70'/></xsl:call-template></xsl:template>"
+                + "<xsl:template name='t'><xsl:param name='n' as='xs:integer'/><xsl:choose><xsl:when test='$n gt 1'>"
+                + "<xsl:call-template name='t'><xsl:with-param name='n' select='$n - 1'/></xsl:call-template></xsl:when>"
+                + "<xsl:otherwise><xsl:for-each select='1 to 50000'><r>abcdef</r></xsl:for-each></xsl:otherwise></xsl:choose>"
+                + "</xsl:template></xsl:stylesheet>";
+        Program p = engine(Limits.defaults().builtBytes(1_400_000)).compile(Source.stylesheet("file:///s.xsl",
+                Files.of(Map.of("file:///s.xsl", sheet.getBytes(StandardCharsets.UTF_8))), Files.none(), Options.defaults()));
+        long[] written = new long[1];
+        OutputStream counted = new OutputStream() {
+            @Override public void write(int b) { written[0]++; }
+            @Override public void write(byte[] b, int off, int len) { written[0] += len; }
+        };
+        assertThat(p.run(Input.absent(), Want.serialized(counted, 1_000_000), Bindings.none()).bytes()).isEqualTo(650_000);
+        assertThat(written[0]).isEqualTo(650_000);
+    }
+
+    @Test
     void aWriteOfAnInterruptedRunIsCancelled() {
         OutputStream out = new OutputStream() {
             @Override public void write(int b) throws IOException { write(new byte[] {(byte) b}, 0, 1); }
