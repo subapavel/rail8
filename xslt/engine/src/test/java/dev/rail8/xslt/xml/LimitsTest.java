@@ -87,6 +87,22 @@ class LimitsTest {
     }
 
     @Test
+    void a_finished_tree_is_charged_the_strings_its_local_names_may_keep() {
+        StringBuilder doc = new StringBuilder("<root-of-this-document-only>");
+        for (int i = 0; i < 300; i++) doc.append("<local-name-of-this-document-only-").append(i).append("/>");
+        Tree t = parse(doc.append("</root-of-this-document-only>").toString(), D);
+        DocNames n = t.docNames;
+        long tables = n.uriTable().frozenBytes() + n.localTable().frozenBytes() + n.nameTable().frozenBytes()
+                + n.prefixTable().frozenBytes() + 64;
+        // the array of 301 references, and per name a string of two bytes per UTF-8 byte
+        long strings = 16 + 8L * 301;
+        for (int e = 0; e < 301; e++) strings += 40 + 2L * n.localTable().len(e);
+        assertThat(n.localTable().count()).isEqualTo(301);
+        assertThat(n.frozenBytes()).isEqualTo(tables + strings);
+        assertThat(t.bytes()).isGreaterThan(tables + strings);
+    }
+
+    @Test
     void depth_counts_open_elements_and_the_groups_of_a_content_model() {
         InputLimits l = with(1L << 30, 1L << 30, 3, 10, 100, 100, 4, 1L << 20);
         assertThat(parse("<a><b><c/></b></a>", l).nodes).isEqualTo(4);

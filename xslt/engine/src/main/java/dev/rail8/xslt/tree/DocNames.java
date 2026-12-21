@@ -225,7 +225,19 @@ public final class DocNames {
 
     /** The bytes a {@link #frozen} copy holds. */
     public long frozenBytes() {
-        return uris.frozenBytes() + locals.frozenBytes() + pairs.frozenBytes() + prefixes.frozenBytes() + 64;
+        return uris.frozenBytes() + locals.frozenBytes() + pairs.frozenBytes() + prefixes.frozenBytes() + 64 + stringBytes();
+    }
+
+    /**
+     * The most the strings of the local names {@link #local} keeps may hold: its array at full size, and for each name a
+     * string of two bytes per UTF-8 byte, which no decoding exceeds.
+     */
+    private long stringBytes() {
+        int n = Math.min(CACHED, locals.count());
+        if (n == 0) return 0;
+        long bytes = 16 + 8L * n;
+        for (int e = 0; e < n; e++) bytes += 40 + 2L * locals.len(e);
+        return bytes;
     }
 
     /** A copy at exact size that shares no array with this one; it is only read after. */
