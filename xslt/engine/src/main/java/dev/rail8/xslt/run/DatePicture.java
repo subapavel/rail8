@@ -74,8 +74,13 @@ final class DatePicture {
      * in an {@link IllegalStateException}, and the next caller starts a read again.
      */
     static void readNames() {
+        readNames(DatePicture::readJdk);
+    }
+
+    /** {@link #readNames}, with {@code read} as the read a thread this call starts makes. */
+    static void readNames(Runnable read) {
         if (namesRead) return;
-        Reader r = reader();
+        Reader r = reader(read);
         try {
             r.thread.join();
         } catch (InterruptedException e) {
@@ -89,10 +94,10 @@ final class DatePicture {
         namesRead = true;
     }
 
-    /** The read under way or ended well, or one this call starts. */
-    private static synchronized Reader reader() {
+    /** The read under way or ended well, or one this call starts, which makes {@code read}. */
+    private static synchronized Reader reader(Runnable read) {
         if (reader == null) {
-            Reader r = new Reader();
+            Reader r = new Reader(read);
             r.thread.start();
             reader = r;
         }
@@ -104,20 +109,29 @@ final class DatePicture {
         if (reader == r) reader = null;
     }
 
+    /** The JDK's read of its names of months, days, eras, the half-day and zones. */
+    private static void readJdk() {
+        var _ = Month.JANUARY.getDisplayName(TextStyle.FULL, Locale.ROOT)
+                + DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, Locale.ROOT)
+                + IsoEra.CE.getDisplayName(TextStyle.SHORT, Locale.ROOT)
+                + java.text.DateFormatSymbols.getInstance(Locale.ROOT).getAmPmStrings()[0]
+                + DateTimeFormatter.ofPattern("zzz", Locale.ROOT).format(ZonedDateTime.ofInstant(Instant.EPOCH, ZoneId.of("Europe/London")));
+    }
+
     /** A read of the names of dates on a platform thread of its own, and what it failed with, if it failed. */
     private static final class Reader implements Runnable {
+        private final Runnable read;
         private final Thread thread = Thread.ofPlatform().name("rail8-xslt-date-names").unstarted(this);
         private Throwable failure;
+
+        private Reader(Runnable read) {
+            this.read = read;
+        }
 
         @Override
         public void run() {
             try {
-                var _ = Month.JANUARY.getDisplayName(TextStyle.FULL, Locale.ROOT)
-                        + DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, Locale.ROOT)
-                        + IsoEra.CE.getDisplayName(TextStyle.SHORT, Locale.ROOT)
-                        + java.text.DateFormatSymbols.getInstance(Locale.ROOT).getAmPmStrings()[0]
-                        + DateTimeFormatter.ofPattern("zzz", Locale.ROOT)
-                                .format(ZonedDateTime.ofInstant(Instant.EPOCH, ZoneId.of("Europe/London")));
+                read.run();
             } catch (RuntimeException | Error e) {
                 failure = e;
             }

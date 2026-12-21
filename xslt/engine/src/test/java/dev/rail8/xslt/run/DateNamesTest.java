@@ -62,6 +62,11 @@ class DateNamesTest {
     }
 
     @Test
+    void a_read_that_fails_is_thrown_with_its_cause_leaves_the_names_unread_and_the_next_reads_again() throws Exception {
+        assertThat(line(start("fail"), "fail ")).isEqualTo("fail IllegalArgumentException: no names; false true");
+    }
+
+    @Test
     void a_runtime_without_the_jdk_s_locale_data_writes_a_date_in_english_and_says_so() throws Exception {
         assertThat(line(start("--limit-modules", "java.base,jdk.charsets", "format", DateNamesProbe.GERMAN), "format "))
                 .isEqualTo("format [Language: en]December Tuesday");

@@ -22,6 +22,8 @@ import java.util.Map;
  *   written after it;</li>
  *   <li>{@code interrupt}: has the names read by a caller that is interrupted, then by one that is not, and prints
  *   what the first call ended with, whether the interrupt stayed set, and whether the names counted as read after each;</li>
+ *   <li>{@code fail}: has the names read by a read that throws, then by the JDK's, and prints the failure the first
+ *   call threw and whether the names counted as read after each;</li>
  *   <li>{@code format <expression>}: prints what the expression gives;</li>
  * </ul>
  */
@@ -83,6 +85,20 @@ public final class DateNamesProbe {
                 boolean after = DatePicture.namesRead();
                 DatePicture.readNames();
                 System.out.println("interrupt " + first + " " + interrupted + " " + after + " " + DatePicture.namesRead());
+            }
+            case "fail" -> {
+                String first;
+                try {
+                    DatePicture.readNames(() -> {
+                        throw new IllegalArgumentException("no names");
+                    });
+                    first = "read";
+                } catch (IllegalStateException e) {
+                    first = e.getCause().getClass().getSimpleName() + ": " + e.getCause().getMessage();
+                }
+                boolean after = DatePicture.namesRead();
+                DatePicture.readNames();
+                System.out.println("fail " + first + "; " + after + " " + DatePicture.namesRead());
             }
             case "format" -> System.out.println("format " + run(engine, args[1]));
         }
