@@ -3795,6 +3795,7 @@ number/number-0603
 number/number-0604
 number/number-0701
 number/number-0801
+number/number-0802
 number/number-0803
 number/number-0804
 number/number-0805
@@ -3804,6 +3805,7 @@ number/number-0808
 number/number-0809
 number/number-0810
 number/number-0811
+number/number-0812
 number/number-0814
 number/number-0815
 number/number-0816
@@ -3852,6 +3854,7 @@ number/number-2502
 number/number-2503
 number/number-2504
 number/number-2505
+number/number-2506
 number/number-2601
 number/number-2602
 number/number-2701
@@ -6707,12 +6710,18 @@ type/type-0165
 type/type-0166
 type/type-0167
 type/type-0168b
+type/type-0169
+type/type-0170
+type/type-0171
+type/type-0172
+type/type-0173
 type/type-0174
 type/type-0175
 type/type-0201
 type/type-0202
 type/type-0203
 type/type-0401
+type/type-0501
 unparsed-entity-uri/unparsed-entity-10
 use-package/use-package-001
 use-package/use-package-002
