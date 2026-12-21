@@ -3,7 +3,9 @@ package dev.rail8.xslt.regex;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -18,6 +20,15 @@ import org.junit.jupiter.api.Test;
 class UseCounterBuildTest {
 
     private static final String PATTERN = "[a-z]*a[a-z]{10}";
+
+    /** The methods of {@link Regex} that take the claim of a build. */
+    private static final List<String> CLAIM_METHODS = List.of("startBuild", "needAutomata");
+
+    /**
+     * How many spins a call may take to end or to wait for a claim. A correct call ends or blocks within under a
+     * thousand; this is only a net against a hang, a thousand times above any run seen.
+     */
+    private static final long MAX_SPINS = 1_000_000L;
 
     /** A meter that throws when its thread was interrupted, as the engine's does. */
     private static final class Interruptible implements Meter {
@@ -49,10 +60,10 @@ class UseCounterBuildTest {
          * it is blocked in one of the two methods that take the claim, which take no other monitor before it; a call
          * blocked elsewhere for a moment, such as on a class another thread is loading, goes on spinning. The state is
          * read after the frames, so a call seen in one of those methods before the claim, and blocked afterwards, is
-         * blocked on the claim.
+         * blocked on the claim. A call that does neither within {@link #MAX_SPINS} spins fails the test.
          */
         boolean endsOrWaits() {
-            while (true) {
+            for (long spins = 0; spins < MAX_SPINS; spins++) {
                 if (!thread.isAlive()) return true;
                 if (thread.getState() == Thread.State.BLOCKED) {
                     StackTraceElement[] frames = thread.getStackTrace();
@@ -60,13 +71,24 @@ class UseCounterBuildTest {
                 }
                 Thread.onSpinWait();
             }
+            throw new AssertionError("the call neither ended nor blocked in " + CLAIM_METHODS + " of Regex within "
+                    + MAX_SPINS + " spins; its state is " + thread.getState());
         }
     }
 
     /** Whether the frame is in a method of {@link Regex} that takes the claim of a build. */
     static boolean takesTheClaim(StackTraceElement frame) {
         return frame.getClassName().equals(Regex.class.getName())
-                && (frame.getMethodName().equals("startBuild") || frame.getMethodName().equals("needAutomata"));
+                && CLAIM_METHODS.contains(frame.getMethodName());
+    }
+
+    @Test
+    void theMethodsThatTakeTheClaimExistOnRegex() {
+        for (String name : CLAIM_METHODS) {
+            assertThat(Arrays.stream(Regex.class.getDeclaredMethods()).map(Method::getName))
+                    .as("Regex has the method %s that takes the claim of a build", name)
+                    .contains(name);
+        }
     }
 
     static void usesUpTo(Regex r, int uses) throws ReflectiveOperationException {
