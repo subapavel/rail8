@@ -31,7 +31,8 @@ reads it, so an error inside it is not seen.
 Conformance case that cannot pass: `ibm/ibm-1-1-not-wf-P77-ibm77n14.xml`, whose only error is in its external DTD.
 
 XSLT 3.0 cases that fail for it: `copy-1201`, `copy-1202`, `include-0101` and `whitespace-011`, whose stylesheet modules
-use entities declared in an external DTD subset or an external parameter entity.
+use entities declared in an external DTD subset or an external parameter entity; and `number-4501`, whose source document
+declares its ID attribute in an external DTD subset, so that `id()` in the `count` pattern of `xsl:number` finds nothing.
 
 ### A reference to an external general entity is an error
 
