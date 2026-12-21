@@ -44,14 +44,29 @@ class UseCounterBuildTest {
             });
         }
 
-        /** Spins until the call has ended or waits for a monitor; true when it ended. */
-        boolean endsOrBlocks() {
+        /**
+         * Spins until the call has ended, true, or waits to enter the claim of a build, false. A call waits there when
+         * it is blocked in one of the two methods that take the claim, which take no other monitor before it; a call
+         * blocked elsewhere for a moment, such as on a class another thread is loading, goes on spinning. The state is
+         * read after the frames, so a call seen in one of those methods before the claim, and blocked afterwards, is
+         * blocked on the claim.
+         */
+        boolean endsOrWaits() {
             while (true) {
                 if (!thread.isAlive()) return true;
-                if (thread.getState() == Thread.State.BLOCKED) return false;
+                if (thread.getState() == Thread.State.BLOCKED) {
+                    StackTraceElement[] frames = thread.getStackTrace();
+                    if (frames.length > 0 && takesTheClaim(frames[0]) && thread.getState() == Thread.State.BLOCKED) return false;
+                }
                 Thread.onSpinWait();
             }
         }
+    }
+
+    /** Whether the frame is in a method of {@link Regex} that takes the claim of a build. */
+    static boolean takesTheClaim(StackTraceElement frame) {
+        return frame.getClassName().equals(Regex.class.getName())
+                && (frame.getMethodName().equals("startBuild") || frame.getMethodName().equals("needAutomata"));
     }
 
     static void usesUpTo(Regex r, int uses) throws ReflectiveOperationException {
@@ -86,13 +101,15 @@ class UseCounterBuildTest {
             List<Call> answered = new ArrayList<>();
             for (int i = 0; i < 8; i++) answered.add(new Call(r, i % 2 == 0 ? "zzzabcdefghijk" : "zzzbbb", RegexRun.AUTO, Probe.FREE));
             for (Call c : answered) {
-                assertThat(c.endsOrBlocks()).as("a call the VM answers does not wait").isTrue();
+                assertThat(c.endsOrWaits()).as("a call the VM answers does not wait").isTrue();
                 assertThat(c.result.get()).isInstanceOf(Boolean.class);
             }
+            assertThat(r.waits.get()).as("no call the VM answers counted a wait").isZero();
             Call waiting = new Call(r, "zzzabcdefghijk", RegexRun.FORCE_DFA, new Interruptible());
-            assertThat(waiting.endsOrBlocks()).as("a call that needs the automata waits").isFalse();
+            assertThat(waiting.endsOrWaits()).as("a call that needs the automata waits").isFalse();
+            assertThat(r.waits.get()).as("the waiting call counted its wait").isOne();
             waiting.thread.interrupt();
-            assertThat(waiting.endsOrBlocks()).as("an interrupt does not end the wait").isFalse();
+            assertThat(waiting.endsOrWaits()).as("an interrupt does not end the wait").isFalse();
             go.countDown();
             build.thread.join();
             assertThat(build.result.get()).isInstanceOf(Caches.Cut.class);
