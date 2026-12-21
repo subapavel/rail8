@@ -92,6 +92,12 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
         if (untilCheck <= 0 || units == 0) check();
     }
 
+    /** The namespace nodes of element {@code e}, in document order; each declaration visited is one unit of fuel. */
+    public dev.rail8.xslt.xdm.SequenceIterator namespaceNodes(dev.rail8.xslt.xdm.NodeItem e) {
+        return Nav.axis(dev.rail8.xslt.xpath.Axis.NAMESPACE, e,
+                Match.of(new dev.rail8.xslt.xdm.ItemType.AnyNode(), dev.rail8.xslt.xpath.Axis.NAMESPACE, null), this);
+    }
+
     /** One unit of fuel. */
     public void tick() {
         if (--fuel < 0) charge(0);

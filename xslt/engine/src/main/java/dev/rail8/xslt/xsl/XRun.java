@@ -25,13 +25,17 @@ final class XRun {
     final List<NodeItem> messages = new ArrayList<>();
     /** The nodes each general pattern matches in a tree, by pattern and tree, once computed. */
     final java.util.Map<Object, java.util.Set<dev.rail8.xslt.xdm.Item>> matched = new java.util.HashMap<>();
+    /** The index of each key over each tree it has searched in this run, by key and tree. */
+    final java.util.Map<Object, Object> keyIndexes = new java.util.HashMap<>();
+    /** For each xsl:number, the last node it numbered: its tree, its index, its number, and what the count depended on. */
+    final java.util.Map<Number, Object[]> numbered = new java.util.HashMap<>();
 
     XRun(Sheet sheet, Item globalItem, Diagnostics diagnostics) {
         this.sheet = sheet;
         this.globalItem = globalItem;
         this.diagnostics = diagnostics;
-        this.bare = new XCtx(this, null, null, null, XCtx.TEMPORARY | XCtx.NO_OUTPUT_URI);
-        this.top = new XCtx(this, null, null, null, 0);
+        this.bare = new XCtx(this, null, null, null, null, XCtx.TEMPORARY | XCtx.NO_OUTPUT_URI);
+        this.top = new XCtx(this, null, null, null, null, 0);
     }
 
     Mode defaultMode() { return sheet.defaultMode; }

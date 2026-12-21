@@ -478,7 +478,7 @@ abstract class Emit {
                 String v = (String) a[2];
                 byte[] vb = v.getBytes(StandardCharsets.UTF_8);
                 w.attribute(w.name(au, 0, au.length, al, 0, al.length), w.prefix(ap, 0, ap.length), vb, 0, vb.length,
-                        vb.length == v.length() ? Tree.A_ASCII : 0);
+                        (vb.length == v.length() ? Tree.A_ASCII : 0) | (xmlId(n) ? Tree.A_ID : 0));
             }
             Map<String, String> scope = outer;
             if (!decl.isEmpty() || outer != parent) {
@@ -659,5 +659,10 @@ abstract class Emit {
             c.run.tick();
             items.add(i);
         }
+    }
+
+    /** Whether {@code n} is {@code xml:id}: an attribute of that name is an ID. */
+    private static boolean xmlId(QName n) {
+        return n.local().equals("id") && n.uri().equals(dev.rail8.xslt.xdm.Namespaces.XML);
     }
 }

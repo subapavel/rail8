@@ -36,7 +36,7 @@ final class XFunctions {
     private XFunctions() { }
 
     /** What a call reads of where it is: the namespaces in scope, whether it is in a static expression, the functions. */
-    record Scope(Map<String, String> namespaces, boolean isStatic, BiPredicate<QName, Integer> userFunction, String baseUri) { }
+    record Scope(Map<String, String> namespaces, boolean isStatic, BiPredicate<QName, Integer> userFunction, String baseUri, Keys keys) { }
 
     private static final String FN = Names.FN;
 
@@ -113,7 +113,21 @@ final class XFunctions {
                     scope.isStatic ? null : define(name, arity == 1 ? List.of("xs:string") : List.of("xs:string", "node()"),
                             "xs:" + (name.local().endsWith("uri") ? "anyURI" : "string"), arity == 1 ? Builtin.FOCUS : 0,
                             (c, a, at) -> unparsed(str(a[0]), arity == 1 ? item(c, at) : a[1].first(), name.local().endsWith("uri"), at));
-            case "document#1", "document#2", "key#2", "key#3", "current-group#0", "current-grouping-key#0", "regex-group#1",
+            case "current-group#0" -> scope.isStatic ? null : define(name, List.of(), "item()*", Builtin.CONTEXT, (c, a, at) -> {
+                XCtx.Group g = c.xsl instanceof XCtx x ? x.group : null;
+                if (g == null) throw XdmError.at("XTDE1061", "there is no current group", at);
+                return g.items();
+            });
+            case "current-grouping-key#0" -> scope.isStatic ? null : define(name, List.of(), "xs:anyAtomicType*", Builtin.CONTEXT, (c, a, at) -> {
+                XCtx.Group g = c.xsl instanceof XCtx x ? x.group : null;
+                if (g == null || g.key() == null) throw XdmError.at("XTDE1071", "there is no current grouping key", at);
+                return g.key();
+            });
+            case "key#2", "key#3" -> scope.isStatic ? null : define(name,
+                    arity == 2 ? List.of("xs:string", "xs:anyAtomicType*") : List.of("xs:string", "xs:anyAtomicType*", "node()"),
+                    "node()*", arity == 2 ? Builtin.FOCUS : 0, (c, a, at) -> scope.keys.lookup(c, str(a[0]), a[1],
+                            arity == 3 ? (NodeItem) a[2].first() : null, scope.namespaces, at));
+            case "document#1", "document#2", "regex-group#1",
                  "accumulator-before#1", "accumulator-after#1", "current-merge-group#0", "current-merge-group#1",
                  "current-merge-key#0" -> scope.isStatic ? null : Builtin.define(name, anyParams(arity), Library.type("item()*"), Builtin.CONTEXT, null);
             default -> null;

@@ -246,6 +246,13 @@ class StylesheetTest {
     }
 
     @Test
+    void anXmlIdAttributeOfATemporaryTreeIsAnId() {
+        String main = sheet("<xsl:template match=\"/\"><xsl:variable name=\"t\"><a xml:id=\"k\">found</a></xsl:variable>"
+                + "<v><xsl:value-of select=\"id('k', $t)\"/></v></xsl:template>");
+        assertThat(run(main, "<x/>")).isEqualTo("<v>found</v>");
+    }
+
+    @Test
     void textGatheredForATreeCountsAgainstTheBuiltBytesAsItGrows() {
         String main = sheet("<xsl:template match=\"/\"><r><xsl:for-each select=\"1 to 100000000\">"
                 + "<xsl:value-of select=\"'xxxxxxxxxx'\"/></xsl:for-each></r></xsl:template>");

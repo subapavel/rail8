@@ -1,0 +1,306 @@
+package dev.rail8.xslt.xsl;
+
+import dev.rail8.xslt.Bindings;
+import dev.rail8.xslt.Engine;
+import dev.rail8.xslt.Files;
+import dev.rail8.xslt.Host;
+import dev.rail8.xslt.Input;
+import dev.rail8.xslt.Limits;
+import dev.rail8.xslt.Options;
+import dev.rail8.xslt.Program;
+import dev.rail8.xslt.Source;
+import dev.rail8.xslt.Want;
+import dev.rail8.xslt.XmlError;
+import org.junit.jupiter.api.Test;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** Sorting, grouping, keys and numbering, each through the engine's public contract. */
+class InstructionsTest {
+
+    private static final Engine ENGINE = new Engine(Host.sandboxed(), Limits.defaults());
+    private static final String XSL = "xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\"";
+
+    /** A stylesheet of version 3.0 whose declarations are {@code body}, with the prefix {@code xs} bound. */
+    private static String sheet(String body) {
+        return "<xsl:stylesheet " + XSL + " xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" xmlns:f=\"f\""
+                + " exclude-result-prefixes=\"#all\" version=\"3.0\"><xsl:output omit-xml-declaration=\"yes\"/>" + body
+                + "</xsl:stylesheet>";
+    }
+
+    private static Program compile(String main, Options options) {
+        String uri = "file:///s/main.xsl";
+        return ENGINE.compile(Source.stylesheet(uri, Files.of(Map.of(uri, main.getBytes(StandardCharsets.UTF_8))), Files.none(), options));
+    }
+
+    private static Input input(String xml) {
+        if (xml == null) return Input.absent();
+        byte[] b = xml.getBytes(StandardCharsets.UTF_8);
+        return Input.of(() -> new ByteArrayInputStream(b), b.length, b.length);
+    }
+
+    private static String run(String main, Options options, String xml) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        compile(main, options).run(input(xml), Want.serialized(out, Long.MAX_VALUE), Bindings.none());
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    private static String run(String main, String xml) { return run(main, Options.defaults(), xml); }
+
+    /** The output of a stylesheet whose one template rule for the document node is {@code body}. */
+    private static String root(String body, String xml) {
+        return run(sheet("<xsl:template match=\"/\">" + body + "</xsl:template>"), xml == null ? "<x/>" : xml);
+    }
+
+    /** The local part of the code of the error that compiling or running raises. */
+    private static String error(Runnable r) {
+        try {
+            r.run();
+        } catch (XmlError e) {
+            return e.code().getLocalPart();
+        }
+        throw new AssertionError("no error");
+    }
+
+    private static Options fuel(long units) { return Options.defaults().limits(Limits.defaults().fuel(units)); }
+
+    // ------------------------------------------------------------------ sorting
+
+    @Test
+    void sortKeysOrderByNumberThenTextAndKeepTiesInPopulationOrder() {
+        assertThat(root("<xsl:for-each select=\"*/i\"><xsl:sort select=\"@n\" data-type=\"number\" order=\"descending\"/>"
+                + "<xsl:sort select=\"@s\"/><xsl:value-of select=\"@id\"/></xsl:for-each>",
+                "<r><i id='a' n='2' s='y'/><i id='b' n='10' s='x'/><i id='c' n='2' s='x'/><i id='d' n='2' s='x'/></r>"))
+                .isEqualTo("bcda");
+    }
+
+    @Test
+    void anEmptyKeySortsFirstThenNaNThenTheNumbers() {
+        assertThat(root("<xsl:variable name=\"s\" as=\"array(*)*\"><xsl:perform-sort select=\"([3], [], [1], [xs:double('NaN')], [2])\">"
+                + "<xsl:sort select=\"?*\"/></xsl:perform-sort></xsl:variable><xsl:value-of select=\"$s!(if (empty(?*)) then 'E' else ?*)\"/>", null))
+                .isEqualTo("E NaN 1 2 3");
+        assertThat(root("<xsl:for-each select=\"*/i\"><xsl:sort select=\"@k\"/><xsl:value-of select=\"@id\"/></xsl:for-each>",
+                "<r><i id='a' k='b'/><i id='b'/><i id='c' k='a'/></r>")).isEqualTo("bca");
+    }
+
+    @Test
+    void sortedApplyTemplatesNumbersInSortedOrder() {
+        assertThat(run(sheet("<xsl:template match=\"/\"><xsl:apply-templates select=\"*/i\"><xsl:sort select=\".\"/>"
+                + "</xsl:apply-templates></xsl:template><xsl:template match=\"i\">"
+                + "<xsl:value-of select=\"position(), ., last()\" separator=\"\"/>;</xsl:template>"), "<r><i>c</i><i>a</i><i>b</i></r>"))
+                .isEqualTo("1a3;2b3;3c3;");
+    }
+
+    @Test
+    void sortErrorsAreTheSpecsCodes() {
+        assertThat(error(() -> root("<xsl:perform-sort select=\"(1, 2)\"><xsl:sort select=\"(., .)\"/></xsl:perform-sort>", null)))
+                .isEqualTo("XTTE1020");
+        assertThat(error(() -> root("<xsl:perform-sort select=\"(1, 'a')\"><xsl:sort select=\".\"/></xsl:perform-sort>", null)))
+                .isEqualTo("XTDE1030");
+        assertThat(error(() -> root("<xsl:perform-sort select=\"1\"><xsl:sort collation=\"{'urn:no'}\"/></xsl:perform-sort>", null)))
+                .isEqualTo("XTDE1035");
+        assertThat(error(() -> root("<xsl:perform-sort select=\"1\"><xsl:sort order=\"up\"/></xsl:perform-sort>", null)))
+                .isEqualTo("XTSE0020");
+        assertThat(error(() -> root("<xsl:perform-sort select=\"1\"><xsl:sort order=\"{'up'}\"/></xsl:perform-sort>", null)))
+                .isEqualTo("XTDE0030");
+        assertThat(error(() -> root("<xsl:perform-sort select=\"1\"><xsl:sort select=\".\">x</xsl:sort></xsl:perform-sort>", null)))
+                .isEqualTo("XTSE1015");
+        assertThat(error(() -> root("<xsl:sort select=\".\"/>", null))).isEqualTo("XTSE0010");
+    }
+
+    @Test
+    void sortingALargePopulationIsChargedToFuel() {
+        String body = "<xsl:variable name=\"s\" as=\"xs:integer*\"><xsl:perform-sort select=\"(1 to 200000) ! (. mod 977)\">"
+                + "<xsl:sort select=\".\" order=\"descending\"/></xsl:perform-sort></xsl:variable>"
+                + "<xsl:value-of select=\"count($s), $s[1], $s[last()]\" separator=\"|\"/>";
+        String main = sheet("<xsl:template match=\"/\">" + body + "</xsl:template>");
+        assertThat(error(() -> run(main, fuel(1_000_000), "<x/>"))).isEqualTo("LIMIT-FUEL");
+        assertThat(run(main, "<x/>")).isEqualTo("200000|976|0");
+    }
+
+    // ------------------------------------------------------------------ grouping
+
+    @Test
+    void groupByMakesGroupsInOrderOfFirstAppearance() {
+        assertThat(root("<xsl:for-each-group select=\"*/i\" group-by=\"@c\">"
+                + "<g k=\"{current-grouping-key()}\"><xsl:value-of select=\"current-group()/@id\" separator=\"\"/></g>"
+                + "</xsl:for-each-group>", "<r><i id='1' c='b'/><i id='2' c='a'/><i id='3' c='b'/><i id='4'/></r>"))
+                .isEqualTo("<g k=\"b\">13</g><g k=\"a\">2</g>");
+    }
+
+    @Test
+    void anItemWithTwoKeysIsInTwoGroupsAndNaNGroupsWithNaN() {
+        assertThat(root("<xsl:for-each-group select=\"(1, 2, 3)\" group-by=\"(., . mod 2)\">"
+                + "<xsl:value-of select=\"current-grouping-key() || ':' || string-join(current-group()!string(), ',')\"/>;"
+                + "</xsl:for-each-group>", null)).isEqualTo("1:1,3;2:2;0:2;3:3;");
+        assertThat(root("<xsl:for-each-group select=\"(xs:double('NaN'), 1, xs:double('NaN'))\" group-by=\".\">"
+                + "<xsl:value-of select=\"count(current-group())\"/></xsl:for-each-group>", null)).isEqualTo("21");
+    }
+
+    @Test
+    void adjacentStartingAndEndingGroups() {
+        String xml = "<r><h/><p/><p/><h/><p/></r>";
+        assertThat(root("<xsl:for-each-group select=\"*/*\" group-adjacent=\"name()\">"
+                + "<xsl:value-of select=\"count(current-group())\"/></xsl:for-each-group>", xml)).isEqualTo("1211");
+        assertThat(root("<xsl:for-each-group select=\"*/*\" group-starting-with=\"h\">"
+                + "<xsl:value-of select=\"count(current-group())\"/></xsl:for-each-group>", xml)).isEqualTo("32");
+        assertThat(root("<xsl:for-each-group select=\"*/*\" group-ending-with=\"p[following-sibling::*[1][self::h]]\">"
+                + "<xsl:value-of select=\"count(current-group())\"/></xsl:for-each-group>", xml)).isEqualTo("32");
+    }
+
+    @Test
+    void compositeKeysGroupBySequenceAndSortedGroups() {
+        assertThat(root("<xsl:for-each-group select=\"*/i\" group-by=\"@a, @b\" composite=\"yes\">"
+                + "<xsl:sort select=\"current-grouping-key()[1]\" order=\"descending\"/>"
+                + "<xsl:value-of select=\"string-join(current-grouping-key(), '-') || '=' || count(current-group())\"/>;"
+                + "</xsl:for-each-group>", "<r><i a='1' b='x'/><i a='2' b='x'/><i a='1' b='x'/><i a='1' b='y'/></r>"))
+                .isEqualTo("2-x=1;1-x=2;1-y=1;");
+    }
+
+    @Test
+    void theCurrentGroupReachesTemplatesButNotFunctions() {
+        String main = sheet("<xsl:function name=\"f:g\"><xsl:sequence select=\"current-group()\"/></xsl:function>"
+                + "<xsl:template match=\"/\"><xsl:for-each-group select=\"1 to 3\" group-by=\". mod 2\">"
+                + "<xsl:call-template name=\"t\"/></xsl:for-each-group></xsl:template>"
+                + "<xsl:template name=\"t\"><xsl:value-of select=\"sum(current-group())\"/></xsl:template>");
+        assertThat(run(main, "<x/>")).isEqualTo("42");
+        assertThat(error(() -> run(main.replace("sum(current-group())", "f:g()"), "<x/>"))).isEqualTo("XTDE1061");
+        assertThat(error(() -> root("<xsl:value-of select=\"current-grouping-key()\"/>", null))).isEqualTo("XTDE1071");
+        assertThat(error(() -> root("<xsl:for-each-group select=\"*\" group-starting-with=\"x[current-group()]\"/>", "<x/>")))
+                .isEqualTo("XTSE1060");
+        assertThat(error(() -> root("<xsl:for-each-group select=\"1\" group-adjacent=\"(1, 2)\"/>", null))).isEqualTo("XTTE1100");
+        assertThat(error(() -> root("<xsl:for-each-group select=\"1\"/>", null))).isEqualTo("XTSE1080");
+        assertThat(error(() -> root("<xsl:for-each-group select=\"1\" group-starting-with=\"x\" composite=\"yes\"/>", null)))
+                .isEqualTo("XTSE1090");
+    }
+
+    // ------------------------------------------------------------------ keys
+
+    private static final String PEOPLE = "<r><p id='a' city='Brno'><n>x</n></p><p id='b' city='Praha'/>"
+            + "<s><p id='c' city='Brno'/></s></r>";
+
+    @Test
+    void keyFindsTheNodesOfEachValueInDocumentOrderOnce() {
+        String main = sheet("<xsl:key name=\"city\" match=\"p\" use=\"@city\"/>"
+                + "<xsl:template match=\"/\"><xsl:value-of select=\"key('city', ('Praha', 'Brno', 'Brno'))/@id\" separator=\"\"/>|"
+                + "<xsl:value-of select=\"key('city', 'Brno', /r/s)/@id\"/>|<xsl:value-of select=\"count(key('city', 'Wien'))\"/>"
+                + "</xsl:template>");
+        assertThat(run(main, PEOPLE)).isEqualTo("abc|c|0");
+    }
+
+    @Test
+    void keyValuesCompareByTypeAndNaNNeverMatches() {
+        String main = sheet("<xsl:key name=\"n\" match=\"p\" use=\"xs:integer(substring(@id, 2))\"/>"
+                + "<xsl:key name=\"s\" match=\"p\" use=\"@id\"/>"
+                + "<xsl:key name=\"nan\" match=\"p\" use=\"number(@id)\"/>"
+                + "<xsl:template match=\"/\"><xsl:value-of select=\"count(key('n', 2.0)), count(key('n', '2')),"
+                + " count(key('s', xs:untypedAtomic('p2'))), count(key('nan', xs:double('NaN')))\"/></xsl:template>");
+        assertThat(run(main, "<r><p id='p1'/><p id='p2'/></r>")).isEqualTo("1 0 1 0");
+    }
+
+    @Test
+    void keysIndexAttributesNamespaceNodesAndSeveralDeclarations() {
+        String main = sheet("<xsl:key name=\"k\" match=\"@city\" use=\".\"/><xsl:key name=\"k\" match=\"n\" use=\"'x'\"/>"
+                + "<xsl:key name=\"ns\" match=\"namespace-node()\" use=\"name()\"/>"
+                + "<xsl:template match=\"/\"><xsl:value-of select=\"key('k', 'Brno')/../@id, name(key('k', 'x')),"
+                + " count(key('ns', 'q'))\"/></xsl:template>");
+        assertThat(run(main, PEOPLE.replace("<s>", "<s xmlns:q='q'>"))).isEqualTo("a c n 2");
+    }
+
+    @Test
+    void aKeyMayDriveAMatchPatternAndAKeysContentGivesItsValues() {
+        String main = sheet("<xsl:key name=\"c\" match=\"p\"><xsl:sequence select=\"@city\"/></xsl:key>"
+                + "<xsl:template match=\"key('c', 'Praha')\"><hit/></xsl:template><xsl:template match=\"text()\"/>");
+        assertThat(run(main, PEOPLE)).isEqualTo("<hit/>");
+    }
+
+    @Test
+    void keyErrorsAreTheSpecsCodes() {
+        String k = "<xsl:key name=\"k\" match=\"p\" use=\"@id\"/>";
+        assertThat(error(() -> run(sheet(k + "<xsl:template match=\"/\"><xsl:sequence select=\"key('nope', 'a')\"/></xsl:template>"),
+                PEOPLE))).isEqualTo("XTDE1260");
+        assertThat(error(() -> run(sheet(k + "<xsl:template match=\"/\"><xsl:variable name=\"e\" as=\"element()\"><e/></xsl:variable>"
+                + "<xsl:sequence select=\"key('k', 'a', $e)\"/></xsl:template>"), PEOPLE))).isEqualTo("XTDE1270");
+        assertThat(error(() -> run(sheet("<xsl:key name=\"k\" match=\"p\" use=\"key('k', 'a')\"/>"
+                + "<xsl:template match=\"/\"><xsl:sequence select=\"key('k', 'a')\"/></xsl:template>"), PEOPLE)))
+                .isEqualTo("XTDE0640");
+        assertThat(error(() -> run(sheet("<xsl:key name=\"k\" match=\"p\"/><xsl:template match=\"/\"/>"), PEOPLE)))
+                .isEqualTo("XTSE1205");
+        assertThat(error(() -> run(sheet("<xsl:key name=\"k\" match=\"p\" use=\".\" collation=\"urn:no\"/>"
+                + "<xsl:template match=\"/\"/>"), PEOPLE))).isEqualTo("XTSE1210");
+        assertThat(error(() -> run(sheet(k + "<xsl:key name=\"k\" match=\"s\" use=\".\" composite=\"yes\"/>"
+                + "<xsl:template match=\"/\"/>"), PEOPLE))).isEqualTo("XTSE1222");
+    }
+
+    @Test
+    void aKeysIndexCountsAgainstTheBuiltBytes() {
+        String main = sheet("<xsl:key name=\"k\" match=\"i\" use=\"string(.)\"/><xsl:template match=\"/\">"
+                + "<xsl:value-of select=\"count(key('k', '7'))\"/></xsl:template>");
+        String xml = "<r>" + "<i>abcdefghijklmnopqrstuvwxyz</i>".repeat(1) + "<i>7</i>"
+                + java.util.stream.IntStream.range(0, 20_000).mapToObj(i -> "<i>" + i + "</i>").reduce("", String::concat) + "</r>";
+        assertThat(run(main, xml)).isEqualTo("2");
+        Options small = Options.defaults().limits(Limits.defaults().builtBytes(1L << 20));
+        assertThat(error(() -> run(main, small, xml))).isEqualTo("LIMIT-BUILT");
+    }
+
+    // ------------------------------------------------------------------ numbering
+
+    private static final String BOOK = "<book><ch><t/><s><t/></s><s><t/><t/></s></ch><ch><s><t/></s></ch></book>";
+
+    @Test
+    void numberingByLevelCountAndFrom() {
+        String main = sheet("<xsl:template match=\"t\"><xsl:number/>,<xsl:number level=\"multiple\" count=\"ch|s|t\"/>,"
+                + "<xsl:number level=\"any\"/>,<xsl:number level=\"any\" from=\"ch\"/>;</xsl:template>");
+        assertThat(run(main, BOOK)).isEqualTo("1,1.1,1,1;1,1.2.1,2,2;1,1.3.1,3,3;2,1.3.2,4,4;1,2.1.1,5,1;");
+    }
+
+    @Test
+    void theDefaultCountIsTheNameOfTheNumberedNode() {
+        String main = sheet("<xsl:template match=\"*/*\"><xsl:number/></xsl:template>");
+        assertThat(run(main, "<r><a/><b/><a/><b/><b/></r>")).isEqualTo("11223");
+    }
+
+    @Test
+    void formatTokensAndTheConversionAttributes() {
+        assertThat(root("<xsl:number value=\"5, 13, 7\" format=\"A-001(i)\"/>", null)).isEqualTo("E-013(vii)");
+        assertThat(root("<xsl:number value=\"1234567\" grouping-separator=\",\" grouping-size=\"3\"/>", null)).isEqualTo("1,234,567");
+        assertThat(root("<xsl:number value=\"28\" format=\"a\"/>|<xsl:number value=\"1999\" format=\"I\"/>", null)).isEqualTo("ab|MCMXCIX");
+        assertThat(root("<xsl:number value=\"121\" format=\"Ww\"/>|<xsl:number value=\"22\" format=\"w\" ordinal=\"yes\"/>"
+                + "|<xsl:number value=\"113\" format=\"1\" ordinal=\"yes\"/>", null))
+                .isEqualTo("One Hundred and Twenty One|twenty second|113th");
+        assertThat(root("<xsl:number value=\"0, 3, 23\" format=\"&#x2460;\"/>|<xsl:number value=\"12\" format=\"&#x0661;\"/>",
+                null)).isEqualTo("\u24ea.\u2462.\u3253|\u0661\u0662");
+        assertThat(root("<xsl:number value=\"1, 1, 1, 1\" start-at=\"3 0 -1\"/>|<xsl:number value=\"2.5\" format=\"(1)\"/>", null))
+                .isEqualTo("3.0.-1.-1|(3)");
+    }
+
+    @Test
+    void numberErrorsAndXslt10Behaviour() {
+        assertThat(error(() -> root("<xsl:number value=\"-1\"/>", null))).isEqualTo("XTDE0980");
+        assertThat(error(() -> root("<xsl:number value=\"'x'\"/>", null))).isEqualTo("XTDE0980");
+        assertThat(run("<xsl:stylesheet " + XSL + " version=\"1.0\"><xsl:output omit-xml-declaration=\"yes\"/>"
+                + "<xsl:template match=\"/\"><xsl:number value=\"'x'\"/>|<xsl:number value=\"(4, 5)\"/></xsl:template>"
+                + "</xsl:stylesheet>", "<x/>")).isEqualTo("NaN|4");
+        assertThat(error(() -> root("<xsl:number value=\"1\" level=\"any\"/>", null))).isEqualTo("XTSE0975");
+        assertThat(error(() -> root("<xsl:number select=\"1\"/>", null))).isEqualTo("XTTE1000");
+        assertThat(error(() -> root("<xsl:for-each select=\"1\"><xsl:number/></xsl:for-each>", null))).isEqualTo("XTTE0990");
+        assertThat(error(() -> root("<xsl:number value=\"1\" letter-value=\"other\"/>", null))).isEqualTo("XTSE0020");
+        assertThat(error(() -> root("<xsl:number value=\"1\" start-at=\"{'x'}\"/>", null))).isEqualTo("XTDE0030");
+    }
+
+    @Test
+    void numberingEverySiblingInOrderVisitsEachOnce() {
+        String xml = "<r>" + "<i/>".repeat(20_000) + "</r>";
+        String single = sheet("<xsl:template match=\"/\"><xsl:for-each select=\"*/i\"><xsl:number/>,</xsl:for-each></xsl:template>");
+        String any = single.replace("<xsl:number/>", "<xsl:number level=\"any\"/>");
+        for (String main : new String[] {single, any}) {
+            String out = run(main, fuel(2_000_000), xml);
+            assertThat(out).startsWith("1,2,3,").endsWith(",19999,20000,");
+        }
+        String filtered = single.replace("<xsl:number/>", "<xsl:number count=\"i[true()]\"/>");
+        assertThat(error(() -> run(filtered, fuel(2_000_000), xml))).isEqualTo("LIMIT-FUEL");
+    }
+}
