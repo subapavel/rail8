@@ -2,6 +2,7 @@ package dev.rail8.xslt.xsl;
 
 import dev.rail8.xslt.run.Ctx;
 import dev.rail8.xslt.run.Values;
+import dev.rail8.xslt.ser.Serializer;
 import dev.rail8.xslt.tree.Tree;
 import dev.rail8.xslt.xdm.ArrayItem;
 import dev.rail8.xslt.xdm.AtomicValue;
@@ -95,10 +96,16 @@ abstract class Emit {
      * The content of a document or an element, written into one tree as XSLT §5.7.1 builds complex content: atomic values
      * become text, adjacent ones separated by a space; document nodes stand for their children; adjacent text is one node
      * and empty text none; attributes and namespaces come before any child. Namespaces are fixed up as each element starts:
-     * its name and its attributes' names get a binding, under a new prefix where theirs is taken.
+     * its name and its attributes' names get a binding, under a new prefix where theirs is taken. The content of a
+     * principal result can instead go to its serializer as it is made, with no tree held.
      */
     static final class Content extends Emit {
+        /** Where the tree is written; null when the content goes to {@link #s}. */
         private final TreeWriter w;
+        /** The serializer the content goes to as it is made, or null when it is written into a tree. */
+        private final Serializer s;
+        /** The UTF-8 bytes of each attribute of the start being written to {@link #s}, which reads them as the start ends. */
+        private byte[][] values = new byte[0][];
         private final Ctx c;
         private final StringBuilder text = new StringBuilder();
         /** Pairs of offsets into {@link #text} written without escaping. */
@@ -208,16 +215,28 @@ abstract class Emit {
             this.document = document;
             XmlRuntime rt = c.env.xml();
             this.w = TreeWriter.fresh(rt, rt.names().snapshot(), 64, c.run.xmlMeter());
+            this.s = null;
             Map<String, String> outer = new HashMap<>();
             scopes.add(outer);
             passed.add(outer);
             if (document) w.document();
         }
 
-        /** The finished tree. */
+        /** The content of a document node, the principal result, written to {@code s} as it is made. */
+        Content(Ctx c, Serializer s) {
+            this.c = c;
+            this.document = true;
+            this.w = null;
+            this.s = s;
+            Map<String, String> outer = new HashMap<>();
+            scopes.add(outer);
+            passed.add(outer);
+        }
+
+        /** The finished tree; null when the content went to a serializer, which then has all of it. */
         Tree finish(String baseUri) {
             flushText();
-            return w.finish(baseUri);
+            return w == null ? null : w.finish(baseUri);
         }
 
         @Override
@@ -251,7 +270,8 @@ abstract class Emit {
             flushPending();
             flushText();
             lastAtomic = false;
-            w.endElement();
+            if (s != null) s.endElement();
+            else w.endElement();
             scopes.removeLast();
             passed.removeLast();
             depth--;
@@ -338,7 +358,8 @@ abstract class Emit {
             lastAtomic = false;
             any = true;
             byte[] b = t.getBytes(StandardCharsets.UTF_8);
-            w.comment(b, 0, b.length, ascii(t) ? XmlScanner.F_ASCII : 0);
+            if (s != null) s.comment(b, 0, b.length);
+            else w.comment(b, 0, b.length, ascii(t) ? XmlScanner.F_ASCII : 0);
         }
 
         @Override
@@ -350,6 +371,10 @@ abstract class Emit {
             any = true;
             byte[] n = target.getBytes(StandardCharsets.UTF_8);
             byte[] b = data.getBytes(StandardCharsets.UTF_8);
+            if (s != null) {
+                s.pi(target, b, 0, b.length);
+                return;
+            }
             w.pi(w.name(new byte[0], 0, 0, n, 0, n.length), b, 0, b.length);
         }
 
@@ -429,7 +454,9 @@ abstract class Emit {
             lastAtomic = false;
             any = true;
             c.run.tick();
-            w.copy(n.tree(), n.handle(), !scopes.getLast().getOrDefault("", "").isEmpty());
+            boolean inDefault = !scopes.getLast().getOrDefault("", "").isEmpty();
+            if (s != null) s.copy(n.tree(), n.handle(), inDefault);
+            else w.copy(n.tree(), n.handle(), inDefault);
         }
 
         /** Adds {@code t} to the text not yet written, charging the run for the two bytes each char takes there. */
@@ -440,6 +467,10 @@ abstract class Emit {
 
         private void flushText() {
             if (text.isEmpty()) return;
+            if (s != null) {
+                streamText();
+                return;
+            }
             if (rawLen == 0) {
                 // in pieces of at most 8 KiB of UTF-8, which the writer joins into one node
                 int n = text.length();
@@ -483,6 +514,44 @@ abstract class Emit {
             for (int i = 0; i < rawLen; i++) spans[i] = ascii ? raw[i] : utf8Length(s, raw[i]);
             rawLen = 0;
             w.text(b, 0, b.length, flags, spans);
+        }
+
+        /** Writes the text gathered to the serializer as one text node, in one piece as it reads a node. */
+        private void streamText() {
+            int n = text.length();
+            byte[] b = room(3L * n);
+            int len = 0;
+            for (int i = 0; i < n; ) {
+                char ch = text.charAt(i++);
+                if (ch < 0x80) {
+                    b[len++] = (byte) ch;
+                } else if (ch < 0x800) {
+                    b[len++] = (byte) (0xC0 | ch >> 6);
+                    b[len++] = (byte) (0x80 | ch & 0x3F);
+                } else if (Character.isHighSurrogate(ch) && i < n && Character.isLowSurrogate(text.charAt(i))) {
+                    int cp = Character.toCodePoint(ch, text.charAt(i++));
+                    b[len++] = (byte) (0xF0 | cp >> 18);
+                    b[len++] = (byte) (0x80 | cp >> 12 & 0x3F);
+                    b[len++] = (byte) (0x80 | cp >> 6 & 0x3F);
+                    b[len++] = (byte) (0x80 | cp & 0x3F);
+                } else if (Character.isSurrogate(ch)) {
+                    b[len++] = '?';
+                } else {
+                    b[len++] = (byte) (0xE0 | ch >> 12);
+                    b[len++] = (byte) (0x80 | ch >> 6 & 0x3F);
+                    b[len++] = (byte) (0x80 | ch & 0x3F);
+                }
+            }
+            boolean ascii = len == n;
+            int[] spans = null;
+            if (rawLen > 0) {
+                String all = ascii ? null : text.toString();
+                spans = new int[rawLen];
+                for (int i = 0; i < rawLen; i++) spans[i] = ascii ? raw[i] : utf8Length(all, raw[i]);
+                rawLen = 0;
+            }
+            text.setLength(0);
+            s.text(b, 0, len, ascii, spans);
         }
 
         /** The number of UTF-8 bytes of the first {@code chars} chars of {@code s}. */
@@ -542,12 +611,29 @@ abstract class Emit {
                     v[2] = ap;
                 }
             }
-            w.startElement(code(p.name), prefixSlot(prefix), 0);
-            if (attrs != null) {
-                for (Map.Entry<QName, String[]> a : attrs.entrySet()) {
-                    String[] v = a.getValue();
-                    int len = encode(v[1]);
-                    w.attribute(code(a.getKey()), prefixSlot(v[2]), utf8, 0, len, len == v[1].length() ? Tree.A_ASCII : 0);
+            if (s != null) {
+                s.startElement(p.name, prefix);
+                if (attrs != null) {
+                    if (values.length < attrs.size()) values = Arrays.copyOf(values, Math.max(attrs.size(), 2 * values.length));
+                    int i = 0;
+                    for (Map.Entry<QName, String[]> a : attrs.entrySet()) {
+                        String[] v = a.getValue();
+                        int len = encode(v[1]);
+                        byte[] b = values[i];
+                        if (b == null || b.length < len) values[i] = b = new byte[Math.max(len, 16)];
+                        System.arraycopy(utf8, 0, b, 0, len);
+                        s.attribute(a.getKey(), v[2], b, 0, len, len == v[1].length());
+                        i++;
+                    }
+                }
+            } else {
+                w.startElement(code(p.name), prefixSlot(prefix), 0);
+                if (attrs != null) {
+                    for (Map.Entry<QName, String[]> a : attrs.entrySet()) {
+                        String[] v = a.getValue();
+                        int len = encode(v[1]);
+                        w.attribute(code(a.getKey()), prefixSlot(v[2]), utf8, 0, len, len == v[1].length() ? Tree.A_ASCII : 0);
+                    }
                 }
             }
             boolean declares = decl != null && !decl.isEmpty();
@@ -569,6 +655,7 @@ abstract class Emit {
                 if (declares) rest.removeAll(decl.keySet());
                 for (String dp : rest) declare(dp, scope.get(dp), parent);
             }
+            if (s != null) s.startContent();
             scopes.add(scope);
             passed.add(p.inheritChildren ? scope : outer);
             any = false;
@@ -623,6 +710,10 @@ abstract class Emit {
         /** Declares {@code prefix} bound to {@code uri}, or undeclares it for null, unless {@code parent} binds it so. */
         private void declare(String prefix, String uri, Map<String, String> parent) {
             if (java.util.Objects.equals(uri, parent.get(prefix))) return;
+            if (s != null) {
+                s.namespace(prefix, uri == null ? "" : uri);
+                return;
+            }
             byte[] db = prefix.getBytes(StandardCharsets.UTF_8);
             if (uri == null) {
                 w.namespace(w.prefix(db, 0, db.length), 0);

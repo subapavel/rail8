@@ -6,6 +6,7 @@ import dev.rail8.xslt.xdm.ArrayItem;
 import dev.rail8.xslt.xdm.AtomicValue;
 import dev.rail8.xslt.xdm.Item;
 import dev.rail8.xslt.xdm.NodeItem;
+import dev.rail8.xslt.xdm.QName;
 import dev.rail8.xslt.xdm.Sequence;
 import dev.rail8.xslt.xdm.SequenceIterator;
 import dev.rail8.xslt.xdm.XdmError;
@@ -16,15 +17,18 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Serializes a sequence (Serialization 3.1) with every output method: xml, xhtml, html and text after sequence
  * normalization; json and adaptive item by item. Output goes to a stream, in the parameters' encoding, or to a string.
- * The run is charged a unit of fuel per node and per 64 bytes of text.
+ * A result being made can also be serialized as its events come ({@link #open}), with no tree of it held. The run is
+ * charged a unit of fuel per node and per 64 bytes of text.
  */
 public final class Serializer {
 
@@ -32,8 +36,8 @@ public final class Serializer {
     public record Written(long bytes, String mediaType) { }
 
     private final Run run;
-    private final Params p;
-    private final Out out;
+    private Params p;
+    private Out out;
 
     // sequence normalization
     private boolean first = true;
@@ -145,19 +149,23 @@ public final class Serializer {
             case "json" -> new Json(run, p, out, this::nested).write(it);
             case "adaptive" -> new Adaptive(run, p, out, this::adaptiveNode).write(it);
             default -> {
-                int m = switch (method) {
-                    case "xml" -> Markup.XML;
-                    case "xhtml" -> Markup.XHTML;
-                    case "html" -> Markup.HTML;
-                    case "text" -> Markup.TEXT;
-                    default -> throw XdmError.of("SEPM0016", "the output method " + method + " is not supported");
-                };
-                markup = new Markup(out, run, m, p);
+                markup = new Markup(out, run, markupMethod(method), p);
                 for (Item i; (i = it.next()) != null; ) item(i);
                 flushTop();
                 markup.end();
             }
         }
+    }
+
+    /** The {@link Markup} method of output {@code method}: SEPM0016 when it is not one the serializer has. */
+    private static int markupMethod(String method) {
+        return switch (method) {
+            case "xml" -> Markup.XML;
+            case "xhtml" -> Markup.XHTML;
+            case "html" -> Markup.HTML;
+            case "text" -> Markup.TEXT;
+            default -> throw XdmError.of("SEPM0016", "the output method " + method + " is not supported");
+        };
     }
 
     /** The method {@code value} is serialized with when none is given. */
@@ -209,8 +217,11 @@ public final class Serializer {
 
     private static String byElement(Tree t, int e) {
         int w = t.name[e];
-        String local = t.local(w);
-        String uri = t.uri(w);
+        return byName(t.uri(w), t.local(w));
+    }
+
+    /** The method an element named {@code uri} and {@code local} chooses when it is the first thing serialized. */
+    private static String byName(String uri, String local) {
         if (uri.isEmpty() && local.equalsIgnoreCase("html")) return "html";
         if (uri.equals(Markup.XHTML_NS) && local.equals("html")) return "xhtml";
         return "xml";
@@ -306,23 +317,40 @@ public final class Serializer {
     private static void text(Tree t, int i, Markup m) {
         int o = t.data[i];
         int len = t.name[i];
-        boolean ascii = (t.kind[i] & Tree.ASCII) != 0;
-        int[] spans = t.unescaped == null ? null : Tree.spans(t.unescaped, o, o + len);
+        text(t.text, o, len, (t.kind[i] & Tree.ASCII) != 0, t.unescaped == null ? null : Tree.spans(t.unescaped, o, o + len), m);
+    }
+
+    /**
+     * Writes the text of {@code len} UTF-8 bytes at {@code o} of {@code b}: the spans, pairs of start and end offsets from
+     * {@code o}, are written without escaping; null for none.
+     */
+    private static void text(byte[] b, int o, int len, boolean ascii, int[] spans, Markup m) {
         if (spans == null) {
-            m.text(t.text, o, len, ascii);
+            m.text(b, o, len, ascii);
             return;
         }
         int at = 0;
         for (int k = 0; k < spans.length; k += 2) {
-            m.text(t.text, o + at, spans[k] - at, ascii);
-            m.unescapedText(t.text, o + spans[k], spans[k + 1] - spans[k], ascii);
+            m.text(b, o + at, spans[k] - at, ascii);
+            m.unescapedText(b, o + spans[k], spans[k + 1] - spans[k], ascii);
             at = spans[k + 1];
         }
-        m.text(t.text, o + at, len - at, ascii);
+        m.text(b, o + at, len - at, ascii);
     }
 
     /** Writes the subtree of element {@code e}: its in-scope namespaces on it, then everything in document order. */
-    private void element(Tree t, int e, Markup m) {
+    private void element(Tree t, int e, Markup m) { element(t, e, ROOT, m); }
+
+    /** How the start of the first element of a subtree declares the namespaces in scope: as a serialization's root does. */
+    private static final int ROOT = -1;
+    /** As the root of a copy does, where no default namespace is in scope; {@link #COPY_IN_DEFAULT} where one is. */
+    private static final int COPY = 0, COPY_IN_DEFAULT = 1;
+
+    /**
+     * Writes the subtree of element {@code e}, its first start declaring the namespaces in scope as {@code scope} says:
+     * {@link #ROOT}, {@link #COPY} or {@link #COPY_IN_DEFAULT}.
+     */
+    private void element(Tree t, int e, int scope, Markup m) {
         int end = t.end[e];
         if (m.textOnly()) {
             // the text method writes the text nodes alone
@@ -342,7 +370,7 @@ public final class Serializer {
             run.tick();
             switch (t.kind[i] & 7) {
                 case Tree.ELEMENT -> {
-                    start(t, i, i == e, m);
+                    start(t, i, i == e ? scope : -2, m);
                     if (depth == o.length) open = o = java.util.Arrays.copyOf(o, depth * 2);
                     o[depth++] = i;
                 }
@@ -358,9 +386,12 @@ public final class Serializer {
         }
     }
 
-    private void start(Tree t, int e, boolean root, Markup m) {
+    /** Writes the start of element {@code e}: with {@code scope} -2 the declarations it holds, else as {@link #element} says. */
+    private void start(Tree t, int e, int scope, Markup m) {
         m.startElement(name(t, e, t.name[e]));
-        if (root) {
+        if (scope >= COPY) {
+            copyScope(t, e, scope == COPY_IN_DEFAULT, m);
+        } else if (scope == ROOT) {
             Set<String> seen = new HashSet<>();
             for (int x = e; x >= 0 && t.kindOf(x) == Tree.ELEMENT; x = x == 0 ? -1 : t.parent[x]) {
                 int d = t.firstNamespace(x);
@@ -386,6 +417,31 @@ public final class Serializer {
             }
         }
         m.startContent();
+    }
+
+    /**
+     * Declares on {@code e}, the root of a copy, every binding in scope there, innermost declaration first and an
+     * undeclaration not repeated, as a copy into a tree declares them; with {@code inDefault}, where a default namespace is
+     * in scope, it is undeclared when {@code e} has none of its own and is in no namespace or undeclares it itself.
+     */
+    private static void copyScope(Tree t, int e, boolean inDefault, Markup m) {
+        boolean[] seen = new boolean[t.docNames.prefixSlots()];
+        int own = -1;
+        for (int n = e; n >= 0; n = t.parent[n]) {
+            if ((t.kind[n] & 7) != Tree.ELEMENT || (t.kind[n] & Tree.NS) == 0) continue;
+            int first = t.firstNamespace(n);
+            int last = first;
+            while (last + 1 < t.namespaces && t.nsOwner[last + 1] == n) last++;
+            for (int i = last; i >= first; i--) {
+                int slot = t.nsPrefix[i];
+                if (seen[slot]) continue;
+                seen[slot] = true;
+                int u = t.nsUri[i];
+                if (slot == 0) own = u;
+                if (u != 0) m.namespace(t.prefixString(slot), t.docNames.uri(u));
+            }
+        }
+        if (inDefault && own <= 0 && (own == 0 || t.uri(t.name[e]).isEmpty())) m.namespace("", "");
     }
 
     private Name name(Tree t, int handle, int word) {
@@ -430,6 +486,204 @@ public final class Serializer {
         byte[] b = t.text;
         int len = b[o] & 0xFF | (b[o + 1] & 0xFF) << 8 | (b[o + 2] & 0xFF) << 16 | (b[o + 3] & 0xFF) << 24;
         m.pi(t.local(t.name[n]), b, o + 4, len);
+    }
+
+    // ----- a result serialized as it is made
+
+    /** For a result serialized as it is made: the parameters for the method its content chooses. */
+    private Function<String, Params> output;
+    private OutputStream stream;
+    private long maxBytes;
+    /** The method the parameters give whatever the content, or null when the content chooses. */
+    private String given;
+    /** The method, once decided. */
+    private String method;
+    /** What comes before the method is decided, to be written once it is: top-level whitespace, comments and PIs. */
+    private List<Runnable> before;
+    /** The number of elements open. */
+    private int depth;
+    /** The names of elements and attributes, each with the prefix it was last written with. */
+    private HashMap<QName, Name> names;
+
+    /**
+     * A serialization of a result to {@code stream} as the result is made, at most {@code maxBytes} of it: events from
+     * {@link #startElement} to {@link #close}, in document order, of the content of a document node built as XSLT builds
+     * one, its namespaces fixed up. {@code output} gives the parameters a result is serialized with when its content
+     * chooses the method its argument names, or null when it has not chosen: the first element or non-whitespace text
+     * at the top level chooses, as {@link #defaultMethod} does for a finished result. Nothing is written before the
+     * method is decided, and so no parameter is checked; the method is xml, xhtml, html or text. Errors are as
+     * {@link #write} gives them.
+     */
+    public static Serializer open(Function<String, Params> output, OutputStream stream, long maxBytes, Run run) {
+        Serializer s = new Serializer(run, null, null);
+        s.output = output;
+        s.stream = stream;
+        s.maxBytes = maxBytes;
+        s.given = output.apply(null).method();
+        s.before = new ArrayList<>();
+        s.names = new HashMap<>();
+        return s;
+    }
+
+    /** Decides the method as the content chooses {@code chosen}: the output begins with what came before. */
+    private void decide(String chosen) {
+        Params q = output.apply(chosen);
+        String m = q.method() != null ? q.method() : chosen;
+        Charset cs = charset(q);
+        check(q, m);
+        p = q;
+        method = m;
+        out = Out.stream(run, stream, maxBytes, cs);
+        markup = new Markup(out, run, markupMethod(m), q);
+        List<Runnable> b = before;
+        before = null;
+        for (Runnable r : b) r.run();
+    }
+
+    /** Whether the content is still to choose the method; when the parameters give it, it is decided now. */
+    private boolean undecided() {
+        if (markup != null) return false;
+        if (given == null) return true;
+        decide(given);
+        return false;
+    }
+
+    /** Starts an element named {@code name} with {@code prefix}; its namespaces and attributes follow. */
+    public void startElement(QName name, String prefix) {
+        run.tick();
+        if (depth++ == 0 && undecided()) decide(byName(name.uri(), name.local()));
+        flushTop();
+        if (!markup.textOnly()) markup.startElement(name(name, prefix));
+    }
+
+    /** A namespace the element just started declares; an empty {@code uri} undeclares {@code prefix}. */
+    public void namespace(String prefix, String uri) {
+        if (!markup.textOnly()) markup.namespace(prefix, uri);
+    }
+
+    /**
+     * An attribute of the element just started, its value {@code len} UTF-8 bytes of {@code b} from {@code off}, all ASCII
+     * when {@code ascii}. The bytes are read when the start ends, at {@link #startContent}, and must not change before.
+     */
+    public void attribute(QName name, String prefix, byte[] b, int off, int len, boolean ascii) {
+        run.tick();
+        if (!markup.textOnly()) markup.attribute(name(name, prefix), b, off, len, ascii);
+    }
+
+    /** The start of the element just started is complete. */
+    public void startContent() {
+        if (!markup.textOnly()) markup.startContent();
+    }
+
+    public void endElement() {
+        depth--;
+        if (!markup.textOnly()) markup.endElement();
+    }
+
+    /**
+     * A text node of {@code len} UTF-8 bytes of {@code b} from {@code off}, all ASCII when {@code ascii}: the spans, pairs
+     * of start and end offsets from {@code off}, are written without escaping; null for none.
+     */
+    public void text(byte[] b, int off, int len, boolean ascii, int[] spans) {
+        run.tick();
+        if (depth > 0) {
+            text(b, off, len, ascii, spans, markup);
+            return;
+        }
+        if (undecided()) {
+            if (Markup.isWhite(b, off, len)) {
+                byte[] c = Arrays.copyOfRange(b, off, off + len);
+                before.add(() -> topText(c, 0, c.length, ascii, spans));
+                return;
+            }
+            decide("xml");
+        }
+        topText(b, off, len, ascii, spans);
+    }
+
+    /** Text at the top level: held to be joined with the text next to it, unless it has unescaped spans. */
+    private void topText(byte[] b, int off, int len, boolean ascii, int[] spans) {
+        if (spans == null) {
+            top.append(new String(b, off, len, StandardCharsets.UTF_8));
+            held();
+            return;
+        }
+        flushTop();
+        text(b, off, len, ascii, spans, markup);
+    }
+
+    /** A comment of {@code len} UTF-8 bytes of {@code b} from {@code off}. */
+    public void comment(byte[] b, int off, int len) {
+        run.tick();
+        if (undecided()) {
+            byte[] c = Arrays.copyOfRange(b, off, off + len);
+            before.add(() -> {
+                flushTop();
+                markup.comment(c, 0, c.length);
+            });
+            return;
+        }
+        flushTop();
+        markup.comment(b, off, len);
+    }
+
+    /** A processing instruction, its data {@code len} UTF-8 bytes of {@code b} from {@code off}. */
+    public void pi(String target, byte[] b, int off, int len) {
+        run.tick();
+        if (undecided()) {
+            byte[] c = Arrays.copyOfRange(b, off, off + len);
+            before.add(() -> {
+                flushTop();
+                markup.pi(target, c, 0, c.length);
+            });
+            return;
+        }
+        flushTop();
+        markup.pi(target, b, off, len);
+    }
+
+    /**
+     * A copy of node {@code n} of {@code t}, an element, text, comment or PI, as a copy into a tree makes it: with
+     * {@code inDefault} where a default namespace is in scope.
+     */
+    public void copy(Tree t, int n, boolean inDefault) {
+        switch (t.kindOf(n)) {
+            case Tree.ELEMENT -> {
+                if (depth == 0 && undecided()) decide(byElement(t, n));
+                flushTop();
+                element(t, n, inDefault ? COPY_IN_DEFAULT : COPY, markup);
+            }
+            case Tree.TEXT -> {
+                int o = t.data[n];
+                int len = t.name[n];
+                text(t.text, o, len, (t.kind[n] & Tree.ASCII) != 0, t.unescaped == null ? null : Tree.spans(t.unescaped, o, o + len));
+            }
+            case Tree.COMMENT -> comment(t.text, t.data[n], t.name[n]);
+            case Tree.PI -> {
+                int o = t.data[n];
+                byte[] b = t.text;
+                int len = b[o] & 0xFF | (b[o + 1] & 0xFF) << 8 | (b[o + 2] & 0xFF) << 16 | (b[o + 3] & 0xFF) << 24;
+                pi(t.local(t.name[n]), b, o + 4, len);
+            }
+            default -> throw new IllegalArgumentException("a copy takes an element, text, comment or PI");
+        }
+    }
+
+    /** Ends the output once the result is complete, flushes the stream, and gives what was written. */
+    public Written close() {
+        if (markup == null) decide(given != null ? given : "xml");
+        flushTop();
+        markup.end();
+        return new Written(out.finish(), mediaType(p, method));
+    }
+
+    /** The name {@code name} written with {@code prefix}. */
+    private Name name(QName name, String prefix) {
+        Name n = names.get(name);
+        if (n != null && n.prefix.equals(prefix)) return n;
+        n = new Name(prefix, name.uri(), name.local());
+        names.put(name, n);
+        return n;
     }
 
     // ----- nodes inside json and adaptive output
