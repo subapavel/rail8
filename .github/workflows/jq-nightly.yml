@@ -39,9 +39,7 @@ jobs:
           - { run: jq-core, parts: 4, part: 2 }
           - { run: jq-core, parts: 4, part: 3 }
           - { run: jq-core, parts: 4, part: 4 }
-          - { run: jq-cli, parts: 3, part: 1 }
-          - { run: jq-cli, parts: 3, part: 2 }
-          - { run: jq-cli, parts: 3, part: 3 }
+          - { run: jq-cli, parts: 1, part: 1 }
     defaults:
       run:
         working-directory: jq
