@@ -316,3 +316,9 @@ arg -c
 filter (1|.+0) as $c | (.[$c][4][0], .[1][5][0], .[1.0000000000000001][4][0].k, .[1][4][2]) |= (if . == 3 then 9 else empty end)
 stdin [0,[0,0,0,0,[{"k":1},{"k":2},3],[7]]]\n
 end
+
+case own-owner/delete-through-one-and-a-long-number-of-the-document
+arg -c
+filter .k as $k | .a | (.[0][2], .[1][0], .[1][1], .[$k][1]) |= (if . == 3 then 9 else empty end)
+stdin {"k":1.0000000000000001,"a":[[1,2,3],[3,4,5]]}\n
+end
