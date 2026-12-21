@@ -49,7 +49,8 @@ import org.junit.jupiter.params.provider.MethodSource;
  * real stack runs out, and so gives reference jq's result; the backstop is the STACK termination.
  *
  * <p>The ticket gate runs the {@code -Xint} 512 KiB column, both modes, each shape once at the committed constants as
- * the first run of its own fresh child ({@link #everyCellSwitchesBeforeTheBackstop}). The {@code calibration-matrix}
+ * the first run of its own fresh child ({@link #everyCellSwitchesBeforeTheBackstop}), and the C1 descent cells on 1 MiB
+ * ({@link #c1DescentCellsSwitchBeforeTheBackstop}). The {@code calibration-matrix}
  * tag (the spec gate and nightly) runs every cell: {@code -Xint} and C1 on platform 256 KiB, 512 KiB and 1 MiB and on
  * virtual threads, warm on the last three, × 2 modes × the 14 {@link CalibrationCell#SHAPES}, 308 cells. The constants
  * are measured in {@code -Xint} and C1, proven in warm: a warm search runs while the JIT compiles, so its edge is not
@@ -212,6 +213,35 @@ class CalibrationTest {
     assertThat(got)
         .as("the -Xint 512 KiB column at the committed constants: each cell's proof, each shape's end with 512 KiB declared, the first run of its own fresh child, and its control declaring 1 GiB")
         .isEqualTo(want);
+  }
+
+  /**
+   * The C1 descent cells on the 1 MiB platform thread, in each mode, at the committed constants: one fresh search
+   * child each, as the matrix runs a C1 cell, and its {@code U*} is at or past {@code U_f} at the thread's size ({@link
+   * #provenVerdict}). These cells are the ones with the least room on C1: every level of their descent is one C1 frame
+   * of the collect op, so a larger frame there, such as one more constructor of a built array inlined into it, reaches
+   * the backstop first. The matrix holds every cell; this column holds these in every build.
+   */
+  @Test
+  void c1DescentCellsSwitchBeforeTheBackstop() throws Exception {
+    CellThread thread = new CellThread("platform", LARGE);
+    Map<String, Future<String>> runs = new LinkedHashMap<>();
+    List<String> got = new ArrayList<>();
+    List<String> want = new ArrayList<>();
+    try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
+      for (CompileMode mode : CalibrationCell.MODES) {
+        for (String id : List.of("collect-descent", "plain-descent")) {
+          runs.put(key(C1, thread, mode) + " " + id, pool.submit(() -> ChildJvm.run(dir, flags(C1, thread), CalibrationCell.class, "search", thread.kind(), Long.toString(thread.bytes()), mode.name(), id, "warm")));
+        }
+      }
+      for (Map.Entry<String, Future<String>> r : runs.entrySet()) {
+        Shape shape = shape(r.getKey().substring(r.getKey().lastIndexOf(' ') + 1));
+        String[] row = rows(get(r.getValue()), "cell").get(shape.id());
+        got.add(r.getKey() + ": " + (row == null ? "no cell row" : provenVerdict(C1, thread.bytes(), shape, List.<String[]>of(row), null)));
+        want.add(r.getKey() + ": switches");
+      }
+    }
+    assertThat(got).as("the C1 descent cells on a 1 MiB platform thread at the committed constants, one search child each").isEqualTo(want);
   }
 
   /**
