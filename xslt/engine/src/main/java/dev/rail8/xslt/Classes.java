@@ -1,13 +1,12 @@
 package dev.rail8.xslt;
 
+import dev.rail8.xslt.xml.XmlRuntime;
+
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.MathContext;
 import java.net.URI;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
-import java.nio.charset.CodingErrorAction;
 import java.text.DateFormatSymbols;
 import java.text.Normalizer;
 import java.time.DayOfWeek;
@@ -26,12 +25,13 @@ import java.util.Locale;
 
 /**
  * Initializes, once and before any run, the classes a run would otherwise initialize on first use: every class of the
- * engine that has a static initializer, and the JDK's classes behind the normalization forms, the charsets an input may
- * be decoded from, URIs, time zones, dates and their names, locales and their case mappings, decimals and the strings of
- * numbers. A class whose initializer meets the end of the stack fails, and stays failed for the life of the JVM; one
- * initialized here, by {@link Engine} as it loads, never runs its initializer deep in a run. The JDK's first read of the
- * names of dates is made here too: one that meets the end of the stack falls back to the root locale's names and keeps
- * them for the life of the JVM.
+ * engine that has a static initializer, and the JDK's classes behind the normalization forms, the charsets the reader
+ * detects without a declaration, URIs, dates and their names, locales and their case mappings, decimals and the strings
+ * of numbers. A charset that a declaration names is made ready when an input first names it ({@link XmlRuntime#ready});
+ * the offsets of a host's zone, as an engine for that host is made ({@link #zone}). A class whose initializer meets the
+ * end of the stack fails, and stays failed for the life of the JVM; one initialized here, by {@link Engine} as it loads,
+ * never runs its initializer deep in a run. The JDK's first read of the names of dates is made here too: one that meets
+ * the end of the stack falls back to the root locale's names and keeps them for the life of the JVM.
  */
 final class Classes {
 
@@ -145,6 +145,7 @@ final class Classes {
             "dev.rail8.xslt.xml.ParseError$Reason",
             "dev.rail8.xslt.xml.Rule",
             "dev.rail8.xslt.xml.Shape",
+            "dev.rail8.xslt.xml.XmlRuntime",
             "dev.rail8.xslt.xml.XmlRuntime$Bounds",
             "dev.rail8.xslt.xml.XmlScanner",
             "dev.rail8.xslt.xpath.Axis",
@@ -177,19 +178,11 @@ final class Classes {
             }
         }
         for (Normalizer.Form f : Normalizer.Form.values()) Normalizer.normalize("\u00C5\uFB01", f);
-        for (Charset c : Charset.availableCharsets().values()) {
-            try {
-                c.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
-                        .decode(ByteBuffer.wrap(new byte[] {'<', '?'}));
-            } catch (CharacterCodingException | RuntimeException notOneThatDecodesThese) {
-                // its classes are initialized all the same
-            }
-        }
+        // UTF-8, which the serializer decodes, and the charsets the reader detects without a declaration; any other is made
+        // ready as an input or an output first names it
+        for (String name : new String[] {"UTF-8", "UTF-32BE", "UTF-32LE", "IBM037"}) XmlRuntime.ready(Charset.forName(name));
         URI.create("http://a.example/b/c").resolve("../d?e#f").normalize();
-        var _ = LocalDateTime.ofInstant(Instant.EPOCH, ZoneOffset.ofHours(1)).atOffset(ZoneOffset.UTC).getOffset().getRules();
-        for (String at : new String[] {"1970-01-01T00:00:00Z", "2024-05-06T07:08:09Z", "2200-07-01T00:00:00Z"}) {
-            var _ = ZoneId.of("Europe/London").getRules().getOffset(Instant.parse(at));
-        }
+        zone(ZoneOffset.UTC);
         var _ = new BigDecimal("1.50").divide(BigDecimal.valueOf(3), MathContext.DECIMAL128).toPlainString();
         var _ = BigInteger.TEN.pow(40).toString();
         var _ = Double.toString(1.5e300) + Float.toString(1.5f);
@@ -198,5 +191,17 @@ final class Classes {
                 + DateFormatSymbols.getInstance(Locale.ROOT).getAmPmStrings()[0]
                 + DateTimeFormatter.ofPattern("zzz", Locale.ROOT).format(ZonedDateTime.ofInstant(Instant.EPOCH, ZoneId.of("Europe/London")));
         var _ = "\u03A3\u0130I".toLowerCase(Locale.forLanguageTag("lt")) + "i\u0307".toUpperCase(Locale.forLanguageTag("tr"));
+    }
+
+    /**
+     * Initializes the classes behind dates and the offsets of {@code zone}, before and after the transitions its rules
+     * list; {@link Engine} calls it with its host's implicit zone, so only a host in a named zone loads the rules of the
+     * named zones.
+     */
+    static void zone(ZoneId zone) {
+        var _ = LocalDateTime.ofInstant(Instant.EPOCH, ZoneOffset.ofHours(1)).atOffset(ZoneOffset.UTC).getOffset().getRules();
+        for (String at : new String[] {"1970-01-01T00:00:00Z", "2024-05-06T07:08:09Z", "2200-07-01T00:00:00Z"}) {
+            var _ = zone.getRules().getOffset(Instant.parse(at));
+        }
     }
 }

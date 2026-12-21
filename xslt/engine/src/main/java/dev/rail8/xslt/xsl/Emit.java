@@ -121,14 +121,50 @@ abstract class Emit {
         private int documentDepth = -1;
         private final boolean document;
 
+        /**
+         * The element whose start is not written yet. One instance serves every element in turn: its maps are made as the
+         * first attribute or namespace comes, kept for the next element, and dropped once they have grown large.
+         */
         private static final class Pending {
-            final QName name;
-            final LinkedHashMap<QName, String[]> attrs = new LinkedHashMap<>();
-            final LinkedHashMap<String, String> ns = new LinkedHashMap<>();
-            boolean inheritChildren = true;
+            QName name;
+            /** The attributes by name: the prefix as written, the value, and the prefix chosen as the start is written. */
+            LinkedHashMap<QName, String[]> attrs;
+            /** The namespaces declared, then the declarations the start writes. */
+            LinkedHashMap<String, String> ns;
+            boolean inheritChildren;
 
-            Pending(QName name) { this.name = name; }
+            Pending reset(QName name) {
+                this.name = name;
+                inheritChildren = true;
+                if (attrs != null) {
+                    if (attrs.size() > 64) attrs = null;
+                    else attrs.clear();
+                }
+                if (ns != null) {
+                    if (ns.size() > 64) ns = null;
+                    else ns.clear();
+                }
+                return this;
+            }
+
+            LinkedHashMap<QName, String[]> attrs() {
+                if (attrs == null) attrs = new LinkedHashMap<>();
+                return attrs;
+            }
+
+            LinkedHashMap<String, String> ns() {
+                if (ns == null) ns = new LinkedHashMap<>();
+                return ns;
+            }
         }
+
+        private final Pending slot = new Pending();
+        /** The name codes of this tree, by the names written. */
+        private final HashMap<QName, Integer> codes = new HashMap<>();
+        /** The prefix slots of this tree, by the prefixes written other than the empty one. */
+        private final HashMap<String, Integer> prefixes = new HashMap<>();
+        /** The UTF-8 bytes of the text or the attribute value being written. */
+        private byte[] utf8 = new byte[0];
 
         /**
          * Whether the tree is the principal result built to be serialized: a function item, attribute or namespace node
@@ -203,7 +239,7 @@ abstract class Emit {
             flushText();
             lastAtomic = false;
             any = true;
-            pending = new Pending(name);
+            pending = slot.reset(name);
             depth++;
         }
 
@@ -245,8 +281,9 @@ abstract class Emit {
                 throw XdmError.at("XTDE0850", "an attribute named xmlns", at);
             }
             c.run.tick();
-            pending.attrs.remove(name);
-            pending.attrs.put(name, new String[] {name.prefix(), value});
+            LinkedHashMap<QName, String[]> attrs = pending.attrs();
+            attrs.remove(name);
+            attrs.put(name, new String[] {name.prefix(), value, null});
         }
 
         @Override
@@ -255,14 +292,14 @@ abstract class Emit {
                 if (depth == 0 || depth == documentDepth) throw XdmError.at(topLevel("XTDE0420"), "a namespace node in the content of a document node", at);
                 throw XdmError.at("XTDE0420", "a namespace node after the children of its element", at);
             }
-            String had = pending.ns.get(prefix);
+            String had = pending.ns == null ? null : pending.ns.get(prefix);
             if (had != null && !had.equals(uri)) {
                 throw XdmError.at("XTDE0430", "two namespace nodes bind the prefix \"" + prefix + "\" to different URIs", at);
             }
             if (prefix.isEmpty() && pending.name.uri().isEmpty() && !uri.isEmpty()) {
                 throw XdmError.at("XTDE0440", "a default namespace on an element in no namespace", at);
             }
-            pending.ns.put(prefix, uri);
+            pending.ns().put(prefix, uri);
         }
 
         @Override
@@ -403,15 +440,45 @@ abstract class Emit {
 
         private void flushText() {
             if (text.isEmpty()) return;
+            if (rawLen == 0) {
+                // in pieces of at most 8 KiB of UTF-8, which the writer joins into one node
+                int n = text.length();
+                for (int i = 0; i < n; ) {
+                    int from = i;
+                    int len = 0;
+                    byte[] b = room(Math.max(16, Math.min(8192, 3L * (n - i) + 4)));
+                    while (i < n && len + 4 <= b.length) {
+                        char ch = text.charAt(i++);
+                        if (ch < 0x80) {
+                            b[len++] = (byte) ch;
+                        } else if (ch < 0x800) {
+                            b[len++] = (byte) (0xC0 | ch >> 6);
+                            b[len++] = (byte) (0x80 | ch & 0x3F);
+                        } else if (Character.isHighSurrogate(ch) && i < n && Character.isLowSurrogate(text.charAt(i))) {
+                            int cp = Character.toCodePoint(ch, text.charAt(i++));
+                            b[len++] = (byte) (0xF0 | cp >> 18);
+                            b[len++] = (byte) (0x80 | cp >> 12 & 0x3F);
+                            b[len++] = (byte) (0x80 | cp >> 6 & 0x3F);
+                            b[len++] = (byte) (0x80 | cp & 0x3F);
+                        } else if (Character.isSurrogate(ch)) {
+                            b[len++] = '?';
+                        } else {
+                            b[len++] = (byte) (0xE0 | ch >> 12);
+                            b[len++] = (byte) (0x80 | ch >> 6 & 0x3F);
+                            b[len++] = (byte) (0x80 | ch & 0x3F);
+                        }
+                    }
+                    int flags = (len == i - from ? XmlScanner.F_ASCII : 0) | (whitespace(text, from, i) ? XmlScanner.F_WS : 0);
+                    w.text(b, 0, len, flags, i < n);
+                }
+                text.setLength(0);
+                return;
+            }
             String s = text.toString();
             text.setLength(0);
             byte[] b = s.getBytes(StandardCharsets.UTF_8);
             boolean ascii = b.length == s.length();
             int flags = (ascii ? XmlScanner.F_ASCII : 0) | (whitespace(s) ? XmlScanner.F_WS : 0);
-            if (rawLen == 0) {
-                w.text(b, 0, b.length, flags, false);
-                return;
-            }
             int[] spans = new int[rawLen];
             for (int i = 0; i < rawLen; i++) spans[i] = ascii ? raw[i] : utf8Length(s, raw[i]);
             rawLen = 0;
@@ -434,71 +501,123 @@ abstract class Emit {
             pending = null;
             Map<String, String> parent = scopes.getLast();
             Map<String, String> outer = passed.getLast();
-            LinkedHashMap<String, String> decl = new LinkedHashMap<>(p.ns);
+            // the namespaces declared become the declarations the start writes
+            LinkedHashMap<String, String> decl = p.ns;
             String uri = p.name.uri();
             String prefix = uri.isEmpty() ? "" : p.name.prefix();
             if (uri.isEmpty()) {
-                String d = decl.containsKey("") ? decl.get("") : outer.getOrDefault("", "");
+                boolean declared = decl != null && decl.containsKey("");
+                String d = declared ? decl.get("") : outer.getOrDefault("", "");
                 if (!d.isEmpty()) {
-                    if (decl.containsKey("")) throw XdmError.at("XTDE0440", "a default namespace on an element in no namespace", -1);
+                    if (declared) throw XdmError.at("XTDE0440", "a default namespace on an element in no namespace", -1);
+                    decl = p.ns();
                     decl.put("", "");
                 }
             } else {
-                String bound = decl.containsKey(prefix) ? decl.get(prefix) : outer.get(prefix);
+                boolean declared = decl != null && decl.containsKey(prefix);
+                String bound = declared ? decl.get(prefix) : outer.get(prefix);
                 if (!uri.equals(bound)) {
-                    if (decl.containsKey(prefix)) prefix = fresh(uri, decl, outer, prefix);
+                    if (declared) prefix = fresh(uri, decl, outer, prefix);
+                    decl = p.ns();
                     decl.put(prefix, uri);
                 }
             }
-            List<Object[]> attrs = new ArrayList<>(p.attrs.size());
-            for (Map.Entry<QName, String[]> a : p.attrs.entrySet()) {
-                QName n = a.getKey();
-                String ap = "";
-                if (!n.uri().isEmpty()) {
-                    ap = a.getValue()[0];
-                    String bound = ap.isEmpty() ? null : decl.containsKey(ap) ? decl.get(ap) : outer.get(ap);
-                    if (!n.uri().equals(bound)) {
-                        if (ap.isEmpty() || bound != null && !bound.isEmpty() || decl.containsKey(ap)) ap = existing(n.uri(), decl, outer);
-                        if (ap == null) ap = fresh(n.uri(), decl, outer, a.getValue()[0].isEmpty() ? "ns" : a.getValue()[0]);
-                        decl.put(ap, n.uri());
+            LinkedHashMap<QName, String[]> attrs = p.attrs != null && !p.attrs.isEmpty() ? p.attrs : null;
+            if (attrs != null) {
+                for (Map.Entry<QName, String[]> a : attrs.entrySet()) {
+                    QName n = a.getKey();
+                    String[] v = a.getValue();
+                    String ap = "";
+                    if (!n.uri().isEmpty()) {
+                        ap = v[0];
+                        boolean declared = decl != null && decl.containsKey(ap);
+                        String bound = ap.isEmpty() ? null : declared ? decl.get(ap) : outer.get(ap);
+                        if (!n.uri().equals(bound)) {
+                            if (ap.isEmpty() || bound != null && !bound.isEmpty() || declared) ap = existing(n.uri(), decl, outer);
+                            if (ap == null) ap = fresh(n.uri(), decl, outer, v[0].isEmpty() ? "ns" : v[0]);
+                            decl = p.ns();
+                            decl.put(ap, n.uri());
+                        }
                     }
+                    v[2] = ap;
                 }
-                attrs.add(new Object[] {n, ap, a.getValue()[1]});
             }
-            byte[] u = uri.getBytes(StandardCharsets.UTF_8);
-            byte[] l = p.name.local().getBytes(StandardCharsets.UTF_8);
-            int code = w.name(u, 0, u.length, l, 0, l.length);
-            byte[] pb = prefix.getBytes(StandardCharsets.UTF_8);
-            w.startElement(code, w.prefix(pb, 0, pb.length), 0);
-            for (Object[] a : attrs) {
-                QName n = (QName) a[0];
-                byte[] au = n.uri().getBytes(StandardCharsets.UTF_8);
-                byte[] al = n.local().getBytes(StandardCharsets.UTF_8);
-                byte[] ap = ((String) a[1]).getBytes(StandardCharsets.UTF_8);
-                String v = (String) a[2];
-                byte[] vb = v.getBytes(StandardCharsets.UTF_8);
-                w.attribute(w.name(au, 0, au.length, al, 0, al.length), w.prefix(ap, 0, ap.length), vb, 0, vb.length,
-                        vb.length == v.length() ? Tree.A_ASCII : 0);
+            w.startElement(code(p.name), prefixSlot(prefix), 0);
+            if (attrs != null) {
+                for (Map.Entry<QName, String[]> a : attrs.entrySet()) {
+                    String[] v = a.getValue();
+                    int len = encode(v[1]);
+                    w.attribute(code(a.getKey()), prefixSlot(v[2]), utf8, 0, len, len == v[1].length() ? Tree.A_ASCII : 0);
+                }
             }
+            boolean declares = decl != null && !decl.isEmpty();
             Map<String, String> scope = outer;
-            if (!decl.isEmpty() || outer != parent) {
+            if (declares || outer != parent) {
                 scope = new HashMap<>(outer);
-                for (Map.Entry<String, String> d : decl.entrySet()) {
-                    if (d.getValue().isEmpty()) scope.remove(d.getKey());
-                    else scope.put(d.getKey(), d.getValue());
+                if (declares) {
+                    for (Map.Entry<String, String> d : decl.entrySet()) {
+                        if (d.getValue().isEmpty()) scope.remove(d.getKey());
+                        else scope.put(d.getKey(), d.getValue());
+                    }
                 }
             }
             // the tree gives the element its parent's scope: it declares where its own differs
-            for (String dp : decl.keySet()) declare(dp, scope.get(dp), parent);
+            if (declares) for (String dp : decl.keySet()) declare(dp, scope.get(dp), parent);
             if (outer != parent) {
                 java.util.TreeSet<String> rest = new java.util.TreeSet<>(parent.keySet());
                 rest.addAll(outer.keySet());
-                rest.removeAll(decl.keySet());
+                if (declares) rest.removeAll(decl.keySet());
                 for (String dp : rest) declare(dp, scope.get(dp), parent);
             }
             scopes.add(scope);
             passed.add(p.inheritChildren ? scope : outer);
             any = false;
+        }
+
+        /** The name code of {@code name} in this tree. */
+        private int code(QName name) {
+            Integer known = codes.get(name);
+            if (known != null) return known;
+            byte[] u = name.uri().getBytes(StandardCharsets.UTF_8);
+            byte[] l = name.local().getBytes(StandardCharsets.UTF_8);
+            int code = w.name(u, 0, u.length, l, 0, l.length);
+            codes.put(name, code);
+            return code;
+        }
+
+        /** The slot of {@code prefix} in this tree; 0 for none. */
+        private int prefixSlot(String prefix) {
+            if (prefix.isEmpty()) return 0;
+            Integer known = prefixes.get(prefix);
+            if (known != null) return known;
+            byte[] b = prefix.getBytes(StandardCharsets.UTF_8);
+            int slot = w.prefix(b, 0, b.length);
+            prefixes.put(prefix, slot);
+            return slot;
+        }
+
+        /** {@link #utf8}, holding at least {@code bytes}. */
+        private byte[] room(long bytes) {
+            if (utf8.length < bytes) utf8 = new byte[(int) Math.max(bytes, Math.min(2L * utf8.length, Integer.MAX_VALUE - 8))];
+            return utf8;
+        }
+
+        /** Writes {@code s} into {@link #utf8} as String#getBytes does in UTF-8; the number of bytes. */
+        private int encode(String s) {
+            int n = s.length();
+            byte[] b = room(3L * n);
+            int len = 0;
+            for (int i = 0; i < n; i++) {
+                char ch = s.charAt(i);
+                if (ch >= 0x80) {
+                    byte[] all = s.getBytes(StandardCharsets.UTF_8);
+                    b = room(all.length);
+                    System.arraycopy(all, 0, b, 0, all.length);
+                    return all.length;
+                }
+                b[len++] = (byte) ch;
+            }
+            return len;
         }
 
         /** Declares {@code prefix} bound to {@code uri}, or undeclares it for null, unless {@code parent} binds it so. */
@@ -513,19 +632,23 @@ abstract class Emit {
             w.namespace(w.prefix(db, 0, db.length), w.uri(ub, 0, ub.length));
         }
 
+        /** A prefix other than the empty one that {@code decl}, or else {@code outer}, binds to {@code uri}; null for none. */
         private static String existing(String uri, Map<String, String> decl, Map<String, String> outer) {
-            for (Map.Entry<String, String> d : decl.entrySet()) if (!d.getKey().isEmpty() && d.getValue().equals(uri)) return d.getKey();
+            if (decl != null) {
+                for (Map.Entry<String, String> d : decl.entrySet()) if (!d.getKey().isEmpty() && d.getValue().equals(uri)) return d.getKey();
+            }
             for (Map.Entry<String, String> d : outer.entrySet()) {
-                if (!d.getKey().isEmpty() && d.getValue().equals(uri) && !decl.containsKey(d.getKey())) return d.getKey();
+                if (!d.getKey().isEmpty() && d.getValue().equals(uri) && (decl == null || !decl.containsKey(d.getKey()))) return d.getKey();
             }
             return null;
         }
 
+        /** The first of {@code base_0}, {@code base_1}, ... that neither {@code decl} nor {@code outer} binds. */
         private static String fresh(String uri, Map<String, String> decl, Map<String, String> outer, String base) {
             String stem = base.isEmpty() ? "ns" : base;
             for (int i = 0; ; i++) {
                 String p = stem + "_" + i;
-                if (!decl.containsKey(p) && !outer.containsKey(p)) return p;
+                if ((decl == null || !decl.containsKey(p)) && !outer.containsKey(p)) return p;
             }
         }
     }
@@ -535,8 +658,11 @@ abstract class Emit {
         return true;
     }
 
-    static boolean whitespace(CharSequence s) {
-        for (int i = 0; i < s.length(); i++) {
+    static boolean whitespace(CharSequence s) { return whitespace(s, 0, s.length()); }
+
+    /** Whether the chars of {@code s} from {@code from} up to {@code to} are all XML whitespace. */
+    static boolean whitespace(CharSequence s, int from, int to) {
+        for (int i = from; i < to; i++) {
             char ch = s.charAt(i);
             if (ch != ' ' && ch != '\t' && ch != '\n' && ch != '\r') return false;
         }

@@ -113,16 +113,19 @@ final class Apply {
         }
         Rule r = m.find(pc, item, -1, Integer.MIN_VALUE, Integer.MAX_VALUE);
         if (r != null) r.template.invoke(c, item, pos, size, r, m, args, t, out, at);
-        else builtin(c, item, pos, size, m, args, t, out, at);
+        else builtin(c, pc, item, pos, size, m, args, t, out, at);
     }
 
-    /** The built-in template rule of mode {@code m} for {@code item}. */
-    static void builtin(Ctx c, Item item, long pos, long size, Mode m, XCtx.Args args, XCtx.Tunnel t, Emit out, int at) {
+    /**
+     * The built-in template rule of mode {@code m} for {@code item}; {@code pc} is the context {@link #patternContext} gave
+     * for {@code c} and {@code m}, which the rules applied to the children match their patterns in.
+     */
+    static void builtin(Ctx c, Ctx pc, Item item, long pos, long size, Mode m, XCtx.Args args, XCtx.Tunnel t, Emit out, int at) {
         switch (m.onNoMatch) {
             case TEXT_ONLY_COPY -> {
                 if (item instanceof NodeItem n) {
                     switch (n.kind()) {
-                        case NodeItem.DOCUMENT, NodeItem.ELEMENT -> children(c, n, false, m, args, t, out, at);
+                        case NodeItem.DOCUMENT, NodeItem.ELEMENT -> children(c, pc, n, false, m, args, t, out, at);
                         case NodeItem.TEXT, NodeItem.ATTRIBUTE -> out.text(n.stringValue());
                         default -> { }
                     }
@@ -136,14 +139,14 @@ final class Apply {
                         case NodeItem.DOCUMENT -> {
                             if (out instanceof Emit.Collect) {
                                 Emit.Content d = new Emit.Content(c, true);
-                                children(c, n, false, m, args, t, d, at);
+                                children(c, pc, n, false, m, args, t, d, at);
                                 out.item(NodeItem.of(d.finish(n.tree().baseUri), 0), at);
-                            } else children(c, n, false, m, args, t, out, at);
+                            } else children(c, pc, n, false, m, args, t, out, at);
                         }
                         case NodeItem.ELEMENT -> {
                             out.startElement(n.name(), at);
                             for (Map.Entry<String, String> e : Trees.inScope(n).entrySet()) out.namespace(e.getKey(), e.getValue(), at);
-                            children(c, n, true, m, args, t, out, at);
+                            children(c, pc, n, true, m, args, t, out, at);
                             out.endElement(null);
                         }
                         default -> out.item(n, at);
@@ -153,22 +156,24 @@ final class Apply {
             case DEEP_COPY -> out.item(item, at);
             case SHALLOW_SKIP -> {
                 if (item instanceof NodeItem n && (n.kind() == NodeItem.DOCUMENT || n.kind() == NodeItem.ELEMENT)) {
-                    children(c, n, true, m, args, t, out, at);
+                    children(c, pc, n, true, m, args, t, out, at);
                 }
             }
             case DEEP_SKIP -> {
-                if (item instanceof NodeItem n && n.kind() == NodeItem.DOCUMENT) children(c, n, false, m, args, t, out, at);
+                if (item instanceof NodeItem n && n.kind() == NodeItem.DOCUMENT) children(c, pc, n, false, m, args, t, out, at);
             }
             case FAIL -> throw XdmError.at("XTDE0555", "no template rule of mode " + (m.name == null ? "#unnamed" : m.name.lexical())
                     + " matches the item", at);
         }
     }
 
-    /** Applies the mode to the children of {@code n}, its attributes first when {@code attributes}. */
-    private static void children(Ctx c, NodeItem n, boolean attributes, Mode m, XCtx.Args args, XCtx.Tunnel t, Emit out, int at) {
+    /**
+     * Applies the mode to the children of {@code n}, its attributes first when {@code attributes}, matching in {@code pc}.
+     */
+    private static void children(Ctx c, Ctx pc, NodeItem n, boolean attributes, Mode m, XCtx.Args args, XCtx.Tunnel t,
+                                 Emit out, int at) {
         Tree tree = n.tree();
         int h = n.handle();
-        Ctx pc = patternContext(c, m);
         boolean sized = m.usesLast;
         long size = Ctx.UNKNOWN;
         if (attributes && n.kind() == NodeItem.ELEMENT) {
@@ -234,7 +239,7 @@ final class Apply {
             XCtx.Args args = params.args(c);
             XCtx.Tunnel t = params.tunnel(c, x.tunnel);
             if (next != null) next.template.invoke(c, item, c.pos, c.size, next, m, args, t, out, at);
-            else builtin(c, item, c.pos, c.size, m, args, t, out, at);
+            else builtin(c, pc, item, c.pos, c.size, m, args, t, out, at);
         }
     }
 }

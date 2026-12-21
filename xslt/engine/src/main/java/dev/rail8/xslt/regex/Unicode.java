@@ -155,17 +155,15 @@ final class Unicode {
         private Categories() {}
     }
 
-    /** The blocks: one {@link Character.UnicodeBlock#of(int)} per 16 code points, and each block's ranges. */
+    /** The blocks: each block's ranges, read from one {@link Character.UnicodeBlock#of(int)} per 16 code points. */
     static final class Blocks {
-        static final Character.UnicodeBlock[] CHUNKS = new Character.UnicodeBlock[(CharSet.MAX + 1) >> 4];
         static final Map<Character.UnicodeBlock, int[]> RANGES = new HashMap<>();
         static final Map<String, Character.UnicodeBlock> BY_NAME = new HashMap<>();
 
         static {
             Map<Character.UnicodeBlock, Ints> ranges = new HashMap<>();
-            for (int i = 0; i < CHUNKS.length; i++) {
+            for (int i = 0; i < (CharSet.MAX + 1) >> 4; i++) {
                 Character.UnicodeBlock b = Character.UnicodeBlock.of(i << 4);
-                CHUNKS[i] = b;
                 if (b == null) continue;
                 Ints r = ranges.computeIfAbsent(b, k -> new Ints(4));
                 int first = i << 4;
@@ -186,7 +184,12 @@ final class Unicode {
         private Blocks() {}
     }
 
-    /** The code points below U+20000 that have a case variant, each with its variants. */
+    /**
+     * The code points below U+20000 that have a case variant, each with its variants: the other code points whose
+     * lower-case or whose upper-case string ({@link String#toLowerCase(Locale)} and {@link String#toUpperCase(Locale)} in
+     * {@link Locale#ROOT}) is the same as its own. Built from each code point's two strings as numbers, and sorted arrays
+     * of the few code points that share one with another, so the build holds about a megabyte at once.
+     */
     static final class Variants {
         static final int[] KEYS;
         static final int[] FROM;
@@ -194,32 +197,48 @@ final class Unicode {
         static final int LIMIT = 0x20000;
 
         static {
-            Map<String, Ints> byLower = new HashMap<>();
-            Map<String, Ints> byUpper = new HashMap<>();
-            String[] lower = new String[LIMIT];
-            String[] upper = new String[LIMIT];
+            // each code point's lower- and upper-case string as a number: its one code point, or past the last code
+            // point an index of the few strings of more than one; -1 for a surrogate
+            Map<String, Integer> longer = new HashMap<>();
+            int[] lower = new int[LIMIT];
+            int[] upper = new int[LIMIT];
+            java.util.BitSet lowerOfAnother = new java.util.BitSet(LIMIT);
+            java.util.BitSet upperOfAnother = new java.util.BitSet(LIMIT);
             for (int c = 0; c < LIMIT; c++) {
-                if (c >= Character.MIN_SURROGATE && c <= Character.MAX_SURROGATE) continue;
+                if (c >= Character.MIN_SURROGATE && c <= Character.MAX_SURROGATE) {
+                    lower[c] = upper[c] = -1;
+                    continue;
+                }
                 String s = Character.toString(c);
-                lower[c] = s.toLowerCase(Locale.ROOT);
-                upper[c] = s.toUpperCase(Locale.ROOT);
-                byLower.computeIfAbsent(lower[c], k -> new Ints(2)).add(c);
-                byUpper.computeIfAbsent(upper[c], k -> new Ints(2)).add(c);
+                lower[c] = number(s.toLowerCase(Locale.ROOT), longer);
+                upper[c] = number(s.toUpperCase(Locale.ROOT), longer);
+                if (lower[c] != c && lower[c] < LIMIT) lowerOfAnother.set(lower[c]);
+                if (upper[c] != c && upper[c] < LIMIT) upperOfAnother.set(upper[c]);
             }
+            // a code point whose string is itself and no other's has no other code point with the same string
+            long[] byLower = shared(lower, lowerOfAnother);
+            long[] byUpper = shared(upper, upperOfAnother);
             Ints keys = new Ints(4096);
             Ints from = new Ints(4096);
             Ints values = new Ints(8192);
+            int[] all = new int[16];
             for (int c = 0; c < LIMIT; c++) {
-                if (lower[c] == null) continue;
-                Ints l = byLower.get(lower[c]);
-                Ints u = byUpper.get(upper[c]);
-                if (l.n == 1 && u.n == 1) continue;
-                int[] all = new int[l.n + u.n];
-                System.arraycopy(l.a, 0, all, 0, l.n);
-                System.arraycopy(u.a, 0, all, l.n, u.n);
-                Arrays.sort(all);
+                if (lower[c] < 0) continue;
+                int l = group(byLower, lower[c]);
+                int lEnd = l < 0 ? -1 : first(byLower, lower[c] + 1);
+                int u = group(byUpper, upper[c]);
+                int uEnd = u < 0 ? -1 : first(byUpper, upper[c] + 1);
+                if (l < 0 && u < 0) continue;
+                int k = 0;
+                int need = (l < 0 ? 1 : lEnd - l) + (u < 0 ? 1 : uEnd - u);
+                if (all.length < need) all = new int[need];
+                if (l < 0) all[k++] = c;
+                else for (int i = l; i < lEnd; i++) all[k++] = (int) byLower[i];
+                if (u < 0) all[k++] = c;
+                else for (int i = u; i < uEnd; i++) all[k++] = (int) byUpper[i];
+                Arrays.sort(all, 0, k);
                 int start = values.n;
-                for (int i = 0; i < all.length; i++) {
+                for (int i = 0; i < k; i++) {
                     if (all[i] != c && (i == 0 || all[i] != all[i - 1])) values.add(all[i]);
                 }
                 if (values.n > start) {
@@ -231,6 +250,40 @@ final class Unicode {
             KEYS = keys.toArray();
             FROM = from.toArray();
             VALUES = values.toArray();
+        }
+
+        /**
+         * The code points whose string, as {@code numbers} gives it, another code point shares: each whose number is not
+         * itself, and each that is another's ({@code ofAnother}); as (number, code point) pairs, sorted.
+         */
+        private static long[] shared(int[] numbers, java.util.BitSet ofAnother) {
+            int n = 0;
+            for (int c = 0; c < LIMIT; c++) if (numbers[c] >= 0 && (numbers[c] != c || ofAnother.get(c))) n++;
+            long[] pairs = new long[n];
+            n = 0;
+            for (int c = 0; c < LIMIT; c++) {
+                if (numbers[c] >= 0 && (numbers[c] != c || ofAnother.get(c))) pairs[n++] = (long) numbers[c] << 32 | c;
+            }
+            Arrays.sort(pairs);
+            return pairs;
+        }
+
+        /** {@code s} as a number: its code point when it has one, else past the last code point, the same for equal strings. */
+        private static int number(String s, Map<String, Integer> longer) {
+            if (s.codePointCount(0, s.length()) == 1) return s.codePointAt(0);
+            return CharSet.MAX + 1 + longer.computeIfAbsent(s, k -> longer.size());
+        }
+
+        /** The first index in {@code sorted} of a pair whose number is {@code number} or more. */
+        private static int first(long[] sorted, int number) {
+            int i = Arrays.binarySearch(sorted, (long) number << 32);
+            return i < 0 ? -i - 1 : i;
+        }
+
+        /** The index in {@code sorted} of {@code number}'s first pair, or −1 when it has none. */
+        private static int group(long[] sorted, int number) {
+            int i = first(sorted, number);
+            return i < sorted.length && (int) (sorted[i] >>> 32) == number ? i : -1;
         }
 
         private Variants() {}

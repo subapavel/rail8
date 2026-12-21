@@ -15,6 +15,8 @@ final class Trees {
     /** The namespaces in scope at element {@code e}, by prefix, {@code ""} for the default; the xml prefix left out. */
     static Map<String, String> inScope(NodeItem e) {
         Tree t = e.tree();
+        // a tree with no declarations binds only the element's own namespace, which no name has here
+        if (t.namespaces == 0 && t.uriCode(t.name[e.handle()]) == 0) return Map.of();
         Map<String, String> m = new LinkedHashMap<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (int n = e.handle(); n >= 0; n = n == 0 ? -1 : t.parent[n]) {

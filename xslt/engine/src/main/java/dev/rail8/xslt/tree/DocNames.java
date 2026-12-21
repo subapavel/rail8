@@ -19,6 +19,14 @@ public final class DocNames {
     private final ByteKeys locals;
     private final LongKeys pairs;
     private final ByteKeys prefixes;
+    /**
+     * The strings of the first {@link #CACHED} document-local names, made as they are first read; null until then. A
+     * string is immutable, so threads that read a finished tree may fill and grow it at once: each keeps what it sees.
+     */
+    private String[] localStrings;
+
+    /** How many document-local names keep their string once read. */
+    private static final int CACHED = 4096;
 
     /** Empty names over {@code names} at {@code at}, sized for about {@code hint} distinct names. */
     public DocNames(Names names, Names.Snapshot at, long k0, long k1, int hint, Budget budget) {
@@ -47,6 +55,7 @@ public final class DocNames {
     /** Starts over at a new snapshot, clearing only what was used. */
     public void reset(Names.Snapshot snapshot) {
         at = snapshot;
+        localStrings = null;
         uris.reset();
         locals.reset();
         pairs.reset();
@@ -140,7 +149,16 @@ public final class DocNames {
     public String local(int localCode) {
         if (localCode < Names.LOCAL_BASE) return names.local(localCode);
         int e = localCode - Names.LOCAL_BASE;
-        return new String(locals.store(), locals.off(e), locals.len(e), StandardCharsets.UTF_8);
+        if (e >= CACHED) return new String(locals.store(), locals.off(e), locals.len(e), StandardCharsets.UTF_8);
+        String[] cache = localStrings;
+        if (cache == null || e >= cache.length) {
+            String[] grown = new String[Math.min(CACHED, Math.max(16, 2 * (e + 1)))];
+            if (cache != null) System.arraycopy(cache, 0, grown, 0, cache.length);
+            localStrings = cache = grown;
+        }
+        String known = cache[e];
+        if (known == null) cache[e] = known = new String(locals.store(), locals.off(e), locals.len(e), StandardCharsets.UTF_8);
+        return known;
     }
 
     /** The prefix of slot {@code slot}, "" for slot 0. */

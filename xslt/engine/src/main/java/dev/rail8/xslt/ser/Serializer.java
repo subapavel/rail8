@@ -9,12 +9,11 @@ import dev.rail8.xslt.xdm.NodeItem;
 import dev.rail8.xslt.xdm.Sequence;
 import dev.rail8.xslt.xdm.SequenceIterator;
 import dev.rail8.xslt.xdm.XdmError;
+import dev.rail8.xslt.xml.XmlRuntime;
 
 import java.io.OutputStream;
 import java.nio.charset.Charset;
-import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
-import java.nio.charset.UnsupportedCharsetException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -91,11 +90,9 @@ public final class Serializer {
     /** The charset the output {@code p} is encoded in: SESU0007 when it is not one the platform knows. */
     public static Charset charset(Params p) {
         String e = p.encoding() == null ? "UTF-8" : p.encoding();
-        try {
-            return Charset.forName(e);
-        } catch (IllegalCharsetNameException | UnsupportedCharsetException x) {
-            throw XdmError.of("SESU0007", "the encoding " + e + " is not supported");
-        }
+        Charset c = XmlRuntime.named(e);
+        if (c == null) throw XdmError.of("SESU0007", "the encoding " + e + " is not supported");
+        return c;
     }
 
     /** Checks the parameters that conflict or are unsupported before any output is written. */
