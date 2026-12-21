@@ -20,8 +20,13 @@ set -euo pipefail
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
+# The repeated runs: the seconds each class runs again and again, and the seconds after which a run that has not ended is
+# a stall.
+repeat_budget=60
+repeat_stall=120
+
 usage() {
-  cat <<'EOF'
+  cat <<EOF
 ci/check <area> [arguments] | ci/check <area> <area>...
   guard [<base>]       the script tests under ci/, the change guard against <base> (origin/main by default), the name guard
   platform [<modules>] the platform's build with unit and integration tests (Docker), then the demo package and the sample
@@ -30,9 +35,14 @@ ci/check <area> [arguments] | ci/check <area> <area>...
   ui                   ui/: licences, generated types, typecheck, lint, unit and browser tests, the production build
   ui-stack             the quickstart's node (Docker) and the UI's @stack scenarios against it
   mapping              mapping/: its script tests, build with tests, licences and bans, the LF checkout check
-  jq                   jq/: build with unit and oracle tests, licences, bans and the word check
+  jq                   jq/: build with unit and oracle tests, licences, bans and the word check, then the repeated runs
   xslt                 xslt/: build with unit tests, licences and bans, the W3C suites fetched at their pinned commits and
-                       the ratchet checked against them, the bench built and its reports checked (without running it)
+                       the ratchet checked against them, the bench built and its reports checked (without running it), then
+                       the repeated runs
+Repeated runs (jq, xslt): each test class of the area that the change adds or modifies against origin/main (the working tree
+included) and that starts threads runs again and again for $repeat_budget s in one JVM of its module, its untagged tests only; the
+area fails at the first run that fails, and at a run not ended after $repeat_stall s, with a dump of every thread, virtual ones
+included. With no such class (on main after a merge) the step does nothing. Which classes: ci/repeat_tests.py.
   stack                deploy/compose (Docker): up, /health, bootstrap, the deploy one-shot, an invoice answered
   quickstart           docs/QUICKSTART.md's commands (Docker): node and UI, the demo deployed, messages found through the UI
   adapter-kit          docs/ADAPTERS.md's commands (Docker): a new adapter built, tested, run with bin/run-adapter, a message found; in Kotlin and Groovy built and tested
@@ -141,7 +151,7 @@ background() {
 
 check_guard() {
   python3 -m unittest ci.test_check ci.test_change_guard ci.test_coverage_check ci.test_comment_only_check ci.test_fork_kill_check \
-    ci.test_name_guard ci.test_pictures ci.test_site
+    ci.test_name_guard ci.test_pictures ci.test_repeat_tests ci.test_site
   python3 ci/change_guard.py --base "${1:-origin/main}"
   python3 ci/name_guard.py
 }
@@ -228,20 +238,47 @@ check_mapping() {
   scripts/check-lf-checkout.sh
 }
 
+# The Maven goal that writes each module's test class path to target/repeat-classpath, which the repeated runs need, when
+# <selection> (the output of ci/repeat_tests.py) names classes; nothing when it is empty.
+repeat_classpath() {
+  [ -z "$1" ] || echo "org.apache.maven.plugins:maven-dependency-plugin:3.11.0:build-classpath -Dmdep.outputFile=target/repeat-classpath"
+}
+
+# Runs the classes of <selection> again and again with ci/Repeat.java, in one JVM per module, from the module's folder,
+# with the JVM options that follow: the argLine and the system properties of the area's surefire.
+repeat_tests() {
+  local selection=$1 module classes
+  shift
+  [ -n "$selection" ] || return 0
+  while IFS=$'\t' read -r module classes; do
+    # shellcheck disable=SC2086 # the classes are words
+    (cd "$root/$module" && java "$@" -cp "target/test-classes:target/classes:$(cat target/repeat-classpath)" \
+      "$root/ci/Repeat.java" "$repeat_budget" "$repeat_stall" $classes)
+  done <<< "$selection"
+}
+
 check_jq() {
   need_java
+  local repeat
+  repeat=$(python3 ci/repeat_tests.py jq)
   cd jq
   # jacoco.skip: coverage is not measured on a change
-  ../mvnw -B -Djacoco.skip=true verify
+  # shellcheck disable=SC2046 # the goal and its option are words
+  ../mvnw -B -Djacoco.skip=true verify $(repeat_classpath "$repeat")
+  repeat_tests "$repeat"
 }
 
 check_xslt() {
   need_java
+  local repeat
+  repeat=$(python3 ci/repeat_tests.py xslt)
   # the bench measures today's xslt step, so the step and the test kit come from this checkout's platform
   mvnw -q install -DskipTests -Djacoco.skip=true -pl :rail8-step-xslt,:rail8-testkit -am
   cd xslt
   # w3c: fetches the suites into w3c/target and fails on a case of the ratchet that no longer passes
-  ../mvnw -B -ntp -Djacoco.skip=true verify -Pw3c,bench
+  # shellcheck disable=SC2046 # the goal and its option are words
+  ../mvnw -B -ntp -Djacoco.skip=true verify -Pw3c,bench $(repeat_classpath "$repeat")
+  repeat_tests "$repeat" -Xss16m -Dxslt.root="$root/xslt"
 }
 
 stop_stack() {
