@@ -19,7 +19,6 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
 import java.time.temporal.IsoFields;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -33,11 +32,46 @@ import java.util.function.UnaryOperator;
  */
 final class DatePicture {
 
-    /** The languages the JDK has names for. */
-    private static final Set<String> LANGUAGES = new HashSet<>();
+    /**
+     * The languages the JDK has names for, as the languages of its locales: kept as a table so that no engine lists the
+     * JDK's locales, which builds and keeps every one of them. A test holds it equal to the JDK's.
+     */
+    static final Set<String> LANGUAGES = Set.of((""
+            + "af agq ak am ann ar as asa ast az bal bas be bem bez bg bgc bho blo bm bn bo br brx bs ca ccp ce ceb cgg "
+            + "chr ckb cs csw cv cy da dav de dje doi dsb dua dyo dz ebu ee el en eo es et eu ewo fa ff fi fil fo fr "
+            + "frr fur fy ga gaa gd gl gsw gu guz gv ha haw he hi hr hsb ht hu hy ia id ie ig ii is it ja jgo jmc jv ka "
+            + "kab kam kde kea kgp khq ki kk kkj kl kln km kn ko kok ks ksb ksf ksh ku kw kxv ky lag lb lg lij lkt lmo "
+            + "ln lo lrc lt lu luo luy lv mai mas mdf mer mfe mg mgh mgo mi mk ml mn mni mr ms mt mua my mzn naq nb nd "
+            + "nds ne nl nmg nn nnh no nqo nso nus nyn oc om or os pa pcm pis pl ps pt qu raj rm rn ro rof ru rw rwk sa "
+            + "sah saq sat sbp sc sd se seh ses sg shi si sk sl smn sms sn so sq sr st su sv sw syr szl ta te teo tg th "
+            + "ti tk tn to tok tr tt twq tzm ug uk ur uz vai vec vi vmw vun wae wo xh xnr xog yav yi yo yrl yue za zgh "
+            + "zh zu").split(" "));
 
-    static {
-        for (Locale l : Locale.getAvailableLocales()) if (!l.getLanguage().isEmpty()) LANGUAGES.add(l.getLanguage());
+    /** The functions of the fn namespace that format a date with names, or can find one that does as a program runs. */
+    static final Set<String> READ_NAMES = Set.of("format-date", "format-time", "format-dateTime", "function-lookup");
+
+    /** Whether this JVM has read the names of dates through {@link #readNames}. */
+    private static volatile boolean namesRead;
+
+    /**
+     * Reads the JDK's names of months, days, eras, the half-day and zones, once in this JVM: the JDK's first read of them,
+     * when it meets the end of the stack, falls back to the root locale's names and keeps them for the life of the JVM. The
+     * compiler calls it as it binds a function of {@link #READ_NAMES}, so that a program that may format a date has them
+     * before it runs, and a program that binds none of them, which never formats a date, keeps none of them.
+     */
+    static void readNames() {
+        if (namesRead) return;
+        var _ = Month.JANUARY.getDisplayName(TextStyle.FULL, Locale.ROOT)
+                + DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, Locale.ROOT)
+                + IsoEra.CE.getDisplayName(TextStyle.SHORT, Locale.ROOT)
+                + java.text.DateFormatSymbols.getInstance(Locale.ROOT).getAmPmStrings()[0]
+                + DateTimeFormatter.ofPattern("zzz", Locale.ROOT).format(ZonedDateTime.ofInstant(Instant.EPOCH, ZoneId.of("Europe/London")));
+        namesRead = true;
+    }
+
+    /** Whether this JVM has read the names of dates. */
+    static boolean namesRead() {
+        return namesRead;
     }
 
     /** The calendars the specification names; an unprefixed name must be one of them. */

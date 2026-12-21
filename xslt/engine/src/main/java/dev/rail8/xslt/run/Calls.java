@@ -36,11 +36,13 @@ final class Calls {
     /**
      * The built-in function {@code f} as it is named where {@code k} compiles: {@code fn:function-lookup#2}, called or
      * referred to, looks up a constructor function that resolves the prefix of a QName with the namespaces of that place,
-     * and the built-in functions bound as follows; a function that leaves its collation out uses the default collation of
+     * and the built-in functions bound as follows; one that formats a date with names, or can find one, has the JDK read the
+     * names first ({@link DatePicture#readNames}); a function that leaves its collation out uses the default collation of
      * that place, and {@code fn:format-number} its decimal formats.
      */
     static Builtin builtin(Compiler k, Callable f) {
         Builtin b = builtin(f);
+        if (Namespaces.FN.equals(b.name().uri()) && DatePicture.READ_NAMES.contains(b.name().local())) DatePicture.readNames();
         if (b.arity() == 2 && b.name().local().equals("function-lookup") && Namespaces.FN.equals(b.name().uri())) {
             return b.with(Higher.lookup(k.namespaces, k.lookup, x -> bound(k, x)));
         }
