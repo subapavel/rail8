@@ -57,30 +57,12 @@ final class Numbering {
             return b.toString();
         }
 
-        /** The chars {@code value}, not negative, takes when {@link #append} writes it. */
-        long chars(long value) { return charsOf(decimals(value)); }
-
         /** The chars, at most, a number of {@code digits} decimal digits takes in this pattern. */
         long charsOf(long digits) {
             long n = Math.max(digits, mandatory);
             long c = n * Character.charCount(zero);
             if (regular > 0) c += (n - 1) / regular * Character.charCount(separator);
             return c + 2L * positions.length;
-        }
-
-        /**
-         * Appends the digits of {@code value}, not negative, to {@code b} as {@link #format} writes them, for a pattern
-         * with no grouping {@code positions}.
-         */
-        void append(StringBuilder b, long value) {
-            int len = decimals(value);
-            int n = Math.max(len, mandatory);
-            for (int i = 0; i < n; i++) {
-                int fromRight = n - i;
-                int d = fromRight > len ? 0 : (int) (value / POWERS[fromRight - 1] % 10);
-                if (i > 0 && regular > 0 && fromRight % regular == 0) b.appendCodePoint(separator);
-                b.appendCodePoint(zero + d);
-            }
         }
 
         /** The pattern of the token {@code t}, or a dynamic error {@code code} when {@code t} is not a valid one. */
@@ -349,21 +331,6 @@ final class Numbering {
     /** {@link #readNames} when the picture {@code picture} may count by name. */
     public static void readNamesFor(String picture) {
         if (countsByName(picture)) readNames();
-    }
-
-    /** The powers of ten a long holds. */
-    private static final long[] POWERS = new long[19];
-
-    static {
-        POWERS[0] = 1;
-        for (int i = 1; i < POWERS.length; i++) POWERS[i] = POWERS[i - 1] * 10;
-    }
-
-    /** The number of decimal digits of {@code value}, not negative. */
-    private static int decimals(long value) {
-        int n = 1;
-        while (n < POWERS.length && value >= POWERS[n]) n++;
-        return n;
     }
 
     /** The token {@code 1}: decimal ASCII digits, no grouping. */

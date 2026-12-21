@@ -478,8 +478,7 @@ class InstructionsTest {
         // 2^(2^28) has some eighty million digits: writing them takes minutes, the charge before them stops it at once
         List<Object> huge = List.of(BigInteger.ONE.shiftLeft(1 << 28));
         for (String format : new String[] {"1", "w", "i", "\u2460"}) {
-            Numbering.Prepared p = Numbering.Prepared.of(format, format.equals("w"), null, ',', 3);
-            assertThatThrownBy(() -> Numbering.format(huge, p, "en", n -> {
+            assertThatThrownBy(() -> Numbering.format(huge, Numbering.parse(format), format.equals("w"), null, "en", ',', 3, n -> {
                 if (n > 1_000_000) throw new IllegalStateException("over");
             })).hasMessage("over");
         }
@@ -488,9 +487,9 @@ class InstructionsTest {
         for (Object n : List.of(big, big.negate(), big.multiply(big))) {
             for (String format : new String[] {"1", "001", "w", "Ww", "a", "\u2460", "1;o"}) {
                 for (int size : new int[] {0, 1, 3}) {
-                    Numbering.Prepared p = Numbering.Prepared.of(format.replace(";o", ""), format.endsWith(";o"), null, '\u2009', size);
                     long[] charged = {0};
-                    String out = Numbering.format(List.of(n), p, "en", c -> charged[0] += c);
+                    String out = Numbering.format(List.of(n), Numbering.parse(format.replace(";o", "")), format.endsWith(";o"), null,
+                            "en", '\u2009', size, c -> charged[0] += c);
                     assertThat(charged[0]).as(format + " " + size).isGreaterThanOrEqualTo(2L * out.length());
                 }
             }

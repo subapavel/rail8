@@ -96,7 +96,9 @@ XSLT 3.0 section 12.4 leaves the languages of `xsl:number` to the processor, and
 `fn:format-integer`. The engine has words and ordinals in English, German, French and Italian, picked by the language's
 primary subtag (`de-AT` is German, as the section allows by removing suffixes); any other language is written as if
 `lang` were omitted, in English. Saxon-HE writes English in every language, so in German, French and Italian the two
-differ; both conform.
+differ; both conform. For example, `format-integer(3, 'w', 'de')` is `drei` in the engine, as the W3C XSLT 3.0 cases
+`number-0802`, `number-0812` and `number-2506` expect, and `three` in Saxon-HE; `format-integer(1, '1;o', 'de')` is `1.`
+in the engine and `1st` in Saxon-HE.
 
 ### A numbering token of another character one counts on by Unicode names
 
@@ -104,8 +106,16 @@ F&O 3.1 section 4.6.1 lets a processor choose how a format token that is neither
 knows numbers: for a character whose numeric value is one, the engine writes the characters whose Unicode names count
 on from it (`Ⅰ` gives `Ⅰ Ⅱ Ⅲ` to `Ⅻ`, COPTIC EPACT DIGIT ONE gives the Coptic epact digits), as the W3C XSLT 3.0
 cases expect, and decimal digits past the last such character. Saxon-HE counts only a short list of sequences, such as
-the circled numbers, and writes decimal digits for every other one; both conform. The engine reads the JDK's Unicode
-names as it compiles a stylesheet whose picture may need them.
+the circled numbers, and writes decimal digits for every other one; both conform. For example,
+`format-integer(3, 'Ⅰ')` is `Ⅲ` in the engine and `3` in Saxon-HE. The engine reads the JDK's Unicode names as it
+compiles a stylesheet whose picture may need them.
+
+### Upper-case Greek numbering has 24 letters
+
+F&O 3.1 section 4.6.1 numbers by the token `Α` with the upper-case Greek alphabet, which has 24 letters. The engine
+writes `Α` to `Ω` for 1 to 24, then `ΑΑ` for 25. Saxon-HE counts U+03A2, a code point with no character between `Ρ`
+and `Σ`, as the eighteenth letter: `format-integer(18, 'Α')` is `Σ` in the engine and U+03A2 in Saxon-HE. The
+lower-case alphabet, where U+03C2 is the final sigma `ς`, agrees in both.
 
 ## Serializer
 

@@ -48,8 +48,6 @@ final class Number extends Inst {
     final boolean compat;
     /** Whether a node matches {@code count} and {@code from} alike on every call: then the run's last answer may be reused. */
     final boolean remember;
-    /** The format prepared at compile when it and the attributes it needs are fixed and valid; null otherwise. */
-    private final Numbering.Prepared prepared;
 
     Number(int at, Code value, Code select, int level, dev.rail8.xslt.xsl.Pattern count, dev.rail8.xslt.xsl.Pattern from,
             Code format, Code lang, Code letterValue, Code ordinal, Code startAt, Code groupingSeparator, Code groupingSize,
@@ -69,19 +67,8 @@ final class Number extends Inst {
         this.groupingSize = groupingSize;
         this.compat = compat;
         this.remember = fixed(count) && fixed(from);
-        if (format != null) IntegerToken.readNames(constant(format) ? Avt.string(format, null) : null);
-        Numbering.Prepared p = null;
-        if (constant(format) && constant(ordinal) && constant(groupingSeparator) && constant(groupingSize)) {
-            try {
-                p = prepare(null);
-            } catch (XdmError e) {
-                // an attribute's error is raised when the instruction runs
-            }
-        }
-        this.prepared = p;
+        if (format != null) IntegerToken.readNames(format instanceof Avt a && a.isConstant() ? Avt.string(format, null) : null);
     }
-
-    private static boolean constant(Code c) { return c == null || c instanceof Avt a && a.isConstant(); }
 
     @Override
     void push(Ctx c, Emit out) {
@@ -91,16 +78,9 @@ final class Number extends Inst {
     String string(Ctx c) {
         List<Object> numbers = value != null ? values(c) : place(c);
         if (startAt != null) rebase(numbers, Avt.string(startAt, c).strip());
+        String f = format == null ? "1" : Avt.string(format, c);
         String language = lang == null ? null : checked("lang", Avt.string(lang, c), at);
         if (letterValue != null) checked("letter-value", Avt.string(letterValue, c), at);
-        Numbering.Prepared p = prepared != null ? prepared : prepare(c);
-        c.run.charge(numbers.size());
-        return Numbering.format(numbers, p, language, c.run::chargeBuilt);
-    }
-
-    /** The format and the conversion attributes it needs, in context {@code c}, or with none when all are fixed. */
-    private Numbering.Prepared prepare(Ctx c) {
-        String f = format == null ? "1" : Avt.string(format, c);
         boolean ord = false;
         String variant = null;
         if (ordinal != null) {
@@ -116,7 +96,8 @@ final class Number extends Inst {
             size = b.signum() <= 0 ? 0 : b.bitLength() > 31 ? Integer.MAX_VALUE : b.intValue();
         }
         if (separator < 0) size = 0;
-        return Numbering.Prepared.of(f, ord, variant, separator, size);
+        c.run.charge(numbers.size());
+        return Numbering.format(numbers, Numbering.parse(f), ord, variant, language, separator, size, c.run::chargeBuilt);
     }
 
     /** The one character {@code v} holds, the value of {@code grouping-separator}. */
