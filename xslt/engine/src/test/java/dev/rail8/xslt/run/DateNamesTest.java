@@ -62,9 +62,9 @@ class DateNamesTest {
     }
 
     @Test
-    void a_compile_whose_read_of_the_names_fails_is_cancelled_naming_the_failure_and_the_next_reads_again() throws Exception {
+    void a_compile_whose_read_of_the_names_fails_is_internal_naming_the_failure_and_the_next_reads_again() throws Exception {
         assertThat(line(start("fail", SHEET.formatted("<xsl:value-of select=\"format-date(current-date(), '[MNn]')\"/>")), "fail "))
-                .isEqualTo("fail CANCELLED naming the failure; false true");
+                .isEqualTo("fail INTERNAL naming the failure; false true");
     }
 
     @Test

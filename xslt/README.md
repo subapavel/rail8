@@ -96,6 +96,11 @@ looked up, and its decoder's classes initialized, on a thread of its own the fir
 offsets of a host's time zone as an engine for that host is made, so that only what inputs and hosts use stays in the
 heap.
 
+The names of dates are read once per JVM, on a thread of their own, as the first stylesheet that may format a date
+compiles. A compile whose read fails ends with `INTERNAL`: the engine could not get something it needs from the JVM (its
+locale or Unicode data, a helper thread, memory); the stylesheet and the input are not at fault, nothing is left
+half-changed, and the next compile or run tries again.
+
 ## The W3C suites
 
 The suites are never copied into the repository or modified. `ratchet/suites.tsv` pins each one to a commit, or to the

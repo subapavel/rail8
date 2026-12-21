@@ -70,8 +70,8 @@ final class DatePicture {
      * as it binds a function of {@link #READ_NAMES}, so that a program that may format a date has them before it runs,
      * and a program that binds none of them, which never formats a date, keeps none of them. Callers at once wait for the
      * one thread. The names count as read only once the thread has ended well. CANCELLED ({@link Limit}) when the caller
-     * is interrupted while it waits: the thread finishes for the next caller. A read that fails is CANCELLED too, its
-     * message naming the failure, and the next caller starts a read again.
+     * is interrupted while it waits: the thread finishes for the next caller. A read that fails is INTERNAL, its message
+     * naming the failure's class and message, and the next caller starts a read again.
      */
     static void readNames() {
         readNames(read);
@@ -92,7 +92,7 @@ final class DatePicture {
         }
         if (r.failure != null) {
             forget(r);
-            throw new Limit("CANCELLED", "the JDK could not read the names of dates: " + r.failure);
+            throw new Limit("INTERNAL", "the JDK could not read the names of dates: " + r.failure);
         }
         namesRead = true;
     }
