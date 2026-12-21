@@ -31,7 +31,7 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.Warmup;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -49,11 +49,12 @@ import javax.xml.transform.stream.StreamSource;
  *
  * <ul>
  *   <li>{@code invoice-*} and {@code identity-*}: the invoice-to-partner stylesheet and the identity-modify stylesheet over
- *       an invoice of 2 kB, 100 kB or 10 MB, from the input's bytes to the output's bytes. Saxon runs on the processor of
- *       today's {@code xslt} step, the engine on an engine of default limits.
- *   <li>{@code five-conditions-*} and {@code one-condition-*}: S2's conditions, as {@link EngineConditions} runs them, on a
- *       message written to the blob store as ingress writes it.
- *   <li>{@code compile}: S7, today's stylesheet compiled, as {@link EngineStylesheet} compiles it.
+ *       an invoice of 2 kB, 100 kB or 10 MB, from the input's bytes to an output that counts its bytes and keeps none.
+ *       Saxon runs on the processor of today's {@code xslt} step, the engine on an engine of default limits.
+ *   <li>{@code five-conditions-*} and {@code one-condition-*}: the five routing conditions a flow evaluates before its
+ *       step, or the last of them alone, as {@link EngineConditions} runs them, on a message written to the blob store as
+ *       ingress writes it.
+ *   <li>{@code compile}: the invoice-to-partner stylesheet compiled, as {@link EngineStylesheet} compiles it.
  * </ul>
  */
 @Fork(value = 1, jvmArgsAppend = {"-Xms2g", "-Xmx2g", "-Xss16m"})
@@ -131,10 +132,10 @@ public class MemoryBench {
     private static Callable<Object> engineTransform(String stylesheet, byte[] in) {
         Program p = engineProgram(stylesheet);
         return () -> {
-            ByteArrayOutputStream out = new ByteArrayOutputStream(in.length);
+            Counted out = new Counted();
             p.run(Input.of(() -> new ByteArrayInputStream(in), in.length, in.length), Want.serialized(out, Long.MAX_VALUE),
                     Bindings.none());
-            return out;
+            return out.bytes;
         };
     }
 
@@ -142,11 +143,29 @@ public class MemoryBench {
         Processor processor = new SaxonXml().processor();
         XsltExecutable x = processor.newXsltCompiler().compile(new StreamSource(new StringReader(stylesheet)));
         return () -> {
-            ByteArrayOutputStream out = new ByteArrayOutputStream(in.length);
+            Counted out = new Counted();
             Xslt30Transformer t = x.load30();
             t.transform(new StreamSource(new ByteArrayInputStream(in)), t.newSerializer(out));
-            return out;
+            return out.bytes;
         };
+    }
+
+    /**
+     * The output of a transformation on either side: it counts the bytes written and keeps none of them, so that neither
+     * side's peak heap or allocation includes a buffer of the bench's own that grows with the output.
+     */
+    private static final class Counted extends OutputStream {
+        long bytes;
+
+        @Override
+        public void write(int b) {
+            bytes++;
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) {
+            bytes += len;
+        }
     }
 
     /** The conditions in order until one holds, on a fresh message of {@code body}; the last one holds. */

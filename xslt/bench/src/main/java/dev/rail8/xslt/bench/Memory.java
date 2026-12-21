@@ -35,8 +35,9 @@ import java.util.regex.Pattern;
  *       lives or not.
  *   <li><b>Peak</b> is the smallest heap in which a JVM that holds only that side and that row runs the operation
  *       {@link #PEAK_OPS} times and for {@link #PEAK_MILLIS} at least, under the serial collector with {@code -Xms} equal to
- *       {@code -Xmx}: the most heap the side needs at once, its compiled program, its input and its output included. It is
- *       found by halving the interval between a heap that failed and one that passed, to within {@link #STEP_KIB} KiB or 1 %.
+ *       {@code -Xmx}: the most heap the side needs at once, its compiled program and its input included; a transformation's
+ *       output is counted and not kept. It is found by halving the interval between a heap that failed and one that passed,
+ *       to within {@link #STEP_KIB} KiB or 1 %.
  *       A heap fails when the JVM runs out of memory or does not end within {@link #PEAK_TIMEOUT_SECONDS} seconds.
  * </ul>
  *

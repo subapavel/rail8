@@ -34,6 +34,15 @@ class MemoryTest {
     }
 
     @Test
+    void a_transformation_writes_its_output_to_a_sink_that_counts_its_bytes_and_keeps_none() throws Exception {
+        for (String side : MemoryBench.SIDES) {
+            Object written = MemoryBench.op("identity-100k", side).call();
+            assertThat(written).as(side).isInstanceOf(Long.class);
+            assertThat((Long) written).as(side + ": the bytes of the identity of a 100 kB invoice").isGreaterThan(100_000L);
+        }
+    }
+
+    @Test
     void the_engine_allocates_at_most_what_saxon_does_on_the_100_kB_rows() throws Exception {
         for (String row : List.of("invoice-100k", "identity-100k")) {
             long engine = allocated(MemoryBench.op(row, "engine"));
