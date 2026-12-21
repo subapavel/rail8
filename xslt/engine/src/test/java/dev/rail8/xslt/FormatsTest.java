@@ -162,6 +162,8 @@ class FormatsTest {
         assertThat(one("default-collation()")).isEqualTo("http://www.w3.org/2005/xpath-functions/collation/codepoint");
         assertThat(one("compare('a', 'A', 'http://www.w3.org/2005/xpath-functions/collation/codepoint')")).isEqualTo("1");
         assertThat(code("compare('a', 'A', 'http://example.com/no-such-collation')")).isEqualTo("FOCH0002");
+        assertThat(code("compare('a', 'A', 'http://www.w3.org/2013/collation/UCA?strength=primary')")).isEqualTo("FOCH0002");
+        assertThat(code("distinct-values(('a', 'A'), 'http://www.w3.org/2013/collation/UCA')")).isEqualTo("FOCH0002");
     }
 
     @Test

@@ -93,7 +93,9 @@ public final class EngineCandidate implements Candidate {
                         }
                         String name = x.hasAttribute("name") ? eqName(x.getAttribute("name"), x) : "";
                         if (!name.isEmpty() && !name.startsWith("Q{")) name = "Q{}" + name;
-                        formats.put(name, properties);
+                        if (formats.put(name, properties) != null) {
+                            return new Outcome.Incapable("the engine cannot build the environment: two decimal formats named '" + name + "'");
+                        }
                     }
                     case "collation" -> {
                         String uri = x.getAttribute("uri");
@@ -107,7 +109,13 @@ public final class EngineCandidate implements Candidate {
         try {
             boolean compatible = Profile.dependencies(c).stream()
                     .anyMatch(d -> d.type().equals("feature") && d.value().equals("xpath-1.0-compatibility") && d.satisfied());
-            Program p = EngineRuns.compile(engine, text, namespaces, externals, collation, formats, compatible);
+            Program p;
+            try {
+                p = EngineRuns.compile(engine, text, namespaces, externals, collation, formats, compatible);
+            } catch (IllegalArgumentException e) {
+                // a decimal format whose properties the engine cannot use
+                return new Outcome.Incapable("the engine cannot build the environment: " + e.getMessage());
+            }
             return EngineRuns.run(p, context, bindings.build(), documents);
         } catch (XmlError e) {
             return new Outcome.Raised(e.code().getLocalPart(), e.getMessage());

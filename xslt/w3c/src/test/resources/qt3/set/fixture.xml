@@ -52,6 +52,21 @@
     <test>concat(format-number(1234.5, '#.##0,0'), ' ', format-number(-1, '#', 'Q{urn:f}minus'))</test>
     <result><assert-string-value>1.234,5 _1</assert-string-value></result>
   </test-case>
+  <test-case name="decimal-format-clash">
+    <environment>
+      <decimal-format decimal-separator="." grouping-separator="."/>
+    </environment>
+    <test>format-number(1, '0')</test>
+    <result><assert-string-value>1</assert-string-value></result>
+  </test-case>
+  <test-case name="decimal-format-twice">
+    <environment>
+      <decimal-format minus-sign="_"/>
+      <decimal-format minus-sign="~"/>
+    </environment>
+    <test>format-number(-1, '0')</test>
+    <result><assert-string-value>~1</assert-string-value></result>
+  </test-case>
   <test-case name="default-collation">
     <environment>
       <collation uri="http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive" default="true"/>

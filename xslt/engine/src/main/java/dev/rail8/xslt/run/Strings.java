@@ -60,7 +60,7 @@ final class Strings {
             c.run.chargeBuilt(16L * out.length + 24L * out.length);
             return Items.wrap(out, 0, out.length);
         });
-        l.add("fn:compare(xs:string?, xs:string?) as xs:integer?", PURE, (c, a, at) -> compare(a[0], a[1], Collation.CODEPOINT, c));
+        l.collated("fn:compare(xs:string?, xs:string?) as xs:integer?", PURE, (c, a, k, at) -> compare(a[0], a[1], k, c));
         l.add("fn:compare(xs:string?, xs:string?, xs:string) as xs:integer?", PURE,
                 (c, a, at) -> compare(a[0], a[1], collation(a[2], c, at), c));
         l.add("fn:codepoint-equal(xs:string?, xs:string?) as xs:boolean?", PURE, (c, a, at) -> {
@@ -95,19 +95,19 @@ final class Strings {
             return string(s.toLowerCase(Locale.ROOT), c);
         });
         l.add("fn:translate(xs:string?, xs:string, xs:string) as xs:string", PURE, (c, a, at) -> translate(str(a[0]), str(a[1]), str(a[2]), c));
-        l.add("fn:contains(xs:string?, xs:string?) as xs:boolean", PURE, (c, a, at) -> contains(a, Collation.CODEPOINT, c, 0));
+        l.collated("fn:contains(xs:string?, xs:string?) as xs:boolean", PURE, (c, a, k, at) -> contains(a, k, c, 0));
         l.add("fn:contains(xs:string?, xs:string?, xs:string) as xs:boolean", PURE,
                 (c, a, at) -> contains(a, collation(a[2], c, at), c, 0));
-        l.add("fn:starts-with(xs:string?, xs:string?) as xs:boolean", PURE, (c, a, at) -> contains(a, Collation.CODEPOINT, c, 1));
+        l.collated("fn:starts-with(xs:string?, xs:string?) as xs:boolean", PURE, (c, a, k, at) -> contains(a, k, c, 1));
         l.add("fn:starts-with(xs:string?, xs:string?, xs:string) as xs:boolean", PURE,
                 (c, a, at) -> contains(a, collation(a[2], c, at), c, 1));
-        l.add("fn:ends-with(xs:string?, xs:string?) as xs:boolean", PURE, (c, a, at) -> contains(a, Collation.CODEPOINT, c, 2));
+        l.collated("fn:ends-with(xs:string?, xs:string?) as xs:boolean", PURE, (c, a, k, at) -> contains(a, k, c, 2));
         l.add("fn:ends-with(xs:string?, xs:string?, xs:string) as xs:boolean", PURE,
                 (c, a, at) -> contains(a, collation(a[2], c, at), c, 2));
-        l.add("fn:substring-before(xs:string?, xs:string?) as xs:string", PURE, (c, a, at) -> around(a, Collation.CODEPOINT, c, true));
+        l.collated("fn:substring-before(xs:string?, xs:string?) as xs:string", PURE, (c, a, k, at) -> around(a, k, c, true));
         l.add("fn:substring-before(xs:string?, xs:string?, xs:string) as xs:string", PURE,
                 (c, a, at) -> around(a, collation(a[2], c, at), c, true));
-        l.add("fn:substring-after(xs:string?, xs:string?) as xs:string", PURE, (c, a, at) -> around(a, Collation.CODEPOINT, c, false));
+        l.collated("fn:substring-after(xs:string?, xs:string?) as xs:string", PURE, (c, a, k, at) -> around(a, k, c, false));
         l.add("fn:substring-after(xs:string?, xs:string?, xs:string) as xs:string", PURE,
                 (c, a, at) -> around(a, collation(a[2], c, at), c, false));
         Patterns.register(l);
@@ -119,11 +119,11 @@ final class Strings {
             for (String t : s.split(" ")) out.add(StringValue.of(t));
             return Functions.ofList(out, c);
         });
-        l.add("fn:contains-token(xs:string*, xs:string) as xs:boolean", PURE,
-                (c, a, at) -> containsToken(a[0], str(a[1]), Collation.CODEPOINT, c));
+        l.collated("fn:contains-token(xs:string*, xs:string) as xs:boolean", PURE,
+                (c, a, k, at) -> containsToken(a[0], str(a[1]), k, c));
         l.add("fn:contains-token(xs:string*, xs:string, xs:string) as xs:boolean", PURE,
                 (c, a, at) -> containsToken(a[0], str(a[1]), collation(a[2], c, at), c));
-        l.add("fn:collation-key(xs:string) as xs:base64Binary", PURE, (c, a, at) -> collationKey(str(a[0]), Collation.CODEPOINT, c));
+        l.collated("fn:collation-key(xs:string) as xs:base64Binary", PURE, (c, a, k, at) -> collationKey(str(a[0]), k, c));
         l.add("fn:collation-key(xs:string, xs:string) as xs:base64Binary", PURE,
                 (c, a, at) -> collationKey(str(a[0]), collation(a[1], c, at), c));
 

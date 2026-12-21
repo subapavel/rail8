@@ -108,14 +108,14 @@ final class Seqs {
             if (a[0].count() != 1) throw Errors.dynamic("FORG0005", "fn:exactly-one was not given exactly one item", at);
             return a[0];
         });
-        l.add("fn:distinct-values(xs:anyAtomicType*) as xs:anyAtomicType*", PURE | LAZY, (c, a, at) -> distinct(a[0], Collation.CODEPOINT, c));
+        l.collated("fn:distinct-values(xs:anyAtomicType*) as xs:anyAtomicType*", PURE | LAZY, (c, a, k, at) -> distinct(a[0], k, c));
         l.add("fn:distinct-values(xs:anyAtomicType*, xs:string) as xs:anyAtomicType*", PURE | LAZY,
                 (c, a, at) -> distinct(a[0], collation(a[1], c, at), c));
-        l.add("fn:index-of(xs:anyAtomicType*, xs:anyAtomicType) as xs:integer*", PURE,
-                (c, a, at) -> indexOf(a[0], (AtomicValue) a[1].first(), Collation.CODEPOINT, c));
+        l.collated("fn:index-of(xs:anyAtomicType*, xs:anyAtomicType) as xs:integer*", PURE,
+                (c, a, k, at) -> indexOf(a[0], (AtomicValue) a[1].first(), k, c));
         l.add("fn:index-of(xs:anyAtomicType*, xs:anyAtomicType, xs:string) as xs:integer*", PURE,
                 (c, a, at) -> indexOf(a[0], (AtomicValue) a[1].first(), collation(a[2], c, at), c));
-        l.add("fn:deep-equal(item()*, item()*) as xs:boolean", PURE, (c, a, at) -> BooleanValue.of(Values.deepEqual(a[0], a[1], c, at)));
+        l.collated("fn:deep-equal(item()*, item()*) as xs:boolean", PURE, (c, a, k, at) -> BooleanValue.of(Values.deepEqual(a[0], a[1], k, c, at)));
         l.add("fn:deep-equal(item()*, item()*, xs:string) as xs:boolean", PURE,
                 (c, a, at) -> BooleanValue.of(Values.deepEqual(a[0], a[1], collation(a[2], c, at), c, at)));
 
@@ -145,10 +145,10 @@ final class Seqs {
             AtomicValue total = sum(a[0], c, at);
             return total == null ? a[1] : total;
         });
-        l.add("fn:max(xs:anyAtomicType*) as xs:anyAtomicType?", PURE | LAZY, (c, a, at) -> extreme(a[0], 1, Collation.CODEPOINT, c, at));
+        l.collated("fn:max(xs:anyAtomicType*) as xs:anyAtomicType?", PURE | LAZY, (c, a, k, at) -> extreme(a[0], 1, k, c, at));
         l.add("fn:max(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?", PURE | LAZY,
                 (c, a, at) -> extreme(a[0], 1, collation(a[1], c, at), c, at));
-        l.add("fn:min(xs:anyAtomicType*) as xs:anyAtomicType?", PURE | LAZY, (c, a, at) -> extreme(a[0], -1, Collation.CODEPOINT, c, at));
+        l.collated("fn:min(xs:anyAtomicType*) as xs:anyAtomicType?", PURE | LAZY, (c, a, k, at) -> extreme(a[0], -1, k, c, at));
         l.add("fn:min(xs:anyAtomicType*, xs:string) as xs:anyAtomicType?", PURE | LAZY,
                 (c, a, at) -> extreme(a[0], -1, collation(a[1], c, at), c, at));
 
@@ -160,7 +160,7 @@ final class Seqs {
             if (c.item == null) throw Errors.noFocus(at);
             return IntegerValue.of(c.size);
         });
-        l.add("fn:default-collation() as xs:string", PURE, (c, a, at) -> StringValue.of(Collation.CODEPOINT.uri()));
+        l.collated("fn:default-collation() as xs:string", PURE, (c, a, k, at) -> StringValue.of(k.uri()));
         l.add("fn:default-language() as xs:language", PURE, (c, a, at) -> Casts.cast(StringValue.of("en"), BuiltInType.LANGUAGE, null, at));
         l.add("fn:static-base-uri() as xs:anyURI?", CONTEXT, (c, a, at) -> {
             String b = c.env.staticBaseUri();
