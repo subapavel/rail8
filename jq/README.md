@@ -12,7 +12,8 @@ recursion (phase 2). `docs/FOUNDING-ARCHITECTURE.md` is the direction, `docs/adr
 `docs/archive/`.
 
 Build from the repository's root with `./mvnw -B -f jq/pom.xml verify`, or from `jq/` with
-`../mvnw -B verify`.
+`../mvnw -B verify`. `ci/check jq`, from the repository's root, runs that build, then each test class the change adds
+or modifies and that starts threads again and again, for 60 s in one JVM per module (`ci/check help`).
 
 This is an independent implementation and is not affiliated with the jq project.
 

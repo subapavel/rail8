@@ -1,7 +1,8 @@
 # xslt
 
 Rail8's XSLT 3.0 and XPath 3.1 engine, and what measures it. It is built on its own, outside the platform's reactor:
-`ci/check xslt` from the repository's root, or `../mvnw verify` here.
+`ci/check xslt` from the repository's root, or `../mvnw verify` here. `ci/check xslt` then runs each test class the
+change adds or modifies and that starts threads again and again, for 60 s in one JVM per module (`ci/check help`).
 
 | Module | What it is |
 | --- | --- |
