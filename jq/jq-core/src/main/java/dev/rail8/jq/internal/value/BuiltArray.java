@@ -33,9 +33,14 @@ public final class BuiltArray implements JqArray, Members, Owned {
   /**
    * The array of the values {@code [0, length)} of {@code elements}, which it keeps without a copy: the caller never
    * writes the array again.
+   *
+   * <p>It sets its fields itself rather than through another constructor: a collect inlines it into its own frame, one
+   * frame per level of a deep descent, and each delegating constructor C1 inlines there makes that frame larger.
    */
   public BuiltArray(Object[] elements, int length) {
-    this(elements, length, null);
+    this.elements = elements;
+    this.length = length;
+    this.owner = null;
   }
 
   /**
