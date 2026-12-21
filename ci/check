@@ -245,12 +245,17 @@ repeat_classpath() {
 }
 
 # Runs the classes of <selection> again and again with ci/Repeat.java, in one JVM per module, from the module's folder,
-# with the JVM options that follow: the argLine and the system properties of the area's surefire.
+# with the JVM options that follow: the argLine and the system properties of the area's surefire. A module the area's build
+# left out (a profile it does not turn on) has no class path written, and its classes are not run.
 repeat_tests() {
   local selection=$1 module classes
   shift
   [ -n "$selection" ] || return 0
   while IFS=$'\t' read -r module classes; do
+    if [ ! -f "$root/$module/target/repeat-classpath" ]; then
+      echo "repeat: $module: not built by this area, its classes not run: $classes"
+      continue
+    fi
     # shellcheck disable=SC2086 # the classes are words
     (cd "$root/$module" && java "$@" -cp "target/test-classes:target/classes:$(cat target/repeat-classpath)" \
       "$root/ci/Repeat.java" "$repeat_budget" "$repeat_stall" $classes)
