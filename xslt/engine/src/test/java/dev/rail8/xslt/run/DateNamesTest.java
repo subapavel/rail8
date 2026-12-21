@@ -57,6 +57,11 @@ class DateNamesTest {
     }
 
     @Test
+    void a_caller_interrupted_while_it_waits_for_the_names_is_cancelled_and_the_next_has_them_read() throws Exception {
+        assertThat(line(start("interrupt"), "interrupt ")).isEqualTo("interrupt CANCELLED true false true");
+    }
+
+    @Test
     void a_runtime_without_the_jdk_s_locale_data_writes_a_date_in_english_and_says_so() throws Exception {
         assertThat(line(start("--limit-modules", "java.base,jdk.charsets", "format", DateNamesProbe.GERMAN), "format "))
                 .isEqualTo("format [Language: en]December Tuesday");

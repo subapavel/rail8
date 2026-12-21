@@ -20,6 +20,8 @@ import java.util.Map;
  *   the JVM had read the names of dates once the engine was made and once the stylesheet had compiled;</li>
  *   <li>{@code stack}: reads the names of dates first at the end of the stack, and prints how a date in German is
  *   written after it;</li>
+ *   <li>{@code interrupt}: has the names read by a caller that is interrupted, then by one that is not, and prints
+ *   what the first call ended with, whether the interrupt stayed set, and whether the names counted as read after each;</li>
  *   <li>{@code format <expression>}: prints what the expression gives;</li>
  * </ul>
  */
@@ -67,6 +69,20 @@ public final class DateNamesProbe {
             case "stack" -> {
                 down(0);
                 System.out.println("stack " + run(engine, GERMAN));
+            }
+            case "interrupt" -> {
+                Thread.currentThread().interrupt();
+                String first;
+                try {
+                    DatePicture.readNames();
+                    first = "read";
+                } catch (Limit l) {
+                    first = l.code();
+                }
+                boolean interrupted = Thread.interrupted();
+                boolean after = DatePicture.namesRead();
+                DatePicture.readNames();
+                System.out.println("interrupt " + first + " " + interrupted + " " + after + " " + DatePicture.namesRead());
             }
             case "format" -> System.out.println("format " + run(engine, args[1]));
         }

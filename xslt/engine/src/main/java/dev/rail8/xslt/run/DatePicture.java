@@ -60,45 +60,68 @@ final class DatePicture {
     /** Whether this JVM has read the names of dates through {@link #readNames}. */
     private static volatile boolean namesRead;
 
-    /** The thread that reads the names of dates, once it has started; null before. */
-    private static Thread reader;
+    /** The read of the names of dates under way or ended well, once it has started; null before, and after one that failed. */
+    private static Reader reader;
 
     /**
      * Has the JDK read its names of months, days, eras, the half-day and zones, once in this JVM, on a platform thread of
-     * its own, and waits for that thread: the JDK's first read of them, when it meets the end of the stack, falls back to
-     * the root locale's names and keeps them for the life of the JVM, and the compiler that calls this may be deep in its
-     * stack. The compiler calls it as it binds a function of {@link #READ_NAMES}, so that a program that may format a date
-     * has them before it runs, and a program that binds none of them, which never formats a date, keeps none of them.
-     * Callers at once wait for the one thread. CANCELLED ({@link Limit}) when the caller is interrupted while it waits;
-     * the thread finishes for the next caller.
+     * its own, and waits for that thread: the JDK's first read of them, when it meets the end of the stack, leaves them
+     * unusable for the life of the JVM, and the compiler that calls this may be deep in its stack. The compiler calls it
+     * as it binds a function of {@link #READ_NAMES}, so that a program that may format a date has them before it runs,
+     * and a program that binds none of them, which never formats a date, keeps none of them. Callers at once wait for the
+     * one thread. The names count as read only once the thread has ended well. CANCELLED ({@link Limit}) when the caller
+     * is interrupted while it waits: the thread finishes for the next caller. A read that fails throws its failure, wrapped
+     * in an {@link IllegalStateException}, and the next caller starts a read again.
      */
     static void readNames() {
         if (namesRead) return;
+        Reader r = reader();
         try {
-            reader().join();
+            r.thread.join();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new Limit("CANCELLED", "the run was cancelled");
         }
+        if (r.failure != null) {
+            forget(r);
+            throw new IllegalStateException("the JDK could not read the names of dates", r.failure);
+        }
+        namesRead = true;
     }
 
-    /** The thread that reads the names of dates, started by the first caller. */
-    private static synchronized Thread reader() {
+    /** The read under way or ended well, or one this call starts. */
+    private static synchronized Reader reader() {
         if (reader == null) {
-            Thread t = Thread.ofPlatform().name("rail8-xslt-date-names").unstarted(DatePicture::read);
-            t.start();
-            reader = t;
+            Reader r = new Reader();
+            r.thread.start();
+            reader = r;
         }
         return reader;
     }
 
-    private static void read() {
-        var _ = Month.JANUARY.getDisplayName(TextStyle.FULL, Locale.ROOT)
-                + DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, Locale.ROOT)
-                + IsoEra.CE.getDisplayName(TextStyle.SHORT, Locale.ROOT)
-                + java.text.DateFormatSymbols.getInstance(Locale.ROOT).getAmPmStrings()[0]
-                + DateTimeFormatter.ofPattern("zzz", Locale.ROOT).format(ZonedDateTime.ofInstant(Instant.EPOCH, ZoneId.of("Europe/London")));
-        namesRead = true;
+    /** Forgets {@code r}, a read that failed, so that the next caller starts another. */
+    private static synchronized void forget(Reader r) {
+        if (reader == r) reader = null;
+    }
+
+    /** A read of the names of dates on a platform thread of its own, and what it failed with, if it failed. */
+    private static final class Reader implements Runnable {
+        private final Thread thread = Thread.ofPlatform().name("rail8-xslt-date-names").unstarted(this);
+        private Throwable failure;
+
+        @Override
+        public void run() {
+            try {
+                var _ = Month.JANUARY.getDisplayName(TextStyle.FULL, Locale.ROOT)
+                        + DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, Locale.ROOT)
+                        + IsoEra.CE.getDisplayName(TextStyle.SHORT, Locale.ROOT)
+                        + java.text.DateFormatSymbols.getInstance(Locale.ROOT).getAmPmStrings()[0]
+                        + DateTimeFormatter.ofPattern("zzz", Locale.ROOT)
+                                .format(ZonedDateTime.ofInstant(Instant.EPOCH, ZoneId.of("Europe/London")));
+            } catch (RuntimeException | Error e) {
+                failure = e;
+            }
+        }
     }
 
     /** Whether this JVM has read the names of dates. */
