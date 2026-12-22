@@ -46,9 +46,9 @@ Why identical jars measured apart:
   iterations 1–5 and 6–10 average 49.5 and 50.3 µs/op. CPU placement: 40 pairs, alternately unpinned
   and pinned with `taskset -c 2,3`, give a paired spread of 12.1 % and 11.9 %. The jar's name and
   which jar runs first: in the same 40 pairs, n/m is 0.997 unpinned and 0.973 pinned, and over all
-  420 pairs of the table n/m averages +0.6 % ± 0.6 % (standard error). The first jar of a pair is
+  540 pairs of the table n/m averages +0.5 % ± 0.5 % (standard error). The first jar of a pair is
   not faster in any consistent way, and `ab.sh` balances the order anyway.
-- **What the statistic does.** Resampling those 46 pairs: the median of the pairs' ratios has a log sd
+- **What the statistic does.** Resampling those 40 pairs and 6 more run the same way: the median of the pairs' ratios has a log sd
   of 3.6 % at 10 pairs, 2.3 % at 20 and 1.5 % at 40, against 4.7 %, 3.4 % and 2.4 % for the ratio of
   the two jars' median fork times.
 

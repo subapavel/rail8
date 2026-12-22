@@ -7,9 +7,9 @@
 #   <jar-a>       the baseline's benchmark jar (bench/jmh/target/benchmarks.jar of its build)
 #   <jar-b>       the change's benchmark jar
 #   <rounds>      how many runs, one ratio each; a gate reads three
-#   <pairs>       pairs of one-fork runs per round
+#   <pairs>       pairs of one-fork runs per round, an even number, so that each jar goes first equally often
 #   <jmh-args>    the benchmark and one row (-p for every parameter), with warm-up and measurement, as JMH's command line
-#                 takes them; the script adds -f 1, so they must not set -f
+#                 takes them; the script adds -f 1 -foe true, so they must not set -f
 #
 # The machine's speed drifts by tens of percent over minutes, while two forks a few seconds apart see nearly the same
 # machine. A jar's forks therefore never run as a block: a pair is one fork of each jar back to back, A first in odd
@@ -20,7 +20,8 @@
 #   round <r>  b/a <ratio>  a <median of A's fork times>  b <median of B's fork times>
 # Each fork's JMH output is kept in the directory AB_LOGS (default: a new temporary directory), named
 # <round>-<pair>-<a|b>.log. Environment: JAVA (default java), AB_LOGS.
-# Exit codes: 0 ok, 1 a fork failed, measured nothing or ran more than one row, 2 usage.
+# Exit codes: 0 ok, 1 a fork failed (an iteration that fails fails it), measured nothing or ran more than one row,
+# 2 usage.
 set -uo pipefail
 
 usage() { echo "usage: $0 <jar-a> <jar-b> <rounds> <pairs> <jmh-args>..." >&2; exit 2; }
@@ -28,16 +29,22 @@ usage() { echo "usage: $0 <jar-a> <jar-b> <rounds> <pairs> <jmh-args>..." >&2; e
 jar_a=$1 jar_b=$2 rounds=$3 pairs=$4
 shift 4
 [[ $rounds =~ ^[1-9][0-9]*$ && $pairs =~ ^[1-9][0-9]*$ ]] || usage
+((pairs % 2 == 0)) || { echo "ab.sh: <pairs> must be even, so that each jar goes first equally often" >&2; exit 2; }
 for arg in "$@"; do
-  [ "$arg" != "-f" ] || { echo "ab.sh: -f is set here, one fork per run" >&2; exit 2; }
+  [[ ! $arg =~ ^-f[0-9]*$ ]] || { echo "ab.sh: -f is set here, one fork per run" >&2; exit 2; }
 done
 java=${JAVA:-java}
 logs=${AB_LOGS:-$(mktemp -d)}
 mkdir -p "$logs"
 
+# median: the median of the numbers on standard input, one per line; nothing when there are none.
+median() {
+  sort -g | awk '{ v[NR] = $1 } END { if (NR) printf "%.6f\n", NR % 2 ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2 }'
+}
+
 # fork <a|b> <jar> <log>: one fork of the row; prints the median of its measured iterations.
 fork() {
-  if ! "$java" -jar "$2" "${@:4}" -f 1 > "$3" 2>&1; then
+  if ! "$java" -jar "$2" "${@:4}" -f 1 -foe true > "$3" 2>&1; then
     echo "ab.sh: the fork of $1 failed, see $3" >&2
     return 1
   fi
@@ -48,8 +55,7 @@ fork() {
     return 1
   fi
   local median
-  median=$(awk '/^Iteration +[0-9]+:/ { print $3 }' "$3" | sort -g | awk '{ v[NR] = $1 }
-    END { if (NR) printf "%.6f\n", NR % 2 ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2 }')
+  median=$(awk '/^Iteration +[0-9]+:/ { print $3 }' "$3" | median)
   if [ -z "$median" ]; then
     echo "ab.sh: the fork of $1 measured no iteration, see $3" >&2
     return 1
@@ -57,14 +63,9 @@ fork() {
   echo "$median"
 }
 
-# median: the median of the numbers on standard input, one per line.
-median() {
-  sort -g | awk '{ v[NR] = $1 } END { printf "%.6f\n", NR % 2 ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2 }'
-}
-
 echo "# a: $jar_a"
 echo "# b: $jar_b"
-echo "# jmh: $* -f 1"
+echo "# jmh: $* -f 1 -foe true"
 echo "# rounds: $rounds, pairs per round: $pairs"
 echo "# logs: $logs"
 for ((r = 1; r <= rounds; r++)); do
