@@ -1,6 +1,5 @@
 package dev.rail8.jq.internal.op;
 
-import dev.rail8.jq.internal.value.BuiltArray;
 import dev.rail8.jq.internal.value.DoubleNumber;
 import dev.rail8.jq.internal.value.LiteralNumber;
 import dev.rail8.jq.internal.value.NumberView;
@@ -162,7 +161,10 @@ final class DeleteList {
     return n;
   }
 
-  /** The keys of each path, in the order they were added; the first {@link #size} rows hold them. */
+  /**
+   * The keys of each path, in the order they were added until the delete of a list out of order sorts them in place;
+   * the first {@link #size} rows hold them.
+   */
   JqValue[][] keys() {
     return keys;
   }
@@ -170,15 +172,6 @@ final class DeleteList {
   /** The number of keys of every path. */
   long keyCount() {
     return keyCount;
-  }
-
-  /** The array of the path arrays, for the sort that {@code delpaths} of an array makes; built with no charge. */
-  BuiltArray array() {
-    Object[] paths = new Object[n];
-    for (int i = 0; i < n; i++) {
-      paths[i] = new BuiltArray(keys[i], keys[i].length);
-    }
-    return new BuiltArray(paths, n);
   }
 
   /**

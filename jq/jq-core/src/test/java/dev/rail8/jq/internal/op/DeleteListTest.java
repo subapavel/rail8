@@ -14,6 +14,7 @@ import dev.rail8.jq.internal.value.Members;
 import dev.rail8.jq.internal.value.MergeSort;
 import dev.rail8.jq.internal.value.Numbers;
 import dev.rail8.jq.internal.value.Order;
+import dev.rail8.jq.query.run.FilterException;
 import dev.rail8.jq.query.run.Owner;
 import dev.rail8.jq.query.run.Path;
 import dev.rail8.jq.query.run.RunState;
@@ -24,6 +25,7 @@ import dev.rail8.jq.value.JqNumber;
 import dev.rail8.jq.value.JqValue;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -124,6 +126,37 @@ class DeleteListTest {
       }
       sameAsTheSort("random round " + round, list, NULL, true);
     }
+  }
+
+  @Test
+  void randomListsOfEveryKindOfKeyTickAsTheSortOfTheirArraysDoes() {
+    Random random = new Random(1249);
+    List<JqValue> pool = new ArrayList<>(views("[{\"start\": 0, \"end\": 1}, {\"start\": 1, \"end\": null}, null, [1, 2], [1, [2]], true, \"x\"]"));
+    pool.addAll(List.of(lit("0"), num(0), lit("1"), num(Double.NaN), num(-0.0), lit("12345678901234567"), str("z".repeat(2048)), str("z".repeat(2047) + "y"), VIEWS.get(0), VIEWS.get(8)));
+    for (int round = 0; round < 300; round++) {
+      int n = 1 + random.nextInt(round < 250 ? 40 : 600);
+      List<JqValue[]> list = new ArrayList<>();
+      for (int i = 0; i < n; i++) {
+        JqValue[] path = new JqValue[random.nextInt(5)];
+        for (int e = 0; e < path.length; e++) {
+          path[e] = pool.get(random.nextInt(random.nextBoolean() ? 3 : pool.size()));
+        }
+        list.add(path);
+      }
+      sameAsTheSort("random round " + round, list, NULL, new Owner(), null);
+    }
+  }
+
+  @Test
+  void aPathTooDeepFailsTheDeleteOfAListOutOfOrderAsItFailsTheNative() {
+    JqValue[] deep = new JqValue[Paths.MAX_DEPTH + 1];
+    Arrays.fill(deep, num(0));
+    List<JqValue[]> paths = List.of(keys(num(1)), deep, keys(num(0)));
+    assertThat(list(running(), paths).inOrder()).as("a list with a path of 10 001 keys, in order").isFalse();
+    sameAsTheSort("a path of 10 001 keys", paths, NULL, new Owner(), false);
+    RunState state = running();
+    DeleteList list = list(state, paths);
+    assertThat(outcome(() -> Paths.delpaths(state, new Owner(), JqNull.NULL, list))).as("the delete of a path of 10 001 keys").isEqualTo("error \"Path too deep\"");
   }
 
   @Test
@@ -264,25 +297,38 @@ class DeleteListTest {
 
   /**
    * Deletes {@code paths} from a fresh {@code root} through the list and through the list's array, and checks that the
-   * list is in order or not as {@code inOrder} says, and that both calls give the same value, ticks and bytes built.
+   * list is in order or not as {@code inOrder} says (null: either), and that both calls give the same value, ticks and
+   * bytes built.
    */
-  private static void sameAsTheSort(String what, List<JqValue[]> paths, Supplier<JqValue> root, Owner o, boolean inOrder) {
+  private static void sameAsTheSort(String what, List<JqValue[]> paths, Supplier<JqValue> root, Owner o, Boolean inOrder) {
     RunState listed = running();
     DeleteList list = list(listed, paths);
-    assertThat(list.inOrder()).as("%s: in order", what).isEqualTo(inOrder);
+    if (inOrder != null) {
+      assertThat(list.inOrder()).as("%s: in order", what).isEqualTo(inOrder);
+    }
     long steps = listed.steps();
     long built = listed.built();
-    String byList = Paths.delpaths(listed, o, root.get(), list).toJson();
+    String byList = outcome(() -> Paths.delpaths(listed, o, root.get(), list));
 
     RunState sorted = running();
     DeleteList same = list(sorted, paths);
     long sortSteps = sorted.steps();
     long sortBuilt = sorted.built();
-    String bySort = Paths.delpaths(sorted, o, root.get(), same.array()).toJson();
+    BuiltArray array = new BuiltArray(arrays(Arrays.copyOf(same.keys(), same.size())), same.size());
+    String bySort = outcome(() -> Paths.delpaths(sorted, o, root.get(), array));
 
     assertThat(byList).as("%s: the result", what).isEqualTo(bySort);
     assertThat(listed.steps() - steps).as("%s: the ticks", what).isEqualTo(sorted.steps() - sortSteps);
     assertThat(listed.built() - built).as("%s: the bytes built", what).isEqualTo(sorted.built() - sortBuilt);
+  }
+
+  /** The text of what {@code delete} gives, or of the error it raises. */
+  private static String outcome(Supplier<JqValue> delete) {
+    try {
+      return delete.get().toJson();
+    } catch (FilterException e) {
+      return "error " + ((JqValue) e.value()).toJson();
+    }
   }
 
   private static DeleteList list(RunState state, List<JqValue[]> paths) {
