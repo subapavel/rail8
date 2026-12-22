@@ -66,9 +66,33 @@ public final class Order {
    * @throws FilterException "Comparison too deep", jq's error
    */
   public static int compare(RunState state, JqValue a, JqValue b) {
+    return compare(state, a, b, 0);
+  }
+
+  /**
+   * {@link #compare} of two arrays given by their elements, charged as the compare of the arrays themselves: one tick
+   * per pair of elements it reads, each pair compared one level down, and the shorter array first when every pair it
+   * reads is equal.
+   *
+   * @throws FilterException "Comparison too deep", jq's error
+   */
+  public static int compareElements(RunState state, JqValue[] a, JqValue[] b) {
+    int k = Math.min(a.length, b.length);
+    for (int i = 0; i < k; i++) {
+      state.tick();
+      int r = compare(state, a[i], b[i], 1);
+      if (r != 0) {
+        return r;
+      }
+    }
+    return Integer.compare(a.length, b.length);
+  }
+
+  /** {@link #compare} of {@code a} and {@code b} lying {@code start} levels down in the values first compared. */
+  private static int compare(RunState state, JqValue a, JqValue b, int start) {
     JqValue x = a;
     JqValue y = b;
-    int depth = 0;
+    int depth = start;
     Walk open = null;
     for (;;) {
       if (depth > MAX_DEPTH) {

@@ -358,19 +358,27 @@ public final class Paths {
   }
 
   /**
-   * {@link #delpaths(RunState, Owner, JqValue, JqValue)} of an update's delete list: of its paths as an array when they
-   * are not in order. In order, the sort is skipped, with its ticks charged all the same, and the ticks come in the
-   * native's kinds and amounts: one per path, the sort's, one per key; then the walk, as the native's.
+   * {@link #delpaths(RunState, Owner, JqValue, JqValue)} of an update's delete list, with the ticks in the native's kinds
+   * and amounts: one per path, the sort's, one per key; then the walk, as the native's. In order, the sort is skipped,
+   * with its ticks charged all the same. Out of order, the list's own key arrays are sorted in place, compared as the
+   * native compares the path arrays it is given.
    */
   static JqValue delpaths(RunState state, Owner o, JqValue root, DeleteList deletes) {
-    if (!deletes.inOrder()) {
-      return delpaths(state, o, root, deletes.array());
-    }
     int n = deletes.size();
-    DeleteList.tick(state, n);
-    deletes.chargeSortTicks(state);
-    DeleteList.tick(state, deletes.keyCount());
     JqValue[][] keys = deletes.keys();
+    DeleteList.tick(state, n);
+    if (deletes.inOrder()) {
+      deletes.chargeSortTicks(state);
+      DeleteList.tick(state, deletes.keyCount());
+    } else {
+      keys = MergeSort.sort(keys, n, (a, b) -> Order.compareElements(state, a, b));
+      for (int i = 0; i < n; i++) {
+        if (keys[i].length > MAX_DEPTH) {
+          throw tooDeep();
+        }
+        DeleteList.tick(state, keys[i].length);
+      }
+    }
     if (n == 0) {
       return root;
     }
