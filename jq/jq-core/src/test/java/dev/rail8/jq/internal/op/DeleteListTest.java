@@ -20,6 +20,7 @@ import dev.rail8.jq.query.run.RunState;
 import dev.rail8.jq.query.run.Termination;
 import dev.rail8.jq.query.run.Termination.Budget;
 import dev.rail8.jq.value.JqNull;
+import dev.rail8.jq.value.JqNumber;
 import dev.rail8.jq.value.JqValue;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
@@ -140,6 +141,22 @@ class DeleteListTest {
     java.util.Arrays.fill(deep, num(0));
     assertThat(list(running(), List.of(keys(num(0)), deep)).inOrder()).as("a list with a path of 10 001 keys, in order").isFalse();
     sameAsTheSort("a key that is not tick-free after the list was in order", List.of(keys(num(0)), keys(num(1)), keys(num(2), num(Double.NaN))), NULL, false);
+  }
+
+  @Test
+  void aNumberIsPlainWhenItsLongIsAnIndexOfItsOwn() {
+    List<JqValue> numbers = new ArrayList<>(views("[0, -0, 1, 7, 2147483647, 2147483648, -1, 9223372036854775807, 1.0, 1e2, 2.5, 1.0000000000000001]"));
+    for (String token : List.of("0", "-0", "1", "7", "2147483647", "2147483648", "-1", "-2147483648", "9223372036854775807", "9223372036854775808", "1.0", "1e2", "1E+2", "2.5", "1.0000000000000001")) {
+      numbers.add(lit(token));
+    }
+    for (double d : new double[] {0, -0.0, 1, 2147483647, 2147483648.0, -1, 2.5, 0x1p63, Double.NaN, Double.POSITIVE_INFINITY}) {
+      numbers.add(num(d));
+    }
+    for (JqValue v : numbers) {
+      JqNumber number = (JqNumber) v;
+      boolean index = number.fitsLong() && number.longValue() >= 0 && number.longValue() <= Integer.MAX_VALUE;
+      assertThat(DeleteList.plain(v)).as("%s, a %s", v.toJson(), v.getClass().getSimpleName()).isEqualTo(index);
+    }
   }
 
   @Test
