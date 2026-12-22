@@ -187,32 +187,47 @@ class DeleteListTest {
     RunState first = running();
     DeleteList list = list(first, paths);
     assertThat(list.inOrder()).as("D2's deletes, in order").isTrue();
-    long before = first.steps();
+    long stepsBefore = first.steps();
+    long builtBefore = first.built();
     JqValue done = Paths.delpaths(first, o, d2(o), list);
-    long steps = first.steps() - before;
+    long steps = first.steps() - stepsBefore;
+    long built = first.built() - builtBefore;
     assertThat(done.toJson()).as("D2 at 10 elements").isEqualTo("[[1],[1],[3],[3],[5],[5],[7],[7],[9],[9]]");
+    assertThat(built).as("the bytes the delete builds").isPositive();
 
     for (long budget = 1; budget < steps; budget++) {
-      BuiltArray root = d2(o);
-      String text = root.toJson();
-      Map<Object, Integer> lengths = new IdentityHashMap<>();
-      List<Object> levels = new ArrayList<>();
-      for (int i = 0; i < root.length(); i++) {
-        levels.add(root.get(i));
-        lengths.put(root.get(i), ((BuiltArray) root.get(i)).length());
-      }
-      DeleteList deletes = list(running(), paths);
-      RunState state = new RunState();
-      state.begin(budget, Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE);
-      long at = budget;
-      Termination ended = assertThatExceptionOfType(Termination.class).as("the delete under %d steps", at).isThrownBy(() -> Paths.delpaths(state, o, root, deletes)).actual();
-      assertThat(ended.budget()).as("its budget under %d steps", at).isEqualTo(Budget.STEPS);
-      assertThat(root.toJson()).as("the root after %d steps", at).isEqualTo(text);
-      assertThat(root.length()).as("the root's length after %d steps", at).isEqualTo(10);
-      for (int i = 0; i < 10; i++) {
-        assertThat(root.get(i)).as("level %d after %d steps", i, at).isSameAs(levels.get(i));
-        assertThat(((BuiltArray) root.get(i)).length()).as("level %d's length after %d steps", i, at).isEqualTo(lengths.get(levels.get(i)));
-      }
+      endsPartwayAndChangesNothing(o, paths, budget, Long.MAX_VALUE, Budget.STEPS);
+    }
+    for (long budget = 0; budget < built; budget++) {
+      endsPartwayAndChangesNothing(o, paths, Long.MAX_VALUE, budget, Budget.BYTES_BUILT);
+    }
+  }
+
+  /**
+   * Runs the delete of {@code paths} on a fresh {@code [range(10) | [., .+1]]} under {@code steps} and {@code
+   * bytesBuilt}, and checks that it ends by {@code budget} and leaves the root and every level as they were: their text,
+   * lengths and identity.
+   */
+  private static void endsPartwayAndChangesNothing(Owner o, List<JqValue[]> paths, long steps, long bytesBuilt, Budget budget) {
+    BuiltArray root = d2(o);
+    String text = root.toJson();
+    Map<Object, Integer> lengths = new IdentityHashMap<>();
+    List<Object> levels = new ArrayList<>();
+    for (int i = 0; i < root.length(); i++) {
+      levels.add(root.get(i));
+      lengths.put(root.get(i), ((BuiltArray) root.get(i)).length());
+    }
+    DeleteList deletes = list(running(), paths);
+    RunState state = new RunState();
+    state.begin(steps, Long.MAX_VALUE, bytesBuilt, Long.MAX_VALUE);
+    String at = budget == Budget.STEPS ? steps + " steps" : bytesBuilt + " bytes built";
+    Termination ended = assertThatExceptionOfType(Termination.class).as("the delete under %s", at).isThrownBy(() -> Paths.delpaths(state, o, root, deletes)).actual();
+    assertThat(ended.budget()).as("its budget under %s", at).isEqualTo(budget);
+    assertThat(root.toJson()).as("the root after %s", at).isEqualTo(text);
+    assertThat(root.length()).as("the root's length after %s", at).isEqualTo(10);
+    for (int i = 0; i < 10; i++) {
+      assertThat(root.get(i)).as("level %d after %s", i, at).isSameAs(levels.get(i));
+      assertThat(((BuiltArray) root.get(i)).length()).as("level %d's length after %s", i, at).isEqualTo(lengths.get(levels.get(i)));
     }
   }
 
