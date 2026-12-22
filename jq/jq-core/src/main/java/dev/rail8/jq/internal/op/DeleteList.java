@@ -226,10 +226,15 @@ final class DeleteList {
     }
   }
 
-  /** Whether {@code key} is a string or a whole number in [0, {@link Integer#MAX_VALUE}], each a slot of its own. */
+  /**
+   * Whether {@code key} is a string or a whole number in [0, {@link Integer#MAX_VALUE}], each a slot of its own. A
+   * literal is judged by its double, which it keeps, where its long is parsed from its token at each call: the double
+   * of an integer that a long holds lies in that range exactly when the integer does.
+   */
   static boolean plain(JqValue key) {
     return switch (key) {
       case JqString _ -> true;
+      case LiteralNumber l -> l.fitsLong() && l.doubleValue() >= 0 && l.doubleValue() <= Integer.MAX_VALUE;
       case JqNumber number -> number.fitsLong() && number.longValue() >= 0 && number.longValue() <= Integer.MAX_VALUE;
       default -> false;
     };
