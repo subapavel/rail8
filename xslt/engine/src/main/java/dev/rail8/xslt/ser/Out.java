@@ -20,8 +20,9 @@ import java.util.Arrays;
 /**
  * Where serialized output goes: a stream, or a string. The writers hand it UTF-8 bytes that hold only characters the
  * encoding can represent ({@link #canEncode}); a stream in another encoding gets them transcoded in chunks. A stream is
- * written in chunks of at most {@link #CHUNK} bytes, never past its limit of bytes; the time each write blocks is taken
- * off the run's deadline, and one that blocks longer than the run's I/O limit ends the run.
+ * written in chunks of at most {@link #CHUNK} bytes of UTF-8, which may be more bytes in another encoding, never past its
+ * limit of bytes; the time each write blocks is taken off the run's deadline, and one that blocks longer than the run's
+ * I/O limit ends the run.
  */
 final class Out {
 
