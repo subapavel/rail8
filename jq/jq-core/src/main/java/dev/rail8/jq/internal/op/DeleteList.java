@@ -17,7 +17,7 @@ import java.util.Arrays;
  * The paths an update deletes at its end, each kept as its keys, charged as the built array of path arrays it stands
  * for: the list as a container when it is made and an element per path, each path as a container and an element per
  * key. While its paths come in the order {@code delpaths} sorts them to, it knows so, and it knows the ticks that sort
- * would take ({@link #sortTicks}), so the end skips the sort and charges its ticks all the same.
+ * would take ({@link #chargeSortTicks}), so the end skips the sort and charges its ticks all the same.
  *
  * <p>The list is in order while every key is tick-free, every path has at most {@link Paths#MAX_DEPTH} keys, and each
  * path is at or after the one before it in {@link Order#compare}'s order. A tick-free key is a string of at most
