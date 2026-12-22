@@ -1,6 +1,6 @@
 # Build, CI and gates
 
-Status: accepted (2026-11-10, owner, issue #14 "How is the repo laid out and built?"); replaces `docs/WORKFLOW.md` §6 together with ADR-0020; amended by ADR-0020 (issue #15); amended by ADR-0023 (issue #17: the fallbacks fire at any spec gate); amended by F-19 (spec 1 grilling: who measures the gate steps); amended by F-27 (PIT leaves the ticket gate); amended by F-28 (owner at PR #48: step-1 target, spec-gate PIT target, trailer waiver); amended by F-46 (#89: the ticket gate's step 1 adds `-Pcompile-oracle`); F-38 require path amended by #84; amended by F-84 (spec-gate PIT: the two slow test classes leave PIT's test set, oracle's classpath join, `threads`)
+Status: accepted (2026-11-10, owner, issue #14 "How is the repo laid out and built?"); replaces `docs/WORKFLOW.md` §6 together with ADR-0020; amended by ADR-0020 (issue #15); amended by ADR-0023 (issue #17: the fallbacks fire at any spec gate); amended by F-19 (spec 1 grilling: who measures the gate steps); amended by F-27 (PIT leaves the ticket gate); amended by F-28 (owner at PR #48: step-1 target, spec-gate PIT target, trailer waiver); amended by F-46 (#89: the ticket gate's step 1 adds `-Pcompile-oracle`); F-38 require path amended by #84; amended by F-84 (spec-gate PIT: the two slow test classes leave PIT's test set, oracle's classpath join, `threads`); amended by #1233 (oracle's PIT run no longer mutates `query-core`)
 
 - **Toolchain:**
   - Maven wrapper 3.3.4 (`only-script`) with Maven 3.9.x, `--release 25`, `-Xlint:all -Werror`, no
@@ -18,6 +18,12 @@ Status: accepted (2026-11-10, owner, issue #14 "How is the repo laid out and bui
   `findOccupiedTestPackages`), so the unit tests of `query-core` and `jq-core` join through
   `additionalClasspathElements` and `targetTests`, or through test-jars; the skeleton ticket proves
   which. **F-84 (#190, #191, #192): the unit tests' join through `additionalClasspathElements` is gone; `ratchet.java` unions each module's own kills with the crossModule kills instead. oracle's run mutates only the mutants each module's own run left alive (every status outside ratchet.java's killed set), through the `pit-filter` module's `OWN_SURVIVORS` feature, and it does not mutate `oracle` or `jq-cli` classes (`excludedClasses`). Owner, 2026-11-14.**
+  **#1233: oracle's run does not mutate `query-core` either (`excludedClasses` in `oracle/pom.xml`). `query-core`'s
+  mutation score comes from its own tests and `jq-cli`'s; `jq-core`'s still comes from every test in the reactor,
+  oracle cases included. A `query-core` mutant that every oracle case covers and none kills runs each of them as its
+  own PIT unit, and a class's mutants run one after another, so one class took hours: the nightly's parts could not
+  end inside their limit. Leaving tests out of a module's PIT run can only lower its score, never raise it. Owner-proxy,
+  2026-12-22.**
   `ratchet.java` checks the floors on the aggregate. The floor numbers and the class-C list belong
   to "How do the oracles and the ratchet work?". PIT on JDK 25 with JUnit 6 and `crossModule` is
   NOT_RUN; the skeleton ticket runs it first.

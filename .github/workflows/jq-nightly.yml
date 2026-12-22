@@ -1,8 +1,9 @@
 name: jq-nightly
 
 # The jq engine's long checks, run on demand only; nothing here blocks a change.
-# mutation: PIT on the class-C modules of jq/quality/floors.tsv, by their own tests and by jq-cli's and oracle's, in
-#   parts; the floors checked on the merged reports; uploads the reports and the measured seconds per class.
+# mutation: PIT on the class-C modules of jq/quality/floors.tsv, by their own tests and by jq-cli's, and jq-core's by
+#   oracle's too, in parts; the floors checked on the merged reports; uploads the reports and the measured seconds per
+#   class.
 # calibration: the calibration matrix at the committed stack constants, a check only; uploads its tsv.
 # reference: with the reference jq 1.8.2 installed, the script tests, the recorded cases against it
 #   (oracle-record.sh --verify) and the build with the compile-mode oracle.
@@ -93,9 +94,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { run: oracle, parts: 3, part: 1 }
-          - { run: oracle, parts: 3, part: 2 }
-          - { run: oracle, parts: 3, part: 3 }
+          - { run: oracle, parts: 6, part: 1 }
+          - { run: oracle, parts: 6, part: 2 }
+          - { run: oracle, parts: 6, part: 3 }
+          - { run: oracle, parts: 6, part: 4 }
+          - { run: oracle, parts: 6, part: 5 }
+          - { run: oracle, parts: 6, part: 6 }
     defaults:
       run:
         working-directory: jq

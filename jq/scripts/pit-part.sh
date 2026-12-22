@@ -4,8 +4,8 @@
 #   scripts/pit-part.sh <run> <parts> <part>      from the engine's root, jq/
 #
 # <run> is the module whose PIT run it makes: query-core or jq-core (their own runs), jq-cli or oracle (the crossModule
-# runs, which mutate query-core and jq-core, and jq-cli's run jq-cli too). The modules it depends on are built but their
-# own runs are left out. The part mutates the classes scripts/pit-parts.java gives it; oracle's run needs the own
+# runs: jq-cli's mutates query-core, jq-core and jq-cli, oracle's only jq-core). The modules it depends on are built but
+# their own runs are left out. The part mutates the classes scripts/pit-parts.java gives it; oracle's run needs the own
 # reports of query-core and jq-core in place first. PIT logs with -Dverbose=true into <run>/target/pit-part.log; the
 # summary goes to the console. It writes <run>/target/pit-reports/ (mutations.xml). The part's seconds per class, the
 # lines quality/pit-weights.tsv takes: java scripts/pit-parts.java weights <run> <run>/target/pit-part.log
@@ -17,7 +17,7 @@ case $run in
   query-core) modules=(query-core); skip=() ;;
   jq-core) modules=(jq-core); skip=(-Dpit.skip.query-core=true) ;;
   jq-cli) modules=(query-core jq-core jq-cli); skip=(-Dpit.skip.query-core=true -Dpit.skip.jq-core=true) ;;
-  oracle) modules=(query-core jq-core); skip=(-Dpit.skip.query-core=true -Dpit.skip.jq-core=true -Dpit.skip.jq-cli=true) ;;
+  oracle) modules=(jq-core); skip=(-Dpit.skip.query-core=true -Dpit.skip.jq-core=true -Dpit.skip.jq-cli=true) ;;
   *) echo "usage: $0 <run> <parts> <part>; <run> is query-core, jq-core, jq-cli or oracle" >&2; exit 2 ;;
 esac
 cd "$(dirname "$0")/.." || exit 2

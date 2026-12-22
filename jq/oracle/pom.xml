@@ -112,8 +112,14 @@
                  JVMs on the unmutated class path (#118). -->
             <param>dev.rail8.jq.TailJumpFreshJvmTest</param>
           </excludedTestClasses>
-          <!-- Mutated here: query-core and jq-core, the class-C modules. Their tests still run. -->
+          <!-- Mutated here: jq-core, a class-C module. The tests of every module still run. -->
           <excludedClasses>
+            <!-- query-core's mutants are left to its own tests and jq-cli's: 2418 of its 3000 mutants killed, 80.60 %
+                 against a floor of 80 %. Here, a mutant that every oracle case covers and none kills runs each of the
+                 about 25 000 cases as its own PIT unit, 12 to 16 ms apiece: about 6.5 minutes of a thread for one
+                 mutant. A class's mutants run one after another, so LicenceAnalysis's 170 survivors alone take hours
+                 and no split into parts brings them under a part's 80 minutes. -->
+            <param>dev.rail8.jq.query.*</param>
             <!-- No ratchet line reads oracle's own mutants; its corpus loader is then never a mutant (F-84 (B)). -->
             <param>dev.rail8.jq.oracle.*</param>
             <!-- No ratchet line reads jq-cli's mutants from this run (F-84 (B)). -->

@@ -2,6 +2,7 @@
 # Script test for the PIT test exclusions (#47, ADR-0014, ADR-0020). Each module keeps its excludedTestClasses in its
 # own POM and nowhere else: a -DexcludedTestClasses on the command line replaces every module's POM list instead of
 # adding to it (observed with -X, #45). The crossModule runs of jq-cli and oracle reach every class-C module.
+# Which classes a module leaves unmutated (excludedClasses) lives in its POM only, too.
 # Needs Java 25 and the Maven wrapper (help:effective-pom).
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -12,8 +13,9 @@ fails=0
 check() { if [ "$2" != "$3" ]; then echo "FAIL $1: expected '$3' got '$2'"; fails=1; else echo "ok   $1"; fi; }
 
 # --- no command-line list in the scripts that run PIT ---
-for f in ../.github/workflows/jq-nightly.yml; do
+for f in ../.github/workflows/jq-nightly.yml scripts/pit-part.sh; do
   check "no excludedTestClasses property in $f" "$(grep -c 'excludedTestClasses' "$repo/$f")" 0
+  check "no excludedClasses property in $f" "$(grep -c 'excludedClasses' "$repo/$f")" 0
 done
 
 # --- each module's effective list ---
@@ -31,6 +33,15 @@ expected() {
     jq-core) echo "dev.rail8.jq.CalibrationTest,dev.rail8.jq.DeepStackFreshJvmTest,dev.rail8.jq.OperatorChainTest,dev.rail8.jq.TailJumpFreshJvmTest,dev.rail8.jq.WideConstructStepsTest" ;;
     jq-cli) echo "dev.rail8.jq.cli.*ModulePathTest,dev.rail8.jq.cli.LauncherTest" ;;
     oracle) echo "dev.rail8.jq.OperatorChainTest,dev.rail8.jq.TailJumpFreshJvmTest,dev.rail8.jq.WideConstructStepsTest,dev.rail8.jq.oracle.compile.CompileModeOracleTest,dev.rail8.jq.oracle.compile.CompileModeSurveyTest,dev.rail8.jq.oracle.diff.DifferentialSurveyTest,dev.rail8.jq.oracle.jqtest.JqTestSurveyTest,dev.rail8.jq.oracle.json.JsonSurveyTest" ;;
+  esac
+}
+# oracle mutates neither its own classes nor jq-cli's, which no floor reads, nor query-core's: a query-core mutant that
+# every oracle case covers and none kills runs each of them as its own PIT unit, hours for one class, and query-core's
+# floor holds on its own tests and jq-cli's.
+expected_classes() {
+  case $1 in
+    oracle) echo "dev.rail8.jq.cli.*,dev.rail8.jq.oracle.*,dev.rail8.jq.query.*" ;;
+    *) echo "" ;;
   esac
 }
 modules="query-core jq-core jq-cli oracle"
@@ -57,11 +68,16 @@ awk '
   /<excludedTestClasses>/ { inside = 1; next }
   /<\/excludedTestClasses>/ { inside = 0 }
   inside && /<param>/ { print name "\texcluded\t" value("param") }
+  /<excludedClasses>/ { classes = 1; next }
+  /<\/excludedClasses>/ { classes = 0 }
+  classes && /<param>/ { print name "\tunmutated\t" value("param") }
 ' "$tmp/effective.xml" > "$tmp/params"
 for m in $modules; do
   check "$m is in the effective POM" "$(grep -c "^$m	project\$" "$tmp/params")" 1
   got=$(awk -F'\t' -v m="$m" '$1 == m && $2 == "excluded" { print $3 }' "$tmp/params" | LC_ALL=C sort | paste -sd, -)
   check "$m effective excludedTestClasses" "$got" "$(expected "$m")"
+  got=$(awk -F'\t' -v m="$m" '$1 == m && $2 == "unmutated" { print $3 }' "$tmp/params" | LC_ALL=C sort | paste -sd, -)
+  check "$m effective excludedClasses" "$got" "$(expected_classes "$m")"
 done
 
 # --- the crossModule runs reach every class-C module ---
