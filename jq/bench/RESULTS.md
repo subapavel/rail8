@@ -4,6 +4,61 @@ Every measured number with machine label, date, configuration and commit. A numb
 in this file does not exist (`AGENTS.md`, Evidence vocabulary). Written by the architect from
 verifier output; newest section first.
 
+## A/A on the `..` rows: jar blocks against `bench/ab.sh`, 2026-12-21
+
+- Machine: `claude-cloud-4vcpu` (4 × Intel Xeon Processor @ 2.10 GHz, Linux 6.18.44-fc-v3140), JDK
+  25.0.5.1, JMH 1.37. Load average about 1 from the benchmark alone; nothing else ran.
+- Jars: `bench/jmh/target/benchmarks.jar` of `c4d0145`, built with
+  `../mvnw -B -q -Pbench -pl bench/jmh -am package -DskipTests -Djacoco.skip=true`, copied to `m.jar`
+  and to `n.jar`, which `cmp` finds identical. Every ratio below is n/m, so 1.000 is the truth.
+- Blocks, the way the gate was measured before: `java -jar <jar> Diagnostics -p cell=dotdot-deep.1k
+  -p mode=CONSERVATIVE -f 5 -wi 5 -i 10`, `m` then `n` in rounds 1 and 3, `n` then `m` in round 2; a
+  jar's value is the median of all its measured iterations. 7 min 46 s.
+- Pairs: `bench/ab.sh m.jar n.jar 3 <pairs> Diagnostics -p cell=<cell> -p mode=<mode> -wi 5 -i 10`,
+  one row after the other. A fork takes about 16 s, so 40 pairs take 21 min a round and 20 pairs
+  10.5 min.
+
+| Row | Method | Round 1 | Round 2 | Round 3 | Time |
+| --- | --- | --- | --- | --- | --- |
+| dotdot-deep.1k CONSERVATIVE | blocks of 5 forks | 0.892 | 0.888 | 0.869 | 7 min 46 s |
+| dotdot-deep.1k CONSERVATIVE | `ab.sh`, 40 pairs | 1.018 | 0.985 | 1.014 | 63 min |
+| dotdot-deep.1k OPTIMISED | `ab.sh`, 20 pairs | 1.023 | 0.976 | 1.028 | 32 min |
+| dotdot-deep.9999 CONSERVATIVE | `ab.sh`, 20 pairs | 1.015 | 0.983 | 1.034 | 32 min |
+| dotdot-deep.9999 OPTIMISED | `ab.sh`, 20 pairs | 1.128 | 0.988 | 1.005 | 32 min |
+| dotdot.100k CONSERVATIVE | `ab.sh`, 20 pairs | 1.031 | 1.039 | 1.050 | 32 min |
+| dotdot.100k CONSERVATIVE | `ab.sh`, 40 pairs | 0.997 | 1.031 | 1.005 | 63 min |
+| dotdot.100k OPTIMISED | `ab.sh`, 20 pairs | 0.986 | 1.000 | 0.995 | 32 min |
+
+Why identical jars measured apart:
+
+- **The machine drifts.** A pure arithmetic loop, with nothing in memory, varies by 7 % from one
+  second to the next. Over 10 minutes its 90-second blocks range from 0.7826 to 0.8109,
+  3.6 % apart (µs per pass of 10 000 steps). The dotdot-deep.1k row went from 44–54 µs/op one hour to 45–79 µs/op the next.
+- **Neighbouring forks share it.** Over 80 one-fork runs in a row, a fork's mean correlates with the
+  next fork's at r = 0.58, with the fork four runs on at 0.42, and with the fork eight runs on at
+  0.19. Inside a fork, iterations one second apart correlate at 0.52. A block of 5 forks lasts about
+  80 s, so the block that runs second meets a different machine.
+- **Blocks replayed on that data.** Taking the same 80 forks of identical code as blocks of 5 forks
+  against the next 5 gives ratios from 0.746 to 1.171 (log sd 9.7 %). Taking them as pairs gives
+  0.887 to 1.112 (5.7 %) for 5 pairs.
+- **Ruled out.** GC: 1 to 3 young pauses per 1 s iteration, 5 to 12 ms in all, under 1.2 % of the time
+  (`-prof gc`). Warm-up: warm-up iteration 3 is already at 0.958 of the measured median, and measured
+  iterations 1–5 and 6–10 average 49.5 and 50.3 µs/op. CPU placement: 40 pairs, alternately unpinned
+  and pinned with `taskset -c 2,3`, give a paired spread of 12.1 % and 11.9 %. The jar's name and
+  which jar runs first: in the same 40 pairs, n/m is 0.997 unpinned and 0.973 pinned, and over all
+  420 pairs of the table n/m averages +0.6 % ± 0.6 % (standard error). The first jar of a pair is
+  not faster in any consistent way, and `ab.sh` balances the order anyway.
+- **What the statistic does.** Resampling those 46 pairs: the median of the pairs' ratios has a log sd
+  of 3.6 % at 10 pairs, 2.3 % at 20 and 1.5 % at 40, against 4.7 %, 3.4 % and 2.4 % for the ratio of
+  the two jars' median fork times.
+
+Reading the table against a gate "not slower than `main`": an unbiased A/A run misses the bound 1.00
+in all three rounds one time in eight on each row, however many pairs it runs. dotdot.100k
+CONSERVATIVE did so at 20 pairs. Its 60 pairs pooled give +2.2 % ± 1.6 % and b > a in 36 of 60,
+which is chance; run again at 40 pairs, it gives 0.997, 1.031 and 1.005. More pairs make each miss
+smaller, not rarer: the six rounds at 40 pairs lie between 0.985 and 1.031, against 0.869 to 0.892 for
+the blocks.
+
 ## #1141: in-place sites, loop owner cells and string appends, before and after, 2026-12-16
 
 - Machine: `claude-cloud-4vcpu` (4 × Intel Xeon Processor @ 2.30 GHz, Linux 6.18.44-fc-v2641), JDK
