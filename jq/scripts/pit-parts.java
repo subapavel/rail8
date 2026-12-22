@@ -1,6 +1,6 @@
-// The parts of the nightly PIT run (jq-nightly.yml, job mutation): each part mutates a share of a run's classes, and
-// the parts' reports merge into the one report the run alone would write. Single-file source launcher, no
-// dependencies:
+// The parts of the nightly PIT run (jq-nightly.yml, jobs mutation-part and mutation-oracle): each part mutates a share
+// of a run's classes, and the parts' reports merge into the one report the run alone would write. Single-file source
+// launcher, no dependencies:
 //
 //   java scripts/pit-parts.java classes <run> <parts> <part> <module>...
 //       the classes part <part> (1 to <parts>) of <run> mutates, as PIT's targetClasses: comma-separated globs, each
@@ -14,9 +14,9 @@
 //       (class, method, descriptor, line, mutator, indexes) is in two of them.
 //   java scripts/pit-parts.java weights <run> <log>
 //       the lines of quality/pit-weights.tsv for <run> from the log of a PIT run with -Dverbose=true: for each
-//       top-level class, the seconds its mutants took, and for each start of a minion on it (the first one and one
-//       after each mutant that never ended, a TIMED_OUT or MEMORY_ERROR) its slowest mutant's seconds again, since a
-//       minion runs the tests that cover its class once before its first mutant.
+//       top-level class, the seconds from its first mutant's start to its last verdict, which hold its timeouts and
+//       its minions' restarts, plus one minion start before its first mutant: the mean of its restarts, or its
+//       slowest mutant when it had none.
 //
 // Environment: PIT_PARTS_ROOT, the engine's root (default: the current directory).
 // Exit codes: 0 ok, 1 a failure, 2 usage.

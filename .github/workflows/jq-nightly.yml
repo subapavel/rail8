@@ -129,14 +129,12 @@ jobs:
           XML
       - uses: actions/download-artifact@v4
         with:
-          pattern: jq-pit-*-core-*
+          pattern: jq-pit-jq-core-*
           path: jq/target/parts
-      - name: Own reports of query-core and jq-core
+      - name: Own report of jq-core
         run: |
-          set -e
-          for m in query-core jq-core; do
-            java scripts/pit-parts.java merge $m/target/pit-reports/mutations.xml target/parts/jq-pit-$m-*/mutations.xml
-          done
+          java scripts/pit-parts.java merge jq-core/target/pit-reports/mutations.xml \
+            target/parts/jq-pit-jq-core-*/mutations.xml
       # 80 of the job's 90 minutes, so that a part stopped there still leaves its log's seconds and its report.
       - name: PIT
         timeout-minutes: 80
