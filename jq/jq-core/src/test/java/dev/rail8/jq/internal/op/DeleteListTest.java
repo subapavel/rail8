@@ -159,6 +159,34 @@ class DeleteListTest {
     assertThat(outcome(() -> Paths.delpaths(state, new Owner(), JqNull.NULL, list))).as("the delete of a path of 10 001 keys").isEqualTo("error \"Path too deep\"");
   }
 
+  /**
+   * Two paths, each one key of {@code levels} arrays nested in one another, equal all the way down. The sort compares
+   * the paths at depth 0 and their keys at depth 1, so the innermost pair of values lies at depth {@code levels + 1}.
+   */
+  @Test
+  void twoEqualKeysNestedToTheComparisonLimitFailTheSortAsTheNativeDoes() {
+    for (int levels : new int[] {9_999, 10_000}) {
+      List<JqValue[]> paths = List.of(keys(nested(levels)), keys(nested(levels)));
+      sameAsTheSort("two keys of " + levels + " nested arrays", paths, NULL, false);
+      RunState state = running();
+      DeleteList list = list(state, paths);
+      String outcome = outcome(() -> Paths.delpaths(state, new Owner(), JqNull.NULL, list));
+      if (levels == 10_000) {
+        assertThat(outcome).as("the delete of two keys of 10 000 nested arrays").isEqualTo("error \"Comparison too deep\"");
+      } else {
+        assertThat(outcome).as("the delete of two keys of 9 999 nested arrays").doesNotContain("Comparison too deep");
+      }
+    }
+  }
+
+  private static JqValue nested(int levels) {
+    JqValue v = num(0);
+    for (int i = 1; i < levels; i++) {
+      v = new BuiltArray(new Object[] {v}, 1);
+    }
+    return new BuiltArray(new Object[] {v}, 1);
+  }
+
   @Test
   void aListOutOfOrderOrWithAKeyThatIsNotTickFreeTakesTheSort() {
     sameAsTheSort("two paths out of order", List.of(keys(num(1)), keys(num(0))), NULL, false);
