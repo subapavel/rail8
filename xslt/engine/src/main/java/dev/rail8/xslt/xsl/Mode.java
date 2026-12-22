@@ -12,8 +12,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * A mode: its template rules, in decision tables by node kind and name, and what it does for an item no rule matches.
@@ -51,6 +53,9 @@ final class Mode {
     private final Map<Integer, Rule[]> attributeNames = new HashMap<>();
     private final Map<QName, Rule[]> elementQNames = new HashMap<>();
     private final Map<QName, Rule[]> attributeQNames = new HashMap<>();
+    /** The local parts of the keys of {@link #elementQNames} and {@link #attributeQNames}. */
+    private final Set<String> elementLocals = new HashSet<>();
+    private final Set<String> attributeLocals = new HashSet<>();
 
     Mode(QName name) { this.name = name; }
 
@@ -107,6 +112,8 @@ final class Mode {
         an.forEach((k, v) -> attributeNames.put(k, v.toArray(new Rule[0])));
         eq.forEach((k, v) -> elementQNames.put(k, v.toArray(new Rule[0])));
         aq.forEach((k, v) -> attributeQNames.put(k, v.toArray(new Rule[0])));
+        for (QName q : elementQNames.keySet()) elementLocals.add(q.local());
+        for (QName q : attributeQNames.keySet()) attributeLocals.add(q.local());
         for (Rule r : rules) {
             patternFrame = Math.max(patternFrame, r.frameSize);
             if (r.template.usesLast) usesLast = true;
@@ -125,11 +132,11 @@ final class Mode {
             int kind = n.kind();
             switch (kind) {
                 case NodeItem.ELEMENT -> {
-                    specific = named(n, elementNames, elementQNames, false);
+                    specific = named(n, elementNames, elementQNames, elementLocals, false);
                     general = elements;
                 }
                 case NodeItem.ATTRIBUTE -> {
-                    specific = named(n, attributeNames, attributeQNames, true);
+                    specific = named(n, attributeNames, attributeQNames, attributeLocals, true);
                     general = attributes;
                 }
                 default -> general = byKind[kind];
@@ -144,14 +151,16 @@ final class Mode {
         return best;
     }
 
-    private static Rule[] named(NodeItem n, Map<Integer, Rule[]> byCode, Map<QName, Rule[]> byName, boolean attribute) {
+    private static Rule[] named(NodeItem n, Map<Integer, Rule[]> byCode, Map<QName, Rule[]> byName, Set<String> locals,
+                                boolean attribute) {
         if (byCode.isEmpty()) return null;
         Tree t = n.tree();
         int h = n.handle();
         int word = attribute ? t.attrName[h & 0x3FFFFFFF] : t.name[h];
         int code = word & 0xFFFFFF;
         if (code < t.at.names()) return byCode.get(code);
-        return byName.get(QName.of(t.uri(word), t.local(word)));
+        String local = t.local(word);
+        return locals.contains(local) ? byName.get(QName.of(t.uri(word), local)) : null;
     }
 
     private static Rule first(Ctx pc, Rule[] rules, Item item, int below, int minPrecedence, int maxPrecedence, int stop) {

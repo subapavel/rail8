@@ -6,6 +6,7 @@ import dev.rail8.xslt.xdm.Namespaces;
 import dev.rail8.xslt.xdm.QName;
 import dev.rail8.xslt.xdm.SequenceType;
 import dev.rail8.xslt.xdm.XdmError;
+import dev.rail8.xslt.xml.XmlRuntime;
 import dev.rail8.xslt.xpath.Ast;
 import dev.rail8.xslt.xpath.Op;
 
@@ -155,7 +156,10 @@ public final class Lower {
             case Ast.Placeholder p -> throw XdmError.at("XPST0003", "an argument placeholder outside an argument list", o(p.at()));
             case Ast.FunctionRef f -> functionRef(f);
             case Ast.InlineFunction f -> inline(f);
-            case Ast.MapConstructor m -> new Expr.MapConstructor(o(m.at()), all(m.keys()), all(m.values()));
+            case Ast.MapConstructor m -> {
+                readyEncodings(m);
+                yield new Expr.MapConstructor(o(m.at()), all(m.keys()), all(m.values()));
+            }
             case Ast.ArrayConstructor a -> new Expr.ArrayConstructor(o(a.at()), all(a.members()), a.curly());
             case Ast.Lookup l -> new Expr.Lookup(o(l.at()), l.key() == null ? null : lower(l.key()));
             case Ast.Comma c -> c.items().isEmpty() ? new Expr.Const(o(c.at()), Items.EMPTY) : new Expr.Seq(o(c.at()), all(c.items()));
@@ -243,6 +247,20 @@ public final class Lower {
             throw XdmError.at("XPST0017", "there is no constructor function " + name.lexical(), at);
         }
         return t;
+    }
+
+    /**
+     * Makes ready, at the build, the charset of an {@code encoding} entry that a map constructor spells literally, as the
+     * serialization parameters of {@code fn:serialize} do: it is known now, so no run initializes it.
+     */
+    private static void readyEncodings(Ast.MapConstructor m) {
+        for (int i = 0; i < m.keys().size(); i++) {
+            if (m.keys().get(i) instanceof Ast.Literal k && k.value().type() == BuiltInType.STRING
+                    && k.value().stringValue().equals("encoding") && m.values().get(i) instanceof Ast.Literal v
+                    && v.value().type() == BuiltInType.STRING) {
+                XmlRuntime.named(v.value().stringValue().trim());
+            }
+        }
     }
 
     private Callable function(QName name, int arity, int at) {

@@ -43,6 +43,7 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
     private long untilCheck = CHECK_EVERY;
     private long blockedNanos;
     private int frames;
+    private int nesting;
     private long built;
     private RegexRun regexRun;
     /** What each regex call site keeps for this run: the last pattern it compiled. */
@@ -207,6 +208,15 @@ public final class Run implements dev.rail8.xslt.regex.Meter, Checkpoint {
 
     /** The frames in use. */
     public int frames() { return frames; }
+
+    /** Adds {@code n} to the nesting: the instructions and literal result elements the templates in use nest at most. */
+    public void nest(int n) { nesting += n; }
+
+    /** Takes off {@code n} added with {@link #nest}. */
+    public void unnest(int n) { nesting -= n; }
+
+    /** The nesting of the templates in use. */
+    public int nesting() { return nesting; }
 
     /** The run's regex state, made on first use. */
     public RegexRun regexRun() {

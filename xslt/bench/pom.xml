@@ -19,6 +19,8 @@
     <rail8.version>0.1.0-SNAPSHOT</rail8.version>
     <!-- the Saxon today's step runs on, as the platform pins it: the baselines measure that step, not a newer Saxon -->
     <saxon.version>12.4</saxon.version>
+    <!-- off unless -DskipTests sets it; failsafe takes it below -->
+    <skipTests>false</skipTests>
   </properties>
 
   <dependencies>
@@ -110,6 +112,25 @@
                   </excludes>
                 </filter>
               </filters>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <!-- MemoryIT, against target/benchmarks.jar once it is built -->
+      <plugin>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <executions>
+          <execution>
+            <goals>
+              <goal>integration-test</goal>
+              <goal>verify</goal>
+            </goals>
+            <configuration>
+              <!-- failsafe reads -DskipITs only; -DskipTests skips this module's tests as it does surefire's -->
+              <skipTests>${skipTests}</skipTests>
+              <systemPropertyVariables combine.children="append">
+                <rail8.memory.classpath>${project.build.directory}/benchmarks.jar</rail8.memory.classpath>
+              </systemPropertyVariables>
             </configuration>
           </execution>
         </executions>

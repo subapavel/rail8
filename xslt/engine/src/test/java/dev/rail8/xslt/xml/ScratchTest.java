@@ -346,6 +346,36 @@ class ScratchTest {
         }
     }
 
+    @Test
+    void a_body_grows_its_node_arrays_once_and_its_text_once_and_its_tree_takes_them_as_they_grew() {
+        // an invoice's lines with numbers of one width after a note, so its text per byte is even but a little more at
+        // the start, and with numbers that lengthen, so its text per byte at the end is more than at the start
+        for (boolean even : new boolean[] {true, false}) {
+            StringBuilder d = new StringBuilder("<Invoice>" + (even ? "<Note>" + "x".repeat(1000) + "</Note>" : "") + "<Lines>");
+            for (int n = 0; d.length() < 10_000_000; n++) {
+                d.append("<Line><Sku>SKU-").append(even ? String.format("%07d", n) : String.valueOf(n)).append("</Sku><Qty>")
+                        .append(1 + n % 5).append("</Qty><Price>").append(10 + n % 90).append(".50</Price></Line>");
+            }
+            byte[] b = Docs.utf8(d.append("</Lines></Invoice>").toString());
+            XmlRuntime rt = runtime(new Names(K0, K1), new ScratchPool(1, 64L << 20, 4L << 20));
+            parse(rt, Docs.utf8("<r/>"));
+            List<Long> charges = new java.util.ArrayList<>();
+            Meter m = new Meter() {
+                @Override
+                public void charge(long bytes) { charges.add(bytes); }
+
+                @Override
+                public void release(long bytes) { }
+            };
+            Tree t = Xml.parse(Docs.source(b), Shape.DOCUMENT, Docs.env(rt, D, m));
+            // the node arrays, then the text, then the tree
+            assertThat(charges).as("even " + even).hasSize(3);
+            assertThat(charges.getLast()).isEqualTo(t.bytes());
+            assertThat((long) t.kind.length).as("even " + even).isEqualTo(4096 + charges.getFirst() / 17);
+            assertThat((long) t.text.length).as("even " + even).isEqualTo((64 << 10) + charges.get(1));
+        }
+    }
+
     /** A source whose stream {@code fails} once {@code after} bytes are read. */
     private static ByteSource failing(byte[] b, int after, Supplier<RuntimeException> fails) {
         return new ByteSource(() -> new InputStream() {

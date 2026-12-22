@@ -94,9 +94,24 @@ public final class Sheet {
      * The unnamed output definition the principal result {@code principal} is serialized with: with no method given, an
      * XHTML {@code html} element first in it chooses xml rather than xhtml when the principal module is of version 1.0.
      */
-    public Params output(Sequence principal) {
-        if (output.method() != null || !xhtmlAsXml || !"xhtml".equals(Serializer.defaultMethod(principal))) return output;
+    public Params output(Sequence principal) { return output(Serializer.defaultMethod(principal)); }
+
+    /**
+     * The unnamed output definition a principal result is serialized with when its content chooses the method
+     * {@code chosen}, or null when it has not chosen: as {@link #output(Sequence)} gives it.
+     */
+    public Params output(String chosen) {
+        if (output.method() != null || !xhtmlAsXml || !"xhtml".equals(chosen)) return output;
         return output.with("method", "xml");
+    }
+
+    /**
+     * Whether the principal result can be serialized as it is made ({@link Serializer#open}): it is built as a tree, and
+     * its method is xml, xhtml, html or text, or chosen by its content.
+     */
+    public boolean streams() {
+        String m = output.method();
+        return buildTree && (m == null || m.equals("xml") || m.equals("xhtml") || m.equals("html") || m.equals("text"));
     }
 
     /**
@@ -108,12 +123,14 @@ public final class Sheet {
      * @param function      the initial function, or null; its arguments
      * @param selection     the initial match selection, or null for none
      * @param globalItem    the global context item, or null for none
+     * @param serialize     whether the principal result is built to be serialized
+     * @param stream        the serializer the principal result goes to as it is made, or null to build it
      */
     public record Start(QName template, QName mode, QName function, List<Sequence> args, Sequence selection, Item globalItem,
                         Map<QName, Sequence> params, Map<QName, Sequence> templateParams, Map<QName, Sequence> tunnelParams,
-                        boolean serialize) { }
+                        boolean serialize, Serializer stream) { }
 
-    /** What a run gives: its principal result, raw or as a document node, and its messages. */
+    /** What a run gives: its principal result, raw or as a document node, and its messages; empty when it was streamed. */
     public record Result(Sequence principal, List<NodeItem> messages) { }
 
     /** The name the unnamed mode is given in {@link Start#mode}. */
@@ -157,7 +174,9 @@ public final class Sheet {
             c.current = item;
         }
         if (s.function() == null) c.xsl = xr.top;
-        Emit out = buildTree ? new Emit.Content(c, true).serialized(s.serialize()).separator(output.itemSeparator()) : new Emit.Collect(c);
+        Emit out = !buildTree ? new Emit.Collect(c)
+                : (s.stream() != null ? new Emit.Content(c, s.stream()) : new Emit.Content(c, true))
+                        .serialized(s.serialize()).separator(output.itemSeparator());
         XCtx.Args args = args(s.templateParams());
         XCtx.Tunnel tunnel = null;
         for (Map.Entry<QName, Sequence> t : s.tunnelParams().entrySet()) tunnel = new XCtx.Tunnel(t.getKey(), t.getValue(), tunnel);
@@ -178,7 +197,13 @@ public final class Sheet {
             Sequence selection = s.selection();
             Apply.apply(c, selection.iterate(), m, args, tunnel, out, -1);
         }
-        Sequence principal = out instanceof Emit.Content t ? NodeItem.of(t.finish(null), 0) : ((Emit.Collect) out).result();
+        Sequence principal;
+        if (out instanceof Emit.Content t) {
+            Tree tree = t.finish(null);
+            principal = tree == null ? Items.EMPTY : NodeItem.of(tree, 0);
+        } else {
+            principal = ((Emit.Collect) out).result();
+        }
         return new Result(principal, xr.messages);
     }
 

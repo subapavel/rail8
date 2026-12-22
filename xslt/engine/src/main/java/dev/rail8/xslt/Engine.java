@@ -48,6 +48,7 @@ public final class Engine {
         this.host = Objects.requireNonNull(host, "host");
         this.limits = Objects.requireNonNull(limits, "limits");
         this.regexLimits = Objects.requireNonNull(regexLimits, "regexLimits");
+        Classes.zone(host.implicitZone());
     }
 
     /**

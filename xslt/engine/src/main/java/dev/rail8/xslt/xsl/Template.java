@@ -48,6 +48,8 @@ final class Template {
     int importLow = Integer.MIN_VALUE;
     Param[] params = new Param[0];
     Inst body;
+    /** The deepest its body's instructions and literal result elements nest. */
+    int nesting;
     int frameSize;
     Convert result;
     /** Whether the body reads the context size, so a caller must compute it. */
@@ -80,6 +82,7 @@ final class Template {
             throw XdmError.at("XTTE0590", "the context item is not of the type the template requires", callAt);
         }
         caller.run.enter();
+        caller.run.nest(nesting);
         try {
             Ctx f = caller.frame(frameSize);
             if (item != null) {
@@ -99,6 +102,7 @@ final class Template {
                 out.items(v.iterate(), at);
             }
         } finally {
+            caller.run.unnest(nesting);
             caller.run.leave();
         }
     }

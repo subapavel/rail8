@@ -20,8 +20,9 @@ import java.util.Arrays;
 /**
  * Where serialized output goes: a stream, or a string. The writers hand it UTF-8 bytes that hold only characters the
  * encoding can represent ({@link #canEncode}); a stream in another encoding gets them transcoded in chunks. A stream is
- * written in chunks of at most {@link #CHUNK} bytes, never past its limit of bytes; the time each write blocks is taken
- * off the run's deadline, and one that blocks longer than the run's I/O limit ends the run.
+ * written in chunks of at most {@link #CHUNK} bytes of UTF-8, which may be more bytes in another encoding, never past its
+ * limit of bytes; the time each write blocks is taken off the run's deadline, and one that blocks longer than the run's
+ * I/O limit ends the run.
  */
 final class Out {
 
@@ -45,6 +46,9 @@ final class Out {
     private byte[] buf;
     private int pos;
     private long written;
+    private byte[][] held;
+    private int[] heldLength;
+    private int heldCount;
 
     private Out(Run run, OutputStream stream, long max, Charset charset) {
         this.run = run;
@@ -201,31 +205,71 @@ final class Out {
         pos = p;
     }
 
-    /** Makes room for {@code n} more bytes: a stream's chunk is written, a string's buffer grows. */
+    /**
+     * Makes room for {@code n} more bytes: a stream's chunk is written, a string's buffer grows. While the run is more than
+     * {@link #HELD_FRAMES} frames or {@link #HELD_NESTING} nested instructions deep, a stream's chunk is held instead and a
+     * new one begun; what is held is written at the first room made nearer the top, or at the end.
+     */
     private void room(int n) {
         if (stream == null) {
             long want = (long) pos + n;
-            if (want > Integer.MAX_VALUE - 16) throw new Limit("LIMIT-BUILT", "the serialized string is too long");
+            if (want > Integer.MAX_VALUE - 16) throw new Limit("LIMIT-BUILT", "the serialized output is too long");
             int size = (int) Math.min(Integer.MAX_VALUE - 16, Math.max(want, buf.length * 2L));
             run.chargeBuilt(size - buf.length);
             buf = Arrays.copyOf(buf, size);
+        } else if (run.frames() > HELD_FRAMES || run.nesting() > HELD_NESTING) {
+            hold();
         } else {
             flush();
         }
     }
 
-    /** Writes what is held to the stream. */
-    void flush() {
-        if (stream == null || pos == 0) return;
-        if (utf8) {
-            write(buf, 0, pos);
-        } else {
-            transcode(false);
+    /** Keeps the chunk begun, charged as built bytes, and begins a new one. */
+    private void hold() {
+        if (pos == 0) return;
+        run.chargeBuilt(CHUNK);
+        if (held == null) {
+            held = new byte[16][];
+            heldLength = new int[16];
+        } else if (heldCount == held.length) {
+            held = Arrays.copyOf(held, heldCount * 2);
+            heldLength = Arrays.copyOf(heldLength, heldCount * 2);
         }
+        held[heldCount] = buf;
+        heldLength[heldCount++] = pos;
+        buf = new byte[CHUNK];
         pos = 0;
     }
 
-    private void transcode(boolean end) {
+    /** The frames a run may be deep in and still write to its stream. */
+    static final int HELD_FRAMES = 64;
+
+    /** The instructions and literal result elements a run may be nested in, over all its templates, and still write to its stream. */
+    static final int HELD_NESTING = 1024;
+
+    /** Writes the chunks held and the one begun to the stream, one at a time. */
+    void flush() {
+        if (stream != null) writeHeld(false);
+    }
+
+    /** Writes the chunks held and the one begun, the last ending the encoding when {@code end}. */
+    private void writeHeld(boolean end) {
+        for (int i = 0; i < heldCount; i++) {
+            emit(held[i], heldLength[i], false);
+            held[i] = null;
+        }
+        heldCount = 0;
+        if (pos > 0 || end && !utf8) emit(buf, pos, end);
+        pos = 0;
+    }
+
+    /** Writes {@code len} bytes of {@code b}, whole characters, transcoded when the stream is not in UTF-8. */
+    private void emit(byte[] b, int len, boolean end) {
+        if (utf8) write(b, 0, len);
+        else transcode(b, len, end);
+    }
+
+    private void transcode(byte[] b, int len, boolean end) {
         if (decoder == null) {
             decoder = StandardCharsets.UTF_8.newDecoder();
             encoder = charset.newEncoder().onMalformedInput(CodingErrorAction.REPORT)
@@ -233,7 +277,7 @@ final class Out {
             chars = CharBuffer.allocate(CHUNK);
             encoded = ByteBuffer.allocate(CHUNK * 4 + 16);
         }
-        ByteBuffer in = ByteBuffer.wrap(buf, 0, pos);
+        ByteBuffer in = ByteBuffer.wrap(b, 0, len);
         while (true) {
             CoderResult r = decoder.decode(in, chars, end);
             chars.flip();
@@ -280,12 +324,7 @@ final class Out {
     /** Ends the output: what is held is written, and the stream flushed; the bytes written. */
     long finish() {
         if (stream == null) return pos;
-        if (utf8) {
-            flush();
-        } else {
-            transcode(true);
-            pos = 0;
-        }
+        writeHeld(true);
         long t0 = run.now();
         try {
             stream.flush();

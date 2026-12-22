@@ -180,7 +180,18 @@ public final class Optimizer {
             }
         }
         if (steps.isEmpty()) return first;
-        return new Expr.Path(p.at(), first, steps, !ordered(first, steps, steps.size()));
+        boolean sorted = !ordered(first, steps, steps.size()) && !atomic(steps.getLast());
+        return new Expr.Path(p.at(), first, steps, sorted);
+    }
+
+    /**
+     * Whether {@code e} gives atomic values only, whatever its operands: the last step of a path that does gives them in
+     * the order it makes them, with no sort.
+     */
+    private static boolean atomic(Expr e) {
+        return e instanceof Expr.Arith || e instanceof Expr.Negate || e instanceof Expr.Compare || e instanceof Expr.Logic
+                || e instanceof Expr.Concat || e instanceof Expr.Range || e instanceof Expr.InstanceOf
+                || e instanceof Expr.Castable || e instanceof Expr.Cast;
     }
 
     /**
@@ -208,7 +219,10 @@ public final class Optimizer {
     }
 
     private static int walk(Expr first, List<Expr> steps, int n, boolean[] sorted) {
-        int known = first instanceof Expr.Root || first instanceof Expr.ContextItem ? SINGLE | ORDERED | PEERS | DISTINCT : DISTINCT;
+        // the root and the context item are one node, and a first step from the context item is a step from one node
+        int one = SINGLE | ORDERED | PEERS | DISTINCT;
+        int known = first instanceof Expr.Root || first instanceof Expr.ContextItem ? one
+                : first instanceof Expr.Step s ? after(one, s.axis()) : DISTINCT;
         for (int i = 0; i < n; i++) {
             if ((known & DISTINCT) == 0) {
                 if (sorted != null) sorted[i] = true;

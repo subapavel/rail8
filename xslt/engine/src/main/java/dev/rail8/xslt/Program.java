@@ -73,7 +73,9 @@ public final class Program {
      * the engine does not implement yet is an {@link UnsupportedOperationException}. A write to the output stream that
      * throws ends the run with an {@link UncheckedIOException} whose cause is the stream's exception, and one that stalls
      * ({@link java.io.InterruptedIOException}) with {@code LIMIT-IO}. A thread whose stack ends before the
-     * limit of frames is reached ends the run as that limit does ({@code LIMIT-FRAMES}).
+     * limit of frames is reached ends the run as that limit does ({@code LIMIT-FRAMES}). A run that wants its result
+     * serialized writes it as it is made, output made deep in its templates once the run comes back up, so one that ends
+     * with any of these may have written part of it already.
      */
     public <R> R run(Input input, Want<R> want, Bindings bindings) {
         Objects.requireNonNull(input, "input");
@@ -103,7 +105,16 @@ public final class Program {
     private <R> R transform(Input input, Want<R> want, Bindings bindings) {
         Run run = start();
         try {
-            Sheet.Result r = execute(run, input, bindings, null, want.kind() == Want.Kind.SERIALIZED);
+            if (want.kind() == Want.Kind.SERIALIZED && sheet.streams()) {
+                // the principal result goes to the stream as it is made: no tree of it is held
+                Serializer s = Serializer.open(sheet::output, want.out(), want.maxBytes(), run);
+                execute(run, input, bindings, null, true, s);
+                Serializer.Written w = s.close();
+                @SuppressWarnings("unchecked")
+                R out = (R) new Serialized(w.bytes(), w.mediaType());
+                return out;
+            }
+            Sheet.Result r = execute(run, input, bindings, null, want.kind() == Want.Kind.SERIALIZED, null);
             SequenceIterator it = r.principal().iterate();
             Object result = switch (want.kind()) {
                 case TRUTH -> Values.ebv(it, -1);
@@ -129,14 +140,14 @@ public final class Program {
      * both the global context item and the initial match selection, and with neither an initial template, mode, function
      * nor input, the template {@code xsl:initial-template} is called.
      */
-    Sheet.Result execute(Run run, Input input, Bindings b) { return execute(run, input, b, null, false); }
+    Sheet.Result execute(Run run, Input input, Bindings b) { return execute(run, input, b, null, false, null); }
 
     /**
      * As {@link #execute(Run, Input, Bindings)}, the initial match selection, when {@code inputSelect} is not null, the
      * value of that expression with the input's document node its context item, and the global context item its first
-     * item, absent when it is empty.
+     * item, absent when it is empty. With {@code stream}, the principal result goes to it as it is made.
      */
-    Sheet.Result execute(Run run, Input input, Bindings b, String inputSelect, boolean serialize) {
+    Sheet.Result execute(Run run, Input input, Bindings b, String inputSelect, boolean serialize, Serializer stream) {
         if (!b.collections().isEmpty()) throw new UnsupportedOperationException("collections are not read yet");
         if (b.secondaryResults() != null) throw new UnsupportedOperationException("secondary results are not written yet");
         Env base = env(run);
@@ -159,7 +170,7 @@ public final class Program {
         }
         if (template == null && function == null && selection == null && mode == null) template = Sheet.INITIAL_TEMPLATE;
         Sheet.Start start = new Sheet.Start(template, mode, function, args, selection, global, params, templateParams, tunnelParams,
-                serialize);
+                serialize, stream);
         return sheet.run(run, base, start, engine.host().diagnostics());
     }
 
@@ -314,6 +325,8 @@ public final class Program {
     RuntimeException error(Exception e) {
         return switch (e) {
             case XdmError x -> sheet != null ? error(x, sheet.where(x.offset())) : error(x, Where.EXPRESSION, text);
+            case Limit l when l.code().equals("INTERNAL") ->
+                    new RunError(RunError.Kind.INTERNAL, Engine.engineCode("INTERNAL"), null, l.getMessage(), null);
             case Limit l -> limit(l.code(), l.getMessage());
             case RegexLimit r -> limit("LIMIT-REGEX", "a regular expression reached its limit");
             case ParseError p -> new RunError(RunError.Kind.INPUT, Engine.engineCode("INPUT"), null, p.getMessage(), p.detail());

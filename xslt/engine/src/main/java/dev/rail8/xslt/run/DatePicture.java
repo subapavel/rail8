@@ -19,7 +19,6 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
 import java.time.temporal.IsoFields;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -33,11 +32,112 @@ import java.util.function.UnaryOperator;
  */
 final class DatePicture {
 
-    /** The languages the JDK has names for. */
-    private static final Set<String> LANGUAGES = new HashSet<>();
+    /**
+     * The languages the JDK has names for, as the languages of its locales: kept as a table so that no engine lists the
+     * JDK's locales, which builds and keeps every one of them. A test holds it equal to the JDK's.
+     */
+    static final Set<String> TABLE = Set.of((""
+            + "af agq ak am ann ar as asa ast az bal bas be bem bez bg bgc bho blo bm bn bo br brx bs ca ccp ce ceb cgg "
+            + "chr ckb cs csw cv cy da dav de dje doi dsb dua dyo dz ebu ee el en eo es et eu ewo fa ff fi fil fo fr "
+            + "frr fur fy ga gaa gd gl gsw gu guz gv ha haw he hi hr hsb ht hu hy ia id ie ig ii is it ja jgo jmc jv ka "
+            + "kab kam kde kea kgp khq ki kk kkj kl kln km kn ko kok ks ksb ksf ksh ku kw kxv ky lag lb lg lij lkt lmo "
+            + "ln lo lrc lt lu luo luy lv mai mas mdf mer mfe mg mgh mgo mi mk ml mn mni mr ms mt mua my mzn naq nb nd "
+            + "nds ne nl nmg nn nnh no nqo nso nus nyn oc om or os pa pcm pis pl ps pt qu raj rm rn ro rof ru rw rwk sa "
+            + "sah saq sat sbp sc sd se seh ses sg shi si sk sl smn sms sn so sq sr st su sv sw syr szl ta te teo tg th "
+            + "ti tk tn to tok tr tt twq tzm ug uk ur uz vai vec vi vmw vun wae wo xh xnr xog yav yi yo yrl yue za zgh "
+            + "zh zu").split(" "));
 
-    static {
-        for (Locale l : Locale.getAvailableLocales()) if (!l.getLanguage().isEmpty()) LANGUAGES.add(l.getLanguage());
+    /**
+     * The languages this runtime has names for: those of {@link #TABLE} when it has the JDK's locale data, and English
+     * alone, which the base module carries, when it does not. A date in any other language is written in English, said
+     * so in front, as for a language the JDK has no names for.
+     */
+    static final Set<String> LANGUAGES = ModuleLayer.boot().findModule("jdk.localedata").isPresent() ? TABLE : Set.of("en");
+
+    /** The functions of the fn namespace that format a date with names, or can find one that does as a program runs. */
+    static final Set<String> READ_NAMES = Set.of("format-date", "format-time", "format-dateTime", "function-lookup");
+
+    /** Whether this JVM has read the names of dates through {@link #readNames}. */
+    private static volatile boolean namesRead;
+
+    /** The read of the names of dates under way or ended well, once it has started; null before, and after one that failed. */
+    private static Reader reader;
+
+    /**
+     * Has the JDK read its names of months, days, eras, the half-day and zones, once in this JVM, on a platform thread of
+     * its own, and waits for that thread: the JDK's first read of them, when it meets the end of the stack, leaves them
+     * unusable for the life of the JVM, and the compiler that calls this may be deep in its stack. The compiler calls it
+     * as it binds a function of {@link #READ_NAMES}, so that a program that may format a date has them before it runs,
+     * and a program that binds none of them, which never formats a date, keeps none of them. Callers at once wait for the
+     * one thread. The names count as read only once the thread has ended well. CANCELLED ({@link Limit}) when the caller
+     * is interrupted while it waits: the thread finishes for the next caller. A read that fails is forgotten as its thread
+     * ends: the callers that waited for it get INTERNAL ({@link Limit#internal}), and a caller that comes after starts a
+     * read again, whether or not the caller that started the failed one was interrupted.
+     */
+    static void readNames() {
+        if (namesRead) return;
+        Reader r = reader();
+        try {
+            r.thread.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Limit("CANCELLED", "the run was cancelled");
+        }
+        if (r.failure != null) throw Limit.internal("the JDK could not read the names of dates", r.failure);
+        namesRead = true;
+    }
+
+    /** The read {@link #readNames()} has a thread make: the JDK's, which a test may replace with one that fails. */
+    static volatile Runnable read = DatePicture::readJdk;
+
+    /** The read under way or ended well, or one this call starts, which makes {@link #read}. */
+    private static synchronized Reader reader() {
+        if (reader == null) {
+            Reader r = new Reader(read);
+            r.thread.start();
+            reader = r;
+        }
+        return reader;
+    }
+
+    /** Forgets {@code r}, a read that has failed, so that a caller that comes after starts another. */
+    private static synchronized void forget(Reader r) {
+        if (reader == r) reader = null;
+    }
+
+    /** The JDK's read of its names of months, days, eras, the half-day and zones. */
+    private static void readJdk() {
+        var _ = Month.JANUARY.getDisplayName(TextStyle.FULL, Locale.ROOT)
+                + DayOfWeek.MONDAY.getDisplayName(TextStyle.FULL, Locale.ROOT)
+                + IsoEra.CE.getDisplayName(TextStyle.SHORT, Locale.ROOT)
+                + java.text.DateFormatSymbols.getInstance(Locale.ROOT).getAmPmStrings()[0]
+                + DateTimeFormatter.ofPattern("zzz", Locale.ROOT).format(ZonedDateTime.ofInstant(Instant.EPOCH, ZoneId.of("Europe/London")));
+    }
+
+    /** A read of the names of dates on a platform thread of its own, and what it failed with, if it failed. */
+    private static final class Reader implements Runnable {
+        private final Runnable read;
+        private final Thread thread = Thread.ofPlatform().name("rail8-xslt-date-names").unstarted(this);
+        private Throwable failure;
+
+        private Reader(Runnable read) {
+            this.read = read;
+        }
+
+        @Override
+        public void run() {
+            try {
+                read.run();
+            } catch (RuntimeException | Error e) {
+                failure = e;
+                forget(this);
+            }
+        }
+    }
+
+    /** Whether this JVM has read the names of dates. */
+    static boolean namesRead() {
+        return namesRead;
     }
 
     /** The calendars the specification names; an unprefixed name must be one of them. */

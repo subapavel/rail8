@@ -104,7 +104,7 @@ class EncodingsTest {
     }
 
     @Test
-    void a_name_that_is_not_in_the_table_is_an_error_and_names_compare_without_case() {
+    void a_name_the_jdk_knows_no_charset_by_is_an_error_and_names_compare_without_case() {
         ParseError e = error(Docs.utf8("<?xml version='1.0' encoding='x-no-such-encoding'?><r/>"));
         assertThat(e.reason()).isEqualTo(ParseError.Reason.ENCODING);
         assertThat(e.getMessage()).doesNotContain("x-no-such-encoding");
@@ -112,7 +112,7 @@ class EncodingsTest {
         assertThat(outcome(Docs.utf8("<?xml version='1.0' encoding='UTF8'?>" + ELEMENT))).isEqualTo(EXPECTED);
         String latin = "<?xml version='1.0' encoding='latin1'?><r>é</r>";
         assertThat(outcome(latin.getBytes(StandardCharsets.ISO_8859_1))).isEqualTo(Docs.dump(Docs.parse("<r>é</r>")));
-        // a name the JDK would resolve by a provider is still only looked up in the table
+        // a name that is not a legal charset name is not looked up at all
         assertThat(error(Docs.utf8("<?xml version='1.0' encoding='../../etc'?><r/>")).reason())
                 .isEqualTo(ParseError.Reason.ENCODING);
     }

@@ -153,13 +153,28 @@ final class Inputs {
      * price, until the document reaches the size.
      */
     static byte[] invoice(long atLeast) {
-        StringBuilder xml = new StringBuilder("<Invoice><Id>4711</Id><Currency>EUR</Currency><Lines>");
+        String start = "<Invoice><Id>4711</Id><Currency>EUR</Currency><Lines>";
         String end = "</Lines></Invoice>";
-        for (int n = 0; xml.length() + end.length() < atLeast; n++) {
-            xml.append("<Line><Sku>SKU-").append(n).append("</Sku><Qty>").append(1 + n % 5).append("</Qty><Price>")
-                    .append(10 + n % 90).append(".50</Price></Line>");
-        }
-        return xml.append(end).toString().getBytes(StandardCharsets.UTF_8);
+        // the length first, then the bytes into one array of it: making a 10 MB input holds no more than the input
+        long length = start.length() + end.length();
+        int lines = 0;
+        while (length < atLeast) length += line(lines++).length();
+        byte[] b = new byte[Math.toIntExact(length)];
+        int at = ascii(start, b, 0);
+        for (int n = 0; n < lines; n++) at = ascii(line(n), b, at);
+        ascii(end, b, at);
+        return b;
+    }
+
+    /** The {@code n}th line of {@link #invoice}. */
+    private static String line(int n) {
+        return "<Line><Sku>SKU-" + n + "</Sku><Qty>" + (1 + n % 5) + "</Qty><Price>" + (10 + n % 90) + ".50</Price></Line>";
+    }
+
+    /** Writes the ASCII {@code s} into {@code b} at {@code at}; the index after it. */
+    private static int ascii(String s, byte[] b, int at) {
+        for (int i = 0; i < s.length(); i++) b[at++] = (byte) s.charAt(i);
+        return at;
     }
 
     /**

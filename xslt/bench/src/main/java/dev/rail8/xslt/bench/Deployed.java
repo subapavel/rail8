@@ -40,11 +40,18 @@ final class Deployed {
 
     private final FakeRuntime rt = FakeRuntime.create();
     private final RollingBlobStore blobs = new RollingBlobStore(rt);
+    private final int keep;
     private final Path pkg;
     private final StepResources resources;
     private long next;
 
     Deployed() {
+        this(KEEP);
+    }
+
+    /** A deployment whose store starts afresh once it holds {@code keep} bodies. */
+    Deployed(int keep) {
+        this.keep = keep;
         try {
             pkg = Files.createTempDirectory("rail8-xslt-bench");
         } catch (IOException e) {
@@ -82,7 +89,7 @@ final class Deployed {
 
     /** A fresh envelope whose body holds {@code bytes}, as ingress writes it. */
     Envelope message(Buffer bytes) {
-        if (blobs.writes >= KEEP) blobs.roll();
+        if (blobs.writes >= keep) blobs.roll();
         String id = "m" + next++;
         Body body = blobs.write(BlobKey.body(id, 0), bytes, FakeRuntime.DEFAULT_TREE_LIMIT).await();
         return Envelope.ingress(id, "bench", Headers.empty(), body);
