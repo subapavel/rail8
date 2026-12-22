@@ -17,9 +17,9 @@ import java.util.Map;
 import java.util.concurrent.locks.LockSupport;
 
 /**
- * The main class of a fresh JVM that runs a stylesheet on a virtual thread, its result serialized to a stream whose every
- * write parks the thread, and prints how the run ended, the bytes the stream got, and whether they came in more than
- * one write: a result written as it is made comes in chunks. Its arguments are either the levels of a recursive named
+ * The main class of a fresh JVM that runs a stylesheet on a virtual thread, its result serialized to a stream that counts
+ * the bytes and the writes it gets, and prints how the run ended, the bytes, and whether they came in more than one
+ * write: a result written as it is made comes in chunks. Its arguments are either the levels of a recursive named
  * template that writes one element around the next level, the {@code xsl:if} elements nested in each level, and the
  * characters written at the bottom; or {@code rules}, the levels of an input whose elements template rules apply
  * templates to one level down, and the characters written at the bottom; or {@code copy}, the same input copied by the
